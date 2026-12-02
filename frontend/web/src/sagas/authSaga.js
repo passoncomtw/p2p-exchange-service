@@ -6,8 +6,8 @@ import { pushNotification } from 'src/slices/notificationSlice'
 export function* signInSaga({ payload }) {
   try {
     const response = yield call(loginApi, payload)
-    const { token, expiresIn } = response.data.data
-    yield put(signInSuccess({ token, username: payload.username, expiresIn }))
+    const { token } = response.data.data
+    yield put(signInSuccess({ token, username: payload.username }))
   } catch (error) {
     const message = error.response?.data?.message ?? 'Login failed'
     yield put(signInError(message))

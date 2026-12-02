@@ -43,7 +43,6 @@ export default {
     keywordPlaceholder: '请输入账号或邮箱',
     reset: '重置',
     filter: '筛选',
-    loading: '加载中...',
     empty: '暂无数据',
     column: {
       username: '账号',
@@ -67,7 +66,6 @@ export default {
     statusAll: '全部',
     reset: '重置',
     filter: '筛选',
-    loading: '加载中...',
     empty: '暂无数据',
     column: {
       orderNo: '订单编号',
