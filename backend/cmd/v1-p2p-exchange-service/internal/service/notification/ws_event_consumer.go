@@ -43,17 +43,30 @@ func RegisterWsEventConsumer(deps WsEventDeps) {
 }
 
 func pushToBackend(data []byte, hub *pkgws.Hub) error {
-	var payload pkgws.OrderStatusChangedData
-	if err := json.Unmarshal(data, &payload); err != nil {
-		logx.Errorf("ws-event: unmarshal admin notify error: %v", err)
-		return nil
-	}
-	msg, err := pkgws.NewMessage(pkgws.EventOrderStatusChanged, payload)
+	msg, err := toBackendMessage(data)
 	if err != nil {
+		logx.Errorf("ws-event: unmarshal admin notify error: %v", err)
 		return nil
 	}
 	hub.BroadcastToBackend(msg)
 	return nil
+}
+
+// toBackendMessage 處理 notify.admin.* 的兩種 payload：
+// 已帶事件類型的訊息原樣轉送，未包裝的訂單狀態資料則包成 order.status.changed。
+func toBackendMessage(data []byte) ([]byte, error) {
+	var message pkgws.Message
+	if err := json.Unmarshal(data, &message); err != nil {
+		return nil, err
+	}
+	if message.Type != "" {
+		return data, nil
+	}
+	var order pkgws.OrderStatusChangedData
+	if err := json.Unmarshal(data, &order); err != nil {
+		return nil, err
+	}
+	return pkgws.NewMessage(pkgws.EventOrderStatusChanged, order)
 }
 
 func pushToUser(data []byte, hub *pkgws.Hub, role string) error {
