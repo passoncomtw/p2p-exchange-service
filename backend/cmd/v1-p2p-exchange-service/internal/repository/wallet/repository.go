@@ -32,8 +32,8 @@ type walletRow struct {
 
 type WalletRepository interface {
 	Freeze(ctx context.Context, userID int64, currency string, amount decimal.Decimal) error
-	// FreezeInTx 與 Freeze 相同（可用餘額轉入凍結餘額並寫 type='freeze' 帳本），
-	// 但在呼叫端傳入的交易 session 內執行，讓「凍結 + 建立單據」可以是同一個原子交易。
+	// FreezeInTx 與 Freeze 相同（可用餘額轉入鎖定額度並寫 type='freeze' 帳本），
+	// 但在呼叫端傳入的交易 session 內執行，讓「鎖定 + 建立單據」可以是同一個原子交易。
 	// 不自行取 Redis 鎖（比照 UnfreezeInTx / TransferInTx）：需要鎖時由呼叫端負責；
 	// 餘額檢查本身由 SELECT ... FOR UPDATE 的列鎖保證原子性。
 	FreezeInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, amount string) error
