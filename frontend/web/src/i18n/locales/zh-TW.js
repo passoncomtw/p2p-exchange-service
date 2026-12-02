@@ -44,7 +44,6 @@ export default {
     keywordPlaceholder: '請輸入帳號或信箱',
     reset: '重置',
     filter: '篩選',
-    loading: '載入中...',
     empty: '暫無資料',
     column: {
       username: '帳號',
@@ -68,7 +67,6 @@ export default {
     statusAll: '全部',
     reset: '重置',
     filter: '篩選',
-    loading: '載入中...',
     empty: '暫無資料',
     column: {
       orderNo: '訂單編號',
