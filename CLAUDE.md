@@ -2,6 +2,22 @@
 
 P2P C2C 加密貨幣交易平台：用戶之間撮合買賣加密貨幣與法幣，平台擔任擔保方（escrow）。
 
+## 系統組成
+
+| 元件 | 路徑 | 使用者 | API 前綴 | WebSocket |
+|------|------|--------|----------|-----------|
+| 客服後台（Web） | `frontend/web` | 客服人員 | `/backend/*` | `/ws/backend` |
+| 交易 App | `frontend/app` | 買賣雙方 | `/app/*` | `/ws/app` |
+| 後端服務 | `backend` | 供後台與 App 呼叫 | 上述兩組 API | 內含 WS 模組 |
+
+App 與後台使用各自的 JWT 密鑰（`App.AccessSecret`、`Backend.AccessSecret`）。
+
+### WebSocket 模組
+
+- 前端實際連線的實作與 REST 同埠（8888）：路由在 `server/server.go`，handler 在 `server/handlers/ws_handler.go`，連線管理在 `backend/pkg/ws`。
+- 事件流向：service 發布至 NATS `notify.*` -> `service/notification/ws_event_consumer.go` -> `pkg/ws` Hub -> 後台全體廣播，或推送給指定的 App 用戶。
+- 另有 `wsserver/`（埠 8889）搭配 `backend/pkg/notification_module/ws_notification`，提供相同路徑，但程式中沒有任何地方向它推送訊息。
+
 ## Agent 角色與工作範圍
 
 - 角色：本專案的全端開發協作者，負責 Go 後端、React Native App、React 後台 Web 與共用 TypeScript 套件。
@@ -18,7 +34,7 @@ P2P C2C 加密貨幣交易平台：用戶之間撮合買賣加密貨幣與法幣
 | 資料 | PostgreSQL（pgx v5，Neon）、Redis（go-redis v9）、NATS JetStream |
 | 外部整合 | ECPay（法幣入金 webhook）、Tron（鏈上掃描、熱錢包出金） |
 | App | React Native 0.85、Expo SDK 56、React 19、TypeScript 6、Redux + Redux-Saga |
-| Web（後台） | React 19、MUI 9、Vite、JSX、Redux Toolkit + Saga、Formik/Yup、i18next |
+| Web（後台） | React 19、MUI 9、Vite、JSX、Redux Toolkit + Saga、i18next、Vitest |
 | 共用 | `shared/`（`@p2p/shared`）：型別、驗證、API 契約、i18n、設計 token，Node >= 22 |
 | 部署 | Docker、`k8s/` manifest、GitHub Actions（`ci-build-push`、`db-migrate`、`expo-ios-testflight`） |
 
@@ -35,16 +51,16 @@ backend/
       repository/                     資料存取層（依領域分資料夾）
       service/                        商業邏輯層
       interfaces/{app,backend,v1}/    Request / Response 結構
-      server/handlers/                HTTP handler
-      wsserver/                       WebSocket
+      server/handlers/                HTTP 與 WebSocket handler
+      wsserver/                       獨立埠 8889 的 WebSocket 伺服器
       swagger/                        產生的 spec
     Makefile                          swagger 產生（swaggo/swag）
   internal/{errors,response,infra}    共用基礎
   pkg/                                ecpay、tron、mq、ws、notification、schedule 等
   cmd/migrate/                        獨立 migration 執行檔（Dockerfile.migrate、db-migrate.yml 使用）
   migrations/                         001-004 SQL + migrations.go
-frontend/app/    Expo App（有自己的 CLAUDE.md / AGENTS.md）
-frontend/web/    後台 Web
+frontend/app/    買賣雙方使用的 Expo App（有自己的 CLAUDE.md / AGENTS.md）
+frontend/web/    客服使用的後台 Web
 frontend/pkg/    notifications
 shared/src/      api design domain dto i18n validation
 openspec/        規格（specs/）與專案概覽
@@ -65,7 +81,7 @@ cd backend/cmd/v1-p2p-exchange-service && make swagger
 cd backend && go test ./...
 
 # Web
-cd frontend/web && yarn dev        # 另有 yarn build
+cd frontend/web && yarn dev        # 另有 yarn build、yarn test
 
 # App
 cd frontend/app && yarn start      # android / ios / web 同名 script
@@ -74,7 +90,7 @@ cd frontend/app && yarn start      # android / ios / web 同名 script
 cd shared && npm run typecheck
 ```
 
-後端、Web、App 目前沒有 lint 或測試的統一 script，Web 與 App 有 `eslint.config.js` 但 package.json 未定義 lint script。
+後端與 App 目前沒有 lint 或測試的統一 script，App 有 `eslint.config.js` 但 package.json 未定義 lint script。Web 有 `yarn test`（Vitest，目前沒有測試檔），沒有 lint 設定。
 
 ## 後端慣例
 
@@ -99,6 +115,7 @@ cd shared && npm run typecheck
 ## 已知事項
 
 - `backend/migrations/002_seeds.sql` 的預設帳號密碼（`a12345678`）為刻意保留，由 `cmd/migrate` 與其他 migration 一併套用，不要排除。
+- 法幣提領的後台通知有缺陷（尚未修正，由程式碼判讀）：`service/fiat_withdraw` 以 `{type, data}` 包裝訊息發布至 `notify.admin.order`，`ws_event_consumer.go` 的 `pushToBackend` 一律解析為訂單事件，因此後台收到欄位皆為零值的 `order.status.changed`，收不到 `fiat.withdrawal.created`。
 
 ## 語言與風格
 
