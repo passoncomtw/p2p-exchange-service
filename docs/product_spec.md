@@ -125,7 +125,7 @@
 | total_fee | NUMERIC(20,4) DEFAULT 0 | 手續費合計 |
 | total_amount | NUMERIC(20,4) DEFAULT 0 | 買家實際應付金額 |
 | payment_method_id | BIGINT FK → payment_methods | 收款方式 |
-| status | VARCHAR(20) DEFAULT 'matched' | matched / paid / releasing / completed / cancelled / timeout / disputed |
+| status | VARCHAR(20) DEFAULT 'matched' | matched / paid / releasing / completed / cancelled / timeout |
 | payment_deadline | TIMESTAMPTZ | 付款截止時間 |
 | paid_at | TIMESTAMPTZ | 買家點「已付款」時間 |
 | confirmed_at | TIMESTAMPTZ | 賣家確認收款時間 |
@@ -305,7 +305,6 @@ Append-only，記錄每次狀態轉換。
 | PUT | /app/orders/:id/pay | 標記已付款 |
 | PUT | /app/orders/:id/confirm | 確認收款（賣家放行） |
 | PUT | /app/orders/:id/cancel | 取消訂單 |
-| PUT | /app/orders/:id/dispute | 發起申訴 |
 
 ### 3.2 Backend 後台端
 
@@ -368,7 +367,7 @@ Append-only，記錄每次狀態轉換。
 ### 4.4 訂單列表功能
 
 - 關鍵字搜尋（訂單編號 ILIKE 模糊搜尋）
-- 狀態篩選下拉（全部 / 待付款 / 已付款 / 已完成 / 已取消 / 申訴中）
+- 狀態篩選下拉（全部 / 待付款 / 已付款 / 已完成 / 已取消）
 - 表格欄位：訂單編號、類型（買入/賣出）、數位貨幣、法幣金額、單價、狀態（彩色 Chip）、建立時間
 - 分頁（每頁筆數可選 10/20/50，顯示總數與頁數）
 
@@ -554,8 +553,8 @@ total_amount = fiat_amount + total_fee（買家實際應付金額）
 
 ```
 matched → paid → releasing → completed
-    ↓        ↓
-cancelled  disputed → (admin resolve: complete / refund)
+    ↓
+cancelled
     ↑
   timeout
 ```
@@ -568,7 +567,6 @@ cancelled  disputed → (admin resolve: complete / refund)
 | completed | 虛擬貨幣已到買家帳戶 |
 | cancelled | 主動取消 |
 | timeout | 付款超時自動取消 |
-| disputed | 申訴中 |
 
 ---
 
@@ -825,7 +823,6 @@ WHERE status = 'matched'
 |------|------|
 | 訂單狀態變更 | matched / paid / completed / cancelled |
 | 收款確認請求 | 買家標記已付款，通知賣家確認 |
-| 申訴建立 | 通知對方與管理員（與 v0.5.0 協作） |
 
 ### 13.3 完成條件
 
@@ -833,40 +830,3 @@ WHERE status = 'matched'
 - Mobile App 前景與背景均可接收 Push Notification
 - WebSocket 連線中斷時有自動重連機制
 
----
-
-## 十四、v0.5.0 規劃 — 申訴管理流程（PEP-9）
-
-### 14.1 目標
-
-實作申訴（dispute）完整閉環：App 用戶發起、後台管理員審核裁決、雙方收到通知。
-
-### 14.2 背景
-
-- Backend `PUT /app/orders/:id/dispute` endpoint 已存在
-- 申訴資料結構（disputed 狀態）已在 order_status_logs 中記錄
-- 缺少：App 申訴發起 UI、後台審核頁面、裁決 API、通知推送
-
-### 14.3 範疇
-
-**Mobile App**
-- 申訴發起 UI：填寫說明、上傳截圖
-
-**Web 後台**
-- 申訴列表頁：篩選 disputed 狀態訂單
-- 申訴詳情頁：查看雙方說明與截圖
-- 裁決操作：串接 resolve endpoint（判給買方或賣方）
-
-**後端**
-- `PUT /backend/orders/:id/resolve`：管理員裁決，更新訂單狀態、觸發帳本轉移
-- 申訴處理紀錄留存與查詢
-
-**通知**
-- 申訴狀態變更後雙方均收到通知（依賴 v0.4.0 通知機制）
-
-### 14.4 完成條件
-
-- 用戶可在 App 內對爭議訂單發起申訴
-- 管理員可在後台查看並裁決所有申訴案件
-- 申訴狀態變更後雙方均收到通知
-- 裁決後帳本正確轉移（crypto 轉給裁決獲勝方）

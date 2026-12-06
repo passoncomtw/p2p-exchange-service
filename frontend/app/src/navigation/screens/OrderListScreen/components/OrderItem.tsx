@@ -19,8 +19,6 @@ const getStatusStyle = (status: string) => {
     case 'cancelled':
     case 'timeout':
       return { container: styles.statusCancelled, text: styles.statusTextCancelled };
-    case 'disputed':
-      return { container: styles.statusDispute, text: styles.statusTextDispute };
     case 'paid':
     case 'releasing':
       return { container: styles.statusPendingRelease, text: styles.statusTextPendingRelease };
@@ -100,13 +98,11 @@ const styles = StyleSheet.create({
   statusPendingRelease:  { backgroundColor: '#E3F2FD' },
   statusCompleted:       { backgroundColor: '#E8F5E9' },
   statusCancelled:       { backgroundColor: '#F5F5F5' },
-  statusDispute:         { backgroundColor: '#FFEBEE' },
   statusText:            { fontSize: 13, fontWeight: '600' },
   statusTextPendingPayment:  { color: theme.status.warning },
   statusTextPendingRelease:  { color: theme.status.info },
   statusTextCompleted:       { color: theme.status.success },
   statusTextCancelled:       { color: theme.text.tertiary },
-  statusTextDispute:         { color: theme.status.error },
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',

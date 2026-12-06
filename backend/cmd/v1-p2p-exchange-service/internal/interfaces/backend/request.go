@@ -13,15 +13,9 @@ type BackendListListingsRequest struct {
 }
 
 type BackendListOrdersRequest struct {
-	Status string `form:"status,optional" example:"disputed" enums:"matched,paid,releasing,completed,cancelled,timeout,disputed,refunded"`
+	Status string `form:"status,optional" example:"matched" enums:"matched,paid,releasing,completed,cancelled,timeout"`
 	Limit  int64  `form:"limit,optional,default=20" default:"20" example:"20"`
 	Offset int64  `form:"offset,optional,default=0" default:"0" example:"0"`
-}
-
-type ResolveOrderRequest struct {
-	ID     int64  `path:"id" swaggerignore:"true"`
-	Action string `json:"action" example:"complete" enums:"complete,refund"` // complete（放行給買方）/ refund（退回賣方，狀態轉 refunded）；僅 disputed 狀態可處理
-	Reason string `json:"reason" example:"經查證買方已付款，放行給買方"`
 }
 
 type BackendListMembersRequest struct {

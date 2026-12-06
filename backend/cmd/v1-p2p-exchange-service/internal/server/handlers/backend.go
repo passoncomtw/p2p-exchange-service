@@ -124,36 +124,6 @@ func (h *BackendHandler) ListOrders(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(resp))
 }
 
-// ResolveOrder 後台處理爭議訂單。
-//
-//	@Summary		後台處理爭議訂單
-//	@Description	僅 disputed 狀態可處理。action=complete 放行給買方；action=refund 退回賣方並將訂單轉為 refunded。
-//	@Tags			backend-admin
-//	@Security		ApiKeyAuth
-//	@Accept			json
-//	@Produce		json
-//	@Param			id	path		int	true	"訂單 ID"	Example(1)
-//	@Param			request	body	backend_interface.ResolveOrderRequest	true	"請求內容"
-//	@Success		200	{object}	response.Body
-//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
-//	@Failure		404	{object}	response.ErrorBody	"訂單不存在"
-//	@Failure		409	{object}	response.ErrorBody	"訂單狀態已變更"
-//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
-//	@Router			/backend/orders/{id}/resolve [put]
-func (h *BackendHandler) ResolveOrder(w http.ResponseWriter, r *http.Request) {
-	var req backend_interface.ResolveOrderRequest
-	if err := httpx.Parse(r, &req); err != nil {
-		httpx.WriteJsonCtx(r.Context(), w, http.StatusBadRequest, response.Fail(http.StatusBadRequest, err.Error()))
-		return
-	}
-	if err := h.adminSvc.ResolveOrder(r.Context(), req); err != nil {
-		code := appErrCode(err)
-		httpx.WriteJsonCtx(r.Context(), w, code, response.Fail(code, err.Error()))
-		return
-	}
-	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(nil))
-}
-
 // ListMembers 後台查詢會員列表。
 //
 //	@Summary		後台查詢會員列表

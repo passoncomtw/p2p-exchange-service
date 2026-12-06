@@ -14,7 +14,7 @@ const orderSelectCols = `id, order_no, listing_id, listing_type, seller_id, buye
   cancelled_at, cancel_reason, created_at, updated_at`
 
 // activeOrderStatusesSQL 為訂單的非終態，SQL 片段與 p2p-listing 規格「進行中訂單」的定義一致。
-const activeOrderStatusesSQL = `('matched', 'paid', 'releasing', 'disputed')`
+const activeOrderStatusesSQL = `('matched', 'paid', 'releasing')`
 
 const (
 	insertOrderQuery = `INSERT INTO orders (order_no, listing_id, listing_type, seller_id, buyer_id, crypto_currency, fiat_currency,

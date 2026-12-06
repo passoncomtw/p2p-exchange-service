@@ -42,8 +42,4 @@ export const p2pOrdersApi = {
   cancel: async (id: number, reason: string): Promise<void> => {
     await httpClientWithAuth.putWithToken(`/app/orders/${id}/cancel`, { reason });
   },
-
-  dispute: async (id: number, reason: string): Promise<void> => {
-    await httpClientWithAuth.putWithToken(`/app/orders/${id}/dispute`, { reason });
-  },
 };

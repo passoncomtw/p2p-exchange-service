@@ -7,5 +7,4 @@ export const ORDER_STATUS_MAP: Record<string, { label: string; color: string }> 
   completed: { label: '已完成',       color: theme.status.success },
   cancelled: { label: '已取消',       color: theme.text.tertiary },
   timeout:   { label: '已超時',       color: theme.text.tertiary },
-  disputed:  { label: '申訴中',       color: theme.status.error },
 };

@@ -32,7 +32,7 @@
 - `listingsApi`(`/app/listings`,JWT)
   - `list(params)` 全部掛單、`getById(id)`、`create(params)`、`mine(params)`、`cancel(id)`
 - `p2pOrdersApi`(`/app/orders`,JWT)
-  - `list(params)`、`getById(id)`、`create({listingId, cryptoAmount})`、`markPaid(id)`、`confirm(id)`、`cancel(id, reason)`、`dispute(id, reason)`
+  - `list(params)`、`getById(id)`、`create({listingId, cryptoAmount})`、`markPaid(id)`、`confirm(id)`、`cancel(id, reason)`
 
 需新增:`paymentMethodsApi`(`/app/payment-methods`,JWT;鏡像 listingsApi 解析慣例)
 - `list()` → `GET /app/payment-methods` → `{ list: PaymentMethodItem[] }`
@@ -47,7 +47,7 @@ PaymentMethodItem:`{ id, type, bankName, accountName, accountNumber, isActive }`
 
 ListingItem(`interfaces/listing.ts`):`{ id:number, userId, type:'buy'|'sell', cryptoCurrency, fiatCurrency, totalAmount(掛單數量), remainingAmount, price, minOrderFiat, maxOrderFiat, paymentMethodId, status:'active'|'paused'|'completed'|'cancelled', createdAt }`
 
-Order(`interfaces/order.ts`):`{ id, orderNo, listingId, listingType, sellerId, buyerId, cryptoAmount, price, fiatAmount, totalAmount, paymentMethodId, status:'matched'|'paid'|'releasing'|'completed'|'cancelled'|'timeout'|'disputed', paymentDeadline, paidAt, confirmedAt, completedAt, cancelledAt, cancelReason, createdAt }`
+Order(`interfaces/order.ts`):`{ id, orderNo, listingId, listingType, sellerId, buyerId, cryptoAmount, price, fiatAmount, totalAmount, paymentMethodId, status:'matched'|'paid'|'releasing'|'completed'|'cancelled'|'timeout', paymentDeadline, paidAt, confirmedAt, completedAt, cancelledAt, cancelReason, createdAt }`
 
 顯示對應:
 - 掛單「總額(法幣)」= `price * totalAmount`(ListingItem 沒有法幣總額欄位,需自算)。
@@ -75,7 +75,6 @@ Order(`interfaces/order.ts`):`{ id, orderNo, listingId, listingType, sellerId, b
 - `markPaid`:buyer,`matched→paid`(設 paidAt)。
 - `confirm`:seller,`paid→releasing→completed`(escrow release,設 confirmedAt/completedAt)。
 - `cancel`:buyer 或 seller,**僅 matched 可取消** → `cancelled`(escrow refund)。
-- `dispute`:buyer 或 seller,**僅 paid** → `disputed`。
 
 > 注意:`AppGetOrder` 目前未驗證呼叫者是否為當事人;列表 `AppListOrders` 以 `role`+uid 篩選。詳情頁請以 `p2pOrdersApi.list({role})` 取得當事訂單,或直接 getById 後比對 buyerId/sellerId == currentUser.id 決定可執行動作。
 
@@ -88,7 +87,6 @@ Order(`interfaces/order.ts`):`{ id, orderNo, listingId, listingType, sellerId, b
 matched ──買方:已付款──▶ paid(已付款,待放行)
 paid    ──賣方:確認收款──▶ completed(已完成)   // 後端一次推進 releasing→completed
 matched ──買方/賣方:取消──▶ cancelled(已取消)
-paid    ──買方/賣方:申訴──▶ disputed(申訴中)   // 後台 resolve(本次 App 不做)
 (timeout 由系統,v1 不主動實作)
 ```
 
@@ -96,10 +94,9 @@ paid    ──買方/賣方:申訴──▶ disputed(申訴中)   // 後台 reso
 - 我是 **buyer** 且 status=`matched`:顯示「我已付款」(markPaid)、「取消訂單」。
 - 我是 **seller** 且 status=`paid`:顯示「確認收款」(confirm)。
 - 我是 buyer/seller 且 status=`matched`:可「取消訂單」。
-- status=`paid` 且我是當事人:可「申訴」(dispute,選配)。
-- `completed`/`cancelled`/`disputed`:只顯示狀態,無動作。
+- `completed`/`cancelled`/`timeout`:只顯示狀態,無動作。
 
-狀態色(沿用 App theme,可擴充):matched=待成交橙、paid=藍(資訊)、releasing=藍、completed=綠、cancelled=灰、timeout=灰、disputed=紅。
+狀態色(沿用 App theme,可擴充):matched=待成交橙、paid=藍(資訊)、releasing=藍、completed=綠、cancelled=灰、timeout=灰。
 
 ---
 
@@ -146,7 +143,7 @@ paid    ──買方/賣方:申訴──▶ disputed(申訴中)   // 後台 reso
 - 資料:`p2pOrdersApi.getById(id)` + 由 currentUser.id 比對 buyerId/sellerId 判斷角色。
 - 顯示:完整訂單欄位 + 狀態 + 對手付款方式(若 buyer 需付款,顯示賣方收款資訊:可由 paymentMethodId 取得;後端目前未在 order 回傳付款方式明細 → 若需顯示帳號,需後端補或另查 `/app/payment-methods`,請評估)。
 - 動作:依第 5 節角色/狀態規則顯示按鈕,呼叫對應 API,成功後重新 getById 更新狀態。
-- 動作確認:用 `Alert` 二次確認(已付款/確認收款/取消/申訴)。
+- 動作確認:用 `Alert` 二次確認(已付款/確認收款/取消)。
 
 ### 7.5 新增收款帳戶 AddPaymentMethodScreen
 - 表單:銀行名稱、戶名、帳號(type 固定 `bank_transfer`)。
@@ -171,8 +168,8 @@ paid    ──買方/賣方:申訴──▶ disputed(申訴中)   // 後台 reso
 ## 9. i18n(新增鍵,放 shared `order.*` 或 app 端皆可)
 
 - nav:`trade='交易'`、`orders='訂單'`
-- 訂單狀態:`matched='交易中'`、`paid='已付款'`、`releasing='放行中'`、`completed='已完成'`、`cancelled='已取消'`、`timeout='已超時'`、`disputed='申訴中'`
-- 動作:`takeBuy='買幣'`、`takeSell='賣幣'`、`markPaid='我已付款'`、`confirmReceipt='確認收款'`、`cancelOrder='取消訂單'`、`dispute='申訴'`、`addPayment='新增收款帳戶'`
+- 訂單狀態:`matched='交易中'`、`paid='已付款'`、`releasing='放行中'`、`completed='已完成'`、`cancelled='已取消'`、`timeout='已超時'`
+- 動作:`takeBuy='買幣'`、`takeSell='賣幣'`、`markPaid='我已付款'`、`confirmReceipt='確認收款'`、`cancelOrder='取消訂單'`、`addPayment='新增收款帳戶'`
 - 角色:`asBuyer='我是買方'`、`asSeller='我是賣方'`
 - 訊息:接單成功/失敗、付款成功、確認成功、取消成功、無收款帳戶提示等。
 

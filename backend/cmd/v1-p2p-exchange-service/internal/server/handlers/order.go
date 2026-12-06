@@ -191,33 +191,3 @@ func (h *OrderHandler) Cancel(w http.ResponseWriter, r *http.Request) {
 	httpx.OkJsonCtx(r.Context(), w, response.Success(nil))
 }
 
-// Dispute 提出申訴。
-//
-//	@Summary		提出申訴
-//	@Description	僅 paid 狀態可申訴，成功後轉為 disputed。
-//	@Tags			app-orders
-//	@Security		ApiKeyAuth
-//	@Accept			json
-//	@Produce		json
-//	@Param			id	path		int	true	"訂單 ID"	Example(1)
-//	@Param			request	body	app_interface.DisputeOrderRequest	true	"請求內容"
-//	@Success		200	{object}	response.Body
-//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
-//	@Failure		404	{object}	response.ErrorBody	"訂單不存在"
-//	@Failure		409	{object}	response.ErrorBody	"訂單狀態已變更"
-//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
-//	@Router			/app/orders/{id}/dispute [put]
-func (h *OrderHandler) Dispute(w http.ResponseWriter, r *http.Request) {
-	var req app_interface.DisputeOrderRequest
-	if err := httpx.Parse(r, &req); err != nil {
-		httpx.WriteJsonCtx(r.Context(), w, http.StatusBadRequest, response.Fail(http.StatusBadRequest, err.Error()))
-		return
-	}
-	uid := ctxUID(r)
-	if err := h.svc.Dispute(r.Context(), uid, req); err != nil {
-		code := appErrCode(err)
-		httpx.WriteJsonCtx(r.Context(), w, code, response.Fail(code, err.Error()))
-		return
-	}
-	httpx.OkJsonCtx(r.Context(), w, response.Success(nil))
-}

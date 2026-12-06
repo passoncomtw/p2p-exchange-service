@@ -119,7 +119,6 @@ export default function V1OrderDetailScreen() {
       case 'paid': return isBuyer ? 'order.message.hintPaidBuyer' : 'order.message.hintPaidSeller';
       case 'completed': return 'order.message.hintCompleted';
       case 'cancelled': case 'timeout': return 'order.message.hintCancelled';
-      case 'disputed': return 'order.message.hintDisputed';
       default: return null;
     }
   })();
@@ -201,16 +200,6 @@ export default function V1OrderDetailScreen() {
           />
         )}
 
-        {/* Dispute: buyer or seller, paid status */}
-        {(isBuyer || isSeller) && order.status === 'paid' && (
-          <ActionButton
-            label={t('order.action.dispute')}
-            color={colors.danger}
-            outline
-            loading={acting}
-            onPress={() => confirmAction('order.message.disputeConfirm', () => p2pOrdersApi.dispute(order.id, ''), 'order.message.disputeSuccess')}
-          />
-        )}
       </View>
     </ScrollView>
   );
