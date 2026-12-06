@@ -2,7 +2,7 @@
 
 ## 概述
 
-撮合（Matching）發生在吃單方呼叫 `POST /app/orders` 時。系統驗證掛單條件、計算法幣金額、鎖定資產並建立訂單。
+撮合（Matching）發生在吃單方呼叫 `POST /app/orders` 時。系統驗證掛單條件、計算法幣金額、從凍結池分配（sell listing）或鎖定吃單方資產（buy listing），並建立訂單。
 
 ---
 
@@ -10,25 +10,49 @@
 
 1. **掛單必須 active**：撮合前驗證 listing.status = `active`。
 2. **剩餘量足夠**：listing.remainingAmount >= 吃單的 cryptoAmount。
-3. **sell listing：吃單者（買方）必須有收款帳號**：待補充（目前僅 sell listing 掛單者需要帳號）。
-4. **buy listing：吃單者（賣方）必須有銀行帳號**：系統自動取第一筆，若無則拒絕撮合。
-5. **fiatAmount 計算精度**：`fiatAmount = cryptoAmount * price`，以 Decimal 計算，捨入規則一致。
-6. **Escrow 原子性**：訂單建立與資產凍結必須在同一事務中完成。
+3. **不能吃自己的掛單**：listing.userID 不得等於呼叫者的 userID，否則回傳 400 "cannot take your own listing"。
+4. **sell listing：吃單者（買方）必須有收款帳號**：系統確認吃單者（買方）有至少一筆 paymentMethod，若無則拒絕撮合。
+5. **buy listing：吃單者（賣方）必須有銀行帳號**：系統自動取第一筆，若無則拒絕撮合。
+6. **fiatAmount 計算精度**：`fiatAmount = cryptoAmount * price`，以 Decimal 計算，捨入規則一致。
+7. **Escrow 原子性**：訂單建立與資產分配（sell listing）或凍結（buy listing）必須在同一事務中完成。
 
 ---
 
 ## 撮合流程
 
+### sell listing（掛單者為賣方）
+
+賣方於掛單建立時已凍結全額，吃單時從凍結池中分配：
+
 ```
 1. 驗證 listing 狀態與剩餘量
-2. 確定賣方（根據掛單類型）
-3. 查詢賣方銀行帳號
+2. 驗證 listing.userID != 呼叫者 userID
+3. 查詢買方收款帳號
 4. 計算法幣金額與手續費
-5. AcquireLock（賣方錢包）
+5. AcquireLock（賣方 / listing 錢包）
 6. TransactCtx：
-   a. Wallet.FreezeInTx（凍結賣方 cryptoAmount）
+   a. listing.remainingAmount -= cryptoAmount（從凍結池分配給此訂單）
+   b. INSERT orders（status=matched, paymentDeadline=now+paymentTimeLimit, sellerPaymentMethodID=listing.paymentMethodID）
+   c. INSERT escrow_records（action=allocate, fromListingID=listingID）
+   d. INSERT order_status_logs（→ matched）
+7. 發送通知（買方、賣方）
+8. 發布 NATS order.status.changed
+```
+
+### buy listing（掛單者為買方）
+
+賣方為吃單者，吃單時凍結賣方的加密貨幣：
+
+```
+1. 驗證 listing 狀態與剩餘量
+2. 驗證 listing.userID != 呼叫者 userID
+3. 查詢賣方（吃單者）第一筆銀行帳號
+4. 計算法幣金額與手續費
+5. AcquireLock（賣方 / 吃單者錢包）
+6. TransactCtx：
+   a. Wallet.FreezeInTx（凍結吃單者 cryptoAmount）
    b. INSERT orders（status=matched, paymentDeadline=now+paymentTimeLimit）
-   c. UPDATE listings SET remaining_amount = remaining_amount - amount
+   c. UPDATE listings SET remaining_amount = remaining_amount - cryptoAmount
    d. INSERT escrow_records（action=lock）
    e. INSERT order_status_logs（→ matched）
 7. 發送通知（買方、賣方）
@@ -37,10 +61,10 @@
 
 ### 掛單類型對應的角色
 
-| listing.type | 掛單者角色 | 吃單者角色 | 賣方（持有 USDT） | 銀行帳號來源 |
+| listing.type | 掛單者角色 | 吃單者角色 | 賣方（持有 USDT） | Escrow 來源 |
 |-------------|-----------|-----------|----------------|------------|
-| `sell` | 賣方 | 買方 | 掛單者（listing.userID） | 掛單者的 paymentMethodID |
-| `buy` | 買方 | 賣方 | 吃單者（呼叫者） | 吃單者第一筆 paymentMethod |
+| `sell` | 賣方 | 買方 | 掛單者（listing.userID） | 掛單建立時已凍結，分配給訂單 |
+| `buy` | 買方 | 賣方 | 吃單者（呼叫者） | 吃單時 FreezeInTx |
 
 ---
 
@@ -56,19 +80,19 @@
 
 ### BC-3：並發吃單（同一筆 listing 被多人同時吃）
 - 情境：listing 剩餘 100 USDT，A 吃 60、B 吃 60 幾乎同時到達。
-- 規則：FreezeInTx 與 UPDATE listings 在同一事務中執行，並以 Redis lock per listing 串行化。先到者成功，後到者回傳 409 或餘量不足錯誤。
+- 規則：TransactCtx 內以 Redis lock per listing 串行化。先到者成功，後到者回傳 409 或餘量不足錯誤。
 
-### BC-4：吃自己的掛單
+### BC-4：吃自己的掛單（已補強）
 - 情境：掛單者本人呼叫吃單 API。
-- 規則：目前未明確禁止，應補充驗證 listing.userID != 呼叫者 userID，回傳 400。
+- 規則：驗證 listing.userID != 呼叫者 userID，回傳 400 "cannot take your own listing"。
 
 ### BC-5：paymentDeadline 計算時區
 - 情境：伺服器與用戶時區不同導致期限顯示偏差。
 - 規則：paymentDeadline 以 UTC 儲存，API 回傳 ISO 8601（UTC），前端自行轉換本地時間顯示。
 
-### BC-6：Freeze 成功但 INSERT orders 失敗（事務回滾）
+### BC-6：事務失敗回滾
 - 情境：DB 在 INSERT orders 時出現約束違反或超時。
-- 規則：整個 TransactCtx 回滾，Freeze 操作隨之回滾，賣方資產不受影響。
+- 規則：整個 TransactCtx 回滾，sell listing 的分配不實際扣減 remainingAmount，buy listing 的 Freeze 操作隨之回滾，資產不受影響。
 
 ---
 
