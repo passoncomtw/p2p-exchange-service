@@ -73,7 +73,6 @@ export const zhTW = {
       completed: '已完成',
       cancelled: '已取消',
       timeout: '已超時',
-      disputed: '申訴中',
       all: '全部',
     },
 
@@ -141,7 +140,6 @@ export const zhTW = {
       markPaid: '我已付款',
       confirmReceipt: '確認收款',
       cancelOrder: '取消訂單',
-      dispute: '申訴',
       addPayment: '新增收款帳戶',
       max: '全部',
     },
@@ -173,8 +171,6 @@ export const zhTW = {
       confirmReceiptConfirm: '確認已收到款項？確認後將完成交易。',
       cancelOrderSuccess: '訂單已取消',
       cancelOrderConfirm: '確定要取消此訂單嗎？',
-      disputeSuccess: '已提出申訴',
-      disputeConfirm: '確定要對此訂單提出申訴嗎？',
       listingUnavailable: '此掛單已被接單或不可交易',
       noPaymentMethod: '您尚未新增收款帳戶，請先新增',
       emptyTrade: '目前沒有可交易的掛單',
@@ -186,7 +182,6 @@ export const zhTW = {
       hintPaidSeller: '買方已付款，請確認收款以完成交易',
       hintCompleted: '交易已完成',
       hintCancelled: '訂單已取消',
-      hintDisputed: '申訴處理中，請等待客服介入',
       invalidAmount: '請輸入有效的交易數量（須大於 0 且不超過可交易數量）',
     },
 

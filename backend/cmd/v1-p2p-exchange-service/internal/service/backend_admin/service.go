@@ -2,7 +2,6 @@ package backend_admin_service
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -15,18 +14,12 @@ import (
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
 	userrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/user"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
-	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/orderallocation"
 	apierrors "p2p-exchange/internal/errors"
 )
-
-// errOrderStatusChanged 條件式狀態轉換影響 0 列：爭議訂單在讀取後已被其他請求處理，
-// 本次裁決不得再執行任何錢包操作。
-var errOrderStatusChanged = apierrors.New(409, "order status changed")
 
 type BackendAdminService interface {
 	ListListings(ctx context.Context, req backend_interface.BackendListListingsRequest) (*app_interface.ListListingsResponse, error)
 	ListOrders(ctx context.Context, req backend_interface.BackendListOrdersRequest) (*app_interface.ListOrdersResponse, error)
-	ResolveOrder(ctx context.Context, req backend_interface.ResolveOrderRequest) error
 	// ListMembers 分頁查詢 App 會員。
 	ListMembers(ctx context.Context, keyword string, limit, offset int64) (*backend_interface.BackendListMembersResponse, error)
 	// DepositToMember 後台手動為會員入金。
@@ -97,66 +90,6 @@ func (s *backendAdminService) ListOrders(ctx context.Context, req backend_interf
 		items = append(items, toOrderItem(o))
 	}
 	return &app_interface.ListOrdersResponse{List: items}, nil
-}
-
-func (s *backendAdminService) ResolveOrder(ctx context.Context, req backend_interface.ResolveOrderRequest) error {
-	order, err := s.orderRepo.FindByID(ctx, req.ID)
-	if err != nil {
-		if err == sqlx.ErrNotFound {
-			return apierrors.ErrNotFound
-		}
-		return apierrors.ErrInternal
-	}
-
-	const fromStatus = "disputed"
-	if order.Status != fromStatus {
-		return apierrors.New(400, "order is not in disputed status")
-	}
-
-	switch req.Action {
-	case "complete":
-		unlock, err := s.walletRepo.AcquireLocks(ctx, []int64{order.SellerID, order.BuyerID}, order.CryptoCurrency)
-		if err != nil {
-			return apierrors.ErrInternal
-		}
-		defer unlock()
-
-		return s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
-			n, err := s.orderRepo.UpdateStatusInTx(ctx, session, order.ID, fromStatus, "completed", map[string]interface{}{
-				"completed_at": "NOW()",
-			})
-			if err != nil {
-				return err
-			}
-			if n == 0 {
-				return errOrderStatusChanged
-			}
-			return s.walletRepo.TransferInTx(ctx, session, order.SellerID, order.BuyerID, order.CryptoCurrency, order.CryptoAmount, order.OrderNo)
-		})
-
-	case "refund":
-		unlock, err := s.walletRepo.AcquireLocks(ctx, []int64{order.SellerID}, order.CryptoCurrency)
-		if err != nil {
-			return apierrors.ErrInternal
-		}
-		defer unlock()
-
-		return s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
-			n, err := s.orderRepo.UpdateStatusInTx(ctx, session, order.ID, fromStatus, "refunded", map[string]interface{}{
-				"cancel_reason": req.Reason,
-			})
-			if err != nil {
-				return err
-			}
-			if n == 0 {
-				return errOrderStatusChanged
-			}
-			return orderallocation.ReleaseInTx(ctx, session, s.listingRepo, s.walletRepo, order)
-		})
-
-	default:
-		return errors.New("invalid action")
-	}
 }
 
 func toListingItem(l *entity.Listing) app_interface.ListingItem {

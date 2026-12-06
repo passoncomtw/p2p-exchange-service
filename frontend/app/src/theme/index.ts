@@ -268,7 +268,6 @@ export const orderStatusColors = {
   completed: '#4CAF50',
   cancelled: '#9E9E9E',
   timeout: '#9E9E9E',
-  disputed: '#F44336',
 } as const;
 
 // 掛單狀態色

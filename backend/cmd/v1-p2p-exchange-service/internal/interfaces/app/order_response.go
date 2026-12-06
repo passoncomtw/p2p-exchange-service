@@ -26,7 +26,7 @@ type OrderItem struct {
 	TotalFee          decimal.Decimal `json:"totalFee" example:"0"`
 	TotalAmount       decimal.Decimal `json:"totalAmount" example:"3250"`
 	PaymentMethodID   int64           `json:"paymentMethodId" example:"1"`
-	Status            string          `json:"status" enums:"matched,paid,releasing,completed,cancelled,timeout,disputed,refunded" example:"matched"` // matched / paid / releasing / completed / cancelled / timeout / disputed / refunded
+	Status            string          `json:"status" enums:"matched,paid,releasing,completed,cancelled,timeout" example:"matched"` // matched / paid / releasing / completed / cancelled / timeout
 	PaymentDeadline   string          `json:"paymentDeadline" example:"2026-11-21T04:45:00Z"`                                                        // UTC RFC3339
 	PaidAt            *string         `json:"paidAt,omitempty" example:"2026-11-21T04:35:00Z"`
 	ConfirmedAt       *string         `json:"confirmedAt,omitempty" example:"2026-11-21T04:40:00Z"`

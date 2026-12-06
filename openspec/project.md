@@ -23,7 +23,7 @@
 
 | Domain | 說明 | 主要 Spec 位置 |
 |--------|------|---------------|
-| core/order-lifecycle | 訂單狀態機（matched→paid→releasing→completed，以及 cancelled/timeout/disputed） | `specs/core/order-lifecycle/` |
+| core/order-lifecycle | 訂單狀態機（matched→paid→releasing→completed，以及 cancelled/timeout） | `specs/core/order-lifecycle/` |
 | core/trade-lifecycle | 掛單（Listing）生命週期（active→paused/completed/cancelled） | `specs/core/trade-lifecycle/` |
 | core/wallet | 錢包餘額、凍結/解凍、轉帳原子性 | `specs/core/wallet/` |
 | core/identity | 用戶身份（App 用戶 vs 後台帳號）| `specs/core/identity/` |
@@ -32,12 +32,11 @@
 | order/matching | 訂單撮合邏輯 | `specs/order/matching/` |
 | order/cancellation | 訂單取消條件 | `specs/order/cancellation/` |
 | trade/execution | 付款確認流程 | `specs/trade/execution/` |
-| trade/dispute | 糾紛處理流程 | `specs/trade/dispute/` |
 | trade/completion | 交易完成與結算 | `specs/trade/completion/` |
 | wallet/deposit | 入金（法幣 ECPay / 加密貨幣鏈上）| `specs/wallet/deposit/` |
 | wallet/withdrawal | 出金（法幣銀行轉帳 / 加密貨幣鏈上）| `specs/wallet/withdrawal/` |
 | wallet/freeze | 凍結/解凍機制 | `specs/wallet/freeze/` |
-| cs-portal | 客服後台：交易查詢、糾紛處理、手動放行 | `specs/cs-portal/` |
+| cs-portal | 客服後台：交易查詢、手動放行 | `specs/cs-portal/` |
 | admin-portal | 管理後台：用戶管理、訂單監控、風控 | `specs/admin-portal/` |
 
 ## 核心狀態機
@@ -47,7 +46,6 @@
 matched → paid → releasing → completed
         ↘ cancelled (任意階段均可)
         ↘ timeout   (付款期限超過)
-        ↘ disputed  (糾紛中)
 ```
 
 ### 掛單（Listing）狀態

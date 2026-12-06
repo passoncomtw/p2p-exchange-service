@@ -42,7 +42,6 @@ type OrderService interface {
 	Pay(ctx context.Context, uid, id int64) error
 	Confirm(ctx context.Context, uid, id int64) error
 	Cancel(ctx context.Context, uid int64, req app_interface.CancelOrderRequest) error
-	Dispute(ctx context.Context, uid int64, req app_interface.DisputeOrderRequest) error
 }
 
 type orderService struct {
@@ -393,48 +392,6 @@ func (s *orderService) Cancel(ctx context.Context, uid int64, req app_interface.
 	})
 
 	s.publishOrderStatusChanged(order, "cancelled")
-	return nil
-}
-
-func (s *orderService) Dispute(ctx context.Context, uid int64, req app_interface.DisputeOrderRequest) error {
-	order, err := s.orderRepo.FindByID(ctx, req.ID)
-	if err != nil {
-		if err == sqlx.ErrNotFound {
-			return apierrors.ErrNotFound
-		}
-		return apierrors.ErrInternal
-	}
-	if order.BuyerID != uid && order.SellerID != uid {
-		return apierrors.ErrForbidden
-	}
-	if order.Status != "paid" {
-		return apierrors.New(400, "order can only be disputed in paid status")
-	}
-
-	fromStatus := "paid"
-	n, err := s.orderRepo.UpdateStatus(ctx, req.ID, fromStatus, "disputed", nil)
-	if err != nil {
-		return apierrors.ErrInternal
-	}
-	if n == 0 {
-		return errOrderStatusChanged
-	}
-
-	operatorType := "buyer"
-	if uid == order.SellerID {
-		operatorType = "seller"
-	}
-	remark := req.Reason
-	_ = s.statusLogRepo.Append(ctx, &orderstatuslogrepo.OrderStatusLog{
-		OrderID:      req.ID,
-		FromStatus:   &fromStatus,
-		ToStatus:     "disputed",
-		OperatorType: operatorType,
-		OperatorID:   &uid,
-		Remark:       &remark,
-	})
-
-	s.publishOrderStatusChanged(order, "disputed")
 	return nil
 }
 

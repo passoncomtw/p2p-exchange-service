@@ -209,11 +209,6 @@ func NewServer(p Params) *rest.Server {
 				Path:    "/app/orders/:id/cancel",
 				Handler: p.OrderHandler.Cancel,
 			},
-			{
-				Method:  http.MethodPut,
-				Path:    "/app/orders/:id/dispute",
-				Handler: p.OrderHandler.Dispute,
-			},
 		},
 		rest.WithJwt(p.Config.App.AccessSecret),
 	)
@@ -242,11 +237,6 @@ func NewServer(p Params) *rest.Server {
 				Method:  http.MethodGet,
 				Path:    "/backend/orders",
 				Handler: p.BackendHandler.ListOrders,
-			},
-			{
-				Method:  http.MethodPut,
-				Path:    "/backend/orders/:id/resolve",
-				Handler: p.BackendHandler.ResolveOrder,
 			},
 			{
 				Method:  http.MethodGet,

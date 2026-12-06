@@ -17,7 +17,7 @@ export interface Order {
   totalFee: number;
   totalAmount: number;
   paymentMethodId: number;
-  status: 'matched' | 'paid' | 'releasing' | 'completed' | 'cancelled' | 'timeout' | 'disputed';
+  status: 'matched' | 'paid' | 'releasing' | 'completed' | 'cancelled' | 'timeout';
   paymentDeadline: string;
   paidAt: string | null;
   confirmedAt: string | null;

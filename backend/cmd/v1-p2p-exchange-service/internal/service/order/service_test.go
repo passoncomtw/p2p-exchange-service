@@ -450,12 +450,6 @@ func statusTransitionCases() []statusTransitionCase {
 				return svc.Cancel(ctx, testBuyerID, app_interface.CancelOrderRequest{ID: testOrderID, Reason: "changed mind"})
 			},
 		},
-		{
-			name: "Dispute", fromStatus: "paid", toStatus: "disputed",
-			run: func(svc OrderService) error {
-				return svc.Dispute(ctx, testBuyerID, app_interface.DisputeOrderRequest{ID: testOrderID, Reason: "not received"})
-			},
-		},
 	}
 }
 

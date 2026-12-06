@@ -49,7 +49,7 @@ func TestHasActiveOrdersByListingInTxIsPlainSelect(t *testing.T) {
 	if lockClausePattern.MatchString(q) {
 		t.Fatalf("query must not contain a lock clause, got %q", q)
 	}
-	want := "WHERE listing_id = $1 AND status IN ('matched', 'paid', 'releasing', 'disputed')"
+	want := "WHERE listing_id = $1 AND status IN ('matched', 'paid', 'releasing')"
 	if !strings.Contains(q, want) {
 		t.Fatalf("query must contain %q, got %q", want, q)
 	}
