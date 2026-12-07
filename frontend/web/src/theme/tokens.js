@@ -30,6 +30,8 @@ export const tokens = {
   danger: '#B42318',
   dangerBg: '#FBE9E7',
   dangerBorder: '#E7B4AE',
+  overdue: '#9A3412',
+  overdueBg: '#FCE3D4',
 }
 
 export const radius = {

@@ -19,7 +19,7 @@ const MessageRow = ({ colSpan, children }) => (
 )
 
 // columns: [{ key, label, align, mono, render(row) }]
-export const DataTable = ({ columns, rows, rowKey = 'id', loading, error, emptyText }) => {
+export const DataTable = ({ columns, rows, rowKey = 'id', loading, error, emptyText, minWidth }) => {
   const { t } = useTranslation()
 
   const renderBody = () => {
@@ -55,7 +55,7 @@ export const DataTable = ({ columns, rows, rowKey = 'id', loading, error, emptyT
 
   return (
     <TableContainer component={Paper} variant="outlined">
-      <Table size="small">
+      <Table size="small" sx={{ minWidth }}>
         <TableHead>
           <TableRow>
             {columns.map((column) => (

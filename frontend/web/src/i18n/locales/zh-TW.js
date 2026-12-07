@@ -1,14 +1,15 @@
 export default {
   // 登入頁
   login: {
-    brand: '豐盈錢包',
-    subtitle: '後台管理系統',
+    eyebrow: '營運管理後台',
+    title: '營運後台登入',
+    description: '僅限平台營運與客服人員使用。',
     usernameLabel: '帳號',
-    usernamePlaceholder: '請輸入帳號',
-    passwordLabel: '登入密碼',
-    passwordPlaceholder: '請輸入登入密碼',
+    passwordLabel: '密碼',
     submit: '登入',
-    version: 'V 1.0.0',
+    usernameRequired: '請輸入帳號',
+    passwordRequired: '請輸入密碼',
+    note: '系統預設管理員帳號為 admin。首次登入強制修改預設密碼尚未開放（示意）。',
   },
 
   sidebar: {

@@ -6,6 +6,7 @@ const TONES = {
   warning: { bgcolor: tokens.warningBg, color: tokens.warning },
   danger: { bgcolor: tokens.dangerBg, color: tokens.danger },
   info: { bgcolor: tokens.primaryBg, color: tokens.primary },
+  overdue: { bgcolor: tokens.overdueBg, color: tokens.overdue },
   neutral: { bgcolor: tokens.bgSubtle, color: tokens.textSecondary },
 }
 

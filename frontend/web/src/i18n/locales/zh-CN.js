@@ -1,14 +1,15 @@
 export default {
   // 登录页
   login: {
-    brand: '丰盈钱包',
-    subtitle: '后台管理系统',
+    eyebrow: '运营管理后台',
+    title: '运营后台登录',
+    description: '仅限平台运营与客服人员使用。',
     usernameLabel: '账号',
-    usernamePlaceholder: '请输入账号',
-    passwordLabel: '登录密码',
-    passwordPlaceholder: '请输入登录密码',
+    passwordLabel: '密码',
     submit: '登录',
-    version: 'V 1.0.0',
+    usernameRequired: '请输入账号',
+    passwordRequired: '请输入密码',
+    note: '系统默认管理员账号为 admin。首次登录强制修改默认密码尚未开放（示意）。',
   },
 
   sidebar: {
