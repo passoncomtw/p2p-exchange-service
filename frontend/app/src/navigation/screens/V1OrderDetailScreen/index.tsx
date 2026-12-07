@@ -1,279 +1,347 @@
 import * as React from 'react';
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-  ScrollView,
-  ActivityIndicator,
-  Alert,
-  RefreshControl,
-} from 'react-native';
-import { useRoute } from '@react-navigation/native';
-import { useTranslation } from 'react-i18next';
-import * as tokens from '@/theme';
+import { Alert, Clipboard, StyleSheet, Text, View } from 'react-native';
+import { useNavigation, useRoute } from '@react-navigation/native';
+import { demoApi } from '@/apis/demo/demoApi';
 import { p2pOrdersApi } from '@/apis/p2pOrdersApi';
+import { Button, Card, Heading, Hint, Loading, Num, Row, Screen } from '@/components/kit';
+import { IconSymbol } from '@/components/ui/IconSymbol';
+import { ORDER_STATUS_META } from '@/constants/orderStatus';
+import { useFocusData } from '@/hooks/useFocusData';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
-import SkeletonList from '@/components/SkeletonList';
 import type { Order } from '@/interfaces/order';
+import { colors } from '@/theme';
+import { formatTwd, formatUsdt } from '@/utils/decimal';
+import { formatCountdown, formatShortTime } from '@/utils/format';
 
-const { colors, orderStatusColors } = tokens;
-const formatDateTime = (iso: string) => new Date(iso).toLocaleString();
+type Action = (title: string, run: () => Promise<void>, success: string) => void;
 
 export default function V1OrderDetailScreen() {
-  const { t } = useTranslation();
   const dispatch = useAppDispatch();
-  const route = useRoute<any>();
-  const orderId: number = route.params?.id;
-  const currentUserId = useAppSelector((s) => s.auth.user?.id);
-
-  const [order, setOrder] = React.useState<Order | null>(null);
-  const [loading, setLoading] = React.useState(true);
-  const [refreshing, setRefreshing] = React.useState(false);
-  const [error, setError] = React.useState(false);
+  const orderId: number = useRoute<any>().params?.id;
+  const userId = useAppSelector((s) => s.auth.user?.id);
   const [acting, setActing] = React.useState(false);
 
-  const fetchOrder = React.useCallback(async () => {
-    const data = await p2pOrdersApi.getById(orderId);
-    setOrder(data);
-    setError(false);
+  const loader = React.useCallback(async () => {
+    const [order, payment] = await Promise.all([
+      p2pOrdersApi.getById(orderId),
+      demoApi.getPaymentInstructions(),
+    ]);
+    return { order, payment };
   }, [orderId]);
+  const { data, loading, reload } = useFocusData(loader);
 
-  const load = React.useCallback(async () => {
-    setLoading(true);
-    try {
-      await fetchOrder();
-    } catch {
-      setError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [fetchOrder]);
-
-  const refresh = React.useCallback(async () => {
-    setRefreshing(true);
-    try {
-      await fetchOrder();
-    } catch {
-      setError(true);
-    } finally {
-      setRefreshing(false);
-    }
-  }, [fetchOrder]);
-
-  React.useEffect(() => { load(); }, [load]);
-
-  const doAction = (action: () => Promise<void>, successMsg: string) => {
-    return async () => {
-      setActing(true);
-      try {
-        await action();
-        dispatch(pushNotification({ type: 'success', message: t(successMsg) }));
-        await refresh();
-      } catch {
-        dispatch(pushNotification({ type: 'error', message: t('order.message.submitFailed') }));
-      } finally {
-        setActing(false);
-      }
-    };
-  };
-
-  const confirmAction = (titleKey: string, action: () => Promise<void>, successKey: string) => {
-    Alert.alert('', t(titleKey), [
-      { text: t('order.action.dismiss'), style: 'cancel' },
-      { text: t('order.action.confirm'), style: 'destructive', onPress: doAction(action, successKey) },
+  // 會異動資金或訂單狀態的操作一律先經使用者確認
+  const confirmAction: Action = (title, run, success) => {
+    Alert.alert('', title, [
+      { text: '返回', style: 'cancel' },
+      {
+        text: '確定',
+        style: 'destructive',
+        onPress: async () => {
+          setActing(true);
+          try {
+            await run();
+            dispatch(pushNotification({ type: 'success', message: success }));
+          } catch (e: any) {
+            const message = e?.response?.data?.message || '操作失敗，請稍後再試';
+            dispatch(pushNotification({ type: 'error', message }));
+          } finally {
+            await reload();
+            setActing(false);
+          }
+        },
+      },
     ]);
   };
 
-  if (loading) {
-    return (
-      <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
-        <SkeletonList count={3} height={48} />
-      </ScrollView>
-    );
+  if (!data) {
+    return <Screen title="訂單">{loading ? <Loading /> : <Hint>無法取得訂單</Hint>}</Screen>;
   }
 
-  if (error || !order) {
-    return (
-      <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
-        <View style={styles.centerBox}>
-          <Text style={styles.errorMark}>!</Text>
-          <Text style={styles.errorTitle}>{t('order.message.errorTitle')}</Text>
-          <TouchableOpacity style={styles.outlineBtn} onPress={load} accessibilityRole="button">
-            <Text style={styles.outlineBtnText}>{t('order.action.retry')}</Text>
-          </TouchableOpacity>
-        </View>
-      </ScrollView>
-    );
-  }
+  const { order, payment } = data;
+  const isSeller = order.sellerId === userId;
+  const shared = { order, isSeller, acting, confirmAction, reload, refreshing: loading };
 
-  const isBuyer = order.buyerId === currentUserId;
-  const isSeller = order.sellerId === currentUserId;
-  const sColor = orderStatusColors[order.status] ?? colors.statusCancelled;
-  const roleKey = isBuyer ? 'asBuyer' : 'asSeller';
+  if (order.status === 'matched') return <PendingPayment {...shared} payment={payment} />;
+  if (order.status === 'paid' || order.status === 'releasing') return <WaitingRelease {...shared} />;
+  return <OrderResult order={order} isSeller={isSeller} />;
+}
 
-  const hintKey = (() => {
-    switch (order.status) {
-      case 'matched': return isBuyer ? 'order.message.hintMatchedBuyer' : 'order.message.hintMatchedSeller';
-      case 'paid': return isBuyer ? 'order.message.hintPaidBuyer' : 'order.message.hintPaidSeller';
-      case 'completed': return 'order.message.hintCompleted';
-      case 'cancelled': case 'timeout': return 'order.message.hintCancelled';
-      default: return null;
-    }
-  })();
+interface StageProps {
+  order: Order;
+  isSeller: boolean;
+  acting: boolean;
+  confirmAction: Action;
+  reload: () => void;
+  refreshing: boolean;
+}
+
+function useCountdown(deadline: string, onExpire: () => void) {
+  const remaining = () => Math.max(0, Math.floor((new Date(deadline).getTime() - Date.now()) / 1000));
+  const [seconds, setSeconds] = React.useState(remaining);
+  const expireRef = React.useRef(onExpire);
+  expireRef.current = onExpire;
+
+  React.useEffect(() => {
+    if (remaining() === 0) return;
+    const timer = setInterval(() => {
+      const next = remaining();
+      setSeconds(next);
+      if (next === 0) {
+        clearInterval(timer);
+        expireRef.current();
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [deadline]);
+
+  return seconds;
+}
+
+function PendingPayment({
+  order,
+  isSeller,
+  acting,
+  confirmAction,
+  reload,
+  refreshing,
+  payment,
+}: StageProps & { payment: { bankCode: string; virtualAccount: string } }) {
+  const navigation = useNavigation<any>();
+  const seconds = useCountdown(order.paymentDeadline, reload);
+  const [copied, setCopied] = React.useState('');
+  const amount = formatTwd(order.totalAmount);
+
+  const cancelButton = (
+    <Button
+      label="取消訂單"
+      variant="danger"
+      disabled={acting}
+      onPress={() =>
+        confirmAction('確定要取消這筆訂單？', () => p2pOrdersApi.cancel(order.id, ''), '訂單已取消')
+      }
+    />
+  );
+
+  const copyRows = [
+    { label: '銀行代碼', value: payment.bankCode },
+    { label: '虛擬帳號', value: payment.virtualAccount },
+    { label: '繳費金額', value: `NT$ ${amount}` },
+  ];
 
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.container}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
-    >
-      {/* Status header */}
-      <View style={styles.statusHeader}>
-        <View style={[styles.statusBadge, { backgroundColor: sColor }]}>
-          <Text style={styles.statusBadgeText}>{t(`order.orderStatus.${order.status}`)}</Text>
+    <Screen
+      title="訂單待付款"
+      refreshing={refreshing}
+      onRefresh={reload}
+      header={
+        <View style={styles.summary}>
+          <Text style={styles.countdown}>
+            {seconds > 0 ? `請在 ${formatCountdown(seconds)} 內完成付款` : '已超過付款時限'}
+          </Text>
+          <Hint>應付金額</Hint>
+          <Num style={styles.amount}>NT$ {amount}</Num>
+          <Hint>
+            {isSeller ? '出售' : '購買'} {formatUsdt(order.cryptoAmount)} USDT · 單價{' '}
+            {Number(order.price).toFixed(2)}
+          </Hint>
         </View>
-        <Text style={styles.roleLabel}>{t(`order.role.${roleKey}`)}</Text>
-      </View>
-
-      {/* Status hint */}
-      {hintKey && (
-        <View style={[styles.hintBox, { borderColor: sColor + '40', backgroundColor: sColor + '10' }]}>
-          <Text style={[styles.hintText, { color: sColor }]}>{t(hintKey)}</Text>
-        </View>
-      )}
-
-      {/* Order info */}
-      <View style={styles.section}>
-        <Row label={t('order.field.orderNo')} value={order.orderNo} />
-        <Row label={t('order.field.price')} value={`${order.price.toLocaleString()} ${order.fiatCurrency}`} />
-        <Row label={t('order.field.quantity')} value={`${order.cryptoAmount} ${order.cryptoCurrency}`} />
-        <Row label={t('order.field.totalAmount')} value={`${order.totalAmount.toLocaleString()} ${order.fiatCurrency}`} amber />
-        <Row label={t('order.field.paymentDeadline')} value={formatDateTime(order.paymentDeadline)} muted />
-        <Row label={t('order.field.createdAt')} value={formatDateTime(order.createdAt)} muted />
-        {order.paidAt && <Row label={t('order.orderStatus.paid')} value={formatDateTime(order.paidAt)} muted />}
-        {order.completedAt && <Row label={t('order.orderStatus.completed')} value={formatDateTime(order.completedAt)} muted />}
-        {order.cancelledAt && <Row label={t('order.orderStatus.cancelled')} value={formatDateTime(order.cancelledAt)} muted />}
-        {order.cancelReason && <Row label={t('order.action.cancelOrder')} value={order.cancelReason} />}
-      </View>
-
-      {/* Actions */}
-      <View style={styles.actions}>
-        {/* Buyer matched: markPaid + cancel */}
-        {isBuyer && order.status === 'matched' && (
+      }
+      footer={
+        isSeller ? (
+          cancelButton
+        ) : (
           <>
-            <ActionButton
-              label={t('order.action.markPaid')}
-              color="#2196F3"
+            <Button
+              label="我已完成付款"
               loading={acting}
-              onPress={() => confirmAction('order.message.markPaidConfirm', () => p2pOrdersApi.markPaid(order.id), 'order.message.markPaidSuccess')}
+              onPress={() =>
+                confirmAction(
+                  '確定已實際付款？送出後商家即可放行，且訂單不能取消。',
+                  () => p2pOrdersApi.markPaid(order.id),
+                  '已通知商家確認收款',
+                )
+              }
             />
-            <ActionButton
-              label={t('order.action.cancelOrder')}
-              color={colors.danger}
-              outline
-              loading={acting}
-              onPress={() => confirmAction('order.message.cancelOrderConfirm', () => p2pOrdersApi.cancel(order.id, ''), 'order.message.cancelOrderSuccess')}
+            <Button
+              label="前往綠界付款（示意）"
+              variant="demo"
+              disabled={acting}
+              onPress={() =>
+                navigation.replace('EcpayDemo', { kind: 'order', orderId: order.id, method: 'card' })
+              }
             />
+            {cancelButton}
           </>
-        )}
-
-        {/* Seller matched: cancel */}
-        {isSeller && order.status === 'matched' && (
-          <ActionButton
-            label={t('order.action.cancelOrder')}
-            color={colors.danger}
-            outline
-            loading={acting}
-            onPress={() => confirmAction('order.message.cancelOrderConfirm', () => p2pOrdersApi.cancel(order.id, ''), 'order.message.cancelOrderSuccess')}
-          />
-        )}
-
-        {/* Seller paid: confirm */}
-        {isSeller && order.status === 'paid' && (
-          <ActionButton
-            label={t('order.action.confirmReceipt')}
-            color="#4CAF50"
-            loading={acting}
-            onPress={() => confirmAction('order.message.confirmReceiptConfirm', () => p2pOrdersApi.confirm(order.id), 'order.message.confirmReceiptSuccess')}
-          />
-        )}
-
-      </View>
-    </ScrollView>
-  );
-}
-
-function ActionButton({
-  label,
-  color,
-  outline,
-  loading,
-  onPress,
-}: {
-  label: string;
-  color: string;
-  outline?: boolean;
-  loading: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <TouchableOpacity
-      style={[
-        styles.actionBtn,
-        outline
-          ? { borderWidth: 1, borderColor: color, backgroundColor: 'transparent' }
-          : { backgroundColor: color },
-        loading && styles.actionBtnDisabled,
-      ]}
-      onPress={onPress}
-      disabled={loading}
-      accessibilityRole="button"
+        )
+      }
     >
-      {loading ? <ActivityIndicator size="small" color={outline ? color : '#fff'} style={{ marginRight: 8 }} /> : null}
-      <Text style={[styles.actionBtnText, { color: outline ? color : '#fff' }]}>{label}</Text>
-    </TouchableOpacity>
+      {isSeller ? (
+        <Hint>等待買方付款。</Hint>
+      ) : (
+        <>
+          <Card title="綠界 ATM 虛擬帳號（示意資料）">
+            {copyRows.map((row) => (
+              <View key={row.label} style={styles.copyRow}>
+                <View style={styles.flex}>
+                  <Hint>{row.label}</Hint>
+                  <Num style={styles.copyValue}>{row.value}</Num>
+                </View>
+                <Button
+                  label={copied === row.label ? '已複製' : '複製'}
+                  variant="text"
+                  onPress={() => {
+                    Clipboard.setString(row.value);
+                    setCopied(row.label);
+                  }}
+                />
+              </View>
+            ))}
+          </Card>
+          <Card title="付款須知">
+            <Hint>綠界尚未串接，上方虛擬帳號僅為示意，請勿轉帳至該帳號</Hint>
+            <Hint>實際付款完成後，按「我已完成付款」通知商家放行</Hint>
+            <Hint>付款完成後就不能取消訂單</Hint>
+          </Card>
+        </>
+      )}
+      <Row label="訂單編號" value={order.orderNo} mono />
+    </Screen>
   );
 }
 
-function Row({ label, value, amber, muted }: { label: string; value: string; amber?: boolean; muted?: boolean }) {
+function WaitingRelease({ order, isSeller, acting, confirmAction, reload, refreshing }: StageProps) {
+  const steps = [
+    { title: '建立訂單', sub: '數量已自掛單保留', state: 'done' },
+    { title: '買方已回報付款', sub: '已通知商家放行', state: 'done' },
+    { title: '商家確認收款並放行', sub: '進行中', state: 'now' },
+    { title: 'USDT 到帳', sub: '', state: 'todo' },
+  ];
+
   return (
-    <View style={styles.row}>
-      <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={[styles.rowValue, amber && styles.rowAmber, muted && styles.rowMuted]}>{value}</Text>
-    </View>
+    <Screen
+      title="等待商家放行"
+      refreshing={refreshing}
+      onRefresh={reload}
+      footer={
+        isSeller && order.status === 'paid' ? (
+          <Button
+            label="確認收款並放行"
+            loading={acting}
+            onPress={() =>
+              confirmAction(
+                '確定已收到款項？放行後 USDT 轉給買方且無法撤回。',
+                () => p2pOrdersApi.confirm(order.id),
+                '已放行',
+              )
+            }
+          />
+        ) : undefined
+      }
+    >
+      <Card>
+        <Hint>訂單金額</Hint>
+        <Num style={styles.amount}>NT$ {formatTwd(order.totalAmount)}</Num>
+        <Row label="實付金額" value="—（綠界尚未串接）" />
+        <Hint>商家放行後，{formatUsdt(order.cryptoAmount)} USDT 將轉入{isSeller ? '買方' : '你的'}錢包</Hint>
+      </Card>
+      <Card>
+        {steps.map((step) => (
+          <View key={step.title} style={styles.step}>
+            <IconSymbol
+              name={step.state === 'done' ? 'checkmark-circle' : 'ellipse-outline'}
+              size={24}
+              color={
+                step.state === 'done' ? colors.success : step.state === 'now' ? colors.primary : colors.borderInput
+              }
+            />
+            <View style={styles.flex}>
+              <Text style={[styles.stepTitle, step.state === 'now' && styles.stepNow]}>{step.title}</Text>
+              {step.sub ? <Hint>{step.sub}</Hint> : null}
+            </View>
+          </View>
+        ))}
+      </Card>
+      <Row label="訂單編號" value={order.orderNo} mono />
+    </Screen>
+  );
+}
+
+function OrderResult({ order, isSeller }: { order: Order; isSeller: boolean }) {
+  const navigation = useNavigation<any>();
+  const completed = order.status === 'completed';
+  const goTab = (screen: string) => navigation.popTo('Tabs', { screen });
+
+  return (
+    <Screen
+      title="訂單"
+      footer={
+        completed ? (
+          <>
+            <Button label="查看錢包" onPress={() => goTab('Wallet')} />
+            <Button label="繼續購買" variant="outline" onPress={() => goTab('Trade')} />
+          </>
+        ) : (
+          <Button label="回到市場" onPress={() => goTab('Trade')} />
+        )
+      }
+    >
+      <View style={styles.result}>
+        <IconSymbol
+          name={completed ? 'checkmark-circle' : 'close-circle'}
+          size={64}
+          color={completed ? colors.success : colors.textSecondary}
+        />
+        <Heading
+          title={completed ? (isSeller ? '訂單已完成' : 'USDT 已到帳') : ORDER_STATUS_META[order.status].label}
+        />
+        {completed ? (
+          <Num style={styles.amount}>
+            {isSeller ? '−' : '+'}
+            {formatUsdt(order.cryptoAmount)} USDT
+          </Num>
+        ) : (
+          <Hint>
+            {order.status === 'timeout'
+              ? '超過付款時限，訂單已自動取消。'
+              : '訂單已取消，保留的數量已退回掛單。'}
+          </Hint>
+        )}
+      </View>
+      <Card>
+        <Row label="訂單金額" value={`NT$ ${formatTwd(order.totalAmount)}`} mono />
+        <Row label="手續費" value={formatTwd(order.totalFee)} mono />
+        <Row label="訂單編號" value={order.orderNo} mono />
+        <Row label="建立時間" value={formatShortTime(order.createdAt)} mono />
+      </Card>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bgContent },
-  container: { padding: 16, paddingBottom: 28 },
-  centerBox: { alignItems: 'center', paddingVertical: 56, paddingHorizontal: 20 },
-  errorMark: { fontSize: 32, color: colors.danger, marginBottom: 8, fontWeight: '700' },
-  errorTitle: { fontSize: 14, color: colors.textPrimary, fontWeight: '500', marginBottom: 12 },
-  outlineBtn: { height: 36, paddingHorizontal: 20, borderWidth: 1, borderColor: colors.borderInput, borderRadius: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bgCard },
-  outlineBtnText: { fontSize: 14, fontWeight: '500', color: colors.textPrimary },
-  statusHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
-  statusBadge: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 4 },
-  statusBadgeText: { fontSize: 14, fontWeight: '600', color: '#fff' },
-  roleLabel: { fontSize: 13, color: colors.textTertiary },
-  hintBox: { borderWidth: 1, borderRadius: 6, paddingHorizontal: 14, paddingVertical: 10, marginBottom: 16 },
-  hintText: { fontSize: 13, fontWeight: '500', lineHeight: 18 },
-  section: { backgroundColor: colors.bgCard, borderRadius: 8, borderWidth: 1, borderColor: colors.borderCard, padding: 14, marginBottom: 20 },
-  row: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 5 },
-  rowLabel: { fontSize: 13, color: colors.textSecondary },
-  rowValue: { fontSize: 13, color: colors.textPrimary, fontWeight: '500', flexShrink: 1, textAlign: 'right' },
-  rowAmber: { color: colors.amberText, fontWeight: '700' },
-  rowMuted: { color: colors.textTertiary, fontWeight: '400' },
-  actions: { gap: 12 },
-  actionBtn: {
-    height: 48,
-    borderRadius: 4,
+  flex: { flex: 1 },
+  summary: {
+    gap: 4,
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    backgroundColor: colors.bgCard,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.borderCard,
+  },
+  countdown: { fontSize: 14, fontWeight: '500', color: colors.warning },
+  amount: { fontSize: 30, fontWeight: '600' },
+  copyRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 12,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderSoft,
   },
-  actionBtnDisabled: { opacity: 0.6 },
-  actionBtnText: { fontSize: 16, fontWeight: '600' },
+  copyValue: { fontSize: 15 },
+  step: { flexDirection: 'row', gap: 12 },
+  stepTitle: { fontSize: 14, color: colors.textPrimary },
+  stepNow: { color: colors.primary, fontWeight: '500' },
+  result: { alignItems: 'center', gap: 8, paddingVertical: 12 },
 });

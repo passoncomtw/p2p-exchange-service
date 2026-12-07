@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 /**
  * 應用主題配置
  * 極簡風格 - 五個基礎顏色系統
@@ -222,76 +224,49 @@ export const commonStyles = {
   },
 };
 
-// ── v1 訂單畫面色票（App 專用，不與 Web 共用） ──────────────────────────────
-// 值與 Web 維持一致以保留視覺,但由各平台各自擁有。
+// ── v1 畫面色票（依核准設計稿，App 專用） ──────────────────────────────
 export const colors = {
-  primary: '#FFC107',
-  primaryDisabled: '#FFE082',
-  primaryDeep: '#FF8F00',
+  primary: '#1C46C8',
+  primaryDisabled: '#A9B4D6',
+  primarySoft: '#E8EDFB',
 
-  bgContent: '#F5F5F7',
+  bgContent: '#F4F5F2',
   bgCard: '#FFFFFF',
+  bgMuted: '#EEF0EC',
 
-  textPrimary: '#333333',
-  textSecondary: '#666666',
-  textTertiary: '#999999',
-  textPlaceholder: '#BFBFBF',
+  textPrimary: '#15191E',
+  textStrong: '#4A525C',
+  textSecondary: '#5B636D',
+  textPlaceholder: '#9AA1A9',
 
-  borderInput: '#D9D9D9',
-  borderCard: '#EBEBEB',
+  borderInput: '#C9CDC6',
+  borderCard: '#E2E4E0',
+  borderSoft: '#EEF0EC',
 
-  danger: '#F44336',
+  success: '#0B6B3E',
+  successSoft: '#E3F3EA',
+  warning: '#8A4200',
+  warningSoft: '#FDF0E1',
+  danger: '#B42318',
+  dangerSoft: '#FBE9E7',
 
-  statusOpen: '#FF9800',
-  statusCompleted: '#4CAF50',
-  statusCancelled: '#9E9E9E',
-
-  typeBuy: '#4CAF50',
-  typeSell: '#F44336',
-
-  // 總額高亮(琥珀)
-  amberBg: '#FFFDF5',
-  amberBorder: '#FFE082',
-  amberText: '#FF8F00',
-
-  // 錯誤提示框
-  errorBg: '#FDECEA',
-  errorBorder: '#F5C6C2',
-  errorText: '#C62828',
+  // 原型 / Demo 模擬操作
+  demo: '#4B2E99',
+  demoSoft: '#F4F0FC',
+  demoBorder: '#8A6BD1',
 } as const;
 
-// P2P 訂單狀態色
-export const orderStatusColors = {
-  matched: '#FF9800',
-  paid: '#2196F3',
-  releasing: '#2196F3',
-  completed: '#4CAF50',
-  cancelled: '#9E9E9E',
-  timeout: '#9E9E9E',
-} as const;
+export type Tone = 'warning' | 'info' | 'success' | 'muted' | 'danger';
 
-// 掛單狀態色
-export const listingStatusColors = {
-  active: '#FF9800',
-  paused: '#9E9E9E',
-  completed: '#4CAF50',
-  cancelled: '#9E9E9E',
-} as const;
+export const toneColors: Record<Tone, { bg: string; fg: string }> = {
+  warning: { bg: colors.warningSoft, fg: colors.warning },
+  info: { bg: colors.primarySoft, fg: colors.primary },
+  success: { bg: colors.successSoft, fg: colors.success },
+  muted: { bg: colors.bgMuted, fg: colors.textStrong },
+  danger: { bg: colors.dangerSoft, fg: colors.danger },
+};
 
-// 依訂單狀態取得對應色票（App）— 支援 v1 掛單和 P2P 訂單
-export function statusColor(status: string): string {
-  const map: Record<string, string> = {
-    ...orderStatusColors,
-    ...listingStatusColors,
-    open: colors.statusOpen,
-  };
-  return map[status] ?? colors.statusCancelled;
-}
-
-// 依訂單類型取得對應色票（App）
-export function typeColor(type: 'buy' | 'sell'): string {
-  return type === 'buy' ? colors.typeBuy : colors.typeSell;
-}
+export const monoFont = Platform.select({ ios: 'Menlo', default: 'monospace' });
 
 export default theme;
 

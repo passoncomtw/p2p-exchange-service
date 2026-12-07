@@ -10,10 +10,10 @@ export const zhTW = {
       trade: '交易',
       orders: '訂單',
       wallet: '錢包',
-      market: '掛單',
+      market: '市場',
       myListings: '我的掛單',
       matchedOrders: '媒合訂單',
-      profile: '我',
+      profile: '我的',
     },
     pageTitle: {
       create: '建立掛單',
