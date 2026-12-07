@@ -1,5 +1,3 @@
-import { Platform } from 'react-native';
-
 /**
  * 應用主題配置
  * 極簡風格 - 五個基礎顏色系統
@@ -224,7 +222,7 @@ export const commonStyles = {
   },
 };
 
-// ── v1 畫面色票（依核准設計稿，App 專用） ──────────────────────────────
+// ── v1 設計 token（依核准設計稿 Main.dc.html，App 專用） ─────────────────
 export const colors = {
   primary: '#1C46C8',
   primaryDisabled: '#A9B4D6',
@@ -233,21 +231,35 @@ export const colors = {
   bgContent: '#F4F5F2',
   bgCard: '#FFFFFF',
   bgMuted: '#EEF0EC',
+  bgSubtle: '#FBFBF9',
+  bgDark: '#15191E',
+  segmentTrack: '#E6E8E3',
+  segmentTrackAlt: '#E8EAE5',
 
   textPrimary: '#15191E',
   textStrong: '#4A525C',
   textSecondary: '#5B636D',
   textPlaceholder: '#9AA1A9',
+  textOnDark: '#B9C0C9',
+  textInverse: '#FFFFFF',
 
   borderInput: '#C9CDC6',
   borderCard: '#E2E4E0',
   borderSoft: '#EEF0EC',
+  borderStrong: '#D5D9D2',
+  borderDashed: '#9AA1A9',
+  borderOnDark: '#2E353E',
+  borderButtonOnDark: '#4A525C',
 
   success: '#0B6B3E',
   successSoft: '#E3F3EA',
   warning: '#8A4200',
+  warningStrong: '#7A3A00',
+  warningDeep: '#4A2600',
   warningSoft: '#FDF0E1',
+  warningBorder: '#F0D3B0',
   danger: '#B42318',
+  dangerStrong: '#8F1D14',
   dangerSoft: '#FBE9E7',
 
   // 原型 / Demo 模擬操作
@@ -266,7 +278,77 @@ export const toneColors: Record<Tone, { bg: string; fg: string }> = {
   danger: { bg: colors.dangerSoft, fg: colors.danger },
 };
 
-export const monoFont = Platform.select({ ios: 'Menlo', default: 'monospace' });
+export const spacing = {
+  xxs: 2,
+  xs: 4,
+  sm: 8,
+  md: 10,
+  lg: 12,
+  xl: 14,
+  xxl: 16,
+  xxxl: 20,
+  footerBottom: 24,
+  tabScreenTop: 28,
+} as const;
+
+export const radius = { chip: 6, sm: 8, md: 10, lg: 12, xl: 14, xxl: 16 } as const;
+
+export const fontSize = {
+  caption: 11,
+  xs: 12,
+  sm: 13,
+  md: 14,
+  lg: 15,
+  xl: 16,
+  title: 17,
+  num: 18,
+  heading: 20,
+  price: 22,
+  display: 24,
+  numLg: 26,
+  numXl: 28,
+  numXxl: 30,
+  numHero: 32,
+  numPay: 34,
+} as const;
+
+/** 字型檔，由 App 啟動時載入 */
+export const fontAssets = {
+  NotoSansTC_400Regular: require('@expo-google-fonts/noto-sans-tc/400Regular/NotoSansTC_400Regular.ttf'),
+  NotoSansTC_500Medium: require('@expo-google-fonts/noto-sans-tc/500Medium/NotoSansTC_500Medium.ttf'),
+  NotoSansTC_700Bold: require('@expo-google-fonts/noto-sans-tc/700Bold/NotoSansTC_700Bold.ttf'),
+  IBMPlexMono_500Medium: require('@expo-google-fonts/ibm-plex-mono/500Medium/IBMPlexMono_500Medium.ttf'),
+  IBMPlexMono_600SemiBold: require('@expo-google-fonts/ibm-plex-mono/600SemiBold/IBMPlexMono_600SemiBold.ttf'),
+};
+
+// 自訂字型以 fontFamily 區分字重，不可再搭配 fontWeight
+export const fonts = {
+  regular: 'NotoSansTC_400Regular',
+  medium: 'NotoSansTC_500Medium',
+  bold: 'NotoSansTC_700Bold',
+  mono: 'IBMPlexMono_500Medium',
+  monoBold: 'IBMPlexMono_600SemiBold',
+} as const;
+
+const sans = (size: number, color: string = colors.textPrimary) =>
+  ({ fontFamily: fonts.regular, fontSize: size, color }) as const;
+
+export const textStyles = {
+  screenTitle: { fontFamily: fonts.bold, fontSize: fontSize.display, color: colors.textPrimary },
+  topTitle: { fontFamily: fonts.medium, fontSize: fontSize.title, color: colors.textPrimary },
+  resultTitle: { fontFamily: fonts.bold, fontSize: fontSize.heading, color: colors.textPrimary },
+  label: { fontFamily: fonts.medium, fontSize: fontSize.md, color: colors.textPrimary },
+  itemTitle: { fontFamily: fonts.medium, fontSize: fontSize.lg, color: colors.textPrimary },
+  body: sans(fontSize.md),
+  bodyLg: sans(fontSize.lg),
+  subtitle: sans(fontSize.md, colors.textSecondary),
+  small: sans(fontSize.sm),
+  hint: sans(fontSize.sm, colors.textSecondary),
+  caption: sans(fontSize.xs, colors.textSecondary),
+  error: sans(fontSize.sm, colors.danger),
+  num: { fontFamily: fonts.mono, color: colors.textPrimary, fontVariant: ['tabular-nums' as const] },
+  numBold: { fontFamily: fonts.monoBold, color: colors.textPrimary, fontVariant: ['tabular-nums' as const] },
+};
 
 export default theme;
 

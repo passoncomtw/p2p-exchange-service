@@ -1,14 +1,13 @@
 import * as React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, ErrorText, Field, Hint, Screen } from '@/components/kit';
-import { IconSymbol } from '@/components/ui/IconSymbol';
+import { Button, DemoStrip, ErrorText, Field, Hint, Screen } from '@/components/kit';
+import { CheckIcon } from '@/components/icons';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { registerRequest } from '@/navigation/store/actions/authActions';
 import { clearError } from '@/navigation/store/slices/authSlices';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
-import { colors } from '@/theme';
+import { colors, radius, spacing, textStyles } from '@/theme';
 import { normalizePhone } from '@/utils/format';
 
 const PASSWORD_RE = /^(?=.*[A-Za-z])(?=.*\d).{8,}$/;
@@ -47,7 +46,8 @@ export default function RegisterScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.safe}>
+      <DemoStrip />
       <Screen title="註冊">
         <View style={styles.form}>
           <Field
@@ -65,20 +65,32 @@ export default function RegisterScreen() {
             accessibilityRole="checkbox"
             accessibilityState={{ checked: agreed }}
           >
-            <IconSymbol name={agreed ? 'checkbox' : 'square-outline'} size={22} color={colors.primary} />
+            <View style={[styles.checkbox, agreed && styles.checkboxOn]}>
+              {agreed ? <CheckIcon size={14} color={colors.textInverse} /> : null}
+            </View>
             <Text style={styles.agreeText}>我同意服務條款</Text>
           </TouchableOpacity>
           <ErrorText>{error}</ErrorText>
           <Button label="註冊" onPress={handleRegister} loading={loading} />
         </View>
       </Screen>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bgContent },
-  form: { gap: 14 },
-  agree: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
-  agreeText: { fontSize: 14, color: colors.textPrimary },
+  safe: { flex: 1 },
+  form: { gap: spacing.xl },
+  agree: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44 },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: radius.chip,
+    borderWidth: 2,
+    borderColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxOn: { backgroundColor: colors.primary },
+  agreeText: textStyles.body,
 });

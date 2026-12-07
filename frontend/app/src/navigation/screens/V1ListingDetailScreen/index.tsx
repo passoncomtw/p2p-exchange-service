@@ -1,16 +1,15 @@
 import * as React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { demoApi } from '@/apis/demo/demoApi';
+import { demoApi, PayMethod } from '@/apis/demo/demoApi';
 import { listingsApi } from '@/apis/listingsApi';
 import { p2pOrdersApi } from '@/apis/p2pOrdersApi';
-import { Button, Card, ErrorText, Field, Hint, Loading, Row, Screen } from '@/components/kit';
-import { IconSymbol } from '@/components/ui/IconSymbol';
+import { Button, Card, ErrorText, Field, Hint, InlineButton, Loading, Num, Row, Screen } from '@/components/kit';
 import { ACTIVE_ORDER_STATUSES } from '@/constants/orderStatus';
 import { useFocusData } from '@/hooks/useFocusData';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
-import { colors } from '@/theme';
+import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
 import { formatTwd, formatUsdt, maxOrderTwd, orderUsdtAmount, twdToUsdt } from '@/utils/decimal';
 
 const DAILY_CANCEL_LIMIT = 3;
@@ -37,7 +36,7 @@ export default function V1ListingDetailScreen() {
   const { data, loading } = useFocusData(loader);
 
   const [amount, setAmount] = React.useState('');
-  const [method, setMethod] = React.useState<'atm' | 'card'>('atm');
+  const [method, setMethod] = React.useState<PayMethod>('atm');
   const [submitting, setSubmitting] = React.useState(false);
 
   if (!data) {
@@ -80,6 +79,7 @@ export default function V1ListingDetailScreen() {
         cryptoAmount: orderUsdtAmount(twd, listing.price, listing.minOrderFiat),
       });
       dispatch(pushNotification({ type: 'success', message: '訂單已建立' }));
+      await demoApi.setPayMethod(result.id, method).catch(() => {});
       navigation.replace('EcpayDemo', { kind: 'order', orderId: result.id, method });
     } catch (e: any) {
       const message = e?.response?.data?.message || '下單失敗，請稍後再試';
@@ -91,65 +91,155 @@ export default function V1ListingDetailScreen() {
   return (
     <Screen
       title="購買 USDT"
-      footer={<Button label="下單購買" onPress={placeOrder} disabled={!valid} loading={submitting} />}
+      footer={
+        <Button
+          label="下單購買"
+          onPress={placeOrder}
+          disabled={!valid}
+          loading={submitting}
+          textStyle={styles.submitText}
+        />
+      }
     >
-      <Card>
-        <Row label="單價" value={`${Number(listing.price).toFixed(2)} TWD`} mono />
+      <Card style={styles.card}>
+        <Row
+          label="單價"
+          mono
+          value={
+            <>
+              {Number(listing.price).toFixed(2)} <Text style={styles.unit}>TWD</Text>
+            </>
+          }
+          valueStyle={styles.price}
+        />
         <Row label="剩餘可購" value={`${formatUsdt(listing.remainingAmount)} USDT`} mono />
         <Row label="單筆限額" value={`NT$ ${formatTwd(min)} – ${formatTwd(max)}`} mono />
         <Row label="付款方式" value="綠界 ATM 虛擬帳號／信用卡" />
         <Row label="付款時限" value={`${listing.paymentTimeLimit} 分鐘`} />
       </Card>
 
-      <Card>
+      <Card style={styles.card}>
         <Field
-          label="支付金額（TWD）"
+          label="支付金額"
           value={amount}
           onChangeText={setAmount}
           keyboardType="decimal-pad"
           placeholder={`${formatTwd(min)} – ${formatTwd(max)}`}
-          invalid={!!error && twd !== ''}
-          right={<Button label="最大" variant="text" onPress={() => setAmount(String(max))} />}
+          invalid={!!error}
+          mono
+          boxStyle={styles.amountBox}
+          style={styles.amountInput}
+          right={
+            <>
+              <Text style={styles.currency}>TWD</Text>
+              <InlineButton label="最大" onPress={() => setAmount(String(max))} />
+            </>
+          }
         />
         <ErrorText>{error}</ErrorText>
         {!kycPassed ? (
-          <Button label="前往實名檢查" variant="outline" onPress={() => navigation.navigate('Kyc')} />
-        ) : null}
-        <Row label="手續費" value="0" mono />
-        <Row label="將獲得" value={`${valid ? formatUsdt(twdToUsdt(twd, listing.price)) : '0.00'} USDT`} mono />
-      </Card>
-
-      <Card title="付款方式（綠界）">
-        {PAY_METHODS.map((m) => (
           <TouchableOpacity
-            key={m.value}
-            style={styles.method}
-            onPress={() => setMethod(m.value)}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: method === m.value }}
+            style={styles.kycButton}
+            onPress={() => navigation.navigate('Kyc', { note: '完成實名檢查後才能下單' })}
+            accessibilityRole="button"
           >
-            <IconSymbol
-              name={method === m.value ? 'radio-button-on' : 'radio-button-off'}
-              size={20}
-              color={colors.primary}
-            />
-            <View>
-              <Text style={styles.methodLabel}>{m.label}</Text>
-              <Hint>{m.sub}</Hint>
-            </View>
+            <Text style={styles.kycButtonText}>前往實名檢查</Text>
           </TouchableOpacity>
-        ))}
+        ) : null}
+        <View style={styles.receive}>
+          <Hint>將獲得</Hint>
+          <Num style={styles.receiveValue}>
+            {valid ? formatUsdt(twdToUsdt(twd, listing.price)) : '0.00'} USDT
+          </Num>
+        </View>
       </Card>
 
-      <Hint>
+      <View style={styles.fieldset}>
+        <View style={styles.legend}>
+          <View style={styles.legendBg} />
+          <Text style={textStyles.label}>付款方式（綠界）</Text>
+        </View>
+        {PAY_METHODS.map((m) => {
+          const on = method === m.value;
+          return (
+            <TouchableOpacity
+              key={m.value}
+              style={styles.method}
+              onPress={() => setMethod(m.value)}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: on }}
+            >
+              <View style={[styles.radio, on && styles.radioOn]}>
+                {on ? <View style={styles.radioDot} /> : null}
+              </View>
+              <View style={styles.methodText}>
+                <Text style={textStyles.bodyLg}>{m.label}</Text>
+                <Text style={textStyles.caption}>{m.sub}</Text>
+              </View>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      <Text style={styles.note}>
         下單後，此數量會從掛單中為你保留 {listing.paymentTimeLimit}{' '}
         分鐘；逾時未付款訂單將自動取消並退回掛單。當日取消（含逾時）達 3 次將暫停下單。
-      </Hint>
+      </Text>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  method: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
-  methodLabel: { fontSize: 15, color: colors.textPrimary },
+  card: { gap: spacing.lg },
+  submitText: { fontSize: fontSize.xl },
+  price: { fontFamily: fonts.monoBold, fontSize: fontSize.price },
+  unit: { fontFamily: fonts.mono, fontSize: fontSize.sm, color: colors.textSecondary },
+  amountBox: { height: 52, borderWidth: 1.5, paddingLeft: spacing.xl, paddingRight: spacing.sm },
+  amountInput: { fontSize: fontSize.heading },
+  currency: { ...textStyles.body, color: colors.textSecondary },
+  kycButton: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.primary,
+  },
+  kycButtonText: { ...textStyles.body, color: colors.primary },
+  receive: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+    paddingTop: spacing.lg,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderSoft,
+  },
+  receiveValue: { fontFamily: fonts.monoBold, fontSize: fontSize.num },
+  fieldset: {
+    marginTop: spacing.md,
+    paddingTop: spacing.lg,
+    paddingHorizontal: spacing.xxl,
+    paddingBottom: spacing.xl,
+    gap: spacing.xs,
+    backgroundColor: colors.bgCard,
+    borderWidth: 1,
+    borderColor: colors.borderCard,
+    borderRadius: radius.xl,
+  },
+  legend: { position: 'absolute', top: -11, left: spacing.lg, paddingHorizontal: spacing.xs },
+  legendBg: { position: 'absolute', top: '50%', bottom: 0, left: 0, right: 0, backgroundColor: colors.bgCard },
+  method: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg, minHeight: 52 },
+  methodText: { flex: 1, gap: spacing.xxs },
+  radio: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: colors.borderDashed,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioOn: { borderColor: colors.primary },
+  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary },
+  note: { ...textStyles.caption, lineHeight: 19 },
 });

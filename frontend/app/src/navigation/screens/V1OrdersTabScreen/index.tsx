@@ -1,13 +1,14 @@
 import * as React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { demoMerchant } from '@/apis/demo/demoApi';
 import { p2pOrdersApi } from '@/apis/p2pOrdersApi';
 import { Card, Chip, Heading, Hint, Loading, Num, Screen, Segmented } from '@/components/kit';
 import { ACTIVE_ORDER_STATUSES, ORDER_STATUS_META } from '@/constants/orderStatus';
 import { useFocusData } from '@/hooks/useFocusData';
 import { useAppSelector } from '@/navigation/store/hooks';
 import type { Order } from '@/interfaces/order';
-import { colors } from '@/theme';
+import { colors, fontSize, spacing, textStyles } from '@/theme';
 import { formatTwd, formatUsdt } from '@/utils/decimal';
 import { formatShortTime } from '@/utils/format';
 
@@ -29,7 +30,7 @@ export default function V1OrdersTabScreen() {
   const rows = data?.filter((o) => TAB_STATUSES[tab].includes(o.status));
 
   return (
-    <Screen refreshing={loading && !!data} onRefresh={reload}>
+    <Screen refreshing={loading && !!data} onRefresh={reload} contentStyle={styles.content}>
       <Heading title="我的訂單" />
       <Segmented
         options={[
@@ -41,22 +42,26 @@ export default function V1OrdersTabScreen() {
         onChange={setTab}
       />
       {loading && !data ? <Loading /> : null}
-      {rows?.length === 0 ? <Hint style={styles.empty}>沒有這類訂單</Hint> : null}
+      {rows?.length === 0 ? <Text style={styles.empty}>沒有這類訂單</Text> : null}
       {rows?.map((order) => (
         <TouchableOpacity
           key={order.id}
           onPress={() => navigation.navigate('OrderDetail', { id: order.id })}
           accessibilityRole="button"
         >
-          <Card>
+          <Card style={styles.card}>
             <View style={styles.between}>
-              <Text style={styles.title}>
-                {order.sellerId === userId ? '出售' : '購買'} {formatUsdt(order.cryptoAmount)} USDT
+              <Text style={textStyles.itemTitle}>
+                {order.sellerId === userId ? '出售' : '購買'}{' '}
+                <Text style={textStyles.num}>{formatUsdt(order.cryptoAmount)}</Text> USDT
               </Text>
               <Chip {...ORDER_STATUS_META[order.status]} />
             </View>
             <View style={styles.between}>
-              <Hint>NT$ {formatTwd(order.totalAmount)}</Hint>
+              <Hint>
+                {order.sellerId === userId ? '' : `${demoMerchant(order.sellerId).name} · `}NT${' '}
+                <Text style={textStyles.num}>{formatTwd(order.totalAmount)}</Text>
+              </Hint>
               <Num style={styles.time}>{formatShortTime(order.createdAt)}</Num>
             </View>
           </Card>
@@ -67,8 +72,9 @@ export default function V1OrdersTabScreen() {
 }
 
 const styles = StyleSheet.create({
-  empty: { textAlign: 'center', marginTop: 40 },
-  between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
-  title: { fontSize: 15, fontWeight: '500', color: colors.textPrimary },
-  time: { fontSize: 12, color: colors.textSecondary },
+  content: { paddingTop: spacing.tabScreenTop, gap: spacing.lg },
+  empty: { ...textStyles.subtitle, textAlign: 'center', marginVertical: spacing.footerBottom },
+  card: { paddingVertical: spacing.xl },
+  between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.lg },
+  time: { fontSize: fontSize.sm, color: colors.textSecondary },
 });

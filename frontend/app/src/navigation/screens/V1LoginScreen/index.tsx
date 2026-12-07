@@ -1,11 +1,10 @@
 import * as React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, ErrorText, Field, Heading, Screen } from '@/components/kit';
+import { Button, DemoStrip, ErrorText, Field, Heading, Screen } from '@/components/kit';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { loginRequest } from '@/navigation/store/actions/authActions';
-import { colors } from '@/theme';
+import { colors, spacing, textStyles } from '@/theme';
 import { normalizePhone } from '@/utils/format';
 
 export default function V1LoginScreen() {
@@ -26,8 +25,9 @@ export default function V1LoginScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <Screen>
+    <View style={styles.safe}>
+      <DemoStrip />
+      <Screen contentStyle={styles.content}>
         <Heading title="登入" subtitle="以手機號碼與密碼登入" />
         <View style={styles.form}>
           <Field
@@ -52,16 +52,18 @@ export default function V1LoginScreen() {
           />
           <ErrorText>{error}</ErrorText>
           <Button label="登入" onPress={handleLogin} loading={loading} />
-          <Button label="沒有帳號？註冊" variant="text" onPress={() => navigation.navigate('Register')} />
+          <Button label="沒有帳號？註冊" variant="text" textStyle={styles.link} onPress={() => navigation.navigate('Register')} />
           <Text style={styles.note}>本版不含忘記密碼</Text>
         </View>
       </Screen>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bgContent },
-  form: { gap: 14 },
-  note: { textAlign: 'center', fontSize: 12, color: colors.textSecondary },
+  safe: { flex: 1 },
+  content: { paddingTop: spacing.tabScreenTop },
+  form: { gap: spacing.xl },
+  link: { color: colors.primary },
+  note: { ...textStyles.caption, textAlign: 'center' },
 });

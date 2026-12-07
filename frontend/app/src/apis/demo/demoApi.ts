@@ -27,7 +27,25 @@ export interface Rate {
   updatedAt: string;
 }
 
+export type PayMethod = 'atm' | 'card';
+
+export const PAY_METHOD_LABEL: Record<PayMethod, string> = {
+  atm: '綠界 ATM 虛擬帳號',
+  card: '綠界信用卡',
+};
+
+/** 商家放行時限（分鐘） */
+export const RELEASE_LIMIT_MINUTES = 15;
+
+/** 後端未提供商家名稱與成交筆數 */
+export const demoMerchant = (userId: number) => ({
+  name: `商家 #${userId}`,
+  initial: '商',
+  deals: '[筆數]',
+});
+
 const kycKey = (userId: number) => `demo:kyc:${userId}`;
+const payMethodKey = (orderId: number) => `demo:paymethod:${orderId}`;
 let topups: Topup[] = [];
 
 async function saveKyc(userId: number, kyc: Kyc): Promise<Kyc> {
@@ -49,6 +67,18 @@ export const demoApi = {
       userId,
       approved ? { status: 'passed' } : { status: 'rejected', rejectReason: '[駁回原因]' },
     ),
+
+  resetKyc: (userId: number) => saveKyc(userId, { status: 'none' }),
+
+  // 訂單 API 沒有綠界付款方式欄位
+  setPayMethod: (orderId: number, method: PayMethod) =>
+    AsyncStorage.setItem(payMethodKey(orderId), method),
+
+  getPayMethod: async (orderId: number): Promise<PayMethod> =>
+    (await AsyncStorage.getItem(payMethodKey(orderId))) === 'card' ? 'card' : 'atm',
+
+  // 示意：實付金額與訂單金額相同
+  getSettlement: (orderAmount: number) => ({ paidAmount: orderAmount, tradeNo: '[綠界交易編號]' }),
 
   getRate: async (): Promise<Rate> => {
     const hour = new Date();

@@ -6,6 +6,7 @@ import {
   Platform,
   RefreshControl,
   ScrollView,
+  StyleProp,
   StyleSheet,
   Text,
   TextInput,
@@ -17,8 +18,8 @@ import {
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { IconSymbol } from '@/components/ui/IconSymbol';
-import { colors, monoFont, Tone, toneColors } from '@/theme';
+import { BackIcon } from '@/components/icons';
+import { colors, fonts, fontSize, radius, spacing, textStyles, Tone, toneColors } from '@/theme';
 
 export function DemoStrip() {
   const insets = useSafeAreaInsets();
@@ -39,9 +40,18 @@ export function TopBar({ title, onBack }: { title: string; onBack?: () => void }
         accessibilityRole="button"
         accessibilityLabel="返回"
       >
-        <IconSymbol name="chevron-back" size={22} color={colors.textPrimary} />
+        <BackIcon color={colors.textPrimary} />
       </TouchableOpacity>
-      <Text style={styles.topTitle}>{title}</Text>
+      <Text style={textStyles.topTitle}>{title}</Text>
+    </View>
+  );
+}
+
+export function Footer({ children, style }: { children: React.ReactNode; style?: ViewStyle }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, spacing.footerBottom) }, style]}>
+      {children}
     </View>
   );
 }
@@ -54,127 +64,184 @@ export function Screen({
   children,
   refreshing,
   onRefresh,
+  style,
+  contentStyle,
 }: {
   title?: string;
   onBack?: () => void;
+  /** 取代預設頂列的自訂區塊 */
   header?: React.ReactNode;
   footer?: React.ReactNode;
   children: React.ReactNode;
   refreshing?: boolean;
   onRefresh?: () => void;
+  style?: ViewStyle;
+  contentStyle?: ViewStyle;
 }) {
-  const insets = useSafeAreaInsets();
+  // 轉圈只回應使用者下拉；背景載入時由程式開啟會讓 iOS 頂端留下空白
+  const [pulled, setPulled] = React.useState(false);
+  React.useEffect(() => {
+    if (!refreshing) setPulled(false);
+  }, [refreshing]);
+  const handlePull = () => {
+    setPulled(true);
+    onRefresh?.();
+  };
+
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView
+      style={[styles.screen, style]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
       {title ? <TopBar title={title} onBack={onBack} /> : null}
       {header}
       <ScrollView
         style={styles.flex}
-        contentContainerStyle={styles.body}
+        contentContainerStyle={[styles.body, contentStyle]}
         keyboardShouldPersistTaps="handled"
         refreshControl={
-          onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} /> : undefined
+          onRefresh ? <RefreshControl refreshing={pulled && !!refreshing} onRefresh={handlePull} /> : undefined
         }
       >
         {children}
       </ScrollView>
-      {footer ? (
-        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>{footer}</View>
-      ) : null}
+      {footer ? <Footer>{footer}</Footer> : null}
     </KeyboardAvoidingView>
   );
 }
 
+/** 分頁畫面的大標題 */
 export function Heading({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
     <View style={styles.heading}>
-      <Text style={styles.headingTitle}>{title}</Text>
-      {subtitle ? <Text style={styles.hint}>{subtitle}</Text> : null}
+      <Text style={textStyles.screenTitle}>{title}</Text>
+      {subtitle ? <Text style={textStyles.subtitle}>{subtitle}</Text> : null}
     </View>
   );
 }
 
-export function Card({ title, children, style }: { title?: string; children: React.ReactNode; style?: ViewStyle }) {
-  return (
-    <View style={[styles.card, style]}>
-      {title ? <Text style={styles.cardTitle}>{title}</Text> : null}
-      {children}
-    </View>
-  );
+export function Card({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+  return <View style={[styles.card, style]}>{children}</View>;
 }
 
-export function Row({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+/** 左標籤、右內容 */
+export function Row({
+  label,
+  value,
+  mono,
+  size = fontSize.sm,
+  labelStyle,
+  valueStyle,
+}: {
+  label: string;
+  value: React.ReactNode;
+  mono?: boolean;
+  size?: number;
+  labelStyle?: TextStyle;
+  valueStyle?: TextStyle;
+}) {
   return (
     <View style={styles.row}>
-      <Text style={styles.hint}>{label}</Text>
-      <Text style={[styles.rowValue, mono && styles.mono]}>{value}</Text>
+      <Text style={[textStyles.hint, { fontSize: size }, labelStyle]}>{label}</Text>
+      <Text style={[mono ? textStyles.num : textStyles.body, styles.rowValue, { fontSize: size }, valueStyle]}>
+        {value}
+      </Text>
     </View>
   );
 }
 
-export function Num({ children, style }: { children: React.ReactNode; style?: TextStyle }) {
-  return <Text style={[styles.num, style]}>{children}</Text>;
+export function Num({ children, style }: { children: React.ReactNode; style?: StyleProp<TextStyle> }) {
+  return <Text style={[textStyles.num, style]}>{children}</Text>;
 }
 
-export function Hint({ children, style }: { children: React.ReactNode; style?: TextStyle }) {
-  return <Text style={[styles.hint, style]}>{children}</Text>;
+export function Hint({ children, style }: { children: React.ReactNode; style?: StyleProp<TextStyle> }) {
+  return <Text style={[textStyles.hint, style]}>{children}</Text>;
 }
 
 export function ErrorText({ children }: { children: React.ReactNode }) {
   return children ? (
-    <Text style={styles.error} accessibilityRole="alert">
+    <Text style={[textStyles.error, styles.errorText]} accessibilityRole="alert">
       {children}
     </Text>
   ) : null;
 }
 
-export function Chip({ tone, label }: { tone: Tone; label: string }) {
+export function Bullets({ items, color = colors.textStrong }: { items: string[]; color?: string }) {
   return (
-    <View style={[styles.chip, { backgroundColor: toneColors[tone].bg }]}>
+    <View>
+      {items.map((item) => (
+        <View key={item} style={styles.bullet}>
+          <Text style={[styles.bulletText, styles.bulletDot, { color }]}>•</Text>
+          <Text style={[styles.bulletText, styles.flex, { color }]}>{item}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+export function Chip({ tone, label, style }: { tone: Tone; label: string; style?: ViewStyle }) {
+  return (
+    <View style={[styles.chip, { backgroundColor: toneColors[tone].bg }, style]}>
       <Text style={[styles.chipText, { color: toneColors[tone].fg }]}>{label}</Text>
     </View>
   );
 }
+
+type ButtonVariant = 'primary' | 'outline' | 'dark' | 'demo' | 'text';
 
 export function Button({
   label,
   onPress,
   variant = 'primary',
   disabled,
+  dimmed,
   loading,
   style,
+  textStyle,
 }: {
   label: string;
   onPress: () => void;
-  variant?: 'primary' | 'outline' | 'danger' | 'demo' | 'text';
+  variant?: ButtonVariant;
   disabled?: boolean;
+  /** 呈現停用外觀但仍可按下 */
+  dimmed?: boolean;
   loading?: boolean;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
+  textStyle?: TextStyle;
 }) {
   const primary = variant === 'primary';
   return (
     <TouchableOpacity
-      style={[styles.button, buttonStyles[variant], primary && disabled && styles.buttonDisabled, style]}
+      style={[styles.button, buttonStyles[variant], primary && (disabled || dimmed) && styles.buttonDisabled, style]}
       onPress={onPress}
       disabled={disabled || loading}
       accessibilityRole="button"
       accessibilityState={{ disabled: !!disabled }}
     >
       {loading ? (
-        <ActivityIndicator size="small" color={primary ? colors.bgCard : colors.primary} />
+        <ActivityIndicator size="small" color={buttonTextStyles[variant].color} />
       ) : (
-        <Text style={[styles.buttonText, buttonTextStyles[variant]]}>{label}</Text>
+        <Text style={[styles.buttonText, buttonTextStyles[variant], textStyle]}>{label}</Text>
       )}
     </TouchableOpacity>
   );
 }
 
-/** 僅供 Demo 的模擬操作區 */
+/** 輸入框內的小按鈕 */
+export function InlineButton({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <TouchableOpacity style={styles.inlineButton} onPress={onPress} accessibilityRole="button">
+      <Text style={styles.inlineButtonText}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
+/** 僅供 Demo 的模擬操作區：按鈕並排 */
 export function DemoActions({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <View style={styles.demoBox}>
+    <View style={styles.demoActions}>
       <Text style={styles.demoText}>{title}</Text>
-      {children}
+      <View style={styles.demoRow}>{children}</View>
     </View>
   );
 }
@@ -183,19 +250,23 @@ export function Segmented<T extends string>({
   options,
   value,
   onChange,
+  trackColor = colors.segmentTrack,
+  itemHeight = 40,
 }: {
   options: { value: T; label: string }[];
   value: T;
   onChange: (value: T) => void;
+  trackColor?: string;
+  itemHeight?: number;
 }) {
   return (
-    <View style={styles.segmented}>
+    <View style={[styles.segmented, { backgroundColor: trackColor }]}>
       {options.map((option) => {
         const on = option.value === value;
         return (
           <TouchableOpacity
             key={option.value}
-            style={[styles.segment, on && styles.segmentOn]}
+            style={[styles.segment, { minHeight: itemHeight }, on && styles.segmentOn]}
             onPress={() => onChange(option.value)}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
@@ -212,14 +283,23 @@ export function Field({
   label,
   right,
   invalid,
+  mono,
+  boxStyle,
+  style,
   ...input
-}: TextInputProps & { label: string; right?: React.ReactNode; invalid?: boolean }) {
+}: TextInputProps & {
+  label?: string;
+  right?: React.ReactNode;
+  invalid?: boolean;
+  mono?: boolean;
+  boxStyle?: ViewStyle;
+}) {
   return (
     <View style={styles.field}>
-      <Text style={styles.label}>{label}</Text>
-      <View style={[styles.inputRow, invalid && styles.inputInvalid]}>
+      {label ? <Text style={textStyles.label}>{label}</Text> : null}
+      <View style={[styles.inputRow, boxStyle, invalid && styles.inputInvalid]}>
         <TextInput
-          style={styles.input}
+          style={[styles.input, mono && styles.inputMono, style]}
           placeholderTextColor={colors.textPlaceholder}
           autoCapitalize="none"
           autoCorrect={false}
@@ -239,102 +319,127 @@ export function Loading() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   screen: { flex: 1, backgroundColor: colors.bgContent },
-  body: { padding: 16, gap: 14 },
-  demoStrip: { backgroundColor: colors.warningSoft, paddingBottom: 3, paddingHorizontal: 8 },
-  demoStripText: { textAlign: 'center', color: colors.warning, fontSize: 11, fontWeight: '600' },
+  body: { padding: spacing.xxl, gap: spacing.xl },
+  demoStrip: { backgroundColor: colors.warningSoft, paddingBottom: 3, paddingHorizontal: spacing.sm },
+  demoStripText: {
+    textAlign: 'center',
+    color: colors.warning,
+    fontSize: fontSize.caption,
+    fontFamily: fonts.bold,
+  },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingVertical: 6,
-    paddingHorizontal: 8,
+    gap: spacing.xs,
+    paddingVertical: spacing.lg,
+    paddingHorizontal: spacing.sm,
     backgroundColor: colors.bgCard,
     borderBottomWidth: 1,
     borderBottomColor: colors.borderCard,
   },
   back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  topTitle: { fontSize: 17, fontWeight: '500', color: colors.textPrimary },
   footer: {
-    paddingTop: 12,
-    paddingHorizontal: 16,
-    gap: 8,
+    paddingTop: spacing.lg,
+    paddingHorizontal: spacing.xxl,
+    gap: spacing.sm,
     backgroundColor: colors.bgCard,
     borderTopWidth: 1,
     borderTopColor: colors.borderCard,
   },
-  heading: { gap: 4, paddingHorizontal: 4, paddingTop: 12 },
-  headingTitle: { fontSize: 24, fontWeight: '700', color: colors.textPrimary },
+  heading: { gap: spacing.xs, paddingHorizontal: spacing.xs, paddingBottom: spacing.xs },
   card: {
     backgroundColor: colors.bgCard,
     borderWidth: 1,
     borderColor: colors.borderCard,
-    borderRadius: 14,
-    padding: 16,
-    gap: 10,
+    borderRadius: radius.xl,
+    padding: spacing.xxl,
+    gap: spacing.md,
   },
-  cardTitle: { fontSize: 14, fontWeight: '500', color: colors.textPrimary },
-  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
-  rowValue: { flexShrink: 1, textAlign: 'right', fontSize: 14, color: colors.textPrimary },
-  mono: { fontFamily: monoFont },
-  num: { fontFamily: monoFont, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
-  hint: { fontSize: 13, lineHeight: 19, color: colors.textSecondary },
-  error: { fontSize: 13, color: colors.danger },
-  chip: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
-  chipText: { fontSize: 12, fontWeight: '500' },
+  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: spacing.lg },
+  rowValue: { flexShrink: 1, textAlign: 'right' },
+  errorText: { lineHeight: 19.5 },
+  bullet: { flexDirection: 'row' },
+  bulletDot: { width: 18, textAlign: 'center' },
+  bulletText: { fontFamily: fonts.regular, fontSize: fontSize.sm, lineHeight: 22 },
+  chip: {
+    alignSelf: 'flex-start',
+    justifyContent: 'center',
+    height: 22,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.chip,
+  },
+  chipText: { fontSize: fontSize.xs, fontFamily: fonts.medium },
   button: {
-    minHeight: 48,
-    borderRadius: 10,
-    paddingHorizontal: 16,
+    minHeight: 50,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
   buttonDisabled: { backgroundColor: colors.primaryDisabled },
-  buttonText: { fontSize: 15, fontWeight: '500' },
-  demoBox: {
-    gap: 8,
-    padding: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: colors.demoBorder,
-    backgroundColor: colors.demoSoft,
+  buttonText: { fontSize: fontSize.lg, textAlign: 'center' },
+  inlineButton: {
+    minHeight: 36,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.sm,
+    backgroundColor: colors.primarySoft,
+    justifyContent: 'center',
   },
-  demoText: { fontSize: 12, color: colors.demo, fontWeight: '500' },
-  segmented: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 10, backgroundColor: colors.bgMuted },
-  segment: { flex: 1, minHeight: 40, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  inlineButtonText: { fontFamily: fonts.medium, fontSize: fontSize.sm, color: colors.primary },
+  demoActions: { gap: spacing.sm },
+  demoRow: { flexDirection: 'row', gap: spacing.sm },
+  demoText: { fontFamily: fonts.regular, fontSize: fontSize.xs, color: colors.demo },
+  segmented: { flexDirection: 'row', gap: spacing.xs, padding: spacing.xs, borderRadius: radius.md },
+  segment: { flex: 1, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
   segmentOn: { backgroundColor: colors.bgCard },
-  segmentText: { fontSize: 14, color: colors.textStrong },
-  segmentTextOn: { color: colors.textPrimary, fontWeight: '500' },
+  segmentText: { fontFamily: fonts.regular, fontSize: fontSize.md, color: colors.textStrong },
+  segmentTextOn: { fontFamily: fonts.medium, color: colors.textPrimary },
   field: { gap: 6 },
-  label: { fontSize: 13, color: colors.textStrong },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    minHeight: 48,
+    gap: spacing.sm,
+    height: 50,
     borderWidth: 1,
     borderColor: colors.borderInput,
-    borderRadius: 10,
-    paddingHorizontal: 12,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.lg,
     backgroundColor: colors.bgCard,
   },
   inputInvalid: { borderColor: colors.danger },
-  input: { flex: 1, fontSize: 16, color: colors.textPrimary, paddingVertical: 10 },
+  input: {
+    flex: 1,
+    alignSelf: 'stretch',
+    padding: 0,
+    fontFamily: fonts.regular,
+    fontSize: fontSize.xl,
+    color: colors.textPrimary,
+  },
+  inputMono: { fontFamily: fonts.mono },
   loading: { marginVertical: 40 },
 });
 
 const buttonStyles = StyleSheet.create({
   primary: { backgroundColor: colors.primary },
   outline: { borderWidth: 1, borderColor: colors.borderInput, backgroundColor: colors.bgCard },
-  danger: { borderWidth: 1, borderColor: colors.danger, backgroundColor: colors.bgCard },
-  demo: { borderWidth: 1, borderColor: colors.demoBorder, backgroundColor: colors.bgCard },
-  text: {},
+  dark: { backgroundColor: colors.bgDark, borderRadius: radius.md },
+  demo: {
+    flexGrow: 1,
+    flexShrink: 1,
+    minHeight: 46,
+    borderRadius: radius.md,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: colors.demoBorder,
+    backgroundColor: colors.demoSoft,
+  },
+  text: { minHeight: 44 },
 });
 
 const buttonTextStyles = StyleSheet.create({
-  primary: { color: colors.bgCard },
-  outline: { color: colors.textPrimary },
-  danger: { color: colors.danger },
-  demo: { color: colors.demo },
-  text: { color: colors.primary },
+  primary: { color: colors.textInverse, fontFamily: fonts.medium },
+  outline: { color: colors.textPrimary, fontFamily: fonts.regular },
+  dark: { color: colors.textInverse, fontFamily: fonts.medium, fontSize: fontSize.xl },
+  demo: { color: colors.demo, fontFamily: fonts.regular, fontSize: fontSize.md },
+  text: { color: colors.textStrong, fontFamily: fonts.regular, fontSize: fontSize.md },
 });

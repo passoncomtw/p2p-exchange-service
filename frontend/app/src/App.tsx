@@ -9,7 +9,7 @@ import { ActivityIndicator, View } from 'react-native';
 import { Provider } from 'react-redux';
 import { PersistGate } from 'redux-persist/integration/react';
 
-import { colors } from './theme';
+import { colors, fontAssets } from './theme';
 import { V1Navigation } from './navigation/v1';
 import { store, persistor } from './navigation/store/configureStore';
 import { resetTransient } from './navigation/store/slices/authSlices';
@@ -44,11 +44,13 @@ function AppInner({ theme }: { theme: typeof DefaultTheme }) {
 }
 
 export function App() {
-  const [loaded] = useFonts({
+  const [loaded, fontError] = useFonts({
     SpaceMono: require('./assets/fonts/SpaceMono-Regular.ttf'),
+    ...fontAssets,
   });
 
-  if (!loaded) {
+  // 字型載入失敗時退回系統字型，不讓畫面停在啟動頁
+  if (!loaded && !fontError) {
     // Async font loading only occurs in development.
     return null;
   }

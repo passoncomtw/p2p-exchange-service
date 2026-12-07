@@ -1,16 +1,16 @@
 import * as React from 'react';
-import { Clipboard, StyleSheet, View } from 'react-native';
+import { Clipboard, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import QRCode from 'react-native-qrcode-svg';
 import { demoApi, Kyc, Rate } from '@/apis/demo/demoApi';
 import { walletApi } from '@/apis/walletApi';
 import CurrencySelect from '@/components/CurrencySelect';
-import { Button, Card, ErrorText, Field, Hint, Loading, Num, Row, Screen, Segmented } from '@/components/kit';
+import { Bullets, Button, Card, ErrorText, Field, Hint, Loading, Num, Row, Screen, Segmented } from '@/components/kit';
 import { useFocusData } from '@/hooks/useFocusData';
 import KycScreen from '@/navigation/screens/KycScreen';
 import { useAppSelector } from '@/navigation/store/hooks';
 import type { CryptoDepositInfo } from '@/interfaces/wallet';
-import { colors } from '@/theme';
+import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
 import { formatUsdt, twdToUsdt } from '@/utils/decimal';
 import { formatShortTime } from '@/utils/format';
 
@@ -65,7 +65,7 @@ export default function CryptoDepositScreen() {
       title="充值 USDT"
       footer={
         tab === 'card' ? (
-          <Button label="建立充值訂單（示意）" onPress={createTopup} disabled={!valid} />
+          <Button label="建立充值訂單" onPress={createTopup} disabled={!valid} textStyle={styles.submitText} />
         ) : undefined
       }
     >
@@ -77,6 +77,8 @@ export default function CryptoDepositScreen() {
         ]}
         value={tab}
         onChange={setTab}
+        trackColor={colors.segmentTrackAlt}
+        itemHeight={44}
       />
       {tab === 'chain' ? (
         info ? (
@@ -88,24 +90,47 @@ export default function CryptoDepositScreen() {
         )
       ) : (
         <>
-          <Card>
-            <Field
-              label="支付金額（NT$）"
-              value={amount}
-              onChangeText={(v) => setAmount(v.trim())}
-              keyboardType="number-pad"
-              placeholder="100 – 50,000"
-              invalid={!!error}
-            />
-            <ErrorText>{error}</ErrorText>
-            <Row label="匯率（示意）" value={`1 USDT = NT$ ${rate.rate}`} mono />
-            <Row label={`每小時同步 · ${rate.source}`} value={`更新於 ${formatShortTime(rate.updatedAt)}`} />
-            <Row label="預計取得" value={`${formatUsdt(usdt)} USDT`} mono />
-            <Row label="付款方式" value="信用卡（綠界）" />
+          <Card style={styles.form}>
+            <View style={styles.amountField}>
+              <Field
+                label="支付金額（NT$）"
+                value={amount}
+                onChangeText={(v) => setAmount(v.trim())}
+                keyboardType="number-pad"
+                placeholder="100 – 50,000"
+                invalid={!!error}
+                mono
+                boxStyle={styles.amountBox}
+                style={styles.amountInput}
+              />
+              <ErrorText>{error}</ErrorText>
+            </View>
+            <View style={styles.rates}>
+              <Row label="匯率（示意）" value={`1 USDT = NT$ ${rate.rate}`} mono size={fontSize.md} />
+              <Row
+                label={`每小時同步 · ${rate.source}`}
+                value={`更新於 ${formatShortTime(rate.updatedAt)}`}
+                mono
+                size={fontSize.xs}
+                valueStyle={styles.secondary}
+              />
+              <Row
+                label="預計取得"
+                value={`${formatUsdt(usdt)} USDT`}
+                mono
+                size={fontSize.md}
+                labelStyle={styles.estimate}
+              />
+            </View>
+            <Row label="付款方式" value="信用卡（綠界）" size={fontSize.md} />
           </Card>
-          <Hint>此功能為示意資料：不會扣款，也不會變動實際餘額。</Hint>
-          <Hint>建立訂單時固定匯率，之後匯率變動不影響本筆</Hint>
-          <Hint>建立訂單後 USDT 先記入鎖定額度，收到綠界付款成功通知後轉為可用</Hint>
+          <Bullets
+            items={[
+              '建立訂單時固定匯率，之後匯率變動不影響本筆',
+              '建立訂單後 USDT 先記入鎖定額度，不能使用',
+              '收到綠界付款成功通知後轉為可用；付款失敗或逾期則移除',
+            ]}
+          />
         </>
       )}
     </Screen>
@@ -114,41 +139,67 @@ export default function CryptoDepositScreen() {
 
 function ChainDeposit({ info }: { info: CryptoDepositInfo }) {
   const [copied, setCopied] = React.useState('');
-  const rows = [
-    { label: 'TRC20 充值地址', value: info.address },
-    { label: '備註 Memo（必填）', value: info.memo },
-  ];
+  const copy = (value: string, key: string) => {
+    Clipboard.setString(value);
+    setCopied(key);
+  };
   return (
     <>
-      <Card>
+      <Card style={styles.address}>
         <View style={styles.qr} accessibilityLabel="充值地址 QR Code">
-          <QRCode value={info.address} size={160} backgroundColor={colors.bgCard} color={colors.textPrimary} />
+          <QRCode value={info.address} size={168} backgroundColor={colors.bgCard} color={colors.textPrimary} />
         </View>
-        {rows.map((row) => (
-          <View key={row.label} style={styles.copyRow}>
-            <Hint>{row.label}</Hint>
-            <Num style={styles.value}>{row.value}</Num>
-            <Button
-              label={copied === row.label ? '已複製' : '複製'}
-              variant="outline"
-              onPress={() => {
-                Clipboard.setString(row.value);
-                setCopied(row.label);
-              }}
-            />
-          </View>
-        ))}
+        <View style={styles.addressBox}>
+          <Text style={textStyles.caption}>TRC20 充值地址</Text>
+          <Num style={styles.addressValue}>{info.address}</Num>
+        </View>
+        {/* 鏈上入帳以 Memo 識別使用者，缺少會無法入帳 */}
+        <View style={styles.addressBox}>
+          <Text style={textStyles.caption}>備註 Memo（必填）</Text>
+          <Num style={styles.addressValue}>{info.memo}</Num>
+        </View>
+        <Button
+          label={copied === 'address' ? '已複製地址' : '複製地址'}
+          onPress={() => copy(info.address, 'address')}
+          style={styles.copy}
+        />
+        <Button
+          label={copied === 'memo' ? '已複製 Memo' : '複製 Memo'}
+          variant="outline"
+          onPress={() => copy(info.memo, 'memo')}
+          style={styles.copy}
+        />
       </Card>
-      <Hint style={styles.warning}>轉帳時務必填寫備註 Memo，否則無法入帳</Hint>
-      <Hint>只支援 TRC20（{info.network}）網路的 USDT，其他幣種或網路無法找回</Hint>
-      <Hint>鏈上確認後自動計入可用餘額</Hint>
+      <Bullets
+        items={[
+          '轉帳時務必填寫備註 Memo，否則無法入帳',
+          '只支援 TRC20 網路的 USDT，其他幣種或網路無法找回',
+          '鏈上確認後自動計入可用餘額',
+        ]}
+      />
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  qr: { alignSelf: 'center', padding: 8 },
-  copyRow: { gap: 6 },
-  value: { fontSize: 14 },
-  warning: { color: colors.warning },
+  submitText: { fontSize: fontSize.xl },
+  form: { gap: spacing.xl },
+  amountField: { gap: 6 },
+  amountBox: { height: 48 },
+  amountInput: { fontSize: fontSize.num },
+  rates: { gap: spacing.sm, paddingTop: spacing.lg, borderTopWidth: 1, borderTopColor: colors.borderSoft },
+  secondary: { color: colors.textSecondary },
+  estimate: { fontFamily: fonts.medium, color: colors.textPrimary },
+  address: { alignItems: 'center', paddingVertical: spacing.xxxl, gap: spacing.xl },
+  qr: { width: 168, height: 168 },
+  addressBox: {
+    alignSelf: 'stretch',
+    gap: spacing.xs,
+    paddingVertical: spacing.lg,
+    paddingHorizontal: spacing.xl,
+    borderRadius: radius.md,
+    backgroundColor: colors.bgContent,
+  },
+  addressValue: { fontSize: fontSize.md },
+  copy: { alignSelf: 'stretch', minHeight: 46, borderRadius: radius.md },
 });
