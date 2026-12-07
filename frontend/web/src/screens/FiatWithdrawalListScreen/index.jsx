@@ -33,15 +33,16 @@ import {
   CancelOutlined as RejectIcon,
 } from '@mui/icons-material'
 import { fiatWithdrawalsApi } from 'src/apis/fiatWithdrawals'
+import { tokens } from 'src/theme/tokens'
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50]
 
 const STATUS_OPTIONS = ['', 'pending', 'approved', 'rejected']
 
 const STATUS_COLOR_MAP = {
-  pending:  { bg: '#FFF3E0', color: '#E65100' },
-  approved: { bg: '#E8F5E9', color: '#2E7D32' },
-  rejected: { bg: '#FAFAFA', color: '#999' },
+  pending:  { bg: tokens.warningBg, color: tokens.warning },
+  approved: { bg: tokens.successBg, color: tokens.success },
+  rejected: { bg: tokens.bgSubtle, color: tokens.textDisabled },
 }
 
 // ── 審核 Dialog ───────────────────────────────────────────────────────────────
@@ -76,9 +77,9 @@ const ReviewDialog = ({ item, open, onClose, onDone, t }) => {
   const isPending = item.status === 'pending'
 
   const InfoRow = ({ label, value }) => (
-    <Box sx={{ display: 'flex', justifyContent: 'space-between', py: '6px', borderBottom: '1px solid #F5F5F5' }}>
-      <Typography sx={{ fontSize: '13px', color: '#888', minWidth: 110 }}>{label}</Typography>
-      <Typography sx={{ fontSize: '13px', color: '#333', fontWeight: 500, textAlign: 'right', flex: 1 }}>{value ?? '-'}</Typography>
+    <Box sx={{ display: 'flex', justifyContent: 'space-between', py: '6px', borderBottom: `1px solid ${tokens.bgSubtle}` }}>
+      <Typography sx={{ fontSize: '13px', color: tokens.textMuted, minWidth: 110 }}>{label}</Typography>
+      <Typography sx={{ fontSize: '13px', color: tokens.textPrimary, fontWeight: 500, textAlign: 'right', flex: 1 }}>{value ?? '-'}</Typography>
     </Box>
   )
 
@@ -91,8 +92,8 @@ const ReviewDialog = ({ item, open, onClose, onDone, t }) => {
           size="small"
           sx={{
             ml: 'auto',
-            bgcolor: STATUS_COLOR_MAP[item.status]?.bg || '#F5F5F5',
-            color: STATUS_COLOR_MAP[item.status]?.color || '#666',
+            bgcolor: STATUS_COLOR_MAP[item.status]?.bg || tokens.bgSubtle,
+            color: STATUS_COLOR_MAP[item.status]?.color || tokens.textSecondary,
             fontWeight: 600,
             fontSize: '12px',
           }}
@@ -100,7 +101,7 @@ const ReviewDialog = ({ item, open, onClose, onDone, t }) => {
       </DialogTitle>
 
       <DialogContent dividers>
-        <Typography sx={{ fontSize: '12px', fontWeight: 600, color: '#999', mb: '8px', textTransform: 'uppercase' }}>
+        <Typography sx={{ fontSize: '12px', fontWeight: 600, color: tokens.textDisabled, mb: '8px', textTransform: 'uppercase' }}>
           {t('fiatWithdrawal.review.applicantInfo')}
         </Typography>
         <InfoRow label={t('fiatWithdrawal.column.id')} value={`#${item.id}`} />
@@ -108,7 +109,7 @@ const ReviewDialog = ({ item, open, onClose, onDone, t }) => {
         <InfoRow label={t('fiatWithdrawal.column.createdAt')} value={item.createdAt ? new Date(item.createdAt).toLocaleString() : '-'} />
 
         <Divider sx={{ my: '12px' }} />
-        <Typography sx={{ fontSize: '12px', fontWeight: 600, color: '#999', mb: '8px', textTransform: 'uppercase' }}>
+        <Typography sx={{ fontSize: '12px', fontWeight: 600, color: tokens.textDisabled, mb: '8px', textTransform: 'uppercase' }}>
           {t('fiatWithdrawal.review.withdrawalInfo')}
         </Typography>
         <InfoRow label={t('fiatWithdrawal.column.amount')} value={`${item.amount} ${item.currency}`} />
@@ -126,7 +127,7 @@ const ReviewDialog = ({ item, open, onClose, onDone, t }) => {
         {isPending && (
           <>
             <Divider sx={{ my: '12px' }} />
-            <Typography sx={{ fontSize: '12px', fontWeight: 600, color: '#333', mb: '10px', textTransform: 'uppercase' }}>
+            <Typography sx={{ fontSize: '12px', fontWeight: 600, color: tokens.textPrimary, mb: '10px', textTransform: 'uppercase' }}>
               {t('fiatWithdrawal.review.action')}
             </Typography>
 
@@ -141,8 +142,8 @@ const ReviewDialog = ({ item, open, onClose, onDone, t }) => {
                   fontSize: '13px',
                   fontWeight: 600,
                   ...(action === 'approve'
-                    ? { bgcolor: '#2E7D32', '&:hover': { bgcolor: '#1B5E20' }, borderColor: '#2E7D32' }
-                    : { borderColor: '#2E7D32', color: '#2E7D32' }),
+                    ? { bgcolor: tokens.success, '&:hover': { bgcolor: tokens.success }, borderColor: tokens.success }
+                    : { borderColor: tokens.success, color: tokens.success }),
                 }}
               >
                 {t('fiatWithdrawal.review.approve')}
@@ -157,8 +158,8 @@ const ReviewDialog = ({ item, open, onClose, onDone, t }) => {
                   fontSize: '13px',
                   fontWeight: 600,
                   ...(action === 'reject'
-                    ? { bgcolor: '#C62828', '&:hover': { bgcolor: '#B71C1C' }, borderColor: '#C62828' }
-                    : { borderColor: '#C62828', color: '#C62828' }),
+                    ? { bgcolor: tokens.danger, '&:hover': { bgcolor: tokens.danger }, borderColor: tokens.danger }
+                    : { borderColor: tokens.danger, color: tokens.danger }),
                 }}
               >
                 {t('fiatWithdrawal.review.reject')}
@@ -195,7 +196,7 @@ const ReviewDialog = ({ item, open, onClose, onDone, t }) => {
       </DialogContent>
 
       <DialogActions sx={{ px: '16px', py: '12px', gap: '8px' }}>
-        <Button onClick={handleClose} size="small" sx={{ color: '#666', fontSize: '13px' }}>
+        <Button onClick={handleClose} size="small" sx={{ color: tokens.textSecondary, fontSize: '13px' }}>
           {t('fiatWithdrawal.review.close')}
         </Button>
         {isPending && (
@@ -207,15 +208,15 @@ const ReviewDialog = ({ item, open, onClose, onDone, t }) => {
             sx={{
               fontSize: '13px',
               fontWeight: 600,
-              bgcolor: '#FFC107',
-              color: '#333',
-              '&:hover': { bgcolor: '#FFB300' },
-              '&:disabled': { bgcolor: '#EEE', color: '#999' },
+              bgcolor: tokens.primary,
+              color: '#FFFFFF',
+              '&:hover': { bgcolor: tokens.primaryHover },
+              '&:disabled': { bgcolor: tokens.bgSubtle, color: tokens.textDisabled },
               boxShadow: 'none',
               minWidth: 90,
             }}
           >
-            {submitting ? <CircularProgress size={14} sx={{ color: '#333' }} /> : t('fiatWithdrawal.review.submit')}
+            {submitting ? <CircularProgress size={14} sx={{ color: '#FFFFFF' }} /> : t('fiatWithdrawal.review.submit')}
           </Button>
         )}
       </DialogActions>
@@ -279,7 +280,7 @@ const FiatWithdrawalListScreen = () => {
   }
 
   const renderStatus = (s) => {
-    const colors = STATUS_COLOR_MAP[s] || { bg: '#F5F5F5', color: '#666' }
+    const colors = STATUS_COLOR_MAP[s] || { bg: tokens.bgSubtle, color: tokens.textSecondary }
     return (
       <Chip
         label={t(`fiatWithdrawal.status.${s}`, s)}
@@ -291,15 +292,15 @@ const FiatWithdrawalListScreen = () => {
 
   return (
     <Box>
-      <Typography sx={{ fontSize: '16px', fontWeight: 600, color: '#333', mb: '16px' }}>
+      <Typography sx={{ fontSize: '16px', fontWeight: 600, color: tokens.textPrimary, mb: '16px' }}>
         {t('page.fiatWithdrawals')}
       </Typography>
 
       {/* 篩選列 */}
-      <Paper sx={{ p: '16px', mb: '16px', boxShadow: 'none', border: '1px solid #EBEBEB' }}>
+      <Paper sx={{ p: '16px', mb: '16px', boxShadow: 'none', border: `1px solid ${tokens.borderDefault}` }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <Typography sx={{ fontSize: '13px', color: '#666', whiteSpace: 'nowrap' }}>
+            <Typography sx={{ fontSize: '13px', color: tokens.textSecondary, whiteSpace: 'nowrap' }}>
               {t('fiatWithdrawal.statusLabel')}
             </Typography>
             <Select
@@ -320,7 +321,7 @@ const FiatWithdrawalListScreen = () => {
             variant="text"
             size="small"
             onClick={handleReset}
-            sx={{ color: '#666', fontSize: '13px', minWidth: 'auto' }}
+            sx={{ color: tokens.textSecondary, fontSize: '13px', minWidth: 'auto' }}
           >
             {t('fiatWithdrawal.reset')}
           </Button>
@@ -330,11 +331,11 @@ const FiatWithdrawalListScreen = () => {
             size="small"
             onClick={handleSearch}
             sx={{
-              bgcolor: '#FFC107',
-              color: '#333',
+              bgcolor: tokens.primary,
+              color: '#FFFFFF',
               fontWeight: 600,
               fontSize: '13px',
-              '&:hover': { bgcolor: '#FFB300' },
+              '&:hover': { bgcolor: tokens.primaryHover },
               boxShadow: 'none',
               px: '20px',
             }}
@@ -345,10 +346,10 @@ const FiatWithdrawalListScreen = () => {
       </Paper>
 
       {/* 資料表 */}
-      <TableContainer component={Paper} sx={{ boxShadow: 'none', border: '1px solid #EBEBEB' }}>
+      <TableContainer component={Paper} sx={{ boxShadow: 'none', border: `1px solid ${tokens.borderDefault}` }}>
         <Table size="small">
           <TableHead>
-            <TableRow sx={{ bgcolor: '#FAFAFA' }}>
+            <TableRow sx={{ bgcolor: tokens.bgSubtle }}>
               <TableCell sx={thStyle}>{t('fiatWithdrawal.column.id')}</TableCell>
               <TableCell sx={thStyle}>{t('fiatWithdrawal.column.userId')}</TableCell>
               <TableCell sx={thStyle}>{t('fiatWithdrawal.column.amount')}</TableCell>
@@ -373,7 +374,7 @@ const FiatWithdrawalListScreen = () => {
               ))
             ) : list.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={9} align="center" sx={{ py: '40px', color: '#999' }}>
+                <TableCell colSpan={9} align="center" sx={{ py: '40px', color: tokens.textDisabled }}>
                   {t('fiatWithdrawal.empty')}
                 </TableCell>
               </TableRow>
@@ -399,10 +400,10 @@ const FiatWithdrawalListScreen = () => {
                         label={t('fiatWithdrawal.review.actionChip')}
                         size="small"
                         clickable
-                        sx={{ bgcolor: '#FFF3E0', color: '#E65100', fontWeight: 600, fontSize: '11px', height: '22px' }}
+                        sx={{ bgcolor: tokens.warningBg, color: tokens.warning, fontWeight: 600, fontSize: '11px', height: '22px' }}
                       />
                     ) : (
-                      <Typography sx={{ fontSize: '12px', color: '#AAA' }}>
+                      <Typography sx={{ fontSize: '12px', color: tokens.textDisabled }}>
                         {t('fiatWithdrawal.review.view')}
                       </Typography>
                     )}
@@ -422,15 +423,15 @@ const FiatWithdrawalListScreen = () => {
             gap: '16px',
             px: '16px',
             py: '10px',
-            borderTop: '1px solid #EBEBEB',
+            borderTop: `1px solid ${tokens.borderDefault}`,
           }}
         >
-          <Typography sx={{ fontSize: '12px', color: '#999' }}>
+          <Typography sx={{ fontSize: '12px', color: tokens.textDisabled }}>
             {t('fiatWithdrawal.pagination.total', { total })} {t('fiatWithdrawal.pagination.page', { current: page, total: totalPages })}
           </Typography>
 
           <Box sx={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <Typography sx={{ fontSize: '12px', color: '#999' }}>{t('fiatWithdrawal.pagination.pageSize')}</Typography>
+            <Typography sx={{ fontSize: '12px', color: tokens.textDisabled }}>{t('fiatWithdrawal.pagination.pageSize')}</Typography>
             <Select
               size="small"
               value={pageSize}
@@ -465,7 +466,7 @@ const FiatWithdrawalListScreen = () => {
   )
 }
 
-const thStyle = { fontSize: '13px', fontWeight: 600, color: '#333', py: '10px' }
-const tdStyle = { fontSize: '13px', color: '#555', py: '10px' }
+const thStyle = { fontSize: '13px', fontWeight: 600, color: tokens.textPrimary, py: '10px' }
+const tdStyle = { fontSize: '13px', color: tokens.textSecondary, py: '10px' }
 
 export default FiatWithdrawalListScreen

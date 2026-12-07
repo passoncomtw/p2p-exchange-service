@@ -9,14 +9,15 @@ import {
   ExpandLess,
   ExpandMore,
 } from '@mui/icons-material'
+import { tokens } from 'src/theme/tokens'
 
 export const SIDEBAR_WIDTH = 160
 
-const SIDEBAR_BG = '#2C2C3C'
-const SIDEBAR_HOVER = '#3A3A4E'
-const SIDEBAR_ACTIVE = '#1A1A28'
-const SIDEBAR_TEXT = '#CCCCCC'
-const SIDEBAR_TEXT_ACTIVE = '#FFFFFF'
+const SIDEBAR_BG = tokens.sidebarBg
+const SIDEBAR_HOVER = tokens.sidebarHover
+const SIDEBAR_ACTIVE = tokens.sidebarActive
+const SIDEBAR_TEXT = tokens.sidebarText
+const SIDEBAR_TEXT_ACTIVE = tokens.sidebarTextActive
 
 const OwlLogo = () => (
   <svg width="32" height="32" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -132,7 +133,7 @@ const Sidebar = () => {
         overflowY: 'auto',
         overflowX: 'hidden',
         '&::-webkit-scrollbar': { width: '4px' },
-        '&::-webkit-scrollbar-thumb': { bgcolor: '#444' },
+        '&::-webkit-scrollbar-thumb': { bgcolor: tokens.sidebarHover },
       }}
     >
       {/* Logo */}
@@ -149,10 +150,10 @@ const Sidebar = () => {
       >
         <OwlLogo />
         <Box>
-          <Typography sx={{ fontSize: '13px', fontWeight: 700, color: '#FFF', lineHeight: 1.2 }}>
+          <Typography sx={{ fontSize: '13px', fontWeight: 700, color: tokens.bgCard, lineHeight: 1.2 }}>
             {t('sidebar.brand')}
           </Typography>
-          <Typography sx={{ fontSize: '10px', color: '#FFC107', lineHeight: 1.4 }}>
+          <Typography sx={{ fontSize: '10px', color: tokens.sidebarText, lineHeight: 1.4 }}>
             {t('sidebar.tagline')}
           </Typography>
         </Box>

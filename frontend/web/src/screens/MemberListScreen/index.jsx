@@ -22,6 +22,7 @@ import {
   ChevronRight as ChevronRightIcon,
 } from '@mui/icons-material'
 import { membersApi } from 'src/apis/members'
+import { tokens } from 'src/theme/tokens'
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50]
 
@@ -81,14 +82,14 @@ const MemberListScreen = () => {
 
   return (
     <Box>
-      <Typography sx={{ fontSize: '16px', fontWeight: 600, color: '#333', mb: '16px' }}>
+      <Typography sx={{ fontSize: '16px', fontWeight: 600, color: tokens.textPrimary, mb: '16px' }}>
         {t('page.memberList')}
       </Typography>
 
-      <Paper sx={{ p: '16px', mb: '16px', boxShadow: 'none', border: '1px solid #EBEBEB' }}>
+      <Paper sx={{ p: '16px', mb: '16px', boxShadow: 'none', border: `1px solid ${tokens.borderDefault}` }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <Typography sx={{ fontSize: '13px', color: '#666', whiteSpace: 'nowrap' }}>
+            <Typography sx={{ fontSize: '13px', color: tokens.textSecondary, whiteSpace: 'nowrap' }}>
               {t('member.keyword')}
             </Typography>
             <TextField
@@ -105,7 +106,7 @@ const MemberListScreen = () => {
             variant="text"
             size="small"
             onClick={handleReset}
-            sx={{ color: '#666', fontSize: '13px', minWidth: 'auto' }}
+            sx={{ color: tokens.textSecondary, fontSize: '13px', minWidth: 'auto' }}
           >
             {t('member.reset')}
           </Button>
@@ -115,11 +116,11 @@ const MemberListScreen = () => {
             size="small"
             onClick={handleSearch}
             sx={{
-              bgcolor: '#FFC107',
-              color: '#333',
+              bgcolor: tokens.primary,
+              color: '#FFFFFF',
               fontWeight: 600,
               fontSize: '13px',
-              '&:hover': { bgcolor: '#FFB300' },
+              '&:hover': { bgcolor: tokens.primaryHover },
               boxShadow: 'none',
               px: '20px',
             }}
@@ -129,10 +130,10 @@ const MemberListScreen = () => {
         </Box>
       </Paper>
 
-      <TableContainer component={Paper} sx={{ boxShadow: 'none', border: '1px solid #EBEBEB' }}>
+      <TableContainer component={Paper} sx={{ boxShadow: 'none', border: `1px solid ${tokens.borderDefault}` }}>
         <Table size="small">
           <TableHead>
-            <TableRow sx={{ bgcolor: '#FAFAFA' }}>
+            <TableRow sx={{ bgcolor: tokens.bgSubtle }}>
               <TableCell sx={thStyle}>ID</TableCell>
               <TableCell sx={thStyle}>{t('member.column.username')}</TableCell>
               <TableCell sx={thStyle}>{t('member.column.email')}</TableCell>
@@ -153,7 +154,7 @@ const MemberListScreen = () => {
               ))
             ) : list.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={5} align="center" sx={{ py: '40px', color: '#999' }}>
+                <TableCell colSpan={5} align="center" sx={{ py: '40px', color: tokens.textDisabled }}>
                   {t('member.empty')}
                 </TableCell>
               </TableRow>
@@ -179,15 +180,15 @@ const MemberListScreen = () => {
             gap: '16px',
             px: '16px',
             py: '10px',
-            borderTop: '1px solid #EBEBEB',
+            borderTop: `1px solid ${tokens.borderDefault}`,
           }}
         >
-          <Typography sx={{ fontSize: '12px', color: '#999' }}>
+          <Typography sx={{ fontSize: '12px', color: tokens.textDisabled }}>
             {t('member.pagination.total', { total })} {t('member.pagination.page', { current: page, total: totalPages })}
           </Typography>
 
           <Box sx={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <Typography sx={{ fontSize: '12px', color: '#999' }}>{t('member.pagination.pageSize')}</Typography>
+            <Typography sx={{ fontSize: '12px', color: tokens.textDisabled }}>{t('member.pagination.pageSize')}</Typography>
             <Select
               size="small"
               value={pageSize}
@@ -214,7 +215,7 @@ const MemberListScreen = () => {
   )
 }
 
-const thStyle = { fontSize: '13px', fontWeight: 600, color: '#333', py: '10px' }
-const tdStyle = { fontSize: '13px', color: '#555', py: '10px' }
+const thStyle = { fontSize: '13px', fontWeight: 600, color: tokens.textPrimary, py: '10px' }
+const tdStyle = { fontSize: '13px', color: tokens.textSecondary, py: '10px' }
 
 export default MemberListScreen

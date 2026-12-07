@@ -15,6 +15,7 @@ import { KeyboardArrowDown as ArrowDownIcon, Logout as LogoutIcon } from '@mui/i
 import Sidebar, { SIDEBAR_WIDTH } from 'src/layout/Sidebar'
 import { signOut } from 'src/slices/authSlice'
 import { changeLanguage, SUPPORTED_LANGS } from 'src/i18n'
+import { tokens } from 'src/theme/tokens'
 
 const Header = () => {
   const dispatch = useDispatch()
@@ -28,8 +29,8 @@ const Header = () => {
     <Box
       sx={{
         height: '56px',
-        bgcolor: 'white',
-        borderBottom: '1px solid #EBEBEB',
+        bgcolor: tokens.bgCard,
+        borderBottom: `1px solid ${tokens.borderDefault}`,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'flex-end',
@@ -45,7 +46,7 @@ const Header = () => {
         size="small"
         sx={{
           fontSize: '12px',
-          '& .MuiOutlinedInput-notchedOutline': { borderColor: '#E0E0E0' },
+          '& .MuiOutlinedInput-notchedOutline': { borderColor: tokens.borderDefault },
           '& .MuiSelect-select': { py: '5px', px: '10px' },
         }}
       >
@@ -67,11 +68,11 @@ const Header = () => {
           '&:hover': { opacity: 0.8 },
         }}
       >
-        <Avatar sx={{ width: 28, height: 28, fontSize: '13px', fontWeight: 600, bgcolor: '#9E9E9E' }}>
+        <Avatar sx={{ width: 28, height: 28, fontSize: '13px', fontWeight: 600, bgcolor: tokens.textDisabled }}>
           {initial}
         </Avatar>
-        <Typography sx={{ fontSize: '13px', color: '#333' }}>{username}</Typography>
-        <ArrowDownIcon sx={{ fontSize: 16, color: '#999' }} />
+        <Typography sx={{ fontSize: '13px', color: tokens.textPrimary }}>{username}</Typography>
+        <ArrowDownIcon sx={{ fontSize: 16, color: tokens.textDisabled }} />
       </Box>
 
       <Menu
@@ -82,13 +83,13 @@ const Header = () => {
         transformOrigin={{ horizontal: 'right', vertical: 'top' }}
         anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
       >
-        <MenuItem disabled sx={{ fontSize: '13px', color: '#999', opacity: '1 !important' }}>
+        <MenuItem disabled sx={{ fontSize: '13px', color: tokens.textDisabled, opacity: '1 !important' }}>
           {username}
         </MenuItem>
         <Divider />
         <MenuItem
           onClick={() => { setAnchorEl(null); dispatch(signOut()) }}
-          sx={{ fontSize: '13px', color: '#F44336', gap: '8px' }}
+          sx={{ fontSize: '13px', color: tokens.danger, gap: '8px' }}
         >
           <LogoutIcon sx={{ fontSize: 16 }} />
           {t('header.logout')}
@@ -99,7 +100,7 @@ const Header = () => {
 }
 
 const MainLayout = () => (
-  <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: '#F5F5F7' }}>
+  <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: tokens.bgPage }}>
     <Sidebar />
     <Box
       sx={{

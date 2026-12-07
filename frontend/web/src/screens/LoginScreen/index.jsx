@@ -16,6 +16,7 @@ import {
 import { Visibility, VisibilityOff } from '@mui/icons-material'
 import { signIn } from 'src/slices/authSlice'
 import { changeLanguage, SUPPORTED_LANGS } from 'src/i18n'
+import { tokens } from 'src/theme/tokens'
 
 const OwlLogo = () => (
   <svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -33,19 +34,19 @@ const OwlLogo = () => (
 
 const FormField = ({ label, value, onChange, type = 'text', placeholder, endAdornment }) => (
   <Box sx={{ mb: '16px' }}>
-    <Typography sx={{ fontSize: '12px', color: '#666', mb: '4px', fontWeight: 400 }}>
+    <Typography sx={{ fontSize: '12px', color: tokens.textSecondary, mb: '4px', fontWeight: 400 }}>
       {label}
     </Typography>
     <Box
       sx={{
-        border: '1px solid #D9D9D9',
+        border: `1px solid ${tokens.borderStrong}`,
         borderRadius: '4px',
         px: '12px',
         py: '8px',
         display: 'flex',
         alignItems: 'center',
-        bgcolor: 'white',
-        '&:focus-within': { borderColor: '#FFC107' },
+        bgcolor: tokens.bgCard,
+        '&:focus-within': { borderColor: tokens.primary },
       }}
     >
       <InputBase
@@ -56,8 +57,8 @@ const FormField = ({ label, value, onChange, type = 'text', placeholder, endAdor
         placeholder={placeholder}
         sx={{
           fontSize: '13px',
-          color: '#333',
-          '& input::placeholder': { color: '#BFBFBF', fontSize: '13px' },
+          color: tokens.textPrimary,
+          '& input::placeholder': { color: tokens.textDisabled, fontSize: '13px' },
         }}
       />
       {endAdornment}
@@ -90,7 +91,7 @@ const LoginScreen = () => {
       sx={{
         width: '100vw',
         minHeight: '100vh',
-        bgcolor: '#EBEDF2',
+        bgcolor: tokens.bgPage,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -104,8 +105,8 @@ const LoginScreen = () => {
           size="small"
           sx={{
             fontSize: '12px',
-            bgcolor: 'white',
-            '& .MuiOutlinedInput-notchedOutline': { borderColor: '#D9D9D9' },
+            bgcolor: tokens.bgCard,
+            '& .MuiOutlinedInput-notchedOutline': { borderColor: tokens.borderStrong },
             '& .MuiSelect-select': { py: '6px', px: '10px' },
           }}
         >
@@ -123,7 +124,7 @@ const LoginScreen = () => {
         onSubmit={handleSubmit}
         sx={{
           width: '344px',
-          bgcolor: 'white',
+          bgcolor: tokens.bgCard,
           borderRadius: '4px',
           p: '32px 28px 20px',
           boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
@@ -133,10 +134,10 @@ const LoginScreen = () => {
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', mb: '24px', gap: '10px' }}>
           <OwlLogo />
           <Box>
-            <Typography sx={{ fontSize: '18px', fontWeight: 700, color: '#333', lineHeight: 1.2 }}>
+            <Typography sx={{ fontSize: '18px', fontWeight: 700, color: tokens.textPrimary, lineHeight: 1.2 }}>
               {t('login.brand')}
             </Typography>
-            <Typography sx={{ fontSize: '11px', color: '#999', mt: '2px' }}>
+            <Typography sx={{ fontSize: '11px', color: tokens.textDisabled, mt: '2px' }}>
               {t('login.subtitle')}
             </Typography>
           </Box>
@@ -160,7 +161,7 @@ const LoginScreen = () => {
               <IconButton
                 size="small"
                 onClick={() => setShowPassword((v) => !v)}
-                sx={{ color: '#BFBFBF', p: '2px' }}
+                sx={{ color: tokens.textDisabled, p: '2px' }}
               >
                 {showPassword
                   ? <VisibilityOff sx={{ fontSize: 16 }} />
@@ -177,20 +178,20 @@ const LoginScreen = () => {
           sx={{
             mt: '8px',
             height: '36px',
-            bgcolor: '#FFC107',
-            color: 'white',
+            bgcolor: tokens.primary,
+            color: tokens.bgCard,
             fontSize: '14px',
             fontWeight: 500,
             borderRadius: '4px',
             boxShadow: 'none',
-            '&:hover': { bgcolor: '#FFB300', boxShadow: 'none' },
-            '&:disabled': { bgcolor: '#FFE082', color: 'white' },
+            '&:hover': { bgcolor: tokens.primaryHover, boxShadow: 'none' },
+            '&:disabled': { bgcolor: tokens.borderStrong, color: tokens.bgCard },
           }}
         >
-          {submitting ? <CircularProgress size={18} sx={{ color: 'white' }} /> : t('login.submit')}
+          {submitting ? <CircularProgress size={18} sx={{ color: tokens.bgCard }} /> : t('login.submit')}
         </Button>
 
-        <Typography sx={{ textAlign: 'center', fontSize: '11px', color: '#BFBFBF', mt: '16px' }}>
+        <Typography sx={{ textAlign: 'center', fontSize: '11px', color: tokens.textDisabled, mt: '16px' }}>
           {t('login.version')}
         </Typography>
       </Box>
