@@ -286,9 +286,12 @@ export function Field({
   mono,
   boxStyle,
   style,
+  prefix,
   ...input
 }: TextInputProps & {
   label?: string;
+  /** 輸入框左側的固定前綴區塊 */
+  prefix?: string;
   right?: React.ReactNode;
   invalid?: boolean;
   mono?: boolean;
@@ -297,9 +300,14 @@ export function Field({
   return (
     <View style={styles.field}>
       {label ? <Text style={textStyles.label}>{label}</Text> : null}
-      <View style={[styles.inputRow, boxStyle, invalid && styles.inputInvalid]}>
+      <View style={[styles.inputRow, !!prefix && styles.inputRowPrefixed, boxStyle, invalid && styles.inputInvalid]}>
+        {prefix ? (
+          <View style={styles.prefix}>
+            <Text style={styles.prefixText}>{prefix}</Text>
+          </View>
+        ) : null}
         <TextInput
-          style={[styles.input, mono && styles.inputMono, style]}
+          style={[styles.input, mono && styles.inputMono, !!prefix && styles.inputPrefixed, style]}
           placeholderTextColor={colors.textPlaceholder}
           autoCapitalize="none"
           autoCorrect={false}
@@ -406,6 +414,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     backgroundColor: colors.bgCard,
   },
+  inputRowPrefixed: { paddingHorizontal: 0, gap: 0, overflow: 'hidden' },
+  prefix: {
+    alignSelf: 'stretch',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+    backgroundColor: colors.bgContent,
+    borderRightWidth: 1,
+    borderRightColor: colors.borderInput,
+  },
+  prefixText: { ...textStyles.num, fontSize: fontSize.lg, color: colors.textStrong },
+  inputPrefixed: { paddingHorizontal: spacing.lg },
   inputInvalid: { borderColor: colors.danger },
   input: {
     flex: 1,

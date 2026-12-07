@@ -1,13 +1,14 @@
 import * as React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { Button, DemoStrip, ErrorText, Field, Hint, Screen } from '@/components/kit';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Button, ErrorText, Field, Screen } from '@/components/kit';
 import { CheckIcon } from '@/components/icons';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { registerRequest } from '@/navigation/store/actions/authActions';
 import { clearError } from '@/navigation/store/slices/authSlices';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
-import { colors, radius, spacing, textStyles } from '@/theme';
+import { colors, fontSize, radius, spacing, textStyles } from '@/theme';
 import { normalizePhone } from '@/utils/format';
 
 const PASSWORD_RE = /^(?=.*[A-Za-z])(?=.*\d).{8,}$/;
@@ -15,6 +16,7 @@ const PASSWORD_RE = /^(?=.*[A-Za-z])(?=.*\d).{8,}$/;
 export default function RegisterScreen() {
   const navigation = useNavigation();
   const dispatch = useAppDispatch();
+  const insets = useSafeAreaInsets();
   const { loading, error: apiError } = useAppSelector((s) => s.auth);
   const [phone, setPhone] = React.useState('');
   const [password, setPassword] = React.useState('');
@@ -37,60 +39,77 @@ export default function RegisterScreen() {
 
   const handleRegister = () => {
     const account = normalizePhone(phone);
-    if (!account) return setError('請輸入有效的台灣手機號碼');
-    if (!PASSWORD_RE.test(password)) return setError('密碼至少 8 碼，且須包含英文與數字');
-    if (!agreed) return setError('請先同意服務條款');
+    if (!account) return setError('請輸入 09 開頭的 10 碼手機號碼');
+    if (!PASSWORD_RE.test(password)) return setError('密碼至少 8 碼，需含英文與數字');
+    if (!agreed) return setError('請先同意服務條款與隱私權政策');
     setError('');
     submittingRef.current = true;
     dispatch(registerRequest({ account, password, nickname: '', email: '', transactionPassword: '' }));
   };
 
   return (
-    <View style={styles.safe}>
-      <DemoStrip />
-      <Screen title="註冊">
-        <View style={styles.form}>
-          <Field
-            label="手機號碼（+886）"
-            value={phone}
-            onChangeText={setPhone}
-            placeholder="0912345678"
-            keyboardType="phone-pad"
-          />
-          <Field label="密碼" value={password} onChangeText={setPassword} secureTextEntry />
-          <Hint>至少 8 碼，須包含英文與數字</Hint>
-          <TouchableOpacity
-            style={styles.agree}
-            onPress={() => setAgreed((v) => !v)}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: agreed }}
-          >
-            <View style={[styles.checkbox, agreed && styles.checkboxOn]}>
-              {agreed ? <CheckIcon size={14} color={colors.textInverse} /> : null}
-            </View>
-            <Text style={styles.agreeText}>我同意服務條款</Text>
-          </TouchableOpacity>
-          <ErrorText>{error}</ErrorText>
-          <Button label="註冊" onPress={handleRegister} loading={loading} />
-        </View>
+    <View style={[styles.safe, { paddingTop: insets.top }]}>
+      <Screen
+        title="手機號碼註冊"
+        style={styles.screen}
+        contentStyle={styles.content}
+        footer={<Button label="註冊" onPress={handleRegister} loading={loading} textStyle={styles.submitText} style={styles.submit} />}
+      >
+        <Field
+          label="手機號碼"
+          prefix="+886"
+          mono
+          value={phone}
+          onChangeText={setPhone}
+          placeholder="0912345678"
+          keyboardType="phone-pad"
+        />
+        <Field
+          label="設定密碼"
+          value={password}
+          onChangeText={setPassword}
+          placeholder="至少 8 碼，含英文與數字"
+          secureTextEntry
+        />
+        <TouchableOpacity
+          style={styles.agree}
+          onPress={() => setAgreed((v) => !v)}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: agreed }}
+        >
+          <View style={[styles.checkbox, agreed && styles.checkboxOn]}>
+            {agreed ? <CheckIcon size={14} color={colors.textInverse} /> : null}
+          </View>
+          {/* 條款內容尚未提供，僅呈現樣式、不可點開 */}
+          <Text style={styles.agreeText}>
+            我已閱讀並同意 <Text style={styles.terms}>服務條款</Text> 與 <Text style={styles.terms}>隱私權政策</Text>
+          </Text>
+        </TouchableOpacity>
+        <ErrorText>{error}</ErrorText>
       </Screen>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1 },
-  form: { gap: spacing.xl },
-  agree: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44 },
+  safe: { flex: 1, backgroundColor: colors.bgCard },
+  screen: { backgroundColor: colors.bgCard },
+  content: { padding: 24, gap: spacing.xxl },
+  // Footer 預設左右 16，設計稿此頁為 24
+  submit: { marginHorizontal: spacing.sm },
+  submitText: { fontSize: fontSize.xl },
+  agree: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
   checkbox: {
-    width: 22,
-    height: 22,
+    width: 20,
+    height: 20,
+    marginTop: 1,
     borderRadius: radius.chip,
-    borderWidth: 2,
-    borderColor: colors.primary,
+    borderWidth: 1,
+    borderColor: colors.borderDashed,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  checkboxOn: { backgroundColor: colors.primary },
-  agreeText: textStyles.body,
+  checkboxOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+  agreeText: { ...textStyles.body, flex: 1, lineHeight: 21 },
+  terms: { color: colors.primary },
 });

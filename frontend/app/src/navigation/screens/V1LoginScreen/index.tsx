@@ -1,69 +1,106 @@
 import * as React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { Button, DemoStrip, ErrorText, Field, Heading, Screen } from '@/components/kit';
+import { Button, ErrorText, Field, Screen } from '@/components/kit';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { loginRequest } from '@/navigation/store/actions/authActions';
-import { colors, spacing, textStyles } from '@/theme';
+import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
 import { normalizePhone } from '@/utils/format';
 
 export default function V1LoginScreen() {
   const navigation = useNavigation<any>();
   const dispatch = useAppDispatch();
+  const insets = useSafeAreaInsets();
   const loading = useAppSelector((s) => s.auth.loading);
   const [account, setAccount] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [error, setError] = React.useState('');
 
   const handleLogin = () => {
-    if (!account.trim() || !password) {
-      setError('請輸入手機號碼與密碼');
-      return;
-    }
+    if (!account.trim()) return setError('請輸入 09 開頭的 10 碼手機號碼');
+    if (!password) return setError('請輸入密碼');
     // 後端以 username 識別，非手機格式的既有帳號原樣送出
     dispatch(loginRequest({ account: normalizePhone(account) ?? account.trim(), password }));
   };
 
   return (
-    <View style={styles.safe}>
-      <DemoStrip />
-      <Screen contentStyle={styles.content}>
-        <Heading title="登入" subtitle="以手機號碼與密碼登入" />
-        <View style={styles.form}>
-          <Field
-            label="手機號碼（+886）或既有帳號"
-            value={account}
-            onChangeText={(v) => {
-              setAccount(v);
-              setError('');
-            }}
-            placeholder="0912345678"
-            textContentType="username"
-          />
-          <Field
-            label="密碼"
-            value={password}
-            onChangeText={(v) => {
-              setPassword(v);
-              setError('');
-            }}
-            secureTextEntry
-            textContentType="password"
-          />
-          <ErrorText>{error}</ErrorText>
-          <Button label="登入" onPress={handleLogin} loading={loading} />
-          <Button label="沒有帳號？註冊" variant="text" textStyle={styles.link} onPress={() => navigation.navigate('Register')} />
-          <Text style={styles.note}>本版不含忘記密碼</Text>
+    <Screen
+      style={styles.screen}
+      contentStyle={{ ...styles.content, paddingTop: Math.max(72, insets.top + spacing.xxl) }}
+    >
+      <View style={styles.header}>
+        <View style={styles.logo} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Text style={styles.logoText}>T⇄U</Text>
         </View>
-      </Screen>
-    </View>
+        <Text style={styles.title} accessibilityRole="header">登入</Text>
+        <Text style={textStyles.subtitle}>用手機號碼登入，以新台幣購買 USDT</Text>
+      </View>
+      <View style={styles.form}>
+        {/* 保留預設鍵盤：非手機格式的既有帳號仍需能輸入 */}
+        <Field
+          label="手機號碼"
+          prefix="+886"
+          mono
+          value={account}
+          onChangeText={(v) => {
+            setAccount(v);
+            setError('');
+          }}
+          placeholder="0912345678"
+          textContentType="username"
+        />
+        <Field
+          label="密碼"
+          value={password}
+          onChangeText={(v) => {
+            setPassword(v);
+            setError('');
+          }}
+          secureTextEntry
+          textContentType="password"
+        />
+        <ErrorText>{error}</ErrorText>
+        <Button label="登入" onPress={handleLogin} loading={loading} textStyle={styles.submitText} />
+      </View>
+      <View style={styles.register}>
+        <Text style={styles.registerHint}>還沒有帳號？</Text>
+        <TouchableOpacity
+          style={styles.registerButton}
+          onPress={() => navigation.navigate('Register')}
+          accessibilityRole="button"
+        >
+          <Text style={styles.registerLink}>用手機號碼註冊</Text>
+        </TouchableOpacity>
+      </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1 },
-  content: { paddingTop: spacing.tabScreenTop },
-  form: { gap: spacing.xl },
-  link: { color: colors.primary },
-  note: { ...textStyles.caption, textAlign: 'center' },
+  screen: { backgroundColor: colors.bgCard },
+  content: { flexGrow: 1, paddingHorizontal: 24, paddingBottom: 32, gap: 28 },
+  header: { gap: spacing.sm },
+  logo: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.lg,
+    backgroundColor: colors.bgDark,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logoText: { fontFamily: fonts.monoBold, fontSize: fontSize.lg, color: colors.textInverse },
+  title: { fontFamily: fonts.bold, fontSize: fontSize.numLg, color: colors.textPrimary },
+  form: { gap: spacing.xxl },
+  submitText: { fontSize: fontSize.xl },
+  register: {
+    marginTop: 'auto',
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+  },
+  registerHint: { ...textStyles.body, color: colors.textStrong },
+  registerButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm },
+  registerLink: { fontFamily: fonts.medium, fontSize: fontSize.md, color: colors.primary },
 });
