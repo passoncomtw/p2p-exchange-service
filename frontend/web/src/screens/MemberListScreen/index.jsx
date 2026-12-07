@@ -82,9 +82,6 @@ const MemberListScreen = () => {
 
   return (
     <Box>
-      <Typography sx={{ fontSize: '16px', fontWeight: 600, color: tokens.textPrimary, mb: '16px' }}>
-        {t('page.memberList')}
-      </Typography>
 
       <Paper sx={{ p: '16px', mb: '16px', boxShadow: 'none', border: `1px solid ${tokens.borderDefault}` }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>

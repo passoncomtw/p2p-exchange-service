@@ -13,13 +13,12 @@ export default {
 
   // 侧边栏
   sidebar: {
-    brand: '丰盈钱包',
-    tagline: '运营后台',
+    brand: '运营管理后台',
+    tagline: '平台运营',
     menu: {
-      members: '会员管理',
-      memberList: '会员列表',
+      dashboard: '总览',
       orders: '订单管理',
-      finance: '财务管理',
+      members: '用户管理',
       fiatWithdrawals: '法币提领审核',
       platformWallet: '平台钱包',
     },
@@ -27,6 +26,7 @@ export default {
 
   // 顶部导航
   header: {
+    openMenu: '打开菜单',
     logout: '退出登录',
   },
 

@@ -13,13 +13,12 @@ export default {
 
   // 側邊欄
   sidebar: {
-    brand: '豐盈錢包',
-    tagline: '運營後台',
+    brand: '營運管理後台',
+    tagline: '平台營運',
     menu: {
-      members: '會員管理',
-      memberList: '會員列表',
+      dashboard: '總覽',
       orders: '訂單管理',
-      finance: '財務管理',
+      members: '使用者管理',
       fiatWithdrawals: '法幣提領審核',
       platformWallet: '平台錢包',
     },
@@ -27,7 +26,8 @@ export default {
 
   // 頂部導航
   header: {
-    logout: '退出登入',
+    openMenu: '開啟選單',
+    logout: '登出',
   },
 
   // 頁面標題

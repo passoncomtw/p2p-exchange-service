@@ -39,6 +39,9 @@ const theme = createTheme({
         notchedOutline: { borderColor: tokens.borderStrong },
       },
     },
+    MuiTableCell: {
+      styleOverrides: { root: { whiteSpace: 'nowrap' } },
+    },
     MuiChip: {
       styleOverrides: { root: { borderRadius: radius.sm, fontWeight: 600 } },
     },

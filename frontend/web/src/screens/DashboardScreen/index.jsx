@@ -7,9 +7,6 @@ const DashboardScreen = () => {
 
   return (
     <Box>
-      <Typography sx={{ fontSize: '16px', fontWeight: 600, color: tokens.textPrimary, mb: '16px' }}>
-        {t('page.dashboard')}
-      </Typography>
       <Card sx={{ boxShadow: 'none', border: `1px solid ${tokens.borderDefault}` }}>
         <CardContent>
           <Typography sx={{ fontSize: '14px', color: tokens.textSecondary }}>

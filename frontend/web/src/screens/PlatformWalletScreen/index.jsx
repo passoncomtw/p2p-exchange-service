@@ -109,9 +109,6 @@ const PlatformWalletScreen = () => {
 
   return (
     <Box>
-      <Typography sx={{ fontSize: '16px', fontWeight: 600, color: tokens.textPrimary, mb: '16px' }}>
-        平台錢包設定（唯讀）
-      </Typography>
 
       {showDiffWarning && (
         <Alert severity="warning" sx={{ mb: '16px', fontSize: '13px' }}>

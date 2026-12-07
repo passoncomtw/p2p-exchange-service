@@ -1,119 +1,99 @@
 import { useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
-import { Outlet } from 'react-router'
+import { Outlet, useLocation } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import {
-  Avatar,
-  Box,
-  Divider,
-  Menu,
-  MenuItem,
-  Select,
-  Typography,
-} from '@mui/material'
-import { KeyboardArrowDown as ArrowDownIcon, Logout as LogoutIcon } from '@mui/icons-material'
-import Sidebar, { SIDEBAR_WIDTH } from 'src/layout/Sidebar'
+import { Box, Chip, Divider, IconButton, Menu, MenuItem, Typography } from '@mui/material'
+import { Menu as MenuIcon } from '@mui/icons-material'
+import Sidebar from 'src/layout/Sidebar'
+import { NAV_ITEMS } from 'src/layout/navItems'
 import { signOut } from 'src/slices/authSlice'
 import { changeLanguage, SUPPORTED_LANGS } from 'src/i18n'
-import { tokens } from 'src/theme/tokens'
+import { tokens, radius } from 'src/theme/tokens'
 
-const Header = () => {
+const PAGE_GUTTER = 'clamp(16px, 3vw, 40px)'
+
+const AccountMenu = () => {
   const dispatch = useDispatch()
   const { t, i18n } = useTranslation()
-  const { username } = useSelector((state) => state.auth)
+  const username = useSelector((state) => state.auth.username)
   const [anchorEl, setAnchorEl] = useState(null)
+  const close = () => setAnchorEl(null)
 
-  const initial = username ? username[0].toUpperCase() : 'A'
+  return (
+    <>
+      <IconButton
+        aria-label={t('header.openMenu')}
+        aria-haspopup="menu"
+        aria-expanded={Boolean(anchorEl)}
+        onClick={(e) => setAnchorEl(e.currentTarget)}
+        sx={{ width: 44, height: 44, borderRadius: `${radius.md}px`, color: tokens.textPrimary }}
+      >
+        <MenuIcon />
+      </IconButton>
+      <Menu
+        anchorEl={anchorEl}
+        open={Boolean(anchorEl)}
+        onClose={close}
+        slotProps={{ paper: { sx: { width: 230 } } }}
+        transformOrigin={{ horizontal: 'right', vertical: 'top' }}
+        anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
+      >
+        <Typography sx={{ px: '16px', py: '8px', fontSize: 14, fontWeight: 600 }}>{username}</Typography>
+        <Divider />
+        {SUPPORTED_LANGS.map((lang) => (
+          <MenuItem
+            key={lang.code}
+            selected={lang.code === i18n.language}
+            onClick={() => { close(); changeLanguage(lang.code) }}
+          >
+            {lang.label}
+          </MenuItem>
+        ))}
+        <Divider />
+        <MenuItem onClick={() => { close(); dispatch(signOut()) }} sx={{ color: tokens.danger }}>
+          {t('header.logout')}
+        </MenuItem>
+      </Menu>
+    </>
+  )
+}
+
+const Header = () => {
+  const { t } = useTranslation()
+  const { pathname } = useLocation()
+  const current = NAV_ITEMS.find((item) => item.path === pathname)
 
   return (
     <Box
+      component="header"
       sx={{
-        height: '56px',
+        minHeight: 64,
+        px: PAGE_GUTTER,
         bgcolor: tokens.bgCard,
         borderBottom: `1px solid ${tokens.borderDefault}`,
         display: 'flex',
         alignItems: 'center',
-        justifyContent: 'flex-end',
-        gap: '16px',
-        px: '24px',
-        flexShrink: 0,
+        justifyContent: 'space-between',
+        gap: '12px',
       }}
     >
-      {/* 語系切換 */}
-      <Select
-        value={i18n.language}
-        onChange={(e) => changeLanguage(e.target.value)}
-        size="small"
-        sx={{
-          fontSize: '12px',
-          '& .MuiOutlinedInput-notchedOutline': { borderColor: tokens.borderDefault },
-          '& .MuiSelect-select': { py: '5px', px: '10px' },
-        }}
-      >
-        {SUPPORTED_LANGS.map((lang) => (
-          <MenuItem key={lang.code} value={lang.code} sx={{ fontSize: '12px' }}>
-            {lang.label}
-          </MenuItem>
-        ))}
-      </Select>
-
-      {/* 帳號下拉 */}
-      <Box
-        onClick={(e) => setAnchorEl(e.currentTarget)}
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          cursor: 'pointer',
-          '&:hover': { opacity: 0.8 },
-        }}
-      >
-        <Avatar sx={{ width: 28, height: 28, fontSize: '13px', fontWeight: 600, bgcolor: tokens.textDisabled }}>
-          {initial}
-        </Avatar>
-        <Typography sx={{ fontSize: '13px', color: tokens.textPrimary }}>{username}</Typography>
-        <ArrowDownIcon sx={{ fontSize: 16, color: tokens.textDisabled }} />
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <Typography component="h1" sx={{ fontSize: 20, fontWeight: 700 }}>
+          {current && t(current.labelKey)}
+        </Typography>
+        <Chip label="Demo" size="small" sx={{ bgcolor: tokens.warningBg, color: tokens.warning }} />
       </Box>
-
-      <Menu
-        anchorEl={anchorEl}
-        open={Boolean(anchorEl)}
-        onClose={() => setAnchorEl(null)}
-        PaperProps={{ sx: { minWidth: 140, mt: '4px' } }}
-        transformOrigin={{ horizontal: 'right', vertical: 'top' }}
-        anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
-      >
-        <MenuItem disabled sx={{ fontSize: '13px', color: tokens.textDisabled, opacity: '1 !important' }}>
-          {username}
-        </MenuItem>
-        <Divider />
-        <MenuItem
-          onClick={() => { setAnchorEl(null); dispatch(signOut()) }}
-          sx={{ fontSize: '13px', color: tokens.danger, gap: '8px' }}
-        >
-          <LogoutIcon sx={{ fontSize: 16 }} />
-          {t('header.logout')}
-        </MenuItem>
-      </Menu>
+      <AccountMenu />
     </Box>
   )
 }
 
 const MainLayout = () => (
-  <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: tokens.bgPage }}>
+  <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'stretch', minHeight: '100vh' }}>
     <Sidebar />
-    <Box
-      sx={{
-        flex: 1,
-        ml: `${SIDEBAR_WIDTH}px`,
-        display: 'flex',
-        flexDirection: 'column',
-        minHeight: '100vh',
-        overflow: 'hidden',
-      }}
-    >
+    <Box sx={{ flex: '999 1 560px', minWidth: 0, display: 'flex', flexDirection: 'column' }}>
       <Header />
-      <Box component="main" sx={{ flex: 1, p: '24px', overflowY: 'auto' }}>
+      <Box component="main" sx={{ p: `20px ${PAGE_GUTTER} 48px` }}>
         <Outlet />
       </Box>
     </Box>

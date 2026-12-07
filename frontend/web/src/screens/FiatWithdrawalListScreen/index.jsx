@@ -292,9 +292,6 @@ const FiatWithdrawalListScreen = () => {
 
   return (
     <Box>
-      <Typography sx={{ fontSize: '16px', fontWeight: 600, color: tokens.textPrimary, mb: '16px' }}>
-        {t('page.fiatWithdrawals')}
-      </Typography>
 
       {/* 篩選列 */}
       <Paper sx={{ p: '16px', mb: '16px', boxShadow: 'none', border: `1px solid ${tokens.borderDefault}` }}>
