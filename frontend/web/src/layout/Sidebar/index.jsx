@@ -41,8 +41,8 @@ const Sidebar = () => {
       </Box>
       <Box component="nav" aria-label={t('sidebar.brand')} sx={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
         {NAV_ITEMS.map((item) => (
-          <Box key={item.path} component={NavLink} to={item.path} end sx={navLinkSx}>
-            {t(item.labelKey)}
+          <Box key={item.path} component={NavLink} to={item.path} end={item.path === '/'} sx={navLinkSx}>
+            {t(`sidebar.menu.${item.id}`)}
           </Box>
         ))}
       </Box>

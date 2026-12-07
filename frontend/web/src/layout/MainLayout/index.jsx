@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
-import { Outlet, useLocation } from 'react-router'
+import { Link, Outlet, useLocation } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Box, Chip, Divider, IconButton, Menu, MenuItem, Typography } from '@mui/material'
 import { Menu as MenuIcon } from '@mui/icons-material'
 import Sidebar from 'src/layout/Sidebar'
-import { NAV_ITEMS } from 'src/layout/navItems'
+import { PAGES } from 'src/layout/navItems'
 import { signOut } from 'src/slices/authSlice'
 import { changeLanguage, SUPPORTED_LANGS } from 'src/i18n'
 import { tokens, radius } from 'src/theme/tokens'
@@ -40,6 +40,8 @@ const AccountMenu = () => {
       >
         <Typography sx={{ px: '16px', py: '8px', fontSize: 14, fontWeight: 600 }}>{username}</Typography>
         <Divider />
+        <MenuItem component={Link} to="/me" onClick={close}>{t('header.me')}</MenuItem>
+        <Divider />
         {SUPPORTED_LANGS.map((lang) => (
           <MenuItem
             key={lang.code}
@@ -61,7 +63,7 @@ const AccountMenu = () => {
 const Header = () => {
   const { t } = useTranslation()
   const { pathname } = useLocation()
-  const current = NAV_ITEMS.find((item) => item.path === pathname)
+  const current = PAGES.find((item) => item.path === pathname)
 
   return (
     <Box
@@ -79,7 +81,7 @@ const Header = () => {
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
         <Typography component="h1" sx={{ fontSize: 20, fontWeight: 700 }}>
-          {current && t(current.labelKey)}
+          {current && t(`pages.${current.id}.title`)}
         </Typography>
         <Chip label="Demo" size="small" sx={{ bgcolor: tokens.warningBg, color: tokens.warning }} />
       </Box>
@@ -88,12 +90,21 @@ const Header = () => {
   )
 }
 
+const PageSubtitle = () => {
+  const { t } = useTranslation()
+  const { pathname } = useLocation()
+  const current = PAGES.find((item) => item.path === pathname)
+  if (!current) return null
+  return <Typography sx={{ fontSize: 14, color: tokens.textMuted, mb: '16px' }}>{t(`pages.${current.id}.subtitle`)}</Typography>
+}
+
 const MainLayout = () => (
   <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'stretch', minHeight: '100vh' }}>
     <Sidebar />
     <Box sx={{ flex: '999 1 560px', minWidth: 0, display: 'flex', flexDirection: 'column' }}>
       <Header />
       <Box component="main" sx={{ p: `20px ${PAGE_GUTTER} 48px` }}>
+        <PageSubtitle />
         <Outlet />
       </Box>
     </Box>

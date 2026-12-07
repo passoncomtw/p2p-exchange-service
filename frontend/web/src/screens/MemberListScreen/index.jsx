@@ -1,218 +1,96 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  Box,
-  Typography,
-  TextField,
-  Button,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Paper,
-  Select,
-  MenuItem,
-  IconButton,
-  Skeleton,
-} from '@mui/material'
-import {
-  ChevronLeft as ChevronLeftIcon,
-  ChevronRight as ChevronRightIcon,
-} from '@mui/icons-material'
+import { useDispatch } from 'react-redux'
+import { Box, Button, TextField } from '@mui/material'
 import { membersApi } from 'src/apis/members'
-import { tokens } from 'src/theme/tokens'
+import { userOrderingApi } from 'src/apis/mock/userOrdering'
+import { useRequest } from 'src/hooks/useRequest'
+import { pushNotification } from 'src/slices/notificationSlice'
+import { DataTable } from 'src/components/DataTable'
+import { MockNotice } from 'src/components/MockNotice'
+import { PageStack } from 'src/components/PageStack'
+import { Pager } from 'src/components/Pager'
+import { StatusChip } from 'src/components/StatusChip'
+import { formatDateTime, EMPTY } from 'src/utils/format'
 
-const PAGE_SIZE_OPTIONS = [10, 20, 50]
+const PAGE_SIZE = 20
 
 const MemberListScreen = () => {
   const { t } = useTranslation()
+  const dispatch = useDispatch()
   const [keyword, setKeyword] = useState('')
-  const [searchKeyword, setSearchKeyword] = useState('')
-  const [list, setList] = useState([])
-  const [total, setTotal] = useState(0)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
-  const [loading, setLoading] = useState(false)
+  const [query, setQuery] = useState({ keyword: '', page: 1 })
 
-  const totalPages = Math.max(1, Math.ceil(total / pageSize))
+  const fetchMembers = useCallback(
+    () => membersApi.list({ keyword: query.keyword, limit: PAGE_SIZE, offset: (query.page - 1) * PAGE_SIZE }),
+    [query],
+  )
+  const members = useRequest(fetchMembers)
+  const suspended = useRequest(userOrderingApi.suspendedIds)
+  const suspendedIds = new Set(suspended.data ?? [])
+  const total = members.data?.total ?? 0
 
-  const fetchData = useCallback(async () => {
-    setLoading(true)
-    try {
-      const res = await membersApi.list({
-        keyword: searchKeyword,
-        limit: pageSize,
-        offset: (page - 1) * pageSize,
-      })
-      setList(res.list || [])
-      setTotal(res.total || 0)
-    } catch {
-      setList([])
-      setTotal(0)
-    } finally {
-      setLoading(false)
-    }
-  }, [searchKeyword, page, pageSize])
-
-  useEffect(() => {
-    fetchData()
-  }, [fetchData])
-
-  const handleSearch = () => {
-    setPage(1)
-    setSearchKeyword(keyword)
+  const search = (event) => {
+    event.preventDefault()
+    setQuery({ keyword, page: 1 })
   }
 
-  const handleReset = () => {
+  const reset = () => {
     setKeyword('')
-    setSearchKeyword('')
-    setPage(1)
+    setQuery({ keyword: '', page: 1 })
   }
 
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter') handleSearch()
+  const toggleOrdering = async (member) => {
+    const suspend = !suspendedIds.has(member.id)
+    await userOrderingApi.setSuspended(member.id, suspend)
+    dispatch(pushNotification({ type: 'info', message: t(suspend ? 'member.suspendedMock' : 'member.resumedMock') }))
+    suspended.reload()
   }
 
-  const formatDateTime = (iso) => {
-    if (!iso) return '-'
-    return new Date(iso).toLocaleString()
-  }
+  const columns = [
+    { key: 'id', label: 'UID', mono: true },
+    { key: 'username', label: t('member.column.username') },
+    { key: 'email', label: t('member.column.email'), render: (m) => m.email || EMPTY },
+    { key: 'phone', label: t('member.column.phone'), render: () => EMPTY },
+    { key: 'completed', label: t('member.column.completed'), align: 'right', render: () => EMPTY },
+    { key: 'cancelledToday', label: t('member.column.cancelledToday'), align: 'right', render: () => EMPTY },
+    { key: 'createdAt', label: t('member.column.createdAt'), mono: true, render: (m) => formatDateTime(m.createdAt) },
+    {
+      key: 'status',
+      label: t('member.column.status'),
+      render: (m) => (suspendedIds.has(m.id)
+        ? <StatusChip tone="warning" label={t('member.status.suspended')} />
+        : <StatusChip tone="success" label={t('member.status.normal')} />),
+    },
+    {
+      key: 'action',
+      label: t('common.action'),
+      align: 'right',
+      render: (m) => (
+        <Button variant="outlined" color="inherit" size="small" onClick={() => toggleOrdering(m)}>
+          {t(suspendedIds.has(m.id) ? 'member.resume' : 'member.suspend')}
+        </Button>
+      ),
+    },
+  ]
 
   return (
-    <Box>
-
-      <Paper sx={{ p: '16px', mb: '16px', boxShadow: 'none', border: `1px solid ${tokens.borderDefault}` }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <Typography sx={{ fontSize: '13px', color: tokens.textSecondary, whiteSpace: 'nowrap' }}>
-              {t('member.keyword')}
-            </Typography>
-            <TextField
-              size="small"
-              placeholder={t('member.keywordPlaceholder')}
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-              onKeyDown={handleKeyDown}
-              sx={{ width: 200, '& .MuiInputBase-input': { fontSize: '13px', py: '6px' } }}
-            />
-          </Box>
-
-          <Button
-            variant="text"
-            size="small"
-            onClick={handleReset}
-            sx={{ color: tokens.textSecondary, fontSize: '13px', minWidth: 'auto' }}
-          >
-            {t('member.reset')}
-          </Button>
-
-          <Button
-            variant="contained"
-            size="small"
-            onClick={handleSearch}
-            sx={{
-              bgcolor: tokens.primary,
-              color: '#FFFFFF',
-              fontWeight: 600,
-              fontSize: '13px',
-              '&:hover': { bgcolor: tokens.primaryHover },
-              boxShadow: 'none',
-              px: '20px',
-            }}
-          >
-            {t('member.filter')}
-          </Button>
-        </Box>
-      </Paper>
-
-      <TableContainer component={Paper} sx={{ boxShadow: 'none', border: `1px solid ${tokens.borderDefault}` }}>
-        <Table size="small">
-          <TableHead>
-            <TableRow sx={{ bgcolor: tokens.bgSubtle }}>
-              <TableCell sx={thStyle}>ID</TableCell>
-              <TableCell sx={thStyle}>{t('member.column.username')}</TableCell>
-              <TableCell sx={thStyle}>{t('member.column.email')}</TableCell>
-              <TableCell sx={thStyle}>{t('member.column.createdAt')}</TableCell>
-              <TableCell sx={thStyle}>{t('member.column.updatedAt')}</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {loading ? (
-              Array.from({ length: 5 }).map((_, i) => (
-                <TableRow key={i}>
-                  {Array.from({ length: 5 }).map((__, j) => (
-                    <TableCell key={j} sx={{ py: '10px' }}>
-                      <Skeleton variant="text" sx={{ fontSize: '13px' }} />
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))
-            ) : list.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={5} align="center" sx={{ py: '40px', color: tokens.textDisabled }}>
-                  {t('member.empty')}
-                </TableCell>
-              </TableRow>
-            ) : (
-              list.map((row) => (
-                <TableRow key={row.id} hover>
-                  <TableCell sx={tdStyle}>{row.id}</TableCell>
-                  <TableCell sx={tdStyle}>{row.username}</TableCell>
-                  <TableCell sx={tdStyle}>{row.email || '-'}</TableCell>
-                  <TableCell sx={tdStyle}>{formatDateTime(row.createdAt)}</TableCell>
-                  <TableCell sx={tdStyle}>{formatDateTime(row.updatedAt)}</TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-
-        <Box
-          sx={{
-            display: 'flex',
-            justifyContent: 'flex-end',
-            alignItems: 'center',
-            gap: '16px',
-            px: '16px',
-            py: '10px',
-            borderTop: `1px solid ${tokens.borderDefault}`,
-          }}
-        >
-          <Typography sx={{ fontSize: '12px', color: tokens.textDisabled }}>
-            {t('member.pagination.total', { total })} {t('member.pagination.page', { current: page, total: totalPages })}
-          </Typography>
-
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <Typography sx={{ fontSize: '12px', color: tokens.textDisabled }}>{t('member.pagination.pageSize')}</Typography>
-            <Select
-              size="small"
-              value={pageSize}
-              onChange={(e) => { setPageSize(e.target.value); setPage(1) }}
-              sx={{ fontSize: '12px', '& .MuiSelect-select': { py: '4px' } }}
-            >
-              {PAGE_SIZE_OPTIONS.map((n) => (
-                <MenuItem key={n} value={n} sx={{ fontSize: '12px' }}>{n}{t('member.pagination.items')}</MenuItem>
-              ))}
-            </Select>
-          </Box>
-
-          <Box sx={{ display: 'flex', gap: '4px' }}>
-            <IconButton size="small" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-              <ChevronLeftIcon fontSize="small" />
-            </IconButton>
-            <IconButton size="small" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
-              <ChevronRightIcon fontSize="small" />
-            </IconButton>
-          </Box>
-        </Box>
-      </TableContainer>
-    </Box>
+    <PageStack>
+      <MockNotice messageKey="member.orderingMockNotice" />
+      <Box component="form" onSubmit={search} sx={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+        <TextField size="small" label={t('member.keyword')} placeholder={t('member.keywordPlaceholder')} value={keyword} onChange={(e) => setKeyword(e.target.value)} />
+        <Button variant="contained" type="submit">{t('member.filter')}</Button>
+        <Button color="inherit" onClick={reset}>{t('member.reset')}</Button>
+      </Box>
+      <DataTable columns={columns} rows={members.data?.list} loading={members.loading} error={members.error} />
+      <Pager
+        page={query.page}
+        hasNext={query.page * PAGE_SIZE < total}
+        onChange={(page) => setQuery({ ...query, page })}
+        summary={t('member.summary', { total, page: query.page })}
+      />
+    </PageStack>
   )
 }
-
-const thStyle = { fontSize: '13px', fontWeight: 600, color: tokens.textPrimary, py: '10px' }
-const tdStyle = { fontSize: '13px', color: tokens.textSecondary, py: '10px' }
 
 export default MemberListScreen
