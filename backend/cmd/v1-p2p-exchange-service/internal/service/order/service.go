@@ -43,6 +43,9 @@ const supportedFiatCurrency = "TWD"
 
 var errFiatCurrencyNotSupported = apierrors.New(400, "listing fiat currency is not supported")
 
+// errListingNotTradable 掛單不符合可成交條件（非 sell、非 active，或擁有者不是 active 商家）。
+var errListingNotTradable = apierrors.New(400, "listing is not available")
+
 type OrderService interface {
 	Create(ctx context.Context, uid int64, req app_interface.CreateOrderRequest) (*app_interface.CreateOrderResponse, error)
 	List(ctx context.Context, uid int64, req app_interface.ListOrdersRequest) (*app_interface.ListOrdersResponse, error)
@@ -119,6 +122,12 @@ func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.
 			return err
 		}
 
+		// 可成交條件（與市場列表相同）：sell、active、擁有者為 active 商家；金額下限由 buildOrder 檢查。
+		// 商家狀態不加鎖讀取：停權交易會先鎖商家列再鎖掛單列，本交易已持有掛單列鎖，不可再等商家列。
+		if err := s.requireTradableInTx(ctx, session, listing); err != nil {
+			return err
+		}
+
 		// 暫停下單檢查：在掛單列鎖之後、錢包之前，依 user id 升冪鎖定吃單者（FOR NO KEY UPDATE）與掛單者（FOR SHARE）；
 		// 吃單者被暫停回 403（含原因），掛單者被暫停回 400 且不透露原因。
 		// 吃單者列的鎖持有到交易結束，同一吃單者的建單依序執行，下方的筆數檢查不會被並發建單穿過。
@@ -185,6 +194,21 @@ func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.
 
 	s.publishOrderStatusChanged(order, "matched")
 	return &app_interface.CreateOrderResponse{ID: order.ID, OrderNo: order.OrderNo}, nil
+}
+
+// requireTradableInTx 由伺服器強制可成交條件的類型、狀態與擁有者部分（必須在取得掛單列鎖之後呼叫）。
+func (s *orderService) requireTradableInTx(ctx context.Context, session sqlx.Session, listing *entity.Listing) error {
+	if listing.Type != entity.ListingTypeSell || listing.Status != entity.ListingStatusActive {
+		return errListingNotTradable
+	}
+	ownerStatus, err := s.listingRepo.FindOwnerMerchantStatusInTx(ctx, session, listing.UserID)
+	if err != nil {
+		return err
+	}
+	if ownerStatus != entity.MerchantStatusActive {
+		return errListingNotTradable
+	}
+	return nil
 }
 
 // requireTakerWithinLimitsInTx 吃單者的進行中訂單與今日本人取消的訂單（皆只計本人為吃單者的訂單）不得達到系統上限。
@@ -373,6 +397,7 @@ func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
 	defer unlock()
 
 	fromStatus := "paid"
+	// 鎖序：訂單列（條件式 UPDATE）→ 掛單列（FOR UPDATE）→ 錢包列。
 	if err := s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		n, err := s.orderRepo.UpdateStatusInTx(ctx, session, id, fromStatus, "completed", map[string]interface{}{
 			"confirmed_at": now,
@@ -384,7 +409,14 @@ func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
 		if n == 0 {
 			return errOrderStatusChanged
 		}
-		return s.walletRepo.TransferInTx(ctx, session, order.SellerID, order.BuyerID, order.CryptoCurrency, order.CryptoAmount, order.OrderNo)
+		listing, err := s.listingRepo.FindByIDForUpdateInTx(ctx, session, order.ListingID)
+		if err != nil {
+			return err
+		}
+		if err := s.walletRepo.TransferInTx(ctx, session, order.SellerID, order.BuyerID, order.CryptoCurrency, order.CryptoAmount, order.OrderNo); err != nil {
+			return err
+		}
+		return s.completeListingIfDrainedInTx(ctx, session, listing)
 	}); err != nil {
 		return err
 	}
@@ -399,6 +431,20 @@ func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
 
 	s.publishOrderStatusChanged(order, "completed")
 	return nil
+}
+
+// completeListingIfDrainedInTx 放行後，掛單剩餘量為 0 且沒有其他進行中訂單時轉為 completed。
+// 必須在持有掛單列鎖時呼叫：同一掛單的建單與訂單釋放都先取得這把鎖，查到的進行中訂單不會漏掉。
+func (s *orderService) completeListingIfDrainedInTx(ctx context.Context, session sqlx.Session, listing *entity.Listing) error {
+	if !listing.IsOpen() || !listing.RemainingAmount.IsZero() {
+		return nil
+	}
+	hasActive, err := s.orderRepo.HasActiveOrdersByListingInTx(ctx, session, listing.ID)
+	if err != nil || hasActive {
+		return err
+	}
+	_, err = s.listingRepo.CompleteIfDrainedInTx(ctx, session, listing.ID)
+	return err
 }
 
 func (s *orderService) Cancel(ctx context.Context, uid int64, req app_interface.CancelOrderRequest) error {

@@ -2,8 +2,11 @@ package backend_admin_service
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"time"
 
+	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
 	app_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/app"
@@ -15,11 +18,19 @@ import (
 	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
 	userrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/user"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
+	listing_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/listing"
 	apierrors "p2p-exchange/internal/errors"
 )
 
+// errListingNotCancellable 掛單已是終態（cancelled / completed），不可再下架。
+var errListingNotCancellable = apierrors.New(http.StatusBadRequest, "only active or paused listings can be cancelled")
+
 type BackendAdminService interface {
-	ListListings(ctx context.Context, req backend_interface.BackendListListingsRequest) (*app_interface.ListListingsResponse, error)
+	// ListListings 營運掛單列表：狀態篩選、分頁與總筆數，附擁有者名稱與進行中訂單保留的數量。
+	ListListings(ctx context.Context, req backend_interface.BackendListListingsRequest) (*backend_interface.BackendListListingsResponse, error)
+	// ForceCancelListing 營運強制下架 active / paused 掛單，與操作紀錄同一交易寫入。
+	// operatorID 必須由 handler 從授權中介層取得；絕不可來自 request body。
+	ForceCancelListing(ctx context.Context, operatorID, listingID int64) error
 	ListOrders(ctx context.Context, req backend_interface.BackendListOrdersRequest) (*app_interface.ListOrdersResponse, error)
 	// ListMembers 分頁查詢 App 會員。
 	ListMembers(ctx context.Context, keyword string, limit, offset int64) (*backend_interface.BackendListMembersResponse, error)
@@ -77,17 +88,64 @@ func New(
 	}
 }
 
-func (s *backendAdminService) ListListings(ctx context.Context, req backend_interface.BackendListListingsRequest) (*app_interface.ListListingsResponse, error) {
-	listings, err := s.listingRepo.List(ctx, req.Type, req.Status, req.Limit, req.Offset)
+func (s *backendAdminService) ListListings(ctx context.Context, req backend_interface.BackendListListingsRequest) (*backend_interface.BackendListListingsResponse, error) {
+	rows, err := s.listingRepo.BackendList(ctx, req.Type, req.Status, req.Limit, req.Offset)
 	if err != nil {
 		return nil, apierrors.ErrInternal
 	}
-
-	items := make([]app_interface.ListingItem, 0, len(listings))
-	for _, l := range listings {
-		items = append(items, toListingItem(l))
+	total, err := s.listingRepo.BackendCount(ctx, req.Type, req.Status)
+	if err != nil {
+		return nil, apierrors.ErrInternal
 	}
-	return &app_interface.ListListingsResponse{List: items}, nil
+	items := make([]backend_interface.BackendListingItem, 0, len(rows))
+	for _, l := range rows {
+		items = append(items, backend_interface.BackendListingItem{
+			ListingItem:    listing_service.ToListingItem(&l.Listing),
+			OwnerName:      l.OwnerName,
+			MerchantID:     l.MerchantID,
+			ReservedAmount: l.ReservedAmount,
+		})
+	}
+	return &backend_interface.BackendListListingsResponse{List: items, Total: total}, nil
+}
+
+func (s *backendAdminService) ForceCancelListing(ctx context.Context, operatorID, listingID int64) error {
+	if operatorID <= 0 {
+		return apierrors.ErrUnauthorized
+	}
+	// 鎖序：掛單列（FOR UPDATE）→ 錢包列；不鎖商家列，與停權（商家列 → 掛單列）不會互相等待成環。
+	err := s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
+		locked, err := s.listingRepo.FindByIDForUpdateInTx(ctx, session, listingID)
+		if errors.Is(err, sqlx.ErrNotFound) {
+			return apierrors.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if !locked.IsOpen() {
+			return errListingNotCancellable
+		}
+		if err := listing_service.CancelLockedInTx(ctx, session, s.listingRepo, s.walletRepo, locked); err != nil {
+			return err
+		}
+		return s.listingRepo.InsertOperationLogInTx(ctx, session, &entity.ListingOperationLog{
+			ListingID:    listingID,
+			Action:       entity.ListingActionForceCancel,
+			StatusBefore: locked.Status,
+			StatusAfter:  entity.ListingStatusCancelled,
+			OperatorID:   operatorID,
+		})
+	})
+	if err != nil {
+		var appErr *apierrors.AppError
+		if errors.As(err, &appErr) {
+			return appErr
+		}
+		logx.WithContext(ctx).Errorf("[backend-admin] force cancel listing %d failed: %v", listingID, err)
+		return apierrors.ErrInternal
+	}
+	logx.WithContext(ctx).Infof("[backend-admin] operator=%d action=force_cancel listing=%d", operatorID, listingID)
+	return nil
 }
 
 func (s *backendAdminService) ListOrders(ctx context.Context, req backend_interface.BackendListOrdersRequest) (*app_interface.ListOrdersResponse, error) {
@@ -101,29 +159,6 @@ func (s *backendAdminService) ListOrders(ctx context.Context, req backend_interf
 		items = append(items, toOrderItem(o))
 	}
 	return &app_interface.ListOrdersResponse{List: items}, nil
-}
-
-func toListingItem(l *entity.Listing) app_interface.ListingItem {
-	return app_interface.ListingItem{
-		ID:               l.ID,
-		UserID:           l.UserID,
-		Type:             l.Type,
-		CryptoCurrency:   l.CryptoCurrency,
-		FiatCurrency:     l.FiatCurrency,
-		TotalAmount:      l.TotalAmount,
-		RemainingAmount:  l.RemainingAmount,
-		Price:            l.Price,
-		MinOrderFiat:     l.MinOrderFiat,
-		MaxOrderFiat:     l.MaxOrderFiat,
-		PlatformFeeBase:  l.PlatformFeeBase,
-		PlatformFeeRate:  l.PlatformFeeRate,
-		PaymentFeeBase:   l.PaymentFeeBase,
-		PaymentFeeRate:   l.PaymentFeeRate,
-		PaymentTimeLimit: l.PaymentTimeLimit,
-		PaymentMethodID:  l.PaymentMethodID,
-		Status:           l.Status,
-		CreatedAt:        l.CreatedAt.Format(time.RFC3339),
-	}
 }
 
 func toOrderItem(o *entity.Order) app_interface.OrderItem {

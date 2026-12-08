@@ -170,13 +170,14 @@
                         "ApiKeyAuth": []
                     }
                 ],
+                "description": "只回可成交的掛單：sell、上架中、擁有者為正常商家，且剩餘可下單金額（剩餘量 × 單價）不低於\nmax(掛單單筆最低, 系統單筆下限)。type 與 status 參數忽略。每筆附商戶名稱與該商家已完成訂單數。",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "app-listings"
                 ],
-                "summary": "查詢掛單列表",
+                "summary": "市場掛單列表",
                 "parameters": [
                     {
                         "type": "integer",
@@ -227,7 +228,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/app_interface.ListListingsResponse"
+                                            "$ref": "#/definitions/app_interface.ListMarketListingsResponse"
                                         }
                                     }
                                 }
@@ -254,7 +255,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "sell 掛單必須帶 paymentMethodId，並會凍結 totalAmount 的幣；buy 掛單不凍結。",
+                "description": "本版只有商家可以經商戶後台建立賣出掛單；App 使用者呼叫一律回 403，不建立掛單也不鎖定額度。",
                 "consumes": [
                     "application/json"
                 ],
@@ -264,10 +265,10 @@
                 "tags": [
                     "app-listings"
                 ],
-                "summary": "建立掛單",
+                "summary": "建立掛單（本版不開放）",
                 "parameters": [
                     {
-                        "description": "掛單內容",
+                        "description": "掛單內容（不處理）",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -277,32 +278,8 @@
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/response.Body"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/app_interface.CreateListingResponse"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "400": {
-                        "description": "參數驗證失敗或餘額不足",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    },
                     "403": {
-                        "description": "下單功能已被後台暫停（訊息含原因）",
+                        "description": "本版不開放建立掛單",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -403,6 +380,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
+                "description": "擁有者是商家時附商戶名稱與該商家已完成訂單數。",
                 "produces": [
                     "application/json"
                 ],
@@ -432,7 +410,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/app_interface.ListingItem"
+                                            "$ref": "#/definitions/app_interface.MarketListingItem"
                                         }
                                     }
                                 }
@@ -467,14 +445,14 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "僅 active / paused 的掛單可取消；仍有進行中訂單時回 400；sell 掛單會解凍剩餘數量。",
+                "description": "僅本人 active / paused 的掛單可下架；sell 掛單的剩餘可購數量立即解除鎖定，\n進行中訂單保留的數量待訂單結束（取消或逾時解除鎖定、放行轉給買方）。",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "app-listings"
                 ],
-                "summary": "取消掛單",
+                "summary": "下架掛單",
                 "parameters": [
                     {
                         "type": "integer",
@@ -493,7 +471,13 @@
                         }
                     },
                     "400": {
-                        "description": "請求格式錯誤或驗證失敗",
+                        "description": "請求格式錯誤或掛單已結束",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "不是本人的掛單",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -2410,6 +2394,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
+                "description": "依 type、status 篩選並分頁（total 為總筆數）；每筆附擁有者名稱（商家為商戶名稱）、\n擁有者的商家 ID（非商家為 0）與進行中訂單（matched、paid）保留的數量。",
                 "produces": [
                     "application/json"
                 ],
@@ -2467,7 +2452,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/app_interface.ListListingsResponse"
+                                            "$ref": "#/definitions/backend_interface.BackendListListingsResponse"
                                         }
                                     }
                                 }
@@ -2488,6 +2473,77 @@
                     },
                     "403": {
                         "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/backend/listings/{id}/force-cancel": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "僅超級管理員（獨立權限）。active / paused 掛單轉為 cancelled，剩餘可購數量的鎖定轉回擁有者可用，\n進行中訂單保留的數量待訂單結束；同一交易寫入操作紀錄（操作人取自 Backend JWT）。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-admin"
+                ],
+                "summary": "後台強制下架掛單",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 1,
+                        "description": "掛單 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Body"
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤或掛單已結束",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "掛單不存在",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "掛單狀態已變更",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -3946,7 +4002,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "商家只能掛賣單（type 省略或為 sell，其他值 400）。建立時鎖定 totalAmount 的 USDT；\npaymentMethodId 必須是本人啟用中的收款方式。商家在建立當下已停權時回 401。",
+                "description": "商家只能掛賣單（type 省略或為 sell，其他值 400）。建立時鎖定 totalAmount 的 USDT（可用額度不足 400）。\n收款帳戶固定為本人唯一啟用中的收款方式（沒有時 400）；訂單付款時限取自系統設定，掛單不可設定。\nminOrderFiat 不可低於系統單筆下限、maxOrderFiat 不可高於系統單筆上限；price 最多 8 位小數。商家在建立當下已停權時回 401。",
                 "consumes": [
                     "application/json"
                 ],
@@ -3988,7 +4044,7 @@
                         }
                     },
                     "400": {
-                        "description": "參數驗證失敗、收款方式不合法或可用額度不足",
+                        "description": "參數驗證失敗、尚無收款方式或可用額度不足",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -4001,6 +4057,101 @@
                     },
                     "403": {
                         "description": "尚未完成首次設定（code 40302）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "收款方式不只一筆",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "商家功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/merchant/listings/{id}": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "僅本人上架中或暫停中的掛單；可改單價與單筆限額（驗證同建立），只套用到之後成立的訂單，進行中訂單不受影響。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant-listings"
+                ],
+                "summary": "商家修改掛單",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 1,
+                        "description": "掛單 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "新的單價與單筆限額",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/merchant_interface.UpdateListingRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Body"
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤、參數驗證失敗或狀態不可修改",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效（含停權）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "尚未完成首次設定（code 40302），或不是本人的掛單",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "掛單不存在",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "掛單狀態已變更",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -4027,7 +4178,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "僅本人 active / paused 的掛單可下架；仍有進行中訂單時回 400；剩餘數量的鎖定額度轉回可用。",
+                "description": "僅本人上架中或暫停中的掛單；剩餘可購數量的鎖定立即轉回可用，\n進行中訂單保留的數量待訂單結束（取消或逾時解除鎖定、放行轉給買方）。",
                 "produces": [
                     "application/json"
                 ],
@@ -4053,7 +4204,161 @@
                         }
                     },
                     "400": {
-                        "description": "請求格式錯誤、狀態不可下架或仍有進行中訂單",
+                        "description": "請求格式錯誤或掛單已結束",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效（含停權）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "尚未完成首次設定（code 40302），或不是本人的掛單",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "掛單不存在",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "掛單狀態已變更",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "商家功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/merchant/listings/{id}/pause": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "僅本人上架中的掛單；暫停後不出現在市場、不可被下單，鎖定額度不變。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant-listings"
+                ],
+                "summary": "商家暫停掛單",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 1,
+                        "description": "掛單 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Body"
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤或掛單不是上架中",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效（含停權）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "尚未完成首次設定（code 40302），或不是本人的掛單",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "掛單不存在",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "掛單狀態已變更",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "商家功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/merchant/listings/{id}/resume": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "僅本人暫停中的掛單；恢復為上架中。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant-listings"
+                ],
+                "summary": "商家恢復掛單",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 1,
+                        "description": "掛單 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Body"
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤或掛單不是暫停中",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -4609,7 +4914,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "欄位與 App 的新增收款帳戶相同；type 目前僅支援 bank_transfer。",
+                "description": "欄位與 App 的新增收款帳戶相同；type 目前僅支援 bank_transfer。\n商家只能有一個啟用中的收款方式（即掛單的收款帳戶），已有時回 409。",
                 "consumes": [
                     "application/json"
                 ],
@@ -4664,6 +4969,12 @@
                     },
                     "403": {
                         "description": "尚未完成首次設定（code 40302）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "已有收款方式",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -5747,6 +6058,17 @@
                 }
             }
         },
+        "app_interface.ListMarketListingsResponse": {
+            "type": "object",
+            "properties": {
+                "list": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/app_interface.MarketListingItem"
+                    }
+                }
+            }
+        },
         "app_interface.ListOrdersResponse": {
             "type": "object",
             "properties": {
@@ -5895,6 +6217,103 @@
                     "description": "手機號碼（例如 0912345678）或既有帳號名（例如種子帳號 testdemo001）",
                     "type": "string",
                     "example": "testdemo001"
+                }
+            }
+        },
+        "app_interface.MarketListingItem": {
+            "type": "object",
+            "properties": {
+                "completedOrders": {
+                    "type": "integer",
+                    "example": 12
+                },
+                "createdAt": {
+                    "type": "string",
+                    "example": "2026-11-21T04:30:00Z"
+                },
+                "cryptoCurrency": {
+                    "type": "string",
+                    "example": "USDT"
+                },
+                "fiatCurrency": {
+                    "type": "string",
+                    "example": "TWD"
+                },
+                "id": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "maxOrderFiat": {
+                    "type": "number",
+                    "example": 10000
+                },
+                "merchantName": {
+                    "type": "string",
+                    "example": "範例商行"
+                },
+                "minOrderFiat": {
+                    "type": "number",
+                    "example": 100
+                },
+                "paymentFeeBase": {
+                    "type": "number",
+                    "example": 0
+                },
+                "paymentFeeRate": {
+                    "type": "number",
+                    "example": 0
+                },
+                "paymentMethodId": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "paymentTimeLimit": {
+                    "type": "integer",
+                    "example": 15
+                },
+                "platformFeeBase": {
+                    "type": "number",
+                    "example": 0
+                },
+                "platformFeeRate": {
+                    "type": "number",
+                    "example": 0
+                },
+                "price": {
+                    "type": "number",
+                    "example": 32.5
+                },
+                "remainingAmount": {
+                    "type": "number",
+                    "example": 500
+                },
+                "status": {
+                    "description": "active / paused / completed / cancelled",
+                    "type": "string",
+                    "enum": [
+                        "active",
+                        "paused",
+                        "completed",
+                        "cancelled"
+                    ],
+                    "example": "active"
+                },
+                "totalAmount": {
+                    "type": "number",
+                    "example": 500
+                },
+                "type": {
+                    "description": "buy / sell",
+                    "type": "string",
+                    "enum": [
+                        "buy",
+                        "sell"
+                    ],
+                    "example": "sell"
+                },
+                "userId": {
+                    "type": "integer",
+                    "example": 1
                 }
             }
         },
@@ -6247,6 +6666,21 @@
                 }
             }
         },
+        "backend_interface.BackendListListingsResponse": {
+            "type": "object",
+            "properties": {
+                "list": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/backend_interface.BackendListingItem"
+                    }
+                },
+                "total": {
+                    "type": "integer",
+                    "example": 1
+                }
+            }
+        },
         "backend_interface.BackendListMembersResponse": {
             "type": "object",
             "properties": {
@@ -6257,6 +6691,107 @@
                     }
                 },
                 "total": {
+                    "type": "integer",
+                    "example": 1
+                }
+            }
+        },
+        "backend_interface.BackendListingItem": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string",
+                    "example": "2026-11-21T04:30:00Z"
+                },
+                "cryptoCurrency": {
+                    "type": "string",
+                    "example": "USDT"
+                },
+                "fiatCurrency": {
+                    "type": "string",
+                    "example": "TWD"
+                },
+                "id": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "maxOrderFiat": {
+                    "type": "number",
+                    "example": 10000
+                },
+                "merchantId": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "minOrderFiat": {
+                    "type": "number",
+                    "example": 100
+                },
+                "ownerName": {
+                    "type": "string",
+                    "example": "範例商行"
+                },
+                "paymentFeeBase": {
+                    "type": "number",
+                    "example": 0
+                },
+                "paymentFeeRate": {
+                    "type": "number",
+                    "example": 0
+                },
+                "paymentMethodId": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "paymentTimeLimit": {
+                    "type": "integer",
+                    "example": 15
+                },
+                "platformFeeBase": {
+                    "type": "number",
+                    "example": 0
+                },
+                "platformFeeRate": {
+                    "type": "number",
+                    "example": 0
+                },
+                "price": {
+                    "type": "number",
+                    "example": 32.5
+                },
+                "remainingAmount": {
+                    "type": "number",
+                    "example": 500
+                },
+                "reservedAmount": {
+                    "type": "string",
+                    "example": "30"
+                },
+                "status": {
+                    "description": "active / paused / completed / cancelled",
+                    "type": "string",
+                    "enum": [
+                        "active",
+                        "paused",
+                        "completed",
+                        "cancelled"
+                    ],
+                    "example": "active"
+                },
+                "totalAmount": {
+                    "type": "number",
+                    "example": 500
+                },
+                "type": {
+                    "description": "buy / sell",
+                    "type": "string",
+                    "enum": [
+                        "buy",
+                        "sell"
+                    ],
+                    "example": "sell"
+                },
+                "userId": {
                     "type": "integer",
                     "example": 1
                 }
@@ -7037,26 +7572,17 @@
                     "example": "TWD"
                 },
                 "maxOrderFiat": {
-                    "description": "字串，不可小於 minOrderFiat",
+                    "description": "字串，不可小於 minOrderFiat、不可高於系統單筆上限",
                     "type": "string",
-                    "example": "10000"
+                    "example": "5000"
                 },
                 "minOrderFiat": {
-                    "description": "字串，不可為負",
+                    "description": "字串，不可低於系統單筆下限",
                     "type": "string",
-                    "example": "100"
-                },
-                "paymentMethodId": {
-                    "type": "integer",
-                    "example": 1
-                },
-                "paymentTimeLimit": {
-                    "description": "保留相容，必須大於 0；訂單付款時限取自系統設定",
-                    "type": "integer",
-                    "example": 15
+                    "example": "500"
                 },
                 "price": {
-                    "description": "字串，必須大於 0",
+                    "description": "字串，必須大於 0，最多 8 位小數",
                     "type": "string",
                     "example": "32.5"
                 },
@@ -7184,6 +7710,26 @@
                 "totpBound": {
                     "type": "boolean",
                     "example": false
+                }
+            }
+        },
+        "merchant_interface.UpdateListingRequest": {
+            "type": "object",
+            "properties": {
+                "maxOrderFiat": {
+                    "description": "字串，不可小於 minOrderFiat、不可高於系統單筆上限",
+                    "type": "string",
+                    "example": "5000"
+                },
+                "minOrderFiat": {
+                    "description": "字串，不可低於系統單筆下限",
+                    "type": "string",
+                    "example": "500"
+                },
+                "price": {
+                    "description": "字串，必須大於 0，最多 8 位小數",
+                    "type": "string",
+                    "example": "32.6"
                 }
             }
         },

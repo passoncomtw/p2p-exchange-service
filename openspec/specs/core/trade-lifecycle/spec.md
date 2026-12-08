@@ -6,99 +6,107 @@
 
 | 狀態 | 說明 |
 |------|------|
-| `active` | 掛單上架中，可被吃單 |
-| `paused` | 暫停，不可被吃單，掛單者可重新啟用 |
-| `completed` | 加密貨幣剩餘量歸零，自動結束 |
-| `cancelled` | 掛單者手動清算結束（需所有訂單皆為終態） |
+| `active` | 上架中，符合可成交條件時可被吃單 |
+| `paused` | 暫停，不可被吃單，商家可恢復 |
+| `completed` | 剩餘量為 0 且沒有進行中訂單，放行後由系統設定（終態） |
+| `cancelled` | 下架（商家、App 掛單者、營運強制下架或商家停權）（終態） |
 
 ### 狀態轉換圖
 
 ```
-active ⇌ paused          （掛單者手動切換，預留 API）
-active → completed        （remainingAmount = 0 時系統自動設定）
-active → cancelled        （掛單者手動清算，所有訂單已完成）
-paused → cancelled        （掛單者從暫停狀態清算）
+active ⇌ paused          （商家暫停 / 恢復）
+active → completed        （放行後剩餘量為 0 且沒有其他進行中訂單）
+active → cancelled        （下架；有進行中訂單也可下架）
+paused → cancelled        （下架）
 ```
 
 ### 觸發者對照
 
 | 轉換 | 觸發者 | API Endpoint |
 |------|--------|-------------|
-| 建立（active） | 掛單者 | `POST /app/listings` |
-| active → cancelled | 掛單者 | `PUT /app/listings/:id/cancel` |
-| active → completed | 系統（訂單 confirm 觸發） | 內部邏輯 |
-| active ⇌ paused | 掛單者 | 待實作 |
+| 建立（active） | 商家 | `POST /merchant/listings` |
+| 修改單價與單筆上下限 | 商家 | `PUT /merchant/listings/:id` |
+| active → paused | 商家 | `PUT /merchant/listings/:id/pause` |
+| paused → active | 商家 | `PUT /merchant/listings/:id/resume` |
+| active / paused → cancelled | 商家 | `PUT /merchant/listings/:id/cancel` |
+| active / paused → cancelled | App 掛單者（本版之前的掛單） | `PUT /app/listings/:id/cancel` |
+| active / paused → cancelled | 營運（只有 `super`） | `POST /backend/listings/:id/force-cancel` |
+| active / paused → cancelled | 系統（商家停權） | `POST /backend/merchants/:id/suspend` |
+| active → completed | 系統（放行） | `PUT /merchant/orders/:id/confirm` 等放行入口 |
+
+---
+
+## 可成交條件
+
+吃單交易在取得掛單列鎖後、任何寫入之前檢查，市場列表（`GET /app/listings`）與之一致：
+
+1. `type = sell`；
+2. `status = active`；
+3. 擁有者為 `active` 商家（商家狀態不加鎖讀取：吃單交易已持有掛單列鎖，不可再等待商家列）；
+4. 市場列表另要求 `remainingAmount × price >= max(minOrderFiat, 系統單筆下限)`，剩餘量不足一筆最低金額的掛單不列出（吃單時由金額檢查拒絕）。
+
+不符 1 至 3 時回 400 `listing is not available`，不透露原因、不留下任何資料。一般使用者的掛單、本版之前的 buy 掛單、暫停中的掛單、停權或待啟用商家的掛單都不可被吃單。
 
 ---
 
 ## 不變式
 
-1. **剩餘量非負**：`remainingAmount >= 0`，且 `remainingAmount <= totalAmount`。
-2. **completed 時剩餘量為零**：掛單狀態轉為 `completed` 當且僅當 `remainingAmount == 0`。
-3. **sell listing 凍結量不變式**：sell listing 存在期間，賣方錢包的凍結量必須 >= listing.remainingAmount（已分配給訂單的部分記在各訂單的 escrow_records 中）。
-4. **cancelled 時剩餘量已歸還**：sell listing 取消時，`remainingAmount` 對應的凍結資產必須在同一事務內解凍退回賣方可用餘額。buy listing 取消時無需退款（凍結資產屬於各訂單的賣方，由訂單取消邏輯處理）。
-5. **cancel 前所有訂單須為終態**：清算前需確認無進行中的訂單（`matched`、`paid`、`releasing` 皆為非終態），若有則拒絕清算並回傳錯誤提示。
-6. **掛單類型不可更改**：建立後 type（buy/sell）、cryptoCurrency、fiatCurrency 均不可修改。
+1. **剩餘量範圍**：`0 <= remainingAmount <= totalAmount`；資料庫 CHECK 約束 `listings_remaining_in_range`（只檢查之後的寫入），訂單釋放時的剩餘量還原為條件式 UPDATE，超出總量時不寫入並回錯誤。
+2. **鎖定量**：sell 掛單的擁有者鎖定額度 = 該人 `active` / `paused` 掛單的 `remainingAmount` 合計 + 其掛單上進行中（`matched`、`paid`）訂單的數量合計。
+3. **下架只解除剩餘量**：下架交易以 `FOR UPDATE` 鎖定掛單列，條件式改為 `cancelled`（影響 0 列時 409，不解除任何額度），sell 掛單再把 `remainingAmount` 的鎖定轉回可用，流水 `type=unfreeze`、`ref_order_no = "L{listingID}"`。進行中訂單保留的數量不在剩餘量內：之後放行時由鎖定轉出，取消或逾時時以訂單編號解除鎖定，已下架掛單的剩餘量不還原。同一數量只會解除一次。
+4. **完成**：放行交易的鎖序為訂單列（條件式 UPDATE）→ 掛單列（`FOR UPDATE`）→ 錢包列；轉帳後在同一交易、同一把掛單列鎖內，若掛單仍為 `active` / `paused`、剩餘量為 0 且沒有其他進行中訂單，條件式改為 `completed`。
+5. **修改條件**：只有 `active` / `paused` 掛單可修改（否則 400）；可修改 `price`（最多 8 位小數）、`minOrderFiat`、`maxOrderFiat`，同樣受系統單筆上下限限制。只改掛單列，既有訂單的單價與法幣金額在成立時已寫入訂單，不受影響。
+6. **暫停 / 恢復**：只改狀態，不動剩餘量與錢包；非 `active` 暫停、非 `paused` 恢復回 400。
+7. **商家守衛與擁有者**：商家路由的修改、暫停、恢復、下架都在交易開頭以 `FOR SHARE` 讀取商家列（要求 `active` 且 token 版本相符，否則 401），再鎖定掛單列並確認為本人掛單（否則 403）。
+8. **鎖序**：停權為商家列 → 掛單列（依 id）→ 錢包列；訂單路徑為訂單列 → 掛單列 → 錢包列；營運強制下架為掛單列 → 錢包列。任何路徑都不在持有掛單列鎖時等待商家列。
+9. **不可更改欄位**：建立後 type、cryptoCurrency、fiatCurrency、totalAmount 不可修改。
 
 ---
 
 ## 邊界條件
 
-### BC-1：清算 active 掛單時有進行中的訂單
-- 情境：掛單 A 有一筆狀態為 `matched` 的訂單，掛單者嘗試清算 A。
-- 規則：cancel API 需先查詢所有屬於此 listing 的訂單，若存在非終態訂單（`matched`、`paid`、`releasing`），回傳 400 "pending orders exist, cannot cancel"。
-- 終態定義：`completed`、`cancelled`、`timeout`。
+### BC-1：下架時仍有進行中訂單
+- 規則：允許下架，只解除剩餘量；`matched` 訂單照常付款或逾時，`paid` 訂單照常放行。
+- 例：totalAmount=100，`matched` 30、`paid` 20、剩餘 50。下架解除 50；放行 `paid` 轉出 20；`matched` 逾時以訂單編號解除 30；結束後鎖定為 0。
 
-### BC-2：多個吃單同時消耗 remainingAmount 至零
-- 情境：高並發下，兩筆吃單同時成立，合計消耗量恰好等於剩餘量。
-- 規則：每筆訂單 confirm 時在 TransactCtx 內執行 `remainingAmount - amount`，若結果為 0 則同步將 listing.status 設為 `completed`。Redis lock per listing 防止並發超賣。
+### BC-2：下架與訂單取消 / 逾時並發
+- 規則：兩者都以掛單列鎖序列化。訂單先釋放時剩餘量還原後一併由下架解除；下架先完成時剩餘量不再還原，訂單數量以訂單編號解除。兩種順序的解除總額都等於原本的鎖定量。
 
-### BC-3：buy listing 的銀行帳號來源
-- 情境：buy listing 掛單者本身不需要銀行帳號（買方只需匯款給賣方）。
-- 規則：buy listing 吃單時（賣方吃單），系統自動取賣方第一筆 paymentMethod。若賣方無 paymentMethod，拒絕吃單。
+### BC-3：最後一筆放行與下架並發
+- 規則：放行一定成功。放行先完成時掛單轉為 `completed`，下架回 400；下架先完成時掛單維持 `cancelled`，放行照常轉出。
 
-### BC-4：掛單建立時 totalAmount 精度問題
-- 情境：加密貨幣金額（USDT）為小數，`totalAmount` 以 Decimal/string 儲存。
-- 規則：比較 remainingAmount 與 0 必須使用 Decimal 比較，不可用浮點 `== 0`。
+### BC-4：多個吃單同時消耗剩餘量
+- 規則：吃單交易以掛單列鎖序列化並條件式扣減剩餘量，不超賣。剩餘量為 0 的 `active` 掛單在最後一筆進行中訂單放行時轉為 `completed`；進行中訂單取消或逾時時剩餘量還原，掛單維持 `active`。
 
-### BC-5：sell listing 清算時的凍結量計算
-- 情境：sell listing totalAmount=1000，已有 2 筆已完成訂單（300+400），1 筆進行中（200），剩餘 100 未吃。
-- 規則：清算前需等所有訂單完成（包括進行中的 200 那筆）。全部完成後，remainingAmount=100，清算時解凍 100 USDT 退回賣方。
-- 注意：已完成訂單的 300+400 已轉移至買方，不再是凍結狀態。
+### BC-5：金額精度
+- 規則：比較剩餘量與 0 一律使用 Decimal，不可用浮點。
 
 ---
 
 ## API 摘要
 
-### 建立掛單
-`POST /app/listings`
+### 市場掛單
+`GET /app/listings`（`limit`、`offset`）
+- 只回符合可成交條件的掛單，依建立時間新到舊。
+- 每筆為掛單欄位加上 `merchantName`、`completedOrders`（該商家為賣方的已完成訂單數）。
 
-- 前置條件：
-  - type=sell：掛單者有至少一筆 paymentMethod，且錢包餘額 >= totalAmount
-  - 加密貨幣、法幣幣種為系統支援的幣種
-- 副作用（sell listing）：TransactCtx 內 Wallet.FreezeInTx(totalAmount) + INSERT listing(status=active)
-- 副作用（buy listing）：INSERT listing(status=active)（不凍結資產）
+`GET /app/listings/:id`：同一格式的單筆資料。
 
-### 清算掛單
-`PUT /app/listings/:id/cancel`
+### 自己的掛單
+`GET /app/listings/mine`：目前登入使用者的掛單。
 
-- 前置條件：
-  - 掛單者本人
-  - listing 狀態為 `active` 或 `paused`
-  - 所有訂單皆為終態（`completed`、`cancelled`、`timeout`）
-- 副作用（sell listing）：TransactCtx 內 Wallet.UnfreezeInTx(remainingAmount) + UPDATE listing(status=cancelled)
-- 副作用（buy listing）：UPDATE listing(status=cancelled)（無凍結資產需退還）
-- 失敗情況：存在非終態訂單 → 回傳 400 "pending orders exist, cannot cancel"
+### 下架
+`PUT /app/listings/:id/cancel`、`PUT /merchant/listings/:id/cancel`
+- 前置條件：本人掛單，狀態為 `active` 或 `paused`（否則 400）。
+- 副作用：同一交易內 `cancelled` + 解除剩餘量的鎖定。
 
-### 查詢市場掛單
-`GET /app/listings`
+### 修改、暫停、恢復（商家）
+- `PUT /merchant/listings/:id`：`price`、`minOrderFiat`、`maxOrderFiat`。
+- `PUT /merchant/listings/:id/pause`、`PUT /merchant/listings/:id/resume`。
 
-- 回傳 active 的掛單列表，支援 type/currency 篩選
-
-### 查詢自己的掛單
-`GET /app/listings/mine`
-
-- 回傳目前登入用戶的所有掛單
+### 營運掛單管理
+- `GET /backend/listings`（listings view）：`type`、`status`、`limit`、`offset`；回 `list`、`total`。每筆為掛單欄位加上 `ownerName`（商家名稱，非商家為使用者名稱）、`merchantId`（非商家為 0）、`reservedAmount`（進行中訂單保留的數量）。
+- `POST /backend/listings/:id/force-cancel`（獨立權限 `listing_force_cancel`，只有 `super`）：與下架相同的額度處理，不檢查擁有者；同一交易寫入一筆 `listing_operation_logs`（`action = force_cancel`、`status_before`、`status_after`、`operator_id`，操作人取自後台 token）。不存在 404，已是終態 400。
 
 ---
 
@@ -106,6 +114,8 @@ paused → cancelled        （掛單者從暫停狀態清算）
 
 | 層級 | 路徑 |
 |------|------|
-| Handler | `backend/internal/handler/applistinghandler.go` |
-| Logic | `backend/internal/logic/applistinglogic.go` |
-| Model | `backend/internal/model/listing.go` |
+| Handler | `backend/cmd/v1-p2p-exchange-service/internal/server/handlers/listing.go`、`handlers/merchant_business.go`、`handlers/backend.go` |
+| Service | `backend/cmd/v1-p2p-exchange-service/internal/service/listing/service.go`、`service/order/service.go: Create / Confirm`、`service/orderallocation`、`service/backend_admin/service.go: ListListings / ForceCancelListing` |
+| Repository | `backend/cmd/v1-p2p-exchange-service/internal/repository/listing/repository.go` |
+| Migration | `backend/migrations/015_merchant_listings.sql` |
+| 整合測試 | `backend/cmd/v1-p2p-exchange-service/internal/service/walletflow/merchant_listing_integration_test.go` |

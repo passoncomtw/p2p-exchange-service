@@ -48,18 +48,27 @@ type MeResponse struct {
 	TOTPBound          bool   `json:"totpBound" example:"false"`
 }
 
-// CreateListingRequest 商家建立掛單。商家只能掛賣單：type 可省略（視為 sell），其他值回 400。
-// 建立時鎖定 totalAmount 的 USDT；paymentMethodId 必須是本人啟用中的收款方式。
+// CreateListingRequest 商家建立賣出掛單。type 可省略（視為 sell），其他值回 400。
+// 建立時鎖定 totalAmount 的 USDT。收款帳戶固定為商家唯一啟用中的收款方式（沒有時 400）；
+// 訂單付款時限取自系統設定。paymentTimeLimit 與 paymentMethodId 為舊版欄位，送出時忽略。
 type CreateListingRequest struct {
 	Type             string       `json:"type,optional" enums:"sell" example:"sell"`
 	CryptoCurrency   string       `json:"cryptoCurrency" example:"USDT"`
-	FiatCurrency     string       `json:"fiatCurrency" example:"TWD"`                        // 本版只接受 TWD
-	TotalAmount      money.Amount `json:"totalAmount" swaggertype:"string" example:"500"`    // 字串，必須大於 0
-	Price            money.Amount `json:"price" swaggertype:"string" example:"32.5"`         // 字串，必須大於 0
-	MinOrderFiat     money.Amount `json:"minOrderFiat" swaggertype:"string" example:"100"`   // 字串，不可為負
-	MaxOrderFiat     money.Amount `json:"maxOrderFiat" swaggertype:"string" example:"10000"` // 字串，不可小於 minOrderFiat
-	PaymentTimeLimit int64        `json:"paymentTimeLimit" example:"15"`                     // 保留相容，必須大於 0；訂單付款時限取自系統設定
-	PaymentMethodID  int64        `json:"paymentMethodId" example:"1"`
+	FiatCurrency     string       `json:"fiatCurrency" example:"TWD"`                       // 本版只接受 TWD
+	TotalAmount      money.Amount `json:"totalAmount" swaggertype:"string" example:"500"`   // 字串，必須大於 0
+	Price            money.Amount `json:"price" swaggertype:"string" example:"32.5"`        // 字串，必須大於 0，最多 8 位小數
+	MinOrderFiat     money.Amount `json:"minOrderFiat" swaggertype:"string" example:"500"`  // 字串，不可低於系統單筆下限
+	MaxOrderFiat     money.Amount `json:"maxOrderFiat" swaggertype:"string" example:"5000"` // 字串，不可小於 minOrderFiat、不可高於系統單筆上限
+	PaymentTimeLimit int64        `json:"paymentTimeLimit,optional" swaggerignore:"true"`
+	PaymentMethodID  int64        `json:"paymentMethodId,optional" swaggerignore:"true"`
+}
+
+// UpdateListingRequest 修改本人上架中或暫停中掛單的單價與單筆限額；只套用到之後成立的訂單。
+type UpdateListingRequest struct {
+	ID           int64        `path:"id" swaggerignore:"true"`
+	Price        money.Amount `json:"price" swaggertype:"string" example:"32.6"`        // 字串，必須大於 0，最多 8 位小數
+	MinOrderFiat money.Amount `json:"minOrderFiat" swaggertype:"string" example:"500"`  // 字串，不可低於系統單筆下限
+	MaxOrderFiat money.Amount `json:"maxOrderFiat" swaggertype:"string" example:"5000"` // 字串，不可小於 minOrderFiat、不可高於系統單筆上限
 }
 
 // ListListingsRequest 本人掛單列表查詢；status 為空時不過濾。

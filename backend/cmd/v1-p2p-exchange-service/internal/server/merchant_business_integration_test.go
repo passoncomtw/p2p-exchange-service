@@ -148,7 +148,7 @@ func newBizHarness(t *testing.T) *bizHarness {
 	auth := merchant_auth_service.NewWithClock(settings, merchants, clock.Now)
 	depositSvc := cryptodeposit_service.New(cfg, cryptodepositrepo.New(conn))
 	withdrawSvc := cryptowithdraw_service.New(conn, wallets, cryptowithdrawrepo.New(conn))
-	listingSvc := listing_service.New(conn, nil, listings, orders, wallets, suspensions, payments)
+	listingSvc := listing_service.New(conn, nil, listings, wallets, suspensions, payments, systemsettingrepo.New(conn))
 	orderSvc := order_service.New(order_service.Params{
 		DB:             conn,
 		OrderRepo:      orders,
@@ -160,7 +160,7 @@ func newBizHarness(t *testing.T) *bizHarness {
 		SuspensionRepo: suspensions,
 		SettingRepo:    systemsettingrepo.New(conn),
 	})
-	trade := merchant_trade_service.New(merchants, auth, listingSvc, withdrawSvc)
+	trade := merchant_trade_service.New(merchants, payments, auth, listingSvc, withdrawSvc)
 	business := handlers.NewMerchantBusinessHandler(wallet_service.New(wallets), depositSvc, withdrawSvc,
 		payment_service.New(payments), listingSvc, orderSvc, trade)
 
@@ -287,6 +287,21 @@ func (h *bizHarness) expectStatus(t *testing.T, label string, want int, method, 
 // 再新增一筆收款方式並以測試資料入帳 initial USDT。
 func (h *bizHarness) newActiveMerchant(t *testing.T, initial string) *activeMerchant {
 	t.Helper()
+	m := h.newActiveMerchantWithoutPaymentMethod(t)
+	h.mustDo(t, http.MethodPost, "/merchant/payment-methods", m.token, app_interface.CreatePaymentMethodRequest{
+		Type: "bank_transfer", BankName: "測試銀行", AccountName: "測試商行", AccountNumber: "000123456789",
+	}, nil)
+	if d := decimal.RequireFromString(initial); d.IsPositive() {
+		if _, _, err := h.wallets.Deposit(context.Background(), m.appUserID, bizCurrency, initial); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return m
+}
+
+// newActiveMerchantWithoutPaymentMethod 走完首次設定、尚未新增收款方式且餘額為零的商家。
+func (h *bizHarness) newActiveMerchantWithoutPaymentMethod(t *testing.T) *activeMerchant {
+	t.Helper()
 	ctx := context.Background()
 	created, err := h.admin.Create(ctx, h.superID, backend_interface.CreateMerchantRequest{
 		Name: bizUnique("業務商行"), LegalEntity: "測試有限公司", TaxID: "00000000",
@@ -315,15 +330,6 @@ func (h *bizHarness) newActiveMerchant(t *testing.T, initial string) *activeMerc
 		t.Fatalf("merchant status after setup = %s", tok.Status)
 	}
 	m.token = tok.Token
-
-	h.mustDo(t, http.MethodPost, "/merchant/payment-methods", m.token, app_interface.CreatePaymentMethodRequest{
-		Type: "bank_transfer", BankName: "測試銀行", AccountName: "測試商行", AccountNumber: "000123456789",
-	}, nil)
-	if d := decimal.RequireFromString(initial); d.IsPositive() {
-		if _, _, err := h.wallets.Deposit(ctx, m.appUserID, bizCurrency, initial); err != nil {
-			t.Fatal(err)
-		}
-	}
 	return m
 }
 
@@ -337,18 +343,18 @@ func (h *bizHarness) paymentMethodOf(t *testing.T, m *activeMerchant) int64 {
 	return list.List[0].ID
 }
 
-func listingBody(paymentMethodID int64, total string) map[string]any {
+// listingBody 商家建立掛單的請求內容；收款方式固定為商家唯一的收款方式，不需（也不採用）paymentMethodId。
+func listingBody(total string) map[string]any {
 	return map[string]any{
 		"type": "sell", "cryptoCurrency": bizCurrency, "fiatCurrency": "TWD",
-		"totalAmount": total, "price": "30", "minOrderFiat": "0", "maxOrderFiat": "100000000",
-		"paymentTimeLimit": 15, "paymentMethodId": paymentMethodID,
+		"totalAmount": total, "price": "30", "minOrderFiat": "1", "maxOrderFiat": "100000000",
 	}
 }
 
 func (h *bizHarness) createListing(t *testing.T, m *activeMerchant, total string) int64 {
 	t.Helper()
 	var resp app_interface.CreateListingResponse
-	h.mustDo(t, http.MethodPost, "/merchant/listings", m.token, listingBody(h.paymentMethodOf(t, m), total), &resp)
+	h.mustDo(t, http.MethodPost, "/merchant/listings", m.token, listingBody(total), &resp)
 	return resp.ID
 }
 
@@ -420,7 +426,7 @@ func (h *bizHarness) requireBalance(t *testing.T, label string, uid int64, wantA
 }
 
 // TestMerchantBusinessIsolation 兩個商家互不可見、不可操作對方的掛單與訂單；
-// 只能掛賣單，且只能使用本人啟用中的收款方式；本人可放行自己的訂單。
+// 只能掛賣單，收款方式固定為本人唯一啟用中的收款方式（請求帶入的 paymentMethodId 不採用）；本人可放行自己的訂單。
 func TestMerchantBusinessIsolation(t *testing.T) {
 	h := newBizHarness(t)
 	a, b := h.newActiveMerchant(t, "1000"), h.newActiveMerchant(t, "1000")
@@ -443,22 +449,32 @@ func TestMerchantBusinessIsolation(t *testing.T) {
 		}
 	}
 
-	// 無法下架對方的掛單。
-	h.expectStatus(t, "cancel peer listing", http.StatusForbidden, http.MethodPut, fmt.Sprintf("/merchant/listings/%d/cancel", listingA), b.token, nil)
+	// 無法下架、修改、暫停或恢復對方的掛單。
+	for _, action := range []struct{ method, suffix string }{
+		{http.MethodPut, "/cancel"}, {http.MethodPut, "/pause"}, {http.MethodPut, "/resume"}, {http.MethodPut, ""},
+	} {
+		body := map[string]any{"price": "31", "minOrderFiat": "1", "maxOrderFiat": "1000"}
+		h.expectStatus(t, "peer listing"+action.suffix, http.StatusForbidden, action.method, fmt.Sprintf("/merchant/listings/%d%s", listingA, action.suffix), b.token, body)
+	}
 	if st := h.listingState(t, listingA); st.Status != "active" {
-		t.Fatalf("peer cancel changed listing to %s", st.Status)
+		t.Fatalf("peer action changed listing to %s", st.Status)
 	}
 
-	// 只能掛賣單；他人或不存在的收款方式被拒，且不留下掛單或鎖定。
-	buy := listingBody(h.paymentMethodOf(t, a), "10")
+	// 只能掛賣單；被拒的請求不留下掛單或鎖定。請求帶入他人的收款方式時不採用，掛單使用本人的收款方式。
+	buy := listingBody("10")
 	buy["type"] = "buy"
 	h.expectStatus(t, "buy listing", http.StatusBadRequest, http.MethodPost, "/merchant/listings", a.token, buy)
-	h.expectStatus(t, "peer payment method", http.StatusBadRequest, http.MethodPost, "/merchant/listings", b.token, listingBody(h.paymentMethodOf(t, a), "10"))
-	h.expectStatus(t, "missing payment method", http.StatusBadRequest, http.MethodPost, "/merchant/listings", a.token, listingBody(0, "10"))
-	if n := h.count(t, `SELECT COUNT(*) FROM listings WHERE user_id = $1`, b.appUserID); n != 1 {
-		t.Fatalf("merchant b listings = %d, want 1", n)
+	withPeerMethod := listingBody("10")
+	withPeerMethod["paymentMethodId"] = h.paymentMethodOf(t, a)
+	var created app_interface.CreateListingResponse
+	h.mustDo(t, http.MethodPost, "/merchant/listings", b.token, withPeerMethod, &created)
+	if n := h.count(t, `SELECT COUNT(*) FROM listings WHERE id = $1 AND payment_method_id = $2`, created.ID, h.paymentMethodOf(t, b)); n != 1 {
+		t.Fatal("listing must use the merchant's own payment method")
 	}
-	h.requireBalance(t, "rejected listings", b.appUserID, "950", "50")
+	if n := h.count(t, `SELECT COUNT(*) FROM listings WHERE user_id = $1`, a.appUserID); n != 1 {
+		t.Fatalf("merchant a listings = %d, want 1", n)
+	}
+	h.requireBalance(t, "after listings", b.appUserID, "940", "60")
 
 	// App 使用者吃 A 的掛單並付款：B 看不到也無法放行，A 可以放行。
 	order, err := h.takeListing(buyer, listingA, "10")
@@ -487,7 +503,7 @@ func TestMerchantBusinessIsolation(t *testing.T) {
 	// 錢包與流水只回本人。
 	var wallets app_interface.ListWalletsResponse
 	h.mustDo(t, http.MethodGet, "/merchant/wallets", b.token, nil, &wallets)
-	if len(wallets.List) != 1 || !decimal.RequireFromString(wallets.List[0].AvailableBalance).Equal(decimal.RequireFromString("950")) {
+	if len(wallets.List) != 1 || !decimal.RequireFromString(wallets.List[0].AvailableBalance).Equal(decimal.RequireFromString("940")) {
 		t.Fatalf("merchant b wallets = %+v", wallets.List)
 	}
 	var ledgers app_interface.ListWalletLedgersResponse
@@ -497,14 +513,17 @@ func TestMerchantBusinessIsolation(t *testing.T) {
 	}
 }
 
-// TestMerchantSuspensionPausesListings 停權：同一交易內 active 掛單改為 paused（鎖定額度不變）、App 使用者吃單被拒、
-// 商家 token 401；停權前成立的 matched 訂單仍可逾時並還原掛單剩餘量；復權不自動恢復掛單。詳情統計反映上述狀態。
-func TestMerchantSuspensionPausesListings(t *testing.T) {
+// TestMerchantSuspensionCancelsListings 停權：同一交易內 active 與 paused 掛單改為 cancelled 並解除剩餘量的鎖定、
+// App 使用者吃單被拒、商家 token 401；停權前成立的 matched 訂單仍可逾時並以訂單編號解除鎖定（剩餘量不還原）；
+// 復權不恢復掛單。詳情統計反映上述狀態。
+func TestMerchantSuspensionCancelsListings(t *testing.T) {
 	h := newBizHarness(t)
 	ctx := context.Background()
 	m := h.newActiveMerchant(t, "1000")
 	buyer := h.newAppUser(t)
 	listingID := h.createListing(t, m, "100")
+	pausedID := h.createListing(t, m, "50")
+	h.mustDo(t, http.MethodPut, fmt.Sprintf("/merchant/listings/%d/pause", pausedID), m.token, nil, nil)
 	matched, err := h.takeListing(buyer, listingID, "10")
 	if err != nil {
 		t.Fatalf("take listing: %v", err)
@@ -514,23 +533,32 @@ func TestMerchantSuspensionPausesListings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := detail.Stats; s.ActiveListings != 1 || s.PausedListings != 0 || s.MatchedOrders != 1 || s.PaidOrders != 0 ||
-		!decimal.RequireFromString(s.LockedAmount).Equal(decimal.RequireFromString("100")) {
+	if s := detail.Stats; s.ActiveListings != 1 || s.PausedListings != 1 || s.MatchedOrders != 1 || s.PaidOrders != 0 {
 		t.Fatalf("stats before suspend = %+v", s)
 	}
 
 	if err := h.admin.Suspend(ctx, h.superID, m.id); err != nil {
 		t.Fatalf("suspend: %v", err)
 	}
-	if st := h.listingState(t, listingID); st.Status != "paused" || !decimal.RequireFromString(st.Remaining).Equal(decimal.RequireFromString("90")) {
-		t.Fatalf("listing after suspend = %+v", st)
+	if st := h.listingState(t, listingID); st.Status != "cancelled" || !decimal.RequireFromString(st.Remaining).Equal(decimal.RequireFromString("90")) {
+		t.Fatalf("active listing after suspend = %+v", st)
 	}
-	h.requireBalance(t, "after suspend", m.appUserID, "900", "100")
+	if st := h.listingState(t, pausedID); st.Status != "cancelled" || !decimal.RequireFromString(st.Remaining).Equal(decimal.RequireFromString("50")) {
+		t.Fatalf("paused listing after suspend = %+v", st)
+	}
+	// 鎖定只剩進行中訂單保留的 10。
+	h.requireBalance(t, "after suspend", m.appUserID, "990", "10")
+	for _, id := range []int64{listingID, pausedID} {
+		if n := h.count(t, `SELECT COUNT(*) FROM wallet_ledgers l JOIN wallets w ON w.id = l.wallet_id
+			WHERE w.user_id = $1 AND l.type = 'unfreeze' AND l.ref_order_no = $2`, m.appUserID, fmt.Sprintf("L%d", id)); n != 1 {
+			t.Fatalf("listing %d: %d unfreeze ledgers, want 1", id, n)
+		}
+	}
 
 	if _, err := h.takeListing(h.newAppUser(t), listingID, "10"); err == nil {
-		t.Fatal("app user took a paused listing")
+		t.Fatal("app user took a cancelled listing")
 	} else if appErr := new(apierrors.AppError); !errors.As(err, &appErr) || appErr.Code != http.StatusBadRequest {
-		t.Fatalf("take paused listing: %v", err)
+		t.Fatalf("take cancelled listing: %v", err)
 	}
 	for key := range expectedMerchantRoutes {
 		method, path, _ := strings.Cut(key, " ")
@@ -538,7 +566,7 @@ func TestMerchantSuspensionPausesListings(t *testing.T) {
 		h.expectStatus(t, "suspended token on "+key, http.StatusUnauthorized, method, path, m.token, map[string]any{})
 	}
 
-	// 停權前成立的訂單照常逾時：訂單轉 timeout，剩餘量還原到 paused 掛單，鎖定額度不變。
+	// 停權前成立的訂單照常逾時：訂單轉 timeout，以訂單編號解除鎖定，已下架掛單的剩餘量不還原。
 	h.exec(t, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 minute' WHERE id = $1`, matched.ID)
 	if err := order_service.ProcessExpiredOrders(ctx, h.expired); err != nil {
 		t.Fatal(err)
@@ -546,22 +574,25 @@ func TestMerchantSuspensionPausesListings(t *testing.T) {
 	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND status = 'timeout'`, matched.ID); n != 1 {
 		t.Fatal("matched order did not time out")
 	}
-	if st := h.listingState(t, listingID); st.Status != "paused" || !decimal.RequireFromString(st.Remaining).Equal(decimal.RequireFromString("100")) {
+	if st := h.listingState(t, listingID); st.Status != "cancelled" || !decimal.RequireFromString(st.Remaining).Equal(decimal.RequireFromString("90")) {
 		t.Fatalf("listing after timeout = %+v", st)
 	}
-	h.requireBalance(t, "after timeout", m.appUserID, "900", "100")
+	h.requireBalance(t, "after timeout", m.appUserID, "1000", "0")
 
 	if err := h.admin.Resume(ctx, h.superID, m.id); err != nil {
 		t.Fatalf("resume: %v", err)
 	}
-	if st := h.listingState(t, listingID); st.Status != "paused" {
-		t.Fatalf("resume changed listing to %s", st.Status)
+	for _, id := range []int64{listingID, pausedID} {
+		if st := h.listingState(t, id); st.Status != "cancelled" {
+			t.Fatalf("resume changed listing %d to %s", id, st.Status)
+		}
 	}
 	detail, err = h.admin.Get(ctx, m.id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := detail.Stats; s.ActiveListings != 0 || s.PausedListings != 1 || s.MatchedOrders != 0 {
+	if s := detail.Stats; s.ActiveListings != 0 || s.PausedListings != 0 || s.MatchedOrders != 0 ||
+		!decimal.RequireFromString(s.LockedAmount).IsZero() {
 		t.Fatalf("stats after resume = %+v", s)
 	}
 }
@@ -573,15 +604,14 @@ func (h *bizHarness) exec(t *testing.T, query string, args ...any) {
 	}
 }
 
-// TestSuspendRacesMerchantListingCreate 停權與商家建立掛單並發：不論誰先取得商家列的鎖，停權完成後都不會留下 active 掛單，
-// 失敗的建單不留下掛單或鎖定（鎖定額度恆等於該商家全部 paused 掛單的總量）。
+// TestSuspendRacesMerchantListingCreate 停權與商家建立掛單並發：不論誰先取得商家列的鎖，停權完成後都不會留下
+// active 或 paused 掛單；成功建立的掛單都已下架，失敗的建單不留下掛單；鎖定歸零。
 func TestSuspendRacesMerchantListingCreate(t *testing.T) {
 	h := newBizHarness(t)
 	ctx := context.Background()
 	const rounds, creators = 4, 4
 	for round := 0; round < rounds; round++ {
 		m := h.newActiveMerchant(t, "1000")
-		pm := h.paymentMethodOf(t, m)
 		session, err := h.auth.ParseToken(m.token)
 		if err != nil {
 			t.Fatal(err)
@@ -589,7 +619,7 @@ func TestSuspendRacesMerchantListingCreate(t *testing.T) {
 		who := merchant_trade_service.Merchant{MerchantID: m.id, AppUserID: m.appUserID, Session: session}
 		req := merchant_interface.CreateListingRequest{
 			CryptoCurrency: bizCurrency, FiatCurrency: "TWD", TotalAmount: bizAmt("10"), Price: bizAmt("30"),
-			MinOrderFiat: bizAmt("0"), MaxOrderFiat: bizAmt("100000000"), PaymentTimeLimit: 15, PaymentMethodID: pm,
+			MinOrderFiat: bizAmt("1"), MaxOrderFiat: bizAmt("100000000"),
 		}
 
 		start := make(chan struct{})
@@ -618,15 +648,14 @@ func TestSuspendRacesMerchantListingCreate(t *testing.T) {
 		close(start)
 		wg.Wait()
 
-		if n := h.count(t, `SELECT COUNT(*) FROM listings WHERE user_id = $1 AND status = 'active'`, m.appUserID); n != 0 {
-			t.Fatalf("round %d: %d active listings left after suspend", round, n)
+		if n := h.count(t, `SELECT COUNT(*) FROM listings WHERE user_id = $1 AND status IN ('active', 'paused')`, m.appUserID); n != 0 {
+			t.Fatalf("round %d: %d open listings left after suspend", round, n)
 		}
-		paused := h.count(t, `SELECT COUNT(*) FROM listings WHERE user_id = $1 AND status = 'paused'`, m.appUserID)
-		if paused != created.Load() {
-			t.Fatalf("round %d: paused=%d created=%d", round, paused, created.Load())
+		cancelled := h.count(t, `SELECT COUNT(*) FROM listings WHERE user_id = $1 AND status = 'cancelled'`, m.appUserID)
+		if cancelled != created.Load() {
+			t.Fatalf("round %d: cancelled=%d created=%d", round, cancelled, created.Load())
 		}
-		frozen := decimal.NewFromInt(paused * 10)
-		h.requireBalance(t, fmt.Sprintf("round %d", round), m.appUserID, decimal.NewFromInt(1000).Sub(frozen).String(), frozen.String())
+		h.requireBalance(t, fmt.Sprintf("round %d", round), m.appUserID, "1000", "0")
 	}
 }
 
@@ -784,4 +813,106 @@ func TestMerchantWalletCreatedAndBackfilled(t *testing.T) {
 	if n := h.count(t, `SELECT COUNT(*) FROM merchants m WHERE NOT EXISTS (SELECT 1 FROM wallets w WHERE w.user_id = m.app_user_id AND w.currency = 'USDT')`); n != 0 {
 		t.Fatalf("%d merchants still without a USDT wallet", n)
 	}
+}
+
+// TestMerchantSinglePaymentMethod 商家最多一筆啟用中的收款方式：並發新增只會成功一筆，其餘 409；
+// 沒有收款方式時不可建立掛單（400），且不留下掛單或鎖定。
+func TestMerchantSinglePaymentMethod(t *testing.T) {
+	h := newBizHarness(t)
+	m := h.newActiveMerchantWithoutPaymentMethod(t)
+	if _, _, err := h.wallets.Deposit(context.Background(), m.appUserID, bizCurrency, "100"); err != nil {
+		t.Fatal(err)
+	}
+
+	h.expectStatus(t, "listing without payment method", http.StatusBadRequest, http.MethodPost, "/merchant/listings", m.token, listingBody("10"))
+	if n := h.count(t, `SELECT COUNT(*) FROM listings WHERE user_id = $1`, m.appUserID); n != 0 {
+		t.Fatalf("rejected listing left %d rows", n)
+	}
+	h.requireBalance(t, "rejected listing", m.appUserID, "100", "0")
+
+	const attempts = 6
+	codes := make([]int, attempts)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < attempts; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			codes[i], _ = h.do(t, http.MethodPost, "/merchant/payment-methods", m.token, app_interface.CreatePaymentMethodRequest{
+				Type: "bank_transfer", BankName: "測試銀行", AccountName: "測試商行", AccountNumber: fmt.Sprintf("0001234%05d", i),
+			})
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	ok, conflict := 0, 0
+	for _, code := range codes {
+		switch code {
+		case http.StatusOK:
+			ok++
+		case http.StatusConflict:
+			conflict++
+		default:
+			t.Fatalf("unexpected status %d in %v", code, codes)
+		}
+	}
+	if ok != 1 || conflict != attempts-1 {
+		t.Fatalf("statuses = %v, want exactly one 200 and the rest 409", codes)
+	}
+	if n := h.count(t, `SELECT COUNT(*) FROM payment_methods WHERE user_id = $1 AND is_active`, m.appUserID); n != 1 {
+		t.Fatalf("active payment methods = %d, want 1", n)
+	}
+	if n := h.count(t, `SELECT COUNT(*) FROM payment_methods WHERE user_id = $1 AND merchant_id = $2`, m.appUserID, m.id); n != 1 {
+		t.Fatalf("payment methods recorded for merchant = %d, want 1", n)
+	}
+
+	h.createListing(t, m, "10")
+	h.requireBalance(t, "after listing", m.appUserID, "90", "10")
+}
+
+// TestMerchantListingLifecycleRoutes 商家路由修改條件、暫停、恢復與下架：暫停中不可吃單、鎖定不變；
+// 修改單價不影響既有訂單；下架只解除剩餘量，進行中訂單的保留額度在訂單結束時處理。
+func TestMerchantListingLifecycleRoutes(t *testing.T) {
+	h := newBizHarness(t)
+	m := h.newActiveMerchant(t, "1000")
+	buyer := h.newAppUser(t)
+	id := h.createListing(t, m, "100")
+	path := fmt.Sprintf("/merchant/listings/%d", id)
+
+	order, err := h.takeListing(buyer, id, "10")
+	if err != nil {
+		t.Fatalf("take listing: %v", err)
+	}
+	h.mustDo(t, http.MethodPut, path, m.token, map[string]any{"price": "31.5", "minOrderFiat": "1", "maxOrderFiat": "5000"}, nil)
+	if n := h.count(t, `SELECT COUNT(*) FROM listings WHERE id = $1 AND price = 31.5 AND max_order_fiat = 5000`, id); n != 1 {
+		t.Fatal("listing terms not updated")
+	}
+	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND price = 30 AND fiat_amount = 300`, order.ID); n != 1 {
+		t.Fatal("existing order price changed")
+	}
+	h.expectStatus(t, "max above system maximum", http.StatusBadRequest, http.MethodPut, path, m.token,
+		map[string]any{"price": "31.5", "minOrderFiat": "1", "maxOrderFiat": "100000001"})
+	h.expectStatus(t, "resume active listing", http.StatusBadRequest, http.MethodPut, path+"/resume", m.token, nil)
+
+	h.mustDo(t, http.MethodPut, path+"/pause", m.token, nil, nil)
+	if _, err := h.takeListing(h.newAppUser(t), id, "10"); err == nil {
+		t.Fatal("paused listing was taken")
+	}
+	h.requireBalance(t, "while paused", m.appUserID, "900", "100")
+	h.expectStatus(t, "pause twice", http.StatusBadRequest, http.MethodPut, path+"/pause", m.token, nil)
+	h.mustDo(t, http.MethodPut, path+"/resume", m.token, nil, nil)
+	if st := h.listingState(t, id); st.Status != "active" {
+		t.Fatalf("listing after resume = %+v", st)
+	}
+
+	h.mustDo(t, http.MethodPut, path+"/cancel", m.token, nil, nil)
+	h.requireBalance(t, "after cancel", m.appUserID, "990", "10")
+	h.expectStatus(t, "edit cancelled listing", http.StatusBadRequest, http.MethodPut, path, m.token,
+		map[string]any{"price": "32", "minOrderFiat": "1", "maxOrderFiat": "5000"})
+	if err := h.orderSvc.Cancel(context.Background(), buyer, app_interface.CancelOrderRequest{ID: order.ID, Reason: "test"}); err != nil {
+		t.Fatalf("cancel order: %v", err)
+	}
+	h.requireBalance(t, "after order cancel", m.appUserID, "1000", "0")
 }

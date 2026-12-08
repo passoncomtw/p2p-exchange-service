@@ -1,5 +1,10 @@
 package backend_interface
 
+import (
+	"github.com/shopspring/decimal"
+	app_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/app"
+)
+
 type LoginResponse struct {
 	Token     string `json:"token" example:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjEsImV4cCI6MTc5NTI0MjYwMH0.abc123"`
 	ExpiresIn int64  `json:"expiresIn" example:"86400"`
@@ -129,5 +134,20 @@ type FiatWithdrawalItem struct {
 
 type BackendListFiatWithdrawalsResponse struct {
 	List  []FiatWithdrawalItem `json:"list"`
+	Total int64                `json:"total" example:"1"`
+}
+
+// BackendListingItem 營運掛單列表的單筆：掛單欄位加上擁有者名稱（商家為商戶名稱，否則為使用者帳號）、
+// 擁有者的商家 ID（非商家為 0）與進行中訂單（matched、paid）保留的數量。
+type BackendListingItem struct {
+	app_interface.ListingItem
+	OwnerName      string          `json:"ownerName" example:"範例商行"`
+	MerchantID     int64           `json:"merchantId" example:"1"`
+	ReservedAmount decimal.Decimal `json:"reservedAmount" swaggertype:"string" example:"30"`
+}
+
+// BackendListListingsResponse 營運掛單列表；total 為相同篩選條件下的總筆數。
+type BackendListListingsResponse struct {
+	List  []BackendListingItem `json:"list"`
 	Total int64                `json:"total" example:"1"`
 }

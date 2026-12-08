@@ -135,26 +135,20 @@ func TestPlatformFiatLimits(t *testing.T) {
 func TestNonTWDListingsRejected(t *testing.T) {
 	h := newHarness(t)
 	seller, buyer := h.newUser(t, "1000"), h.newUser(t, "0")
+	h.promoteToMerchant(t, seller)
 
-	req := sellRequest(seller, "100")
+	req := sellInput("100")
 	req.FiatCurrency = "USD"
 	before := h.snapshotOf(t, seller)
-	_, err := h.listingSvc.Create(context.Background(), seller.id, req)
+	_, err := h.postListing(context.Background(), seller, req)
 	requireAppError(t, "create USD listing", err, 400, "fiatCurrency must be TWD")
 	h.requireUnchanged(t, "rejected listing", seller, before)
 
-	// 直接寫入的 USD 掛單（例如舊資料）：吃單被拒且沒有任何異動。
-	var listingID int64
-	if err := h.conn.QueryRowCtx(context.Background(), &listingID,
-		`INSERT INTO listings (user_id, type, crypto_currency, fiat_currency, total_amount, remaining_amount, price,
-		   min_order_fiat, max_order_fiat, payment_time_limit, payment_method_id, status)
-		 VALUES ($1, 'buy', 'USDT', 'USD', 100, 100, 30, 0, 100000000, 15, $2, 'active') RETURNING id`,
-		buyer.id, buyer.paymentMethodID); err != nil {
-		t.Fatal(err)
-	}
-	before = h.snapshotOf(t, seller)
-	requireAppError(t, "take USD listing", h.tryOrder(seller, listingID, "10"), 400, "listing fiat currency is not supported")
-	h.requireUnchanged(t, "rejected take", seller, before)
+	// 直接寫入的商家 USD 掛單（例如舊資料）：吃單被拒且沒有任何異動。
+	listingID := h.insertLegacyListing(t, seller, "sell", "USD", "100")
+	before = h.snapshotOf(t, buyer)
+	requireAppError(t, "take USD listing", h.tryOrder(buyer, listingID, "10"), 400, "listing fiat currency is not supported")
+	h.requireUnchanged(t, "rejected take", buyer, before)
 	h.requireListing(t, "USD listing", listingID, "active", "100")
 }
 
@@ -188,25 +182,19 @@ func TestActiveOrderLimit(t *testing.T) {
 	h.requireConserved(t, "active limit", seller, taker, other)
 }
 
-// TestActiveOrderLimitUnderConcurrency 同一吃單者並發吃不同掛單（sell 與 buy 混合）時，成立的訂單數恰為上限。
+// TestActiveOrderLimitUnderConcurrency 同一吃單者並發吃不同商家的掛單時，成立的訂單數恰為上限。
 func TestActiveOrderLimitUnderConcurrency(t *testing.T) {
 	h := newHarness(t)
 	operator := h.newOperator(t)
 	const limit = 2
 	h.mustUpdateSettings(t, operator, func(r *backend_interface.UpdateSystemSettingsRequest) { r.MaxActiveOrders = limit })
-	ctx := context.Background()
 
 	for round := 0; round < 5; round++ {
 		taker := h.newUser(t, "1000")
 		var listings []int64
-		for i := 0; i < 4; i++ {
+		for i := 0; i < 8; i++ {
 			owner := h.newUser(t, "1000")
 			listings = append(listings, h.createSellListing(t, owner, "100"))
-			resp, err := h.listingSvc.Create(ctx, owner.id, buyRequest(owner, "100"))
-			if err != nil {
-				t.Fatalf("create buy listing: %v", err)
-			}
-			listings = append(listings, resp.ID)
 		}
 
 		var (
@@ -292,19 +280,16 @@ func TestDailyCancellationLimit(t *testing.T) {
 	h.requireConserved(t, "daily cancellations", seller, taker, other)
 }
 
-// TestWithdrawAndTakeBuyListingDoNotDeadlock 同一使用者並發申請提幣與吃 buy 掛單（兩者都鎖錢包列，
-// 提幣另以外鍵檢查讀使用者列）：吃單者使用者列的鎖不得與外鍵檢查互斥，否則形成死結。
-func TestWithdrawAndTakeBuyListingDoNotDeadlock(t *testing.T) {
+// TestWithdrawAndTakeListingDoNotDeadlock 同一使用者並發申請提幣與吃單（提幣鎖錢包列並以外鍵檢查讀使用者列，
+// 吃單鎖吃單者使用者列）：吃單者使用者列的鎖不得與外鍵檢查互斥，否則形成死結。
+func TestWithdrawAndTakeListingDoNotDeadlock(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	withdrawSvc := cryptowithdraw_service.New(h.conn, h.wallets, cryptowithdrawrepo.New(h.conn))
 
 	for round := 0; round < 20; round++ {
-		owner, taker := h.newUser(t, "0"), h.newUser(t, "1000")
-		resp, err := h.listingSvc.Create(ctx, owner.id, buyRequest(owner, "100"))
-		if err != nil {
-			t.Fatalf("create buy listing: %v", err)
-		}
+		owner, taker := h.newUser(t, "100"), h.newUser(t, "1000")
+		listingID := h.createSellListing(t, owner, "100")
 
 		var (
 			wg                    sync.WaitGroup
@@ -315,7 +300,7 @@ func TestWithdrawAndTakeBuyListingDoNotDeadlock(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			orderErr = h.tryOrder(taker, resp.ID, "10")
+			orderErr = h.tryOrder(taker, listingID, "10")
 		}()
 		go func() {
 			defer wg.Done()
@@ -334,6 +319,6 @@ func TestWithdrawAndTakeBuyListingDoNotDeadlock(t *testing.T) {
 				t.Fatalf("round %d: %s rejected: %v", round, name, err)
 			}
 		}
-		h.requireBalance(t, fmt.Sprintf("round %d", round), taker, "980", "20")
+		h.requireBalance(t, fmt.Sprintf("round %d", round), taker, "990", "10")
 	}
 }

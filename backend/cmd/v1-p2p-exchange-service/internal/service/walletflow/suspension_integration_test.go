@@ -109,15 +109,20 @@ func (h *harness) requireUnchanged(t *testing.T, label string, u user, before sn
 	}
 }
 
-func buyRequest(u user, total string) app_interface.CreateListingRequest {
-	req := sellRequest(u, total)
-	req.Type = "buy"
-	return req
+// suspendDirectQuery 以 SQL 直接暫停下單。營運的會員暫停不適用於商家專屬帳號，
+// 只用來驗證掛單者（商家）被暫停時，建立掛單與吃單路徑上的暫停檢查仍然生效。
+const suspendDirectQuery = `UPDATE app_users SET order_suspended_at = NOW(), order_suspend_reason = $2, order_suspended_by = $3, updated_at = NOW()
+	WHERE id = $1 AND order_suspended_at IS NULL`
+
+func (h *harness) suspendDirect(t *testing.T, operator int64, u user) {
+	t.Helper()
+	h.exec(t, suspendDirectQuery, u.id, suspendReason, operator)
 }
 
-// TestSuspendedUserCannotTakeOrPost 暫停中的使用者吃 sell / buy 掛單與建立 sell / buy 掛單一律回 403 並帶原因；
-// 本人與掛單者的錢包、流水、掛單與訂單都沒有任何殘留。
-func TestSuspendedUserCannotTakeOrPost(t *testing.T) {
+// TestSuspendedUserCannotTake 暫停中的使用者吃單回 403 並帶原因；本人與掛單者的錢包、流水、掛單與訂單都沒有任何殘留。
+// 本版之前的 buy 掛單不符合可成交條件，在暫停檢查之前就以 400 拒絕。
+// （會員暫停不適用於商家，非商家也無法建立掛單；建立掛單時的暫停檢查見 TestOrderWaitsForInFlightSuspend。）
+func TestSuspendedUserCannotTake(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	admin := h.adminService()
@@ -125,83 +130,50 @@ func TestSuspendedUserCannotTakeOrPost(t *testing.T) {
 
 	seller, buyer, suspended := h.newUser(t, "100"), h.newUser(t, "0"), h.newUser(t, "100")
 	sellID := h.createSellListing(t, seller, "100")
-	buyResp, err := h.listingSvc.Create(ctx, buyer.id, buyRequest(buyer, "50"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	buyID := h.insertLegacyListing(t, buyer, "buy", "TWD", "50")
 	h.mustSuspend(t, admin, operator, suspended)
 
 	before := h.snapshotOf(t, suspended)
 	sellerBefore, buyerBefore := h.snapshotOf(t, seller), h.snapshotOf(t, buyer)
 
-	attempts := map[string]func() error{
-		"take sell listing": func() error {
-			_, err := h.orderSvc.Create(ctx, suspended.id, app_interface.CreateOrderRequest{ListingID: sellID, CryptoAmount: amt("10")})
-			return err
-		},
-		"take buy listing": func() error {
-			_, err := h.orderSvc.Create(ctx, suspended.id, app_interface.CreateOrderRequest{ListingID: buyResp.ID, CryptoAmount: amt("10")})
-			return err
-		},
-		"post sell listing": func() error {
-			_, err := h.listingSvc.Create(ctx, suspended.id, sellRequest(suspended, "10"))
-			return err
-		},
-		"post buy listing": func() error {
-			_, err := h.listingSvc.Create(ctx, suspended.id, buyRequest(suspended, "10"))
-			return err
-		},
-	}
-	for name, attempt := range attempts {
-		requireAppError(t, name, attempt(), 403, suspendedMessage)
-	}
+	_, err := h.orderSvc.Create(ctx, suspended.id, app_interface.CreateOrderRequest{ListingID: sellID, CryptoAmount: amt("10")})
+	requireAppError(t, "take sell listing", err, 403, suspendedMessage)
+	_, err = h.orderSvc.Create(ctx, suspended.id, app_interface.CreateOrderRequest{ListingID: buyID, CryptoAmount: amt("10")})
+	requireAppError(t, "take legacy buy listing", err, 400, "listing is not available")
 
 	h.requireUnchanged(t, "suspended user", suspended, before)
 	h.requireUnchanged(t, "seller", seller, sellerBefore)
 	h.requireUnchanged(t, "buyer", buyer, buyerBefore)
 	h.requireListing(t, "sell listing", sellID, "active", "100")
-	h.requireListing(t, "buy listing", buyResp.ID, "active", "50")
-	h.requireConserved(t, "after rejected attempts", seller, buyer, suspended)
+	h.requireListing(t, "buy listing", buyID, "active", "50")
+	h.requireConsistent(t, "after rejected attempts", seller, suspended)
 }
 
-// TestTakingSuspendedOwnersListingRejected 掛單者被暫停：既有掛單維持 active、鎖定額度不動，
-// 他人吃單回 400 且訊息不含原因；吃 buy 掛單的賣方也不會被鎖定額度。
+// TestTakingSuspendedOwnersListingRejected 掛單者（商家）被暫停下單：既有掛單維持 active、鎖定額度不動，
+// 他人吃單回 400 且訊息不含原因。
 func TestTakingSuspendedOwnersListingRejected(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
-	admin := h.adminService()
 	operator := h.newOperator(t)
 
-	seller, buyer, taker := h.newUser(t, "100"), h.newUser(t, "0"), h.newUser(t, "100")
+	seller, taker := h.newUser(t, "100"), h.newUser(t, "100")
 	sellID := h.createSellListing(t, seller, "100")
-	buyResp, err := h.listingSvc.Create(ctx, buyer.id, buyRequest(buyer, "50"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.mustSuspend(t, admin, operator, seller)
-	h.mustSuspend(t, admin, operator, buyer)
+	h.suspendDirect(t, operator, seller)
 
-	// 暫停不改既有掛單狀態、不動錢包。
 	h.requireListing(t, "sell listing after suspend", sellID, "active", "100")
-	h.requireListing(t, "buy listing after suspend", buyResp.ID, "active", "50")
 	h.requireBalance(t, "seller after suspend", seller, "0", "100")
 
-	takerBefore := h.snapshotOf(t, taker)
-	sellerBefore, buyerBefore := h.snapshotOf(t, seller), h.snapshotOf(t, buyer)
-	for name, listingID := range map[string]int64{"sell": sellID, "buy": buyResp.ID} {
-		_, err := h.orderSvc.Create(ctx, taker.id, app_interface.CreateOrderRequest{ListingID: listingID, CryptoAmount: amt("10")})
-		requireAppError(t, "take "+name+" listing of suspended owner", err, 400, ordersuspension.ErrListingUnavailable.Message)
-		if strings.Contains(err.Error(), suspendReason) {
-			t.Fatalf("message to other users must not reveal the reason: %q", err.Error())
-		}
+	takerBefore, sellerBefore := h.snapshotOf(t, taker), h.snapshotOf(t, seller)
+	_, err := h.orderSvc.Create(ctx, taker.id, app_interface.CreateOrderRequest{ListingID: sellID, CryptoAmount: amt("10")})
+	requireAppError(t, "take listing of suspended owner", err, 400, ordersuspension.ErrListingUnavailable.Message)
+	if strings.Contains(err.Error(), suspendReason) {
+		t.Fatalf("message to other users must not reveal the reason: %q", err.Error())
 	}
 
 	h.requireUnchanged(t, "taker", taker, takerBefore)
 	h.requireUnchanged(t, "seller", seller, sellerBefore)
-	h.requireUnchanged(t, "buyer", buyer, buyerBefore)
 	h.requireListing(t, "sell listing", sellID, "active", "100")
-	h.requireListing(t, "buy listing", buyResp.ID, "active", "50")
-	h.requireConserved(t, "after rejected takes", seller, buyer, taker)
+	h.requireConsistent(t, "after rejected takes", seller, taker)
 }
 
 // TestSuspendedUsersCanFinishExistingFlows 暫停只擋新的下單：既有訂單的付款、放行、取消、逾時與掛單下架照常。
@@ -218,7 +190,7 @@ func TestSuspendedUsersCanFinishExistingFlows(t *testing.T) {
 	cancelledBySeller := h.placeOrder(t, buyer, listingID, "15")
 	expired := h.placeOrder(t, buyer, listingID, "10")
 
-	h.mustSuspend(t, admin, operator, seller)
+	h.suspendDirect(t, operator, seller)
 	h.mustSuspend(t, admin, operator, buyer)
 
 	h.mustPay(t, buyer, paid)
@@ -237,14 +209,14 @@ func TestSuspendedUsersCanFinishExistingFlows(t *testing.T) {
 			t.Fatalf("order %d status = %s, want %s", o.id, got, want)
 		}
 	}
-	if err := h.listingSvc.Cancel(ctx, seller.id, listingID); err != nil {
+	if err := h.cancelListing(ctx, seller, listingID); err != nil {
 		t.Fatalf("cancel listing by suspended seller: %v", err)
 	}
 
 	h.requireListing(t, "after listing cancel", listingID, "cancelled", "70")
 	h.requireBalance(t, "seller", seller, "70", "0")
 	h.requireBalance(t, "buyer", buyer, "30", "0")
-	h.requireConserved(t, "after existing flows", seller, buyer)
+	h.requireConsistent(t, "after existing flows", seller, buyer)
 }
 
 // TestResumeRestoresOrdering 恢復後可再吃單與建立掛單；會員列表反映暫停狀態、原因與時間。
@@ -383,21 +355,22 @@ func TestSuspendWaitsForInFlightOrder(t *testing.T) {
 }
 
 // TestOrderWaitsForInFlightSuspend 暫停交易已更新使用者列但尚未提交時，建單與建立掛單必須等待，
-// 提交後讀到暫停狀態而被拒絕，不留下任何資料。
+// 提交後讀到暫停狀態而被拒絕，不留下任何資料。使用者同時是商家（才能建立掛單），暫停以 SQL 直接寫入。
 func TestOrderWaitsForInFlightSuspend(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	operator := h.newOperator(t)
 	seller, buyer := h.newUser(t, "100"), h.newUser(t, "100")
 	listingID := h.createSellListing(t, seller, "100")
+	h.promoteToMerchant(t, buyer)
 	buyerBefore := h.snapshotOf(t, buyer)
 
 	locked, release := make(chan struct{}), make(chan struct{})
 	txDone := make(chan error, 1)
 	go func() {
 		txDone <- h.conn.TransactCtx(ctx, func(ctx context.Context, s sqlx.Session) error {
-			if n, err := h.suspensions.SuspendInTx(ctx, s, buyer.id, operator, suspendReason); err != nil || n != 1 {
-				return fmt.Errorf("suspend in tx: rows=%d err=%v", n, err)
+			if _, err := s.ExecCtx(ctx, suspendDirectQuery, buyer.id, suspendReason, operator); err != nil {
+				return fmt.Errorf("suspend in tx: %v", err)
 			}
 			close(locked)
 			<-release
@@ -412,7 +385,7 @@ func TestOrderWaitsForInFlightSuspend(t *testing.T) {
 		results <- err
 	}()
 	go func() {
-		_, err := h.listingSvc.Create(ctx, buyer.id, sellRequest(buyer, "10"))
+		_, err := h.postListing(ctx, buyer, sellInput("10"))
 		results <- err
 	}()
 	select {
@@ -430,11 +403,11 @@ func TestOrderWaitsForInFlightSuspend(t *testing.T) {
 	}
 	h.requireUnchanged(t, "buyer", buyer, buyerBefore)
 	h.requireListing(t, "listing", listingID, "active", "100")
-	h.requireConserved(t, "after rejected ordering", seller, buyer)
+	h.requireConsistent(t, "after rejected ordering", seller, buyer)
 }
 
-// TestConcurrentSuspendAndOrder 暫停與吃單、建立掛單同時進行（多輪）：每個下單請求只會成功或以 403 被拒，
-// 不會出現死結或其他錯誤；被拒的請求不留下資料，額度守恆。
+// TestConcurrentSuspendAndOrder 暫停與吃單同時進行（多輪）：每個下單請求只會成功或以 403 被拒，
+// 不會出現死結或其他錯誤；被拒的請求不留下資料，額度守恆。（會員暫停不適用於商家，被暫停的會員無法建立掛單。）
 func TestConcurrentSuspendAndOrder(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -448,7 +421,7 @@ func TestConcurrentSuspendAndOrder(t *testing.T) {
 		var (
 			wg                 sync.WaitGroup
 			start              = make(chan struct{})
-			placed, posted     atomic.Int64
+			placed             atomic.Int64
 			rejected           atomic.Int64
 			unexpected         atomic.Value
 			suspendErr         error
@@ -467,21 +440,13 @@ func TestConcurrentSuspendAndOrder(t *testing.T) {
 			return false
 		}
 		for i := 0; i < attemptsPerRequest; i++ {
-			wg.Add(2)
+			wg.Add(1)
 			go func() {
 				defer wg.Done()
 				<-start
 				_, err := h.orderSvc.Create(ctx, member.id, app_interface.CreateOrderRequest{ListingID: listingID, CryptoAmount: amt("10")})
 				if classify(err) {
 					placed.Add(1)
-				}
-			}()
-			go func() {
-				defer wg.Done()
-				<-start
-				_, err := h.listingSvc.Create(ctx, member.id, sellRequest(member, "10"))
-				if classify(err) {
-					posted.Add(1)
 				}
 			}()
 		}
@@ -500,19 +465,16 @@ func TestConcurrentSuspendAndOrder(t *testing.T) {
 		if suspendErr != nil {
 			t.Fatalf("round %d: suspend: %v", round, suspendErr)
 		}
-		if got := placed.Load() + posted.Load() + rejected.Load(); got != int64(2*attemptsPerRequest) {
-			t.Fatalf("round %d: %d outcomes, want %d", round, got, 2*attemptsPerRequest)
+		if got := placed.Load() + rejected.Load(); got != int64(attemptsPerRequest) {
+			t.Fatalf("round %d: %d outcomes, want %d", round, got, attemptsPerRequest)
 		}
 		// 資料只來自成功的請求。
 		if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE buyer_id = $1`, member.id); n != placed.Load() {
 			t.Fatalf("round %d: %d orders, want %d", round, n, placed.Load())
 		}
-		if n := h.count(t, `SELECT COUNT(*) FROM listings WHERE user_id = $1`, member.id); n != posted.Load() {
-			t.Fatalf("round %d: %d listings, want %d", round, n, posted.Load())
-		}
 		remaining := fmt.Sprint(1000 - 10*placed.Load())
 		h.requireListing(t, fmt.Sprintf("round %d listing", round), listingID, "active", remaining)
-		h.requireConserved(t, fmt.Sprintf("round %d", round), seller, member)
+		h.requireConsistent(t, fmt.Sprintf("round %d", round), seller, member)
 
 		// 暫停已提交：之後的下單一律被拒。
 		_, err := h.orderSvc.Create(ctx, member.id, app_interface.CreateOrderRequest{ListingID: listingID, CryptoAmount: amt("10")})

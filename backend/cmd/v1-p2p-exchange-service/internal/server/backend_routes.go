@@ -11,7 +11,7 @@ import (
 
 // backendRoute 需要 Backend JWT 的後台路由與其權限要求。
 // 權限對照 frontend/service-console/src/screens/AdminListScreen/roles.js：
-// 查詢需 view 以上、寫入需 full；手動入金為獨立權限（只給超級管理員）。
+// 查詢需 view 以上、寫入需 full；手動入金與強制下架掛單為獨立權限（只給超級管理員）。
 type backendRoute struct {
 	Method      string
 	Path        string
@@ -24,6 +24,7 @@ func backendRoutes(b *handlers.BackendHandler, a *handlers.BackendAccountHandler
 	return []backendRoute{
 		{http.MethodGet, "/backend/dashboard", perm.Require(perm.ModuleDashboard, perm.LevelView), b.Dashboard},
 		{http.MethodGet, "/backend/listings", perm.Require(perm.ModuleListings, perm.LevelView), b.ListListings},
+		{http.MethodPost, "/backend/listings/:id/force-cancel", perm.Require(perm.ModuleListingForceCancel, perm.LevelFull), b.ForceCancelListing},
 		{http.MethodGet, "/backend/orders", perm.Require(perm.ModuleOrders, perm.LevelView), b.ListOrders},
 		{http.MethodGet, "/backend/members", perm.Require(perm.ModuleMembers, perm.LevelView), b.ListMembers},
 		{http.MethodPost, "/backend/members/:id/deposit", perm.Require(perm.ModuleManualDeposit, perm.LevelFull), b.Deposit},

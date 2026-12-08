@@ -1,7 +1,8 @@
 // Package backend_permission 定義後台角色、模組與靜態權限表。
 //
 // 權限表以營運後台 frontend/service-console/src/screens/AdminListScreen/roles.js 為準，
-// 兩邊必須同步修改。手動入金（ModuleManualDeposit）為獨立權限，只給超級管理員。
+// 兩邊必須同步修改。手動入金（ModuleManualDeposit）與強制下架掛單（ModuleListingForceCancel）
+// 為後端獨立權限，只給超級管理員，前端表不列。
 package backend_permission
 
 // Role 後台管理員角色。
@@ -31,6 +32,8 @@ const (
 	ModuleAdmins        Module = "admins"
 	ModuleSettings      Module = "settings"
 	ModuleManualDeposit Module = "manual_deposit"
+	// ModuleListingForceCancel 營運強制下架掛單（獨立權限，只給超級管理員）。
+	ModuleListingForceCancel Module = "listing_force_cancel"
 )
 
 // Level 權限等級；數值越大權限越高。
@@ -44,17 +47,18 @@ const (
 
 var rolePermissions = map[Role]map[Module]Level{
 	RoleSuper: {
-		ModuleDashboard:     LevelFull,
-		ModuleOrders:        LevelFull,
-		ModuleListings:      LevelFull,
-		ModuleWallet:        LevelFull,
-		ModuleMerchants:     LevelFull,
-		ModuleMembers:       LevelFull,
-		ModuleKYC:           LevelFull,
-		ModuleLedger:        LevelFull,
-		ModuleAdmins:        LevelFull,
-		ModuleSettings:      LevelFull,
-		ModuleManualDeposit: LevelFull,
+		ModuleDashboard:          LevelFull,
+		ModuleOrders:             LevelFull,
+		ModuleListings:           LevelFull,
+		ModuleWallet:             LevelFull,
+		ModuleMerchants:          LevelFull,
+		ModuleMembers:            LevelFull,
+		ModuleKYC:                LevelFull,
+		ModuleLedger:             LevelFull,
+		ModuleAdmins:             LevelFull,
+		ModuleSettings:           LevelFull,
+		ModuleManualDeposit:      LevelFull,
+		ModuleListingForceCancel: LevelFull,
 	},
 	RoleCS: {
 		ModuleDashboard: LevelView,

@@ -4,8 +4,8 @@
 // 停權、復權、重設密碼、重設二次驗證皆遞增 token_version，使商家既有 token 立即失效。
 // 操作人（actorID）一律由 handler 從授權中介層取得。臨時密碼只出現在回應中一次，不寫入任何 log。
 //
-// 開通時在同一交易內建立商家的 USDT 錢包；停權時在同一交易內把商家全部 active 掛單改為 paused
-// （鎖序：商家列 → 掛單列；不動錢包與掛單剩餘量），復權不自動恢復掛單。
+// 開通時在同一交易內建立商家的 USDT 錢包；停權時在同一交易內下架商家全部 active / paused 掛單
+// （鎖序：商家列 → 依 id 一次鎖住的掛單列 → 錢包列；剩餘可購的鎖定解除，流水 ref "L{id}"），復權不恢復掛單。
 package merchant_admin_service
 
 import (
@@ -32,6 +32,7 @@ import (
 	backend_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_auth"
 	cryptodeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_deposit"
 	cryptowithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_withdraw"
+	listing_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/listing"
 	merchant_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_auth"
 	apierrors "p2p-exchange/internal/errors"
 )
@@ -81,7 +82,7 @@ type MerchantAdminService interface {
 	List(ctx context.Context, req backend_interface.ListMerchantsRequest) (*backend_interface.ListMerchantsResponse, error)
 	// Get 詳情：基本資料、掛單與訂單統計、鎖定額度、最近充值與下發紀錄；一律以 DB 中的 app_user_id 查詢。
 	Get(ctx context.Context, id int64) (*backend_interface.MerchantDetailResponse, error)
-	// Suspend 停權：記錄停權前狀態（待啟用或正常），撤銷既有 token，並把全部 active 掛單改為 paused。
+	// Suspend 停權：記錄停權前狀態（待啟用或正常），撤銷既有 token，並下架全部 active / paused 掛單。
 	Suspend(ctx context.Context, actorID, id int64) error
 	// Resume 復權：回到停權前狀態，撤銷既有 token。
 	Resume(ctx context.Context, actorID, id int64) error
@@ -239,12 +240,26 @@ func (s *merchantAdminService) Suspend(ctx context.Context, actorID, id int64) e
 		}
 		m.StatusBeforeSuspend = sql.NullString{String: m.Status, Valid: true}
 		m.Status = entity.MerchantStatusSuspended
-		// 商家列已鎖定（FOR UPDATE）：同時進行的商家建單（FOR SHARE 商家列）會等本交易結束後讀到 suspended 而失敗，
-		// 已提交的掛單則在此一併下架，因此停權後不會留下 active 掛單。
-		_, err := s.listingRepo.PauseActiveByUserInTx(ctx, session, m.AppUserID)
-		return err
+		// 商家列已鎖定（FOR UPDATE）：同時進行的商家掛單操作（FOR SHARE 商家列）會等本交易結束後讀到 suspended 而失敗，
+		// 已提交的掛單則在此一併下架，因此停權後不會留下 active / paused 掛單。任一張下架失敗整筆回滾。
+		return s.cancelOpenListingsInTx(ctx, session, m.AppUserID)
 	})
 	return err
+}
+
+// cancelOpenListingsInTx 依 id 一次鎖住商家全部 active / paused 掛單後逐張下架；
+// 進行中訂單保留的數量待訂單結束時由 orderallocation 解除或轉移。
+func (s *merchantAdminService) cancelOpenListingsInTx(ctx context.Context, session sqlx.Session, appUserID int64) error {
+	listings, err := s.listingRepo.ListOpenByUserForUpdateInTx(ctx, session, appUserID)
+	if err != nil {
+		return err
+	}
+	for _, l := range listings {
+		if err := listing_service.CancelLockedInTx(ctx, session, s.listingRepo, s.walletRepo, l); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *merchantAdminService) Resume(ctx context.Context, actorID, id int64) error {

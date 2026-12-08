@@ -1,5 +1,7 @@
-// Package walletflow 以真實 repository 與 service 接 PostgreSQL，驗證掛單與訂單的錢包額度流程（issue #26）：
+// Package walletflow 以真實 repository 與 service 接 PostgreSQL，驗證掛單與訂單的錢包額度流程（issue #26、#40）：
 // 可用額度與鎖定額度的異動、流水來源、非負約束、重複與並發操作只異動一次。
+// 本版只有 active 商家的 sell 掛單可建立與成交：掛單者一律以 SQL 開通為商家（略過開通流程），
+// 舊資料（buy 掛單、非商家的掛單）以 SQL 直接寫入。
 //
 // 環境變數 TEST_DATABASE_DSN 指向已套用全部 migration 的拋棄式 PostgreSQL；未設定時整個套件略過。
 // Redis 一律傳 nil，並發情境只靠資料庫守衛（列鎖、條件式 UPDATE、非負約束）成立。
@@ -77,7 +79,7 @@ func newHarness(t *testing.T) *harness {
 		wallets:     wallets,
 		suspensions: suspensions,
 		settings:    settings,
-		listingSvc:  listing_service.New(conn, nil, listings, orders, wallets, suspensions, paymentrepo.New(conn)),
+		listingSvc:  listing_service.New(conn, nil, listings, wallets, suspensions, paymentrepo.New(conn), settings),
 		orderSvc: order_service.New(order_service.Params{
 			DB:             conn,
 			OrderRepo:      orders,
@@ -148,18 +150,17 @@ func (h *harness) newUser(t *testing.T, initial string) user {
 	return user{id: id, paymentMethodID: pmID, initial: amount}
 }
 
-func sellRequest(u user, total string) app_interface.CreateListingRequest {
-	pm := u.paymentMethodID
-	return app_interface.CreateListingRequest{
-		Type:             "sell",
-		CryptoCurrency:   currency,
-		FiatCurrency:     "TWD",
-		TotalAmount:      amt(total),
-		Price:            amt("30"),
-		MinOrderFiat:     amt("0"),
-		MaxOrderFiat:     amt("100000000"),
-		PaymentTimeLimit: 15,
-		PaymentMethodID:  &pm,
+// sellInput 單價 30、單筆 1 至 100000000 TWD 的 sell 掛單（系統下限為寬鬆設定的 1）。
+func sellInput(total string) listing_service.CreateInput {
+	return listing_service.CreateInput{
+		CryptoCurrency: currency,
+		FiatCurrency:   "TWD",
+		TotalAmount:    decimal.RequireFromString(total),
+		Terms: listing_service.Terms{
+			Price:        decimal.RequireFromString("30"),
+			MinOrderFiat: decimal.RequireFromString("1"),
+			MaxOrderFiat: decimal.RequireFromString("100000000"),
+		},
 	}
 }
 
@@ -167,13 +168,69 @@ func amt(s string) money.Amount {
 	return money.Amount{Decimal: decimal.RequireFromString(s)}
 }
 
+var merchantSeq atomic.Int64
+
+// promoteToMerchant 以 SQL 把使用者開通為 active 商家（略過營運開通與首次設定；重複呼叫不變）。
+// 建立人取既有的第一個後台帳號。
+func (h *harness) promoteToMerchant(t *testing.T, u user) {
+	t.Helper()
+	n := merchantSeq.Add(1)
+	if _, err := h.conn.ExecCtx(context.Background(),
+		`INSERT INTO merchants (app_user_id, name, legal_entity, tax_id, contact_name, contact_phone, login_email, password_hash,
+		   must_change_password, status, totp_secret_enc, totp_confirmed, created_by)
+		 VALUES ($1, $2, 'wf', '00000000', 'wf', '0900000000', $3, 'x', FALSE, 'active', '\x00'::bytea, TRUE,
+		   (SELECT id FROM backend_users ORDER BY id LIMIT 1))
+		 ON CONFLICT (app_user_id) DO NOTHING`,
+		u.id, fmt.Sprintf("wf_m_%d_%d", time.Now().UnixNano(), n), fmt.Sprintf("wf_m_%d_%d@example.com", time.Now().UnixNano(), n)); err != nil {
+		t.Fatalf("promote user %d to merchant: %v", u.id, err)
+	}
+}
+
+// merchantGuard 與商家路由相同位置的交易開頭守衛：FOR SHARE 讀取商家列並要求 active。
+func (h *harness) merchantGuard(uid int64) listing_service.TxGuard {
+	return func(ctx context.Context, s sqlx.Session) error {
+		var status string
+		err := s.QueryRowCtx(ctx, &status, `SELECT status FROM merchants WHERE app_user_id = $1 FOR SHARE`, uid)
+		if err == sqlx.ErrNotFound || (err == nil && status != "active") {
+			return apierrors.ErrForbidden
+		}
+		return err
+	}
+}
+
+// postListing 以商家身分建立掛單（不自動開通商家）。
+func (h *harness) postListing(ctx context.Context, u user, in listing_service.CreateInput) (*app_interface.CreateListingResponse, error) {
+	return h.listingSvc.Create(ctx, u.id, in, h.merchantGuard(u.id))
+}
+
+// cancelListing 商家下架本人掛單。
+func (h *harness) cancelListing(ctx context.Context, u user, listingID int64) error {
+	return h.listingSvc.Cancel(ctx, u.id, listingID, h.merchantGuard(u.id))
+}
+
+// createSellListing 開通賣方為商家後建立 sell 掛單。
 func (h *harness) createSellListing(t *testing.T, seller user, total string) int64 {
 	t.Helper()
-	resp, err := h.listingSvc.Create(context.Background(), seller.id, sellRequest(seller, total))
+	h.promoteToMerchant(t, seller)
+	resp, err := h.postListing(context.Background(), seller, sellInput(total))
 	if err != nil {
 		t.Fatalf("create sell listing: %v", err)
 	}
 	return resp.ID
+}
+
+// insertLegacyListing 直接寫入 active 掛單（本版之前的資料，例如 buy 掛單或一般使用者的掛單），不鎖定額度。
+func (h *harness) insertLegacyListing(t *testing.T, owner user, listingType, fiat, total string) int64 {
+	t.Helper()
+	var id int64
+	if err := h.conn.QueryRowCtx(context.Background(), &id,
+		`INSERT INTO listings (user_id, type, crypto_currency, fiat_currency, total_amount, remaining_amount, price,
+		   min_order_fiat, max_order_fiat, payment_time_limit, payment_method_id, status)
+		 VALUES ($1, $2, 'USDT', $3, $4, $4, 30, 1, 100000000, 15, $5, 'active') RETURNING id`,
+		owner.id, listingType, fiat, total, owner.paymentMethodID); err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
 
 type placedOrder struct {
@@ -346,6 +403,46 @@ func (h *harness) requireConserved(t *testing.T, label string, users ...user) {
 	h.requireLedgerMatchesBalance(t, label, users...)
 }
 
+// requireListingInvariants 掛單與鎖定額度的不變量（本版沒有其他鎖定來源的使用者適用）：
+//
+//	I1：鎖定 = 本人 active / paused sell 掛單的剩餘量 + 本人 sell 掛單上進行中訂單的數量
+//	    + 本人以賣方身分吃 buy 掛單（本版之前）且進行中的訂單數量
+//	I2：每張掛單 0 <= 剩餘量 <= 總量
+func (h *harness) requireListingInvariants(t *testing.T, label string, users ...user) {
+	t.Helper()
+	ctx := context.Background()
+	for _, u := range users {
+		var want string
+		if err := h.conn.QueryRowCtx(ctx, &want, `SELECT (
+			  COALESCE((SELECT SUM(remaining_amount) FROM listings WHERE user_id = $1 AND type = 'sell' AND status IN ('active', 'paused')), 0)
+			+ COALESCE((SELECT SUM(o.crypto_amount) FROM orders o JOIN listings l ON l.id = o.listing_id
+			            WHERE l.user_id = $1 AND l.type = 'sell' AND o.status IN ('matched', 'paid', 'releasing')), 0)
+			+ COALESCE((SELECT SUM(crypto_amount) FROM orders
+			            WHERE seller_id = $1 AND listing_type = 'buy' AND status IN ('matched', 'paid', 'releasing')), 0)
+			)::text`, u.id); err != nil {
+			t.Fatal(err)
+		}
+		if _, frozen := h.balanceOf(t, u); !frozen.Equal(decimal.RequireFromString(want)) {
+			t.Fatalf("%s: I1 violated for user %d: frozen %s, listings and active orders reserve %s", label, u.id, frozen, want)
+		}
+		var outOfRange int64
+		if err := h.conn.QueryRowCtx(ctx, &outOfRange,
+			`SELECT COUNT(*) FROM listings WHERE user_id = $1 AND (remaining_amount < 0 OR remaining_amount > total_amount)`, u.id); err != nil {
+			t.Fatal(err)
+		}
+		if outOfRange != 0 {
+			t.Fatalf("%s: I2 violated for user %d: %d listings out of range", label, u.id, outOfRange)
+		}
+	}
+}
+
+// requireConsistent 守恆、流水與不變量一併檢查。
+func (h *harness) requireConsistent(t *testing.T, label string, users ...user) {
+	t.Helper()
+	h.requireConserved(t, label, users...)
+	h.requireListingInvariants(t, label, users...)
+}
+
 func requireAppError(t *testing.T, label string, err error, wantCode int, wantMessage string) {
 	t.Helper()
 	var appErr *apierrors.AppError
@@ -370,14 +467,15 @@ func TestCreateSellListing(t *testing.T) {
 
 		h.requireListing(t, "after create", id, "active", "60")
 		h.requireBalance(t, "after create", seller, "40", "60")
-		h.requireConserved(t, "after create", seller)
+		h.requireConsistent(t, "after create", seller)
 	})
 
 	t.Run("insufficient", func(t *testing.T) {
 		seller := h.newUser(t, "50")
+		h.promoteToMerchant(t, seller)
 		ledgersBefore := len(h.ledgers(t, seller))
 
-		_, err := h.listingSvc.Create(context.Background(), seller.id, sellRequest(seller, "60"))
+		_, err := h.postListing(context.Background(), seller, sellInput("60"))
 		requireAppError(t, "create", err, 400, "insufficient balance")
 
 		var listings int64
@@ -406,7 +504,7 @@ func TestPlaceOrder(t *testing.T) {
 	h.requireListing(t, "after order", listingID, "active", "70")
 	h.requireBalance(t, "seller after order", seller, "0", "100")
 	h.requireBalance(t, "buyer after order", buyer, "0", "0")
-	h.requireConserved(t, "after order", seller, buyer)
+	h.requireConsistent(t, "after order", seller, buyer)
 }
 
 // TestCancelAndTimeoutActiveListing 掛單有效時取消或付款逾時：保留數量退回掛單，鎖定維持不變。
@@ -430,7 +528,7 @@ func TestCancelAndTimeoutActiveListing(t *testing.T) {
 	h.requireListing(t, "after timeout", listingID, "active", "100")
 	h.requireBalance(t, "seller after timeout", seller, "0", "100")
 	h.requireBalance(t, "buyer after timeout", buyer, "0", "0")
-	h.requireConserved(t, "after cancel and timeout", seller, buyer)
+	h.requireConsistent(t, "after cancel and timeout", seller, buyer)
 }
 
 // TestCancelOnCompletedListing 掛單已下架（completed）時訂單取消或逾時：該訂單的鎖定 → 可用，掛單剩餘量不還原。
@@ -457,7 +555,7 @@ func TestCancelOnCompletedListing(t *testing.T) {
 			h.requireListing(t, "after release", listingID, "completed", "0")
 			h.requireBalance(t, "seller after release", seller, "100", "0")
 			h.requireBalance(t, "buyer after release", buyer, "0", "0")
-			h.requireConserved(t, "after release", seller, buyer)
+			h.requireConsistent(t, "after release", seller, buyer)
 		})
 	}
 }
@@ -480,7 +578,7 @@ func TestConfirmRelease(t *testing.T) {
 	h.requireListing(t, "after confirm", listingID, "active", "70")
 	h.requireBalance(t, "seller after confirm", seller, "0", "70")
 	h.requireBalance(t, "buyer after confirm", buyer, "30", "0")
-	h.requireConserved(t, "after confirm", seller, buyer)
+	h.requireConsistent(t, "after confirm", seller, buyer)
 }
 
 // TestCancelListingNoOrders 下架且沒有進行中訂單：剩餘可購的鎖定 → 可用，已成交的部分不受影響。
@@ -494,14 +592,14 @@ func TestCancelListingNoOrders(t *testing.T) {
 		t.Fatalf("confirm: %v", err)
 	}
 
-	if err := h.listingSvc.Cancel(context.Background(), seller.id, listingID); err != nil {
+	if err := h.cancelListing(context.Background(), seller, listingID); err != nil {
 		t.Fatalf("cancel listing: %v", err)
 	}
 
 	h.requireListing(t, "after listing cancel", listingID, "cancelled", "70")
 	h.requireBalance(t, "seller after listing cancel", seller, "70", "0")
 	h.requireBalance(t, "buyer after listing cancel", buyer, "30", "0")
-	h.requireConserved(t, "after listing cancel", seller, buyer)
+	h.requireConsistent(t, "after listing cancel", seller, buyer)
 }
 
 // TestSeedListingCancelRejected 002 種子的 seller001 sell 掛單沒有對應的鎖定額度（已知資料殘留，不修資料）。
@@ -531,7 +629,7 @@ func TestSeedListingCancelRejected(t *testing.T) {
 	}
 	ledgersBefore := len(h.ledgers(t, seller))
 
-	err = h.listingSvc.Cancel(ctx, seed.UserID, seed.ListingID)
+	err = h.listingSvc.Cancel(ctx, seed.UserID, seed.ListingID, nil)
 	requireAppError(t, "cancel seed listing", err, 400, "insufficient frozen balance")
 
 	if after := h.listing(t, seed.ListingID); after != before {
@@ -633,7 +731,7 @@ func TestRepeatConfirmAndCancel(t *testing.T) {
 	h.requireListing(t, "after repeats", listingID, "active", "70")
 	h.requireBalance(t, "seller after repeats", seller, "0", "70")
 	h.requireBalance(t, "buyer after repeats", buyer, "30", "0")
-	h.requireConserved(t, "after repeats", seller, buyer)
+	h.requireConsistent(t, "after repeats", seller, buyer)
 
 	refCount := func(ref, ledgerType string) int {
 		n := 0
@@ -720,7 +818,7 @@ func TestConcurrentOrderCancelConfirm(t *testing.T) {
 		wg.Wait()
 	}
 
-	// 其餘三筆先付款，再各自同時放行三次：只能成功一次；同時嘗試下架掛單必須被拒絕（仍有進行中訂單時）。
+	// 其餘三筆先付款，再各自同時放行三次：只能成功一次；同時下架掛單（有進行中訂單也可下架）。
 	for _, p := range orders[2:] {
 		h.mustPay(t, p.buyer, p.order)
 	}
@@ -744,7 +842,7 @@ func TestConcurrentOrderCancelConfirm(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			_ = h.listingSvc.Cancel(ctx, seller.id, listingID)
+			_ = h.cancelListing(ctx, seller, listingID)
 		}()
 		close(start)
 		wg.Wait()
@@ -775,19 +873,16 @@ func TestConcurrentOrderCancelConfirm(t *testing.T) {
 	if !remaining.Equal(wantRemaining) {
 		t.Fatalf("listing remaining %s, want %s", remaining, wantRemaining)
 	}
-	// 鎖定 = 保留中 + 剩餘（掛單若仍有效）；掛單只有在無進行中訂單時才可能被下架。
-	wantFrozen := reserved.Add(remaining)
-	if l.Status == "cancelled" {
-		if !reserved.IsZero() {
-			t.Fatalf("listing cancelled while orders were active")
-		}
-		wantFrozen = decimal.Zero
+	// 鎖定 = 保留中 + 剩餘（只在掛單仍為 active / paused 時計入）。
+	wantFrozen := reserved
+	if l.Status == "active" || l.Status == "paused" {
+		wantFrozen = wantFrozen.Add(remaining)
 	}
 	_, frozen := h.balanceOf(t, seller)
 	if !frozen.Equal(wantFrozen) {
 		t.Fatalf("seller frozen %s, want %s (status %s)", frozen, wantFrozen, l.Status)
 	}
-	h.requireConserved(t, "after concurrent flow", append([]user{seller}, buyers...)...)
+	h.requireConsistent(t, "after concurrent flow", append([]user{seller}, buyers...)...)
 }
 
 // TestLedgerRefs 每次額度異動都有流水，且可追溯到掛單（"L{id}"）或訂單（訂單編號）；
@@ -796,6 +891,7 @@ func TestLedgerRefs(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	seller, buyer, taker := h.newUser(t, "100"), h.newUser(t, "100"), h.newUser(t, "50")
+	h.promoteToMerchant(t, seller)
 	listingRef := func(id int64) string { return fmt.Sprintf("L%d", id) }
 
 	// 賣幣掛單：建立（freeze L）→ 成交（transfer 訂單）→ 下架（unfreeze L）。
@@ -805,7 +901,7 @@ func TestLedgerRefs(t *testing.T) {
 	if err := h.orderSvc.Confirm(ctx, seller.id, sold.id); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.listingSvc.Cancel(ctx, seller.id, sellID); err != nil {
+	if err := h.cancelListing(ctx, seller, sellID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -817,17 +913,10 @@ func TestLedgerRefs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 買幣掛單（既有流程）：吃單者下單時鎖定（freeze 訂單），取消時解除鎖定（unfreeze 訂單）。
-	buyReq := sellRequest(buyer, "40")
-	buyReq.Type = "buy"
-	buyResp, err := h.listingSvc.Create(ctx, buyer.id, buyReq)
-	if err != nil {
-		t.Fatal(err)
-	}
-	taken := h.placeOrder(t, taker, buyResp.ID, "15")
-	if err := h.cancelOrder(taker.id, taken); err != nil {
-		t.Fatal(err)
-	}
+	// 本版之前的買幣掛單：不可再吃單，吃單者不鎖定也沒有流水。
+	buyID := h.insertLegacyListing(t, buyer, "buy", "TWD", "40")
+	_, err := h.orderSvc.Create(ctx, taker.id, app_interface.CreateOrderRequest{ListingID: buyID, CryptoAmount: amt("15")})
+	requireAppError(t, "take legacy buy listing", err, 400, "listing is not available")
 
 	type entry struct{ typ, amount, ref string }
 	collect := func(u user) []entry {
@@ -857,10 +946,7 @@ func TestLedgerRefs(t *testing.T) {
 		{"unfreeze", "10", onCompleted.orderNo},
 	})
 	requireEntries("buyer", collect(buyer), []entry{{"transfer_in", "30", sold.orderNo}})
-	requireEntries("taker", collect(taker), []entry{
-		{"freeze", "-15", taken.orderNo},
-		{"unfreeze", "15", taken.orderNo},
-	})
+	requireEntries("taker", collect(taker), nil)
 	h.requireConserved(t, "after ref flows", seller, buyer, taker)
 
 	// 提領呼叫端傳空字串：ref_order_no 存為 NULL（與修改前的提領流水相同）。
@@ -900,14 +986,14 @@ func TestBalanceConserved(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.expireAndProcess(t, o4)
-	if err := h.listingSvc.Cancel(ctx, seller.id, listingID); err != nil {
+	if err := h.cancelListing(ctx, seller, listingID); err != nil {
 		t.Fatal(err)
 	}
 
 	h.requireBalance(t, "seller", seller, "476.543211", "0")
 	h.requireBalance(t, "b1", b1, "30.456789", "0")
 	h.requireBalance(t, "b2", b2, "0", "0")
-	h.requireConserved(t, "after mixed flow", seller, b1, b2)
+	h.requireConsistent(t, "after mixed flow", seller, b1, b2)
 }
 
 // TestNonNegativeConstraint migration 008 的資料庫約束：可用或鎖定額度寫成負數的 UPDATE 一律失敗。

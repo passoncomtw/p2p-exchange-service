@@ -5,11 +5,17 @@ type LoginRequest struct {
 	Password string `json:"password" example:"a12345678"`
 }
 
+// BackendListListingsRequest 營運掛單列表查詢；type、status 為空時不過濾。
 type BackendListListingsRequest struct {
 	Type   string `form:"type,optional" example:"sell" enums:"buy,sell"`
 	Status string `form:"status,optional" example:"active" enums:"active,paused,completed,cancelled"`
 	Limit  int64  `form:"limit,optional,default=20" default:"20" example:"20"`
 	Offset int64  `form:"offset,optional,default=0" default:"0" example:"0"`
+}
+
+// ForceCancelListingRequest 營運強制下架掛單。
+type ForceCancelListingRequest struct {
+	ID int64 `path:"id" swaggerignore:"true"`
 }
 
 type BackendListOrdersRequest struct {

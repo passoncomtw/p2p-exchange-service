@@ -172,26 +172,24 @@ func TestCreateOrderRejectsInvalidCryptoAmount(t *testing.T) {
 // 不再是原值的數量必須拒絕；否則訂單量、凍結量與釋放量會被各自捨入，甚至凍結 0 卻成立非 0 的訂單。
 func TestCreateOrderRejectsUnstorableCryptoAmount(t *testing.T) {
 	for _, amount := range []float64{1e-19, 5e-19, 1.5e-18} {
-		for _, listingType := range []string{"sell", "buy"} {
-			d := newDepsFor(listingType)
-			before := d.store.state.clone()
+		d := newSellDeps()
+		before := d.store.state.clone()
 
-			_, err := d.create(takerOf(listingType), amount)
-			if code := errCode(t, err); code != 400 {
-				t.Fatalf("%s cryptoAmount=%v: expected 400, got %d (%v)", listingType, amount, code, err)
-			}
-			if !reflect.DeepEqual(d.store.state, before) {
-				t.Fatalf("%s cryptoAmount=%v: state must not change", listingType, amount)
-			}
-			if d.store.hasCall("freeze") || d.store.hasCall("createOrder") {
-				t.Fatalf("%s cryptoAmount=%v: must be rejected before freeze/create, calls=%v", listingType, amount, d.store.calls)
-			}
+		_, err := d.create(testBuyerID, amount)
+		if code := errCode(t, err); code != 400 {
+			t.Fatalf("cryptoAmount=%v: expected 400, got %d (%v)", amount, code, err)
+		}
+		if !reflect.DeepEqual(d.store.state, before) {
+			t.Fatalf("cryptoAmount=%v: state must not change", amount)
+		}
+		if d.store.hasCall("freeze") || d.store.hasCall("createOrder") {
+			t.Fatalf("cryptoAmount=%v: must be rejected before freeze/create, calls=%v", amount, d.store.calls)
 		}
 	}
 
 	for _, amount := range []float64{1e-18, 2.5e-17, 0.1, 0.3, 12.345678} {
-		d := newBuyDeps()
-		if _, err := d.create(testSellerID, amount); err != nil {
+		d := newSellDeps()
+		if _, err := d.create(testBuyerID, amount); err != nil {
 			t.Fatalf("cryptoAmount=%v: expected success, got %v", amount, err)
 		}
 	}
@@ -215,37 +213,37 @@ func TestCreateOrderRejectsOwnListing(t *testing.T) {
 
 // TestCreateOrderRevalidatesInsideLock 迴歸測試：掛單狀態與剩餘量必須以 FOR UPDATE 鎖內讀到的值驗證。
 // legacy 在交易外讀掛單後才建單，掛單被取消或被並發吃單吃光後仍能成立訂單（超賣）。
+// 非 active 的掛單不符合可成交條件，回 400 listing is not available。
 func TestCreateOrderRevalidatesInsideLock(t *testing.T) {
 	cases := []struct {
 		name    string
 		mutate  func(*entity.Listing)
 		wantMsg string
 	}{
-		{name: "cancelled listing", mutate: func(l *entity.Listing) { l.Status = "cancelled" }, wantMsg: "listing is not active"},
-		{name: "paused listing", mutate: func(l *entity.Listing) { l.Status = "paused" }, wantMsg: "listing is not active"},
+		{name: "cancelled listing", mutate: func(l *entity.Listing) { l.Status = "cancelled" }, wantMsg: "listing is not available"},
+		{name: "paused listing", mutate: func(l *entity.Listing) { l.Status = "paused" }, wantMsg: "listing is not available"},
+		{name: "completed listing", mutate: func(l *entity.Listing) { l.Status = "completed" }, wantMsg: "listing is not available"},
 		{name: "insufficient remaining", mutate: func(l *entity.Listing) { l.RemainingAmount = decimal.NewFromInt(5) }, wantMsg: "insufficient remaining amount in listing"},
 		{name: "below minimum", mutate: func(l *entity.Listing) { l.MinOrderFiat = decimal.NewFromInt(1000) }, wantMsg: "order amount below minimum"},
 		{name: "above maximum", mutate: func(l *entity.Listing) { l.MaxOrderFiat = decimal.NewFromInt(100) }, wantMsg: "order amount above maximum"},
 	}
-	for _, listingType := range []string{"sell", "buy"} {
-		for _, tc := range cases {
-			t.Run(listingType+"/"+tc.name, func(t *testing.T) {
-				d := newDepsFor(listingType)
-				tc.mutate(&d.store.state.listing)
-				before := d.store.state.clone()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newSellDeps()
+			tc.mutate(&d.store.state.listing)
+			before := d.store.state.clone()
 
-				_, err := d.create(takerOf(listingType), testCryptoValue)
-				if code := errCode(t, err); code != 400 || err.Error() != tc.wantMsg {
-					t.Fatalf("expected 400 %q, got %d %q", tc.wantMsg, code, err.Error())
-				}
-				if len(d.store.calls) == 0 || d.store.calls[0] != "lockListing" {
-					t.Fatalf("listing must be read with FOR UPDATE first, calls=%v", d.store.calls)
-				}
-				if !reflect.DeepEqual(d.store.state, before) {
-					t.Fatalf("state must not change")
-				}
-			})
-		}
+			_, err := d.create(testBuyerID, testCryptoValue)
+			if code := errCode(t, err); code != 400 || err.Error() != tc.wantMsg {
+				t.Fatalf("expected 400 %q, got %d %q", tc.wantMsg, code, err.Error())
+			}
+			if len(d.store.calls) == 0 || d.store.calls[0] != "lockListing" {
+				t.Fatalf("listing must be read with FOR UPDATE first, calls=%v", d.store.calls)
+			}
+			if !reflect.DeepEqual(d.store.state, before) {
+				t.Fatalf("state must not change")
+			}
+		})
 	}
 }
 
@@ -261,7 +259,7 @@ func TestCreateOrderSellListingDoesNotFreeze(t *testing.T) {
 	if resp == nil || resp.ID != testOrderID || resp.OrderNo == "" {
 		t.Fatalf("unexpected response: %+v", resp)
 	}
-	wantCalls := []string{"lockListing", "suspensionCheck", "settings", "countActive", "countCancelled", "createOrder", "deductListing", "escrow", "statusLog"}
+	wantCalls := []string{"lockListing", "ownerMerchant", "suspensionCheck", "settings", "countActive", "countCancelled", "createOrder", "deductListing", "escrow", "statusLog"}
 	if !reflect.DeepEqual(d.store.calls, wantCalls) {
 		t.Fatalf("calls = %v, want %v", d.store.calls, wantCalls)
 	}
@@ -289,63 +287,44 @@ func TestCreateOrderSellListingDoesNotFreeze(t *testing.T) {
 	}
 }
 
-// TestCreateOrderBuyListingFreezesTaker 迴歸測試：吃 buy 掛單時，吃單者（賣方）在同一交易內凍結 cryptoAmount。
-// legacy 完全不凍結，Confirm 卻從賣方 frozen_balance 轉出，凍結餘額被扣成負數、買方憑空收幣。
-func TestCreateOrderBuyListingFreezesTaker(t *testing.T) {
+// TestCreateOrderRejectsBuyListing 本版不開放 buy 掛單：既有的 buy 掛單不可再被吃單，
+// 在掛單列鎖之後立即回 400，不凍結吃單者、不建立訂單、不查詢擁有者。
+func TestCreateOrderRejectsBuyListing(t *testing.T) {
 	d := newBuyDeps()
-
-	if _, err := d.create(testSellerID, testCryptoValue); err != nil {
-		t.Fatalf("expected success, got %v", err)
-	}
-	wantCalls := []string{"lockListing", "suspensionCheck", "settings", "countActive", "countCancelled", "freeze", "createOrder", "deductListing", "escrow", "statusLog"}
-	if !reflect.DeepEqual(d.store.calls, wantCalls) {
-		t.Fatalf("calls = %v, want %v", d.store.calls, wantCalls)
-	}
-	if want := []string{"10.000000000000000000"}; !reflect.DeepEqual(d.store.freezeAmounts, want) {
-		t.Fatalf("freeze amounts = %v, want %v", d.store.freezeAmounts, want)
-	}
-	assertWallet(t, d, testSellerID, testListingSize-testCryptoValue, testCryptoValue)
-	assertWallet(t, d, testBuyerID, 0, 0)
-	assertRemaining(t, d, testListingSize-testCryptoValue)
-
-	o := d.store.state.orders[testOrderID]
-	if o.SellerID != testSellerID || o.BuyerID != testBuyerID || o.ListingType != "buy" || o.PaymentMethodID != 9 {
-		t.Fatalf("unexpected order: %+v", o)
-	}
-}
-
-// TestCreateOrderBuyListingWithoutPaymentMethod 規格：吃 buy 掛單的賣方沒有有效收款帳戶回 400，
-// 不凍結、不建立訂單。收款帳戶在交易外查詢（fake 在交易內被呼叫會回錯誤）。
-func TestCreateOrderBuyListingWithoutPaymentMethod(t *testing.T) {
-	d := newBuyDeps()
-	d.payments.none = true
 	before := d.store.state.clone()
 
 	_, err := d.create(testSellerID, testCryptoValue)
-	if code := errCode(t, err); code != 400 || err.Error() != "seller has no active payment method" {
-		t.Fatalf("expected 400 seller has no active payment method, got %d %q", code, err.Error())
+	if code := errCode(t, err); code != 400 || err.Error() != "listing is not available" {
+		t.Fatalf("expected 400 listing is not available, got %d %q", code, err.Error())
 	}
-	if d.store.hasCall("freeze") || !reflect.DeepEqual(d.store.state, before) {
-		t.Fatalf("must not freeze or change state, calls=%v", d.store.calls)
+	if want := []string{"lockListing"}; !reflect.DeepEqual(d.store.calls, want) {
+		t.Fatalf("calls = %v, want %v", d.store.calls, want)
+	}
+	if d.store.rollbacks != 1 || !reflect.DeepEqual(d.store.state, before) {
+		t.Fatalf("state must be fully rolled back (rollbacks=%d)", d.store.rollbacks)
 	}
 }
 
-// TestCreateOrderBuyListingInsufficientBalance 規格：吃 buy 掛單餘額不足回 400 insufficient balance，
-// 不建立訂單，掛單剩餘量不變。
-func TestCreateOrderBuyListingInsufficientBalance(t *testing.T) {
-	d := newBuyDeps()
-	d.store.setWallet(testSellerID, 5, 0)
-	before := d.store.state.clone()
+// TestCreateOrderRejectsListingOfNonActiveMerchant 可成交條件：掛單擁有者必須是 active 商家。
+// 一般使用者（不是商家）、待開通與停權商家的掛單一律回 400，且不透露原因。
+func TestCreateOrderRejectsListingOfNonActiveMerchant(t *testing.T) {
+	for _, status := range []string{"", entity.MerchantStatusPending, entity.MerchantStatusSuspended} {
+		t.Run("owner="+status, func(t *testing.T) {
+			d := newSellDeps()
+			d.store.ownerMerchantStatus = status
+			before := d.store.state.clone()
 
-	_, err := d.create(testSellerID, testCryptoValue)
-	if code := errCode(t, err); code != 400 || err.Error() != "insufficient balance" {
-		t.Fatalf("expected 400 insufficient balance, got %d %q", code, err.Error())
-	}
-	if !reflect.DeepEqual(d.store.state, before) {
-		t.Fatalf("state must not change")
-	}
-	if len(d.store.publishLog) != 0 {
-		t.Fatalf("nothing must be published on failure")
+			_, err := d.create(testBuyerID, testCryptoValue)
+			if code := errCode(t, err); code != 400 || err.Error() != "listing is not available" {
+				t.Fatalf("expected 400 listing is not available, got %d %q", code, err.Error())
+			}
+			if want := []string{"lockListing", "ownerMerchant"}; !reflect.DeepEqual(d.store.calls, want) {
+				t.Fatalf("calls = %v, want %v", d.store.calls, want)
+			}
+			if d.store.rollbacks != 1 || !reflect.DeepEqual(d.store.state, before) {
+				t.Fatalf("state must be fully rolled back (rollbacks=%d)", d.store.rollbacks)
+			}
+		})
 	}
 }
 
@@ -353,56 +332,47 @@ func TestCreateOrderBuyListingInsufficientBalance(t *testing.T) {
 // 不留下訂單、凍結、扣量、託管紀錄或狀態日誌，並回 500（不外洩資料庫錯誤訊息）。
 // legacy 的託管紀錄、狀態日誌與扣量都在交易外執行且忽略錯誤。
 func TestCreateOrderRollsBackOnAnyStepFailure(t *testing.T) {
-	steps := map[string][]string{
-		"sell": {"lockListing", "suspensionCheck", "settings", "countActive", "countCancelled", "createOrder", "deductListing", "escrow", "statusLog"},
-		"buy":  {"lockListing", "suspensionCheck", "settings", "countActive", "countCancelled", "freeze", "createOrder", "deductListing", "escrow", "statusLog"},
-	}
-	for listingType, names := range steps {
-		for _, step := range names {
-			t.Run(listingType+"/"+step, func(t *testing.T) {
-				d := newDepsFor(listingType)
-				d.store.failStep = step
-				before := d.store.state.clone()
+	steps := []string{"lockListing", "ownerMerchant", "suspensionCheck", "settings", "countActive", "countCancelled", "createOrder", "deductListing", "escrow", "statusLog"}
+	for _, step := range steps {
+		t.Run(step, func(t *testing.T) {
+			d := newSellDeps()
+			d.store.failStep = step
+			before := d.store.state.clone()
 
-				_, err := d.create(takerOf(listingType), testCryptoValue)
-				if code := errCode(t, err); code != 500 || err.Error() != "internal server error" {
-					t.Fatalf("expected 500 internal server error, got %d %q", code, err.Error())
-				}
-				if d.store.rollbacks != 1 {
-					t.Fatalf("expected the transaction to roll back once, got %d", d.store.rollbacks)
-				}
-				if !reflect.DeepEqual(d.store.state, before) {
-					t.Fatalf("state must be fully rolled back")
-				}
-				if len(d.store.publishLog) != 0 {
-					t.Fatalf("nothing must be published on failure")
-				}
-			})
-		}
+			_, err := d.create(testBuyerID, testCryptoValue)
+			if code := errCode(t, err); code != 500 || err.Error() != "internal server error" {
+				t.Fatalf("expected 500 internal server error, got %d %q", code, err.Error())
+			}
+			if d.store.rollbacks != 1 {
+				t.Fatalf("expected the transaction to roll back once, got %d", d.store.rollbacks)
+			}
+			if !reflect.DeepEqual(d.store.state, before) {
+				t.Fatalf("state must be fully rolled back")
+			}
+			if len(d.store.publishLog) != 0 {
+				t.Fatalf("nothing must be published on failure")
+			}
+		})
 	}
 }
 
 // TestCreateOrderDeductZeroRowsRollsBack 迴歸測試：條件式扣量影響 0 列（掛單已非 active 或剩餘量不足）時
-// 回 400 並整筆回滾，buy 掛單已做的凍結一併還原。legacy 忽略扣量結果，訂單照樣成立（超賣）。
+// 回 400 並整筆回滾。legacy 忽略扣量結果，訂單照樣成立（超賣）。
 func TestCreateOrderDeductZeroRowsRollsBack(t *testing.T) {
-	for _, listingType := range []string{"sell", "buy"} {
-		t.Run(listingType, func(t *testing.T) {
-			d := newDepsFor(listingType)
-			zero := int64(0)
-			d.store.forceDeductRows = &zero
-			before := d.store.state.clone()
+	d := newSellDeps()
+	zero := int64(0)
+	d.store.forceDeductRows = &zero
+	before := d.store.state.clone()
 
-			_, err := d.create(takerOf(listingType), testCryptoValue)
-			if code := errCode(t, err); code != 400 || err.Error() != "insufficient remaining amount in listing" {
-				t.Fatalf("expected 400 insufficient remaining, got %d %q", code, err.Error())
-			}
-			if !d.store.hasCall("deductListing") {
-				t.Fatalf("expected deduct to be attempted, calls=%v", d.store.calls)
-			}
-			if d.store.rollbacks != 1 || !reflect.DeepEqual(d.store.state, before) {
-				t.Fatalf("state must be fully rolled back (rollbacks=%d)", d.store.rollbacks)
-			}
-		})
+	_, err := d.create(testBuyerID, testCryptoValue)
+	if code := errCode(t, err); code != 400 || err.Error() != "insufficient remaining amount in listing" {
+		t.Fatalf("expected 400 insufficient remaining, got %d %q", code, err.Error())
+	}
+	if !d.store.hasCall("deductListing") {
+		t.Fatalf("expected deduct to be attempted, calls=%v", d.store.calls)
+	}
+	if d.store.rollbacks != 1 || !reflect.DeepEqual(d.store.state, before) {
+		t.Fatalf("state must be fully rolled back (rollbacks=%d)", d.store.rollbacks)
 	}
 }
 
@@ -545,6 +515,13 @@ type walletWant struct {
 	sellerAvailable, sellerFrozen, buyerAvailable, buyerFrozen, remaining float64
 }
 
+// seedLegacyBuyOrder 種入本版之前吃 buy 掛單成立的 matched 訂單：賣方已凍結 cryptoAmount，掛單剩餘量已扣減。
+func seedLegacyBuyOrder(d *testDeps) {
+	seedOrder(d, "matched")
+	d.store.setWallet(testSellerID, testListingSize-testCryptoValue, testCryptoValue)
+	d.store.state.listing.RemainingAmount = toDecimal(testListingSize - testCryptoValue)
+}
+
 // TestAccountingPaths 依 p2p-order「吃單的凍結規則」驗證 buy/sell × 建單後取消/逾時/確認 的記帳結果，
 // 並驗證全部錢包 available + frozen 總和守恆、凍結餘額不為負。（refund 於 backend_admin 驗證。）
 //
@@ -600,7 +577,10 @@ func TestAccountingPaths(t *testing.T) {
 				d := newDepsFor(listingType)
 				total := d.store.totalUSDT()
 
-				if _, err := d.create(takerOf(listingType), testCryptoValue); err != nil {
+				// buy 掛單已不可吃單，只剩本版之前成立的在途訂單：以建單後的狀態直接種入。
+				if listingType == "buy" {
+					seedLegacyBuyOrder(d)
+				} else if _, err := d.create(testBuyerID, testCryptoValue); err != nil {
 					t.Fatalf("create: %v", err)
 				}
 				w := afterCreate[listingType]
@@ -773,16 +753,20 @@ func TestReleaseFailureRollsBackStatusChange(t *testing.T) {
 	}
 }
 
-// TestFreezeAndReleaseAmountFormatConsistent 迴歸測試（S7）：buy 掛單吃單凍結的金額字串必須與
-// 取消/逾時/確認時錢包以 %.18f 格式化的金額完全相同，小數金額（0.1、0.3）才不會留下凍結殘差。
+// TestFreezeAndReleaseAmountFormatConsistent 迴歸測試（S7）：本版之前吃 buy 掛單凍結的金額
+// （固定 18 位小數字串）必須與取消/逾時時解凍的金額完全相同，小數金額（0.1、0.3）才不會留下凍結殘差。
 func TestFreezeAndReleaseAmountFormatConsistent(t *testing.T) {
 	for _, amount := range []float64{0.1, 0.3, 1.1, 33.333333} {
 		for _, path := range []string{"cancel", "timeout"} {
 			t.Run(fmt.Sprintf("%v/%s", amount, path), func(t *testing.T) {
 				d := newBuyDeps()
-				if _, err := d.create(testSellerID, amount); err != nil {
-					t.Fatalf("create: %v", err)
-				}
+				seedOrder(d, "matched")
+				o := d.store.state.orders[testOrderID]
+				o.CryptoAmount = toDecimal(amount)
+				d.store.state.orders[testOrderID] = o
+				frozen := formatAmount(toDecimal(amount))
+				d.store.setWallet(testSellerID, testListingSize-amount, amount)
+
 				var err error
 				if path == "cancel" {
 					err = d.cancel(testSellerID)
@@ -793,12 +777,8 @@ func TestFreezeAndReleaseAmountFormatConsistent(t *testing.T) {
 					t.Fatalf("%s: %v", path, err)
 				}
 
-				if len(d.store.freezeAmounts) != 1 || len(d.store.unfreezeAmounts) != 1 {
-					t.Fatalf("expected one freeze and one unfreeze, got %v / %v", d.store.freezeAmounts, d.store.unfreezeAmounts)
-				}
-				frozen := d.store.freezeAmounts[0]
-				if frozen != formatAmount(toDecimal(amount)) {
-					t.Fatalf("freeze amount %q, want %q", frozen, formatAmount(toDecimal(amount)))
+				if len(d.store.unfreezeAmounts) != 1 {
+					t.Fatalf("expected one unfreeze, got %v", d.store.unfreezeAmounts)
 				}
 				if released := formatAmount(d.store.unfreezeAmounts[0]); released != frozen {
 					t.Fatalf("release amount %q differs from frozen amount %q", released, frozen)
@@ -815,12 +795,9 @@ func TestFreezeAndReleaseAmountFormatConsistent(t *testing.T) {
 // 兩種情況都在掛單列鎖之後、任何錢包或訂單寫入之前拒絕，狀態完全不變；
 // 吃單者與掛單者依 user id 升冪查詢。
 func TestCreateOrderRejectsSuspendedUsers(t *testing.T) {
-	for _, listingType := range []string{"sell", "buy"} {
+	for _, listingType := range []string{"sell"} {
 		taker := takerOf(listingType)
 		owner := testSellerID
-		if listingType == "buy" {
-			owner = testBuyerID
-		}
 		cases := []struct {
 			name      string
 			suspended int64
@@ -840,7 +817,7 @@ func TestCreateOrderRejectsSuspendedUsers(t *testing.T) {
 				if code := errCode(t, err); code != tc.wantCode || err.Error() != tc.wantMsg {
 					t.Fatalf("expected %d %q, got %d %q", tc.wantCode, tc.wantMsg, code, err.Error())
 				}
-				if want := []string{"lockListing", "suspensionCheck"}; !reflect.DeepEqual(d.store.calls, want) {
+				if want := []string{"lockListing", "ownerMerchant", "suspensionCheck"}; !reflect.DeepEqual(d.store.calls, want) {
 					t.Fatalf("calls = %v, want %v", d.store.calls, want)
 				}
 				if want := [][]int64{{testSellerID, testBuyerID}}; !reflect.DeepEqual(d.suspensions.lookups, want) {
@@ -855,4 +832,58 @@ func TestCreateOrderRejectsSuspendedUsers(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestConfirmCompletesDrainedListing 放行後掛單剩餘量為 0 且沒有其他進行中訂單時轉為 completed；
+// 鎖序為「訂單列條件式 UPDATE → 掛單列 FOR UPDATE → 錢包轉帳」，完成檢查在掛單列鎖內。
+func TestConfirmCompletesDrainedListing(t *testing.T) {
+	d := newSellDeps()
+	d.store.state.listing.RemainingAmount = decimal.Zero
+	d.store.setWallet(testSellerID, 0, testCryptoValue)
+	seedOrder(d, "paid")
+
+	if err := d.svc.Confirm(context.Background(), testSellerID, testOrderID); err != nil {
+		t.Fatalf("confirm: %v", err)
+	}
+	want := []string{"updateOrder:paid->completed", "lockListing", "transfer", "hasActiveOrders", "completeListing"}
+	if got := d.store.calls[:len(d.store.calls)-1]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("calls = %v, want %v (plus the post-commit status log)", d.store.calls, want)
+	}
+	if got := d.store.state.listing.Status; got != entity.ListingStatusCompleted {
+		t.Fatalf("listing status = %q, want completed", got)
+	}
+	assertWallet(t, d, testSellerID, 0, 0)
+	assertWallet(t, d, testBuyerID, testCryptoValue, 0)
+}
+
+// TestConfirmKeepsListingOpen 剩餘量不為 0，或仍有其他進行中訂單時，放行不改變掛單狀態。
+func TestConfirmKeepsListingOpen(t *testing.T) {
+	t.Run("remaining", func(t *testing.T) {
+		d := newSellDeps()
+		d.store.state.listing.RemainingAmount = toDecimal(testListingSize - testCryptoValue)
+		seedOrder(d, "paid")
+
+		if err := d.svc.Confirm(context.Background(), testSellerID, testOrderID); err != nil {
+			t.Fatalf("confirm: %v", err)
+		}
+		if d.store.hasCall("completeListing") || d.store.state.listing.Status != entity.ListingStatusActive {
+			t.Fatalf("listing must stay active, calls=%v", d.store.calls)
+		}
+	})
+	t.Run("other active order", func(t *testing.T) {
+		d := newSellDeps()
+		d.store.state.listing.RemainingAmount = decimal.Zero
+		d.store.setWallet(testSellerID, 0, 2*testCryptoValue)
+		seedOrder(d, "paid")
+		other := d.store.state.orders[testOrderID]
+		other.ID, other.OrderNo, other.Status = testOrderID+1, "P2P20261108000002", "matched"
+		d.store.state.orders[other.ID] = other
+
+		if err := d.svc.Confirm(context.Background(), testSellerID, testOrderID); err != nil {
+			t.Fatalf("confirm: %v", err)
+		}
+		if d.store.hasCall("completeListing") || d.store.state.listing.Status != entity.ListingStatusActive {
+			t.Fatalf("listing must stay active while another order is in progress, calls=%v", d.store.calls)
+		}
+	})
 }

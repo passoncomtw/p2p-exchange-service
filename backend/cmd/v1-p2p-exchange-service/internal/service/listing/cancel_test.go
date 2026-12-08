@@ -11,7 +11,6 @@ import (
 
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	listingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/listing"
-	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 )
 
@@ -35,7 +34,6 @@ type cancelStore struct {
 	// locked 為鎖內 FindByIDForUpdateInTx 回傳掛單的基底（狀態與剩餘量取自 state）。
 	locked entity.Listing
 
-	hasActiveOrders bool
 	// forceCancelRows 不為 nil 時覆寫條件式取消的影響列數。
 	forceCancelRows *int64
 	unfreezeAmounts []string
@@ -94,19 +92,6 @@ func (r *cancelListingRepo) CancelInTx(_ context.Context, _ sqlx.Session, _ int6
 	return 1, nil
 }
 
-type cancelOrderRepo struct {
-	orderrepo.OrderRepository
-	store *cancelStore
-}
-
-func (r *cancelOrderRepo) HasActiveOrdersByListingInTx(_ context.Context, session sqlx.Session, _ int64) (bool, error) {
-	if _, ok := session.(cancelSession); !ok {
-		return false, errors.New("called outside transaction")
-	}
-	r.store.calls = append(r.store.calls, "hasActiveOrders")
-	return r.store.hasActiveOrders, nil
-}
-
 type cancelWalletRepo struct {
 	walletrepo.WalletRepository
 	store *cancelStore
@@ -121,7 +106,7 @@ func (r *cancelWalletRepo) UnfreezeInTx(_ context.Context, _ sqlx.Session, _ int
 	return nil
 }
 
-// newCancelDeps：掛單者 testUID 的 sell 掛單，total 100，鎖內 remaining 60，錢包凍結 100（40 屬於在途訂單）。
+// newCancelDeps：掛單者 testUID 的 sell 掛單，total 100，鎖內 remaining 60，錢包凍結 100（40 屬於進行中訂單）。
 // 交易外讀到的 remaining 刻意設為過期值 100，用來驗證解凍額度取自鎖內讀值。
 func newCancelDeps(listingType string) (*cancelStore, ListingService) {
 	base := entity.Listing{ID: testCancelListingID, UserID: testUID, Type: listingType, CryptoCurrency: "USDT", TotalAmount: decimal.NewFromInt(100)}
@@ -132,38 +117,14 @@ func newCancelDeps(listingType string) (*cancelStore, ListingService) {
 		preRead: pre,
 		locked:  base,
 	}
-	// 下架不檢查暫停下單狀態，suspension repository 傳 nil（誤用即 panic）。
-	svc := New(fakeTxConn{store: st}, nil, &cancelListingRepo{store: st}, &cancelOrderRepo{store: st}, &cancelWalletRepo{store: st}, nil, nil)
+	// 下架不檢查暫停下單狀態、不讀收款方式與系統設定，相關 repository 傳 nil（誤用即 panic）。
+	svc := New(fakeTxConn{store: st}, nil, &cancelListingRepo{store: st}, &cancelWalletRepo{store: st}, nil, nil, nil)
 	return st, svc
 }
 
-// TestCancelListingRejectsActiveOrders 迴歸測試（p2p-listing 取消掛單）：掛單仍有非終態訂單
-// （matched/paid/releasing/disputed）時回 400 `listing has active orders`，掛單與錢包不變。
-// legacy 直接取消並解凍 remaining，在途訂單之後取消/逾時又解凍一次，或 Confirm 從已解凍的額度轉出。
-func TestCancelListingRejectsActiveOrders(t *testing.T) {
-	for _, listingType := range []string{"sell", "buy"} {
-		t.Run(listingType, func(t *testing.T) {
-			st, svc := newCancelDeps(listingType)
-			st.hasActiveOrders = true
-			before := st.state
-
-			err := svc.Cancel(context.Background(), testUID, testCancelListingID)
-			if code := errCode(t, err); code != 400 || err.Error() != "listing has active orders" {
-				t.Fatalf("expected 400 listing has active orders, got %d %q", code, err.Error())
-			}
-			if st.state != before {
-				t.Fatalf("listing and wallet must not change, got %+v want %+v", st.state, before)
-			}
-			if want := []string{"findListing", "lockListing", "hasActiveOrders"}; !reflect.DeepEqual(st.calls, want) {
-				t.Fatalf("calls = %v, want %v", st.calls, want)
-			}
-		})
-	}
-}
-
-// TestCancelListingWithoutActiveOrders 沒有進行中訂單：先鎖掛單再查訂單，條件式取消後以鎖內讀到的
-// remaining（60，而非交易外讀到的 100）解凍；buy 掛單不解凍。
-func TestCancelListingWithoutActiveOrders(t *testing.T) {
+// TestCancelListingReleasesLockedRemaining 下架不再因進行中訂單而拒絕：鎖住掛單後條件式取消，
+// 以鎖內讀到的 remaining（60，而非交易外讀到的 100）解除鎖定；進行中訂單保留的 40 留在鎖定中，buy 掛單不解除。
+func TestCancelListingReleasesLockedRemaining(t *testing.T) {
 	cases := []struct {
 		listingType string
 		wantCalls   []string
@@ -171,12 +132,12 @@ func TestCancelListingWithoutActiveOrders(t *testing.T) {
 	}{
 		{
 			listingType: "sell",
-			wantCalls:   []string{"findListing", "lockListing", "hasActiveOrders", "cancelListing", "unfreeze"},
+			wantCalls:   []string{"findListing", "lockListing", "cancelListing", "unfreeze"},
 			wantState:   cancelState{status: "cancelled", remaining: "60", available: "60", frozen: "40"},
 		},
 		{
 			listingType: "buy",
-			wantCalls:   []string{"findListing", "lockListing", "hasActiveOrders", "cancelListing"},
+			wantCalls:   []string{"findListing", "lockListing", "cancelListing"},
 			wantState:   cancelState{status: "cancelled", remaining: "60", available: "0", frozen: "100"},
 		},
 	}
@@ -184,7 +145,7 @@ func TestCancelListingWithoutActiveOrders(t *testing.T) {
 		t.Run(tc.listingType, func(t *testing.T) {
 			st, svc := newCancelDeps(tc.listingType)
 
-			if err := svc.Cancel(context.Background(), testUID, testCancelListingID); err != nil {
+			if err := svc.Cancel(context.Background(), testUID, testCancelListingID, nil); err != nil {
 				t.Fatalf("expected success, got %v", err)
 			}
 			if !reflect.DeepEqual(st.calls, tc.wantCalls) {
@@ -208,7 +169,7 @@ func TestCancelListingConditionalUpdateZeroRows(t *testing.T) {
 	st.forceCancelRows = &zero
 	before := st.state
 
-	err := svc.Cancel(context.Background(), testUID, testCancelListingID)
+	err := svc.Cancel(context.Background(), testUID, testCancelListingID, nil)
 	if code := errCode(t, err); code != 409 {
 		t.Fatalf("expected 409, got %d (%v)", code, err)
 	}
@@ -218,13 +179,13 @@ func TestCancelListingConditionalUpdateZeroRows(t *testing.T) {
 }
 
 // TestCancelListingRevalidatesStatusInsideLock 交易外讀到 active，但鎖內已是 cancelled（並發取消已提交）：
-// 回 400 且不查訂單、不解凍，避免同一掛單被解凍兩次。
+// 回 400 且不取消、不解凍，避免同一掛單被解凍兩次。
 func TestCancelListingRevalidatesStatusInsideLock(t *testing.T) {
 	st, svc := newCancelDeps("sell")
 	st.state.status = "cancelled"
 	before := st.state
 
-	err := svc.Cancel(context.Background(), testUID, testCancelListingID)
+	err := svc.Cancel(context.Background(), testUID, testCancelListingID, nil)
 	if code := errCode(t, err); code != 400 || err.Error() != "only active or paused listings can be cancelled" {
 		t.Fatalf("expected 400 only active or paused, got %d %q", code, err.Error())
 	}
@@ -240,7 +201,7 @@ func TestCancelListingRevalidatesStatusInsideLock(t *testing.T) {
 func TestCancelListingForbiddenForOthers(t *testing.T) {
 	st, svc := newCancelDeps("sell")
 
-	err := svc.Cancel(context.Background(), testUID+1, testCancelListingID)
+	err := svc.Cancel(context.Background(), testUID+1, testCancelListingID, nil)
 	if code := errCode(t, err); code != 403 {
 		t.Fatalf("expected 403, got %d (%v)", code, err)
 	}

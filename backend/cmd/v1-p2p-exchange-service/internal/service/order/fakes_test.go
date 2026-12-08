@@ -95,6 +95,9 @@ type fakeStore struct {
 
 	freezeAmounts   []string
 	unfreezeAmounts []decimal.Decimal
+
+	// ownerMerchantStatus 掛單擁有者的商家狀態（空字串代表不是商家）。
+	ownerMerchantStatus string
 }
 
 func newFakeStore(listing entity.Listing) *fakeStore {
@@ -104,7 +107,7 @@ func newFakeStore(listing entity.Listing) *fakeStore {
 		nextOrderID: testOrderID,
 		wallets:     map[walletKey]balance{},
 		cancelledBy: map[int64]int64{},
-	}}
+	}, ownerMerchantStatus: entity.MerchantStatusActive}
 }
 
 // step 記錄一次 repository 呼叫；若為指定的故障步驟則回傳 errInjected。
@@ -295,6 +298,21 @@ func (r *fakeOrderRepo) CountCancelledByTakerTodayInTx(_ context.Context, sessio
 	return n, nil
 }
 
+func (r *fakeOrderRepo) HasActiveOrdersByListingInTx(_ context.Context, session sqlx.Session, listingID int64) (bool, error) {
+	if err := r.store.requireTx(session); err != nil {
+		return false, err
+	}
+	if err := r.store.step("hasActiveOrders"); err != nil {
+		return false, err
+	}
+	for _, o := range r.store.state.orders {
+		if o.ListingID == listingID && (o.Status == "matched" || o.Status == "paid") {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // fakeListingRepo 刻意不實作 FindByID：建單與釋放若改用不加鎖的讀取會直接 panic。
 type fakeListingRepo struct {
 	listingrepo.ListingRepository
@@ -313,6 +331,32 @@ func (r *fakeListingRepo) FindByIDForUpdateInTx(_ context.Context, session sqlx.
 	}
 	l := r.store.state.listing
 	return &l, nil
+}
+
+func (r *fakeListingRepo) FindOwnerMerchantStatusInTx(_ context.Context, session sqlx.Session, _ int64) (string, error) {
+	if err := r.store.requireTx(session); err != nil {
+		return "", err
+	}
+	if err := r.store.step("ownerMerchant"); err != nil {
+		return "", err
+	}
+	return r.store.ownerMerchantStatus, nil
+}
+
+// CompleteIfDrainedInTx 模擬條件式完成：只在 active / paused 且剩餘量為 0 時轉為 completed。
+func (r *fakeListingRepo) CompleteIfDrainedInTx(_ context.Context, session sqlx.Session, id int64) (int64, error) {
+	if err := r.store.requireTx(session); err != nil {
+		return 0, err
+	}
+	if err := r.store.step("completeListing"); err != nil {
+		return 0, err
+	}
+	l := &r.store.state.listing
+	if l.ID != id || !l.IsOpen() || !l.RemainingAmount.IsZero() {
+		return 0, nil
+	}
+	l.Status = entity.ListingStatusCompleted
+	return 1, nil
 }
 
 func (r *fakeListingRepo) DeductAmountInTx(_ context.Context, session sqlx.Session, id int64, amount decimal.Decimal) (int64, error) {

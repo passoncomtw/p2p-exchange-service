@@ -43,7 +43,7 @@ func requireRejectedUnchanged(t *testing.T, d *testDeps, before ledgerState, err
 
 // TestCreateOrderPaymentDeadlineFromSettings 訂單的付款期限取自系統設定，不取自掛單的 paymentTimeLimit。
 func TestCreateOrderPaymentDeadlineFromSettings(t *testing.T) {
-	for _, listingType := range []string{"sell", "buy"} {
+	for _, listingType := range []string{"sell"} { // buy 掛單已不可吃單（見 TestCreateOrderRejectsBuyListing）
 		t.Run(listingType, func(t *testing.T) {
 			d := newDepsFor(listingType)
 			d.store.state.listing.PaymentTimeLimit = 900
@@ -73,7 +73,7 @@ func TestCreateOrderEnforcesPlatformFiatLimits(t *testing.T) {
 		{name: "below platform minimum", min: 321, max: 100000, wantMsg: "order amount below platform minimum"},
 		{name: "above platform maximum", min: 1, max: 319, wantMsg: "order amount above platform maximum"},
 	}
-	for _, listingType := range []string{"sell", "buy"} {
+	for _, listingType := range []string{"sell"} { // buy 掛單已不可吃單（見 TestCreateOrderRejectsBuyListing）
 		for _, tc := range cases {
 			t.Run(listingType+"/"+tc.name, func(t *testing.T) {
 				d := newDepsFor(listingType)
@@ -98,7 +98,7 @@ func TestCreateOrderEnforcesPlatformFiatLimits(t *testing.T) {
 
 // TestCreateOrderRejectsNonTWDListing 系統上下限以 TWD 計，非 TWD 掛單一律不可成交。
 func TestCreateOrderRejectsNonTWDListing(t *testing.T) {
-	for _, listingType := range []string{"sell", "buy"} {
+	for _, listingType := range []string{"sell"} { // buy 掛單已不可吃單（見 TestCreateOrderRejectsBuyListing）
 		t.Run(listingType, func(t *testing.T) {
 			d := newDepsFor(listingType)
 			d.store.state.listing.FiatCurrency = "USD"
@@ -114,7 +114,7 @@ func TestCreateOrderRejectsNonTWDListing(t *testing.T) {
 // 身為掛單方的訂單與已結束的訂單不計。
 func TestCreateOrderActiveOrderLimit(t *testing.T) {
 	const other int64 = 3003
-	for _, listingType := range []string{"sell", "buy"} {
+	for _, listingType := range []string{"sell"} { // buy 掛單已不可吃單（見 TestCreateOrderRejectsBuyListing）
 		taker := takerOf(listingType)
 		for _, status := range []string{"matched", "paid", "releasing"} {
 			t.Run(listingType+"/taker "+status, func(t *testing.T) {
@@ -150,7 +150,7 @@ func TestCreateOrderActiveOrderLimit(t *testing.T) {
 // 對方取消、付款逾時與身為掛單方時取消的訂單不計。
 func TestCreateOrderDailyCancellationLimit(t *testing.T) {
 	const other int64 = 3003
-	for _, listingType := range []string{"sell", "buy"} {
+	for _, listingType := range []string{"sell"} { // buy 掛單已不可吃單（見 TestCreateOrderRejectsBuyListing）
 		taker := takerOf(listingType)
 		t.Run(listingType+"/self cancelled as taker", func(t *testing.T) {
 			d := newDepsFor(listingType)
@@ -187,7 +187,7 @@ func TestCreateOrderDailyCancellationLimit(t *testing.T) {
 // TestCreateOrderLocksTakerForSerialization 吃單者的使用者列以吃單者模式（FOR NO KEY UPDATE）鎖定，
 // 且筆數檢查在鎖之後、寫入訂單之前。
 func TestCreateOrderLocksTakerForSerialization(t *testing.T) {
-	for _, listingType := range []string{"sell", "buy"} {
+	for _, listingType := range []string{"sell"} { // buy 掛單已不可吃單（見 TestCreateOrderRejectsBuyListing）
 		t.Run(listingType, func(t *testing.T) {
 			d := newDepsFor(listingType)
 			taker := takerOf(listingType)

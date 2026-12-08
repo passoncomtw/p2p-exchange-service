@@ -90,11 +90,13 @@ func (h *BackendHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 // ListListings 後台查詢掛單列表。
 //
 //	@Summary		後台查詢掛單列表
+//	@Description	依 type、status 篩選並分頁（total 為總筆數）；每筆附擁有者名稱（商家為商戶名稱）、
+//	@Description	擁有者的商家 ID（非商家為 0）與進行中訂單（matched、paid）保留的數量。
 //	@Tags			backend-admin
 //	@Security		ApiKeyAuth
 //	@Produce		json
 //	@Param			request	query	backend_interface.BackendListListingsRequest	false	"查詢條件"
-//	@Success		200	{object}	response.Body{data=app_interface.ListListingsResponse}
+//	@Success		200	{object}	response.Body{data=backend_interface.BackendListListingsResponse}
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
 //	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效"
 //	@Failure		403	{object}	response.ErrorBody	"無權限或須先修改密碼（code 40301）"
@@ -113,6 +115,37 @@ func (h *BackendHandler) ListListings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(resp))
+}
+
+// ForceCancelListing 後台強制下架掛單。
+//
+//	@Summary		後台強制下架掛單
+//	@Description	僅超級管理員（獨立權限）。active / paused 掛單轉為 cancelled，剩餘可購數量的鎖定轉回擁有者可用，
+//	@Description	進行中訂單保留的數量待訂單結束；同一交易寫入操作紀錄（操作人取自 Backend JWT）。
+//	@Tags			backend-admin
+//	@Security		ApiKeyAuth
+//	@Produce		json
+//	@Param			id	path	int	true	"掛單 ID"	Example(1)
+//	@Success		200	{object}	response.Body
+//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或掛單已結束"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效"
+//	@Failure		403	{object}	response.ErrorBody	"無權限或須先修改密碼（code 40301）"
+//	@Failure		404	{object}	response.ErrorBody	"掛單不存在"
+//	@Failure		409	{object}	response.ErrorBody	"掛單狀態已變更"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Router			/backend/listings/{id}/force-cancel [post]
+func (h *BackendHandler) ForceCancelListing(w http.ResponseWriter, r *http.Request) {
+	admin, ok := requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	var req backend_interface.ForceCancelListingRequest
+	if err := httpx.Parse(r, &req); err != nil {
+		httpx.WriteJsonCtx(r.Context(), w, http.StatusBadRequest, response.Fail(http.StatusBadRequest, err.Error()))
+		return
+	}
+	err := h.adminSvc.ForceCancelListing(r.Context(), admin.User.ID, req.ID)
+	writeResult(w, r, nil, err)
 }
 
 // ListOrders 後台查詢訂單列表。

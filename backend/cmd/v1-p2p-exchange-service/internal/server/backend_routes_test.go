@@ -32,6 +32,7 @@ const (
 var expectedAccess = map[string]map[perm.Role]bool{
 	"GET /backend/dashboard":                   {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: true},
 	"GET /backend/listings":                    {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
+	"POST /backend/listings/:id/force-cancel":  {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
 	"GET /backend/orders":                      {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
 	"GET /backend/members":                     {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
 	"POST /backend/members/:id/deposit":        {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},

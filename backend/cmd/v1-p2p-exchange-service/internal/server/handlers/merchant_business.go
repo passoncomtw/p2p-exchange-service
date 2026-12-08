@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -244,6 +245,7 @@ func (h *MerchantBusinessHandler) ListPaymentMethods(w http.ResponseWriter, r *h
 //
 //	@Summary		新增商家收款方式
 //	@Description	欄位與 App 的新增收款帳戶相同；type 目前僅支援 bank_transfer。
+//	@Description	商家只能有一個啟用中的收款方式（即掛單的收款帳戶），已有時回 409。
 //	@Tags			merchant-payment-methods
 //	@Security		ApiKeyAuth
 //	@Accept			json
@@ -253,6 +255,7 @@ func (h *MerchantBusinessHandler) ListPaymentMethods(w http.ResponseWriter, r *h
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤"
 //	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
 //	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302）"
+//	@Failure		409	{object}	response.ErrorBody	"已有收款方式"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
 //	@Failure		503	{object}	response.ErrorBody	"商家功能暫不開放"
 //	@Router			/merchant/payment-methods [post]
@@ -265,7 +268,7 @@ func (h *MerchantBusinessHandler) CreatePaymentMethod(w http.ResponseWriter, r *
 	if !parseMerchantRequest(w, r, &req) {
 		return
 	}
-	resp, err := h.paymentSvc.Create(r.Context(), current.AppUserID, req)
+	resp, err := h.tradeSvc.CreatePaymentMethod(r.Context(), tradeMerchant(current), req)
 	writeMerchantResult(w, r, resp, err)
 }
 
@@ -302,17 +305,19 @@ func (h *MerchantBusinessHandler) ListListings(w http.ResponseWriter, r *http.Re
 // CreateListing 商家建立賣出掛單。
 //
 //	@Summary		商家建立賣出掛單
-//	@Description	商家只能掛賣單（type 省略或為 sell，其他值 400）。建立時鎖定 totalAmount 的 USDT；
-//	@Description	paymentMethodId 必須是本人啟用中的收款方式。商家在建立當下已停權時回 401。
+//	@Description	商家只能掛賣單（type 省略或為 sell，其他值 400）。建立時鎖定 totalAmount 的 USDT（可用額度不足 400）。
+//	@Description	收款帳戶固定為本人唯一啟用中的收款方式（沒有時 400）；訂單付款時限取自系統設定，掛單不可設定。
+//	@Description	minOrderFiat 不可低於系統單筆下限、maxOrderFiat 不可高於系統單筆上限；price 最多 8 位小數。商家在建立當下已停權時回 401。
 //	@Tags			merchant-listings
 //	@Security		ApiKeyAuth
 //	@Accept			json
 //	@Produce		json
 //	@Param			request	body	merchant_interface.CreateListingRequest	true	"掛單內容"
 //	@Success		200	{object}	response.Body{data=app_interface.CreateListingResponse}
-//	@Failure		400	{object}	response.ErrorBody	"參數驗證失敗、收款方式不合法或可用額度不足"
+//	@Failure		400	{object}	response.ErrorBody	"參數驗證失敗、尚無收款方式或可用額度不足"
 //	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
 //	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302）"
+//	@Failure		409	{object}	response.ErrorBody	"收款方式不只一筆"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
 //	@Failure		503	{object}	response.ErrorBody	"商家功能暫不開放"
 //	@Router			/merchant/listings [post]
@@ -329,16 +334,91 @@ func (h *MerchantBusinessHandler) CreateListing(w http.ResponseWriter, r *http.R
 	writeMerchantResult(w, r, resp, err)
 }
 
-// CancelListing 商家下架掛單。
+// UpdateListing 商家修改掛單。
 //
-//	@Summary		商家下架掛單
-//	@Description	僅本人 active / paused 的掛單可下架；仍有進行中訂單時回 400；剩餘數量的鎖定額度轉回可用。
+//	@Summary		商家修改掛單
+//	@Description	僅本人上架中或暫停中的掛單；可改單價與單筆限額（驗證同建立），只套用到之後成立的訂單，進行中訂單不受影響。
+//	@Tags			merchant-listings
+//	@Security		ApiKeyAuth
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path	int										true	"掛單 ID"	Example(1)
+//	@Param			request	body	merchant_interface.UpdateListingRequest	true	"新的單價與單筆限額"
+//	@Success		200	{object}	response.Body
+//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤、參數驗證失敗或狀態不可修改"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
+//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302），或不是本人的掛單"
+//	@Failure		404	{object}	response.ErrorBody	"掛單不存在"
+//	@Failure		409	{object}	response.ErrorBody	"掛單狀態已變更"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Failure		503	{object}	response.ErrorBody	"商家功能暫不開放"
+//	@Router			/merchant/listings/{id} [put]
+func (h *MerchantBusinessHandler) UpdateListing(w http.ResponseWriter, r *http.Request) {
+	current, ok := requireMerchant(w, r)
+	if !ok {
+		return
+	}
+	var req merchant_interface.UpdateListingRequest
+	if !parseMerchantRequest(w, r, &req) {
+		return
+	}
+	err := h.tradeSvc.UpdateListing(r.Context(), tradeMerchant(current), req)
+	writeMerchantResult(w, r, nil, err)
+}
+
+// PauseListing 商家暫停掛單。
+//
+//	@Summary		商家暫停掛單
+//	@Description	僅本人上架中的掛單；暫停後不出現在市場、不可被下單，鎖定額度不變。
 //	@Tags			merchant-listings
 //	@Security		ApiKeyAuth
 //	@Produce		json
 //	@Param			id	path	int	true	"掛單 ID"	Example(1)
 //	@Success		200	{object}	response.Body
-//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤、狀態不可下架或仍有進行中訂單"
+//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或掛單不是上架中"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
+//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302），或不是本人的掛單"
+//	@Failure		404	{object}	response.ErrorBody	"掛單不存在"
+//	@Failure		409	{object}	response.ErrorBody	"掛單狀態已變更"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Failure		503	{object}	response.ErrorBody	"商家功能暫不開放"
+//	@Router			/merchant/listings/{id}/pause [put]
+func (h *MerchantBusinessHandler) PauseListing(w http.ResponseWriter, r *http.Request) {
+	h.listingAction(w, r, h.tradeSvc.PauseListing)
+}
+
+// ResumeListing 商家恢復掛單。
+//
+//	@Summary		商家恢復掛單
+//	@Description	僅本人暫停中的掛單；恢復為上架中。
+//	@Tags			merchant-listings
+//	@Security		ApiKeyAuth
+//	@Produce		json
+//	@Param			id	path	int	true	"掛單 ID"	Example(1)
+//	@Success		200	{object}	response.Body
+//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或掛單不是暫停中"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
+//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302），或不是本人的掛單"
+//	@Failure		404	{object}	response.ErrorBody	"掛單不存在"
+//	@Failure		409	{object}	response.ErrorBody	"掛單狀態已變更"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Failure		503	{object}	response.ErrorBody	"商家功能暫不開放"
+//	@Router			/merchant/listings/{id}/resume [put]
+func (h *MerchantBusinessHandler) ResumeListing(w http.ResponseWriter, r *http.Request) {
+	h.listingAction(w, r, h.tradeSvc.ResumeListing)
+}
+
+// CancelListing 商家下架掛單。
+//
+//	@Summary		商家下架掛單
+//	@Description	僅本人上架中或暫停中的掛單；剩餘可購數量的鎖定立即轉回可用，
+//	@Description	進行中訂單保留的數量待訂單結束（取消或逾時解除鎖定、放行轉給買方）。
+//	@Tags			merchant-listings
+//	@Security		ApiKeyAuth
+//	@Produce		json
+//	@Param			id	path	int	true	"掛單 ID"	Example(1)
+//	@Success		200	{object}	response.Body
+//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或掛單已結束"
 //	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
 //	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302），或不是本人的掛單"
 //	@Failure		404	{object}	response.ErrorBody	"掛單不存在"
@@ -347,6 +427,11 @@ func (h *MerchantBusinessHandler) CreateListing(w http.ResponseWriter, r *http.R
 //	@Failure		503	{object}	response.ErrorBody	"商家功能暫不開放"
 //	@Router			/merchant/listings/{id}/cancel [put]
 func (h *MerchantBusinessHandler) CancelListing(w http.ResponseWriter, r *http.Request) {
+	h.listingAction(w, r, h.tradeSvc.CancelListing)
+}
+
+// listingAction 只帶路徑 id 的掛單操作（暫停、恢復、下架）。
+func (h *MerchantBusinessHandler) listingAction(w http.ResponseWriter, r *http.Request, action func(context.Context, merchant_trade_service.Merchant, int64) error) {
 	current, ok := requireMerchant(w, r)
 	if !ok {
 		return
@@ -355,7 +440,7 @@ func (h *MerchantBusinessHandler) CancelListing(w http.ResponseWriter, r *http.R
 	if !parseMerchantRequest(w, r, &req) {
 		return
 	}
-	err := h.listingSvc.Cancel(r.Context(), current.AppUserID, req.ID)
+	err := action(r.Context(), tradeMerchant(current), req.ID)
 	writeMerchantResult(w, r, nil, err)
 }
 
