@@ -1,11 +1,7 @@
 name: ci-build-push
 
+# 僅手動觸發，合併到 main 不會自動部署
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'backend/**'
-      - 'frontend/service-console/**'
   workflow_dispatch:
 
 permissions:

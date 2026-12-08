@@ -1,10 +1,7 @@
 name: db-migrate
 
+# 僅手動觸發，合併到 main 不會自動部署
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'backend/migrations/**'
   workflow_dispatch:
 
 permissions:

@@ -192,7 +192,8 @@ curl -s -X POST $B/backend/members/<memberId>/deposit -H "$J" -H "Authorization:
 
 ## 7. CI/CD 注意事項
 
-- `db-migrate.yml` 在 `backend/migrations/**` 變更推送到 main 或手動觸發時,以 `backend/Dockerfile.migrate` 建置 `cmd/migrate`,並在 K8s 以 Job 執行(讀取 Secret `p2p-exchange-db` 的 `DATABASE_URL`)。已套用的檔案記錄在 `schema_migrations`,重複執行會略過。
+- `db-migrate.yml` 手動觸發時,以 `backend/Dockerfile.migrate` 建置 `cmd/migrate`,並在 K8s 以 Job 執行(讀取 Secret `p2p-exchange-db` 的 `DATABASE_URL`)。已套用的檔案記錄在 `schema_migrations`,重複執行會略過。
 - `002_seeds.sql` 的預設帳號與密碼為刻意保留,migrate 會與其他檔案一起套用,包含正式環境。
 - 後端與 Web 映像由 `ci-build-push.yml` 建置並更新 gitops image tag。
+- 部署僅手動觸發，合併到 main 不會自動部署：有新 migration 時先執行 `gh workflow run db-migrate.yml --ref main`，再執行 `gh workflow run ci-build-push.yml --ref main`。
 - iOS 發版由 `expo-ios-testflight.yml` 觸發,流程見根目錄 `README.md`。
