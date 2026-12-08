@@ -3082,6 +3082,134 @@
                 }
             }
         },
+        "/backend/settings": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "僅超級管理員可查詢。法幣金額為 TWD，提幣手續費與自動通過門檻為 USDT。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-settings"
+                ],
+                "summary": "後台查詢系統設定",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/backend_interface.SystemSettingsResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "僅超級管理員可修改。整份取代，所有欄位皆必填；任一欄位超出範圍回 400 且不寫入。\n新設定只套用於之後建立的訂單，既有訂單的付款期限不變。操作人一律取自 Backend JWT，並與修改前後的值一起寫入變更紀錄。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-settings"
+                ],
+                "summary": "後台修改系統設定",
+                "parameters": [
+                    {
+                        "description": "請求內容",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/backend_interface.UpdateSystemSettingsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/backend_interface.SystemSettingsResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤、缺少欄位或超出範圍",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
         "/healthz": {
             "get": {
                 "description": "回傳各依賴狀態，例如 {\"database\":\"ok\",\"redis\":\"ok\"}，不含 {code,message,data} 包裝；DB 不通回 503。",
@@ -4550,6 +4678,59 @@
                 }
             }
         },
+        "backend_interface.SystemSettingsResponse": {
+            "type": "object",
+            "properties": {
+                "cardDepositMaxFiat": {
+                    "type": "string",
+                    "example": "50000"
+                },
+                "cardDepositMinFiat": {
+                    "type": "string",
+                    "example": "100"
+                },
+                "maxActiveOrders": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "maxDailyCancellations": {
+                    "type": "integer",
+                    "example": 3
+                },
+                "orderMaxFiat": {
+                    "type": "string",
+                    "example": "500000"
+                },
+                "orderMinFiat": {
+                    "type": "string",
+                    "example": "500"
+                },
+                "paymentTimeLimitMinutes": {
+                    "type": "integer",
+                    "example": 15
+                },
+                "releaseTimeoutMinutes": {
+                    "type": "integer",
+                    "example": 15
+                },
+                "updatedAt": {
+                    "type": "string",
+                    "example": "2026-12-08T09:02:00Z"
+                },
+                "updatedBy": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "withdrawAutoApproveThreshold": {
+                    "type": "string",
+                    "example": "100"
+                },
+                "withdrawFee": {
+                    "type": "string",
+                    "example": "1"
+                }
+            }
+        },
         "backend_interface.TemporaryPasswordResponse": {
             "type": "object",
             "properties": {
@@ -4621,6 +4802,61 @@
                         "disabled"
                     ],
                     "example": "disabled"
+                }
+            }
+        },
+        "backend_interface.UpdateSystemSettingsRequest": {
+            "type": "object",
+            "properties": {
+                "cardDepositMaxFiat": {
+                    "description": "信用卡充值上限（TWD），\u003e= 下限且 \u003c= 100000000",
+                    "type": "string",
+                    "example": "50000"
+                },
+                "cardDepositMinFiat": {
+                    "description": "信用卡充值下限（TWD），\u003e= 1",
+                    "type": "string",
+                    "example": "100"
+                },
+                "maxActiveOrders": {
+                    "description": "同時進行中訂單上限，1-100",
+                    "type": "integer",
+                    "example": 1
+                },
+                "maxDailyCancellations": {
+                    "description": "每日取消上限，1-100",
+                    "type": "integer",
+                    "example": 3
+                },
+                "orderMaxFiat": {
+                    "description": "單筆上限（TWD），\u003e= 下限且 \u003c= 100000000",
+                    "type": "string",
+                    "example": "500000"
+                },
+                "orderMinFiat": {
+                    "description": "單筆下限（TWD），\u003e= 1",
+                    "type": "string",
+                    "example": "500"
+                },
+                "paymentTimeLimitMinutes": {
+                    "description": "付款時限（分鐘），5-60",
+                    "type": "integer",
+                    "example": 15
+                },
+                "releaseTimeoutMinutes": {
+                    "description": "放行逾時（分鐘），5-60",
+                    "type": "integer",
+                    "example": 15
+                },
+                "withdrawAutoApproveThreshold": {
+                    "description": "小額提幣自動通過門檻（USDT），\u003e= 0",
+                    "type": "string",
+                    "example": "100"
+                },
+                "withdrawFee": {
+                    "description": "提幣平台手續費（USDT），\u003e= 0",
+                    "type": "string",
+                    "example": "1"
                 }
             }
         },

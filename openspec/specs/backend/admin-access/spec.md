@@ -35,6 +35,8 @@
 | `GET /backend/platform/wallet-info` | wallet view |
 | `GET /backend/fiat-withdrawals` | wallet view |
 | `PUT /backend/fiat-withdrawals/:id/review` | wallet full |
+| `GET /backend/settings` | settings view（見 [`system-settings`](../system-settings/spec.md)） |
+| `PUT /backend/settings` | settings full |
 | `GET /backend/me`、`PUT /backend/me/password` | 任何有效管理員（含須改密碼） |
 | `GET /backend/admins` | admins view |
 | `POST /backend/admins`、`PUT /backend/admins/:id`、`POST /backend/admins/:id/reset-password` | admins full |

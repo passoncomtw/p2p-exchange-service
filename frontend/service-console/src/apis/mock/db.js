@@ -57,18 +57,6 @@ export const db = {
     { uid: 'U****0912', phone: '0922***315', name: '[測試姓名 C]', idNo: 'C1*****222', time: '10/16 19:05', status: 'passed', reason: '' },
     { uid: 'U****6610', phone: '0987***540', name: '[測試姓名 D]', idNo: 'D2*****901', time: '10/16 15:30', status: 'rejected', reason: '證件照片不清楚' },
   ],
-  settings: {
-    paymentMinutes: '15',
-    releaseAlertMinutes: '15',
-    orderMinTwd: '500',
-    orderMaxTwd: '',
-    openOrderLimit: '1',
-    dailyCancelLimit: '3',
-    withdrawFee: '',
-    withdrawAutoApproveUsdt: '',
-    cardMinTwd: '',
-    cardMaxTwd: '',
-  },
   orderStats: { turnoverTwd: 97550, completedCount: 2, inProgressCount: 4 },
   abnormalOrders: [
     {

@@ -17,6 +17,7 @@ import (
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
 	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
 	paymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_method"
+	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/orderallocation"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/ordersuspension"
@@ -37,6 +38,11 @@ var errOrderStatusChanged = apierrors.New(409, "order status changed")
 // errInsufficientRemaining 掛單剩餘量不足以成立這筆訂單（鎖內檢查或條件式扣量影響 0 列）。
 var errInsufficientRemaining = apierrors.New(400, "insufficient remaining amount in listing")
 
+// supportedFiatCurrency 系統設定的單筆上下限以 TWD 計，本版只接受 TWD 掛單成交。
+const supportedFiatCurrency = "TWD"
+
+var errFiatCurrencyNotSupported = apierrors.New(400, "listing fiat currency is not supported")
+
 type OrderService interface {
 	Create(ctx context.Context, uid int64, req app_interface.CreateOrderRequest) (*app_interface.CreateOrderResponse, error)
 	List(ctx context.Context, uid int64, req app_interface.ListOrdersRequest) (*app_interface.ListOrdersResponse, error)
@@ -56,6 +62,7 @@ type orderService struct {
 	escrowRepo     escrowrepo.EscrowRepository
 	statusLogRepo  orderstatuslogrepo.OrderStatusLogRepository
 	suspensionRepo ordersuspensionrepo.OrderSuspensionRepository
+	settingRepo    systemsettingrepo.SystemSettingRepository
 }
 
 type Params struct {
@@ -71,6 +78,8 @@ type Params struct {
 	StatusLogRepo orderstatuslogrepo.OrderStatusLogRepository
 	// SuspensionRepo 建單交易內讀取吃單者與掛單者的暫停下單狀態。
 	SuspensionRepo ordersuspensionrepo.OrderSuspensionRepository
+	// SettingRepo 建單交易內讀取系統設定（付款時限、單筆上下限、進行中與每日取消上限）。
+	SettingRepo systemsettingrepo.SystemSettingRepository
 }
 
 func New(p Params) OrderService {
@@ -84,6 +93,7 @@ func New(p Params) OrderService {
 		escrowRepo:     p.EscrowRepo,
 		statusLogRepo:  p.StatusLogRepo,
 		suspensionRepo: p.SuspensionRepo,
+		settingRepo:    p.SettingRepo,
 	}
 }
 
@@ -109,14 +119,25 @@ func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.
 			return err
 		}
 
-		// 暫停下單檢查：在掛單列鎖之後、錢包之前，依 user id 升冪以 FOR SHARE 鎖定吃單者與掛單者；
+		// 暫停下單檢查：在掛單列鎖之後、錢包之前，依 user id 升冪鎖定吃單者（FOR NO KEY UPDATE）與掛單者（FOR SHARE）；
 		// 吃單者被暫停回 403（含原因），掛單者被暫停回 400 且不透露原因。
+		// 吃單者列的鎖持有到交易結束，同一吃單者的建單依序執行，下方的筆數檢查不會被並發建單穿過。
 		if err := ordersuspension.RequireTakeAllowedInTx(ctx, s.suspensionRepo, session, uid, listing.UserID); err != nil {
 			return err
 		}
 
-		order, err = buildOrder(uid, listing, req.CryptoAmount.Decimal, takerPaymentMethods, takerPaymentErr)
+		// 系統設定在交易內讀取，讀不到一律拒絕；修改設定只影響之後建立的訂單。
+		settings, err := s.settingRepo.GetInTx(ctx, session)
 		if err != nil {
+			return err
+		}
+
+		order, err = buildOrder(uid, listing, req.CryptoAmount.Decimal, settings, takerPaymentMethods, takerPaymentErr)
+		if err != nil {
+			return err
+		}
+
+		if err := s.requireTakerWithinLimitsInTx(ctx, session, uid, settings); err != nil {
 			return err
 		}
 
@@ -166,9 +187,30 @@ func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.
 	return &app_interface.CreateOrderResponse{ID: order.ID, OrderNo: order.OrderNo}, nil
 }
 
-// buildOrder 以鎖內讀到的掛單再驗證吃單條件並組出訂單（尚未寫入）。
+// requireTakerWithinLimitsInTx 吃單者的進行中訂單與今日本人取消的訂單（皆只計本人為吃單者的訂單）不得達到系統上限。
+// 必須在取得吃單者使用者列的鎖之後、寫入訂單之前呼叫。
+func (s *orderService) requireTakerWithinLimitsInTx(ctx context.Context, session sqlx.Session, uid int64, settings *entity.SystemSettings) error {
+	active, err := s.orderRepo.CountActiveAsTakerInTx(ctx, session, uid)
+	if err != nil {
+		return err
+	}
+	if active >= settings.MaxActiveOrders {
+		return apierrors.New(400, fmt.Sprintf("進行中的訂單已達上限（%d 筆），請先完成或取消後再下單", settings.MaxActiveOrders))
+	}
+	cancelled, err := s.orderRepo.CountCancelledByTakerTodayInTx(ctx, session, uid)
+	if err != nil {
+		return err
+	}
+	if cancelled >= settings.MaxDailyCancellations {
+		return apierrors.New(400, fmt.Sprintf("今日取消訂單已達 %d 次，今日無法再下單", settings.MaxDailyCancellations))
+	}
+	return nil
+}
+
+// buildOrder 以鎖內讀到的掛單與系統設定再驗證吃單條件並組出訂單（尚未寫入）。
+// 付款時限取自系統設定，不取自掛單；法幣金額須同時落在掛單與系統的單筆上下限內（系統上下限以 TWD 計）。
 // takerPaymentMethods / takerPaymentErr 為交易外查到的吃單者收款帳戶，只在 buy 掛單未指定收款帳戶時使用。
-func buildOrder(uid int64, listing *entity.Listing, cryptoAmount decimal.Decimal, takerPaymentMethods []*entity.PaymentMethod, takerPaymentErr error) (*entity.Order, error) {
+func buildOrder(uid int64, listing *entity.Listing, cryptoAmount decimal.Decimal, settings *entity.SystemSettings, takerPaymentMethods []*entity.PaymentMethod, takerPaymentErr error) (*entity.Order, error) {
 	// 買賣方為同一人沒有合法的交易意義，且屬於單一帳號自行造幣的路徑，一律拒絕。
 	if listing.UserID == uid {
 		return nil, apierrors.New(400, "cannot take own listing")
@@ -182,6 +224,9 @@ func buildOrder(uid int64, listing *entity.Listing, cryptoAmount decimal.Decimal
 	if !money.IsStorable(cryptoAmount) {
 		return nil, apierrors.New(400, "cryptoAmount must have at most 18 decimal places")
 	}
+	if listing.FiatCurrency != supportedFiatCurrency {
+		return nil, errFiatCurrencyNotSupported
+	}
 
 	fiatAmount := money.Round(cryptoAmount.Mul(listing.Price))
 	if fiatAmount.LessThan(listing.MinOrderFiat) {
@@ -189,6 +234,12 @@ func buildOrder(uid int64, listing *entity.Listing, cryptoAmount decimal.Decimal
 	}
 	if fiatAmount.GreaterThan(listing.MaxOrderFiat) {
 		return nil, apierrors.New(400, "order amount above maximum")
+	}
+	if fiatAmount.LessThan(settings.OrderMinFiat) {
+		return nil, apierrors.New(400, "order amount below platform minimum")
+	}
+	if fiatAmount.GreaterThan(settings.OrderMaxFiat) {
+		return nil, apierrors.New(400, "order amount above platform maximum")
 	}
 
 	platformFeeAmount := money.Round(fiatAmount.Mul(listing.PlatformFeeRate))
@@ -234,7 +285,7 @@ func buildOrder(uid int64, listing *entity.Listing, cryptoAmount decimal.Decimal
 		TotalAmount:       totalAmount,
 		PaymentMethodID:   paymentMethodID,
 		Status:            "matched",
-		PaymentDeadline:   time.Now().Add(time.Duration(listing.PaymentTimeLimit) * time.Minute),
+		PaymentDeadline:   time.Now().Add(time.Duration(settings.PaymentTimeLimitMinutes) * time.Minute),
 	}, nil
 }
 
@@ -376,9 +427,11 @@ func (s *orderService) Cancel(ctx context.Context, uid int64, req app_interface.
 
 	fromStatus := "matched"
 	if err := s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
+		// 取消人與狀態在同一條件式 UPDATE 寫入，作為每日取消上限的計數依據。
 		n, err := s.orderRepo.UpdateStatusInTx(ctx, session, req.ID, fromStatus, "cancelled", map[string]interface{}{
-			"cancelled_at":  now,
-			"cancel_reason": reason,
+			"cancelled_at":         now,
+			"cancel_reason":        reason,
+			"cancelled_by_user_id": uid,
 		})
 		if err != nil {
 			return err

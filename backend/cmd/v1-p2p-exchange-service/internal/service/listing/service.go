@@ -31,6 +31,11 @@ type ListingService interface {
 // walletLockTTL 建立與取消賣幣掛單時持有 Redis 錢包鎖 lock:wallet:{uid}:{currency} 的上限。
 const walletLockTTL = 10 * time.Second
 
+// supportedFiatCurrency 本版唯一開放的法幣。
+const supportedFiatCurrency = "TWD"
+
+var errFiatCurrencyNotSupported = apierrors.New(400, "fiatCurrency must be TWD")
+
 // errListingNotCancellable 掛單已是終態（cancelled / completed），不可再取消。
 var errListingNotCancellable = apierrors.New(400, "only active or paused listings can be cancelled")
 
@@ -233,6 +238,10 @@ func toAppError(err error) error {
 // 負數的 totalAmount 會讓 Freeze 反向增加可用餘額，等同憑空造幣；
 // 金額字串的格式、小數位數與範圍已由 money.Amount 在反序列化時驗證。
 func validateCreateListingRequest(req app_interface.CreateListingRequest) error {
+	// 系統設定的單筆上下限以 TWD 計，本版只開放 TWD 掛單。
+	if req.FiatCurrency != supportedFiatCurrency {
+		return errFiatCurrencyNotSupported
+	}
 	if !req.TotalAmount.IsPositive() {
 		return apierrors.New(400, "totalAmount must be greater than 0")
 	}
@@ -245,6 +254,7 @@ func validateCreateListingRequest(req app_interface.CreateListingRequest) error 
 	if req.MaxOrderFiat.LessThan(req.MinOrderFiat.Decimal) {
 		return apierrors.New(400, "maxOrderFiat must not be less than minOrderFiat")
 	}
+	// paymentTimeLimit 保留相容（仍須大於 0 並存於掛單），訂單的付款期限一律取自系統設定。
 	if req.PaymentTimeLimit <= 0 {
 		return apierrors.New(400, "paymentTimeLimit must be greater than 0")
 	}

@@ -28,6 +28,7 @@ type testDeps struct {
 	store       *fakeStore
 	payments    *fakePaymentRepo
 	suspensions *fakeSuspensionRepo
+	settings    *fakeSettingRepo
 	svc         OrderService
 	expired     ExpiredOrderConsumerDeps
 }
@@ -41,10 +42,12 @@ func newTestDeps(listing entity.Listing) *testDeps {
 	logs := &fakeStatusLogRepo{store: st}
 	payments := &fakePaymentRepo{store: st}
 	suspensions := &fakeSuspensionRepo{store: st, suspended: map[int64]string{}}
+	settings := &fakeSettingRepo{store: st, settings: permissiveSettings()}
 	return &testDeps{
 		store:       st,
 		payments:    payments,
 		suspensions: suspensions,
+		settings:    settings,
 		svc: New(Params{
 			DB:             conn,
 			MQPublisher:    fakePublisher{store: st},
@@ -55,6 +58,7 @@ func newTestDeps(listing entity.Listing) *testDeps {
 			EscrowRepo:     &fakeEscrowRepo{store: st},
 			StatusLogRepo:  logs,
 			SuspensionRepo: suspensions,
+			SettingRepo:    settings,
 		}),
 		expired: ExpiredOrderConsumerDeps{
 			DB:            conn,
@@ -257,7 +261,7 @@ func TestCreateOrderSellListingDoesNotFreeze(t *testing.T) {
 	if resp == nil || resp.ID != testOrderID || resp.OrderNo == "" {
 		t.Fatalf("unexpected response: %+v", resp)
 	}
-	wantCalls := []string{"lockListing", "suspensionCheck", "createOrder", "deductListing", "escrow", "statusLog"}
+	wantCalls := []string{"lockListing", "suspensionCheck", "settings", "countActive", "countCancelled", "createOrder", "deductListing", "escrow", "statusLog"}
 	if !reflect.DeepEqual(d.store.calls, wantCalls) {
 		t.Fatalf("calls = %v, want %v", d.store.calls, wantCalls)
 	}
@@ -293,7 +297,7 @@ func TestCreateOrderBuyListingFreezesTaker(t *testing.T) {
 	if _, err := d.create(testSellerID, testCryptoValue); err != nil {
 		t.Fatalf("expected success, got %v", err)
 	}
-	wantCalls := []string{"lockListing", "suspensionCheck", "freeze", "createOrder", "deductListing", "escrow", "statusLog"}
+	wantCalls := []string{"lockListing", "suspensionCheck", "settings", "countActive", "countCancelled", "freeze", "createOrder", "deductListing", "escrow", "statusLog"}
 	if !reflect.DeepEqual(d.store.calls, wantCalls) {
 		t.Fatalf("calls = %v, want %v", d.store.calls, wantCalls)
 	}
@@ -350,8 +354,8 @@ func TestCreateOrderBuyListingInsufficientBalance(t *testing.T) {
 // legacy 的託管紀錄、狀態日誌與扣量都在交易外執行且忽略錯誤。
 func TestCreateOrderRollsBackOnAnyStepFailure(t *testing.T) {
 	steps := map[string][]string{
-		"sell": {"lockListing", "suspensionCheck", "createOrder", "deductListing", "escrow", "statusLog"},
-		"buy":  {"lockListing", "suspensionCheck", "freeze", "createOrder", "deductListing", "escrow", "statusLog"},
+		"sell": {"lockListing", "suspensionCheck", "settings", "countActive", "countCancelled", "createOrder", "deductListing", "escrow", "statusLog"},
+		"buy":  {"lockListing", "suspensionCheck", "settings", "countActive", "countCancelled", "freeze", "createOrder", "deductListing", "escrow", "statusLog"},
 	}
 	for listingType, names := range steps {
 		for _, step := range names {

@@ -14,6 +14,12 @@ type OrderSuspensionRepository interface {
 	// 讓同時進行的暫停（條件式 UPDATE）必須等下單交易結束，反之亦然。
 	// 重複的 id 只讀一次；任一使用者不存在時回傳 sqlx.ErrNotFound。
 	FindForShareInTx(ctx context.Context, session sqlx.Session, userIDs ...int64) ([]entity.OrderSuspension, error)
+	// LockForTakeInTx 吃單交易使用：依 user id 升冪逐列鎖定並讀取暫停狀態，持有到交易結束。
+	// 吃單者的列以 FOR NO KEY UPDATE 鎖定，讓同一吃單者的建單依序執行（進行中與取消筆數檢查不會並發穿過）；
+	// 掛單者的列以 FOR SHARE 鎖定，與暫停的條件式 UPDATE 互斥。兩種鎖都不阻擋外鍵檢查（FOR KEY SHARE），
+	// 因此其他交易寫入參照 app_users 的資料（訂單、提幣申請）不會被擋住。
+	// 兩人為同一 id 時只鎖一次（以吃單者模式）；任一使用者不存在時回傳 sqlx.ErrNotFound。
+	LockForTakeInTx(ctx context.Context, session sqlx.Session, takerID, ownerID int64) ([]entity.OrderSuspension, error)
 	// SuspendInTx 以條件式 UPDATE 把未暫停的使用者改為暫停，回傳影響列數；
 	// 0 代表使用者不存在或已是暫停狀態，以 ExistsInTx 區分。
 	SuspendInTx(ctx context.Context, session sqlx.Session, userID, operatorID int64, reason string) (int64, error)
@@ -27,8 +33,11 @@ type OrderSuspensionRepository interface {
 }
 
 const (
-	findForShareQuery = `SELECT id, order_suspended_at IS NOT NULL AS suspended, COALESCE(order_suspend_reason, '') AS reason
-		FROM app_users WHERE id = $1 FOR SHARE`
+	suspensionStatusSelect = `SELECT id, order_suspended_at IS NOT NULL AS suspended, COALESCE(order_suspend_reason, '') AS reason
+		FROM app_users WHERE id = $1`
+
+	findForShareQuery       = suspensionStatusSelect + ` FOR SHARE`
+	findForNoKeyUpdateQuery = suspensionStatusSelect + ` FOR NO KEY UPDATE`
 
 	suspendQuery = `UPDATE app_users
 		SET order_suspended_at = NOW(), order_suspend_reason = $2, order_suspended_by = $3, updated_at = NOW()
@@ -56,6 +65,26 @@ func (r *orderSuspensionRepository) FindForShareInTx(ctx context.Context, sessio
 	for _, id := range ids {
 		var s entity.OrderSuspension
 		if err := session.QueryRowCtx(ctx, &s, findForShareQuery, id); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+func (r *orderSuspensionRepository) LockForTakeInTx(ctx context.Context, session sqlx.Session, takerID, ownerID int64) ([]entity.OrderSuspension, error) {
+	ids := []int64{takerID, ownerID}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+
+	out := make([]entity.OrderSuspension, 0, len(ids))
+	for _, id := range ids {
+		query := findForShareQuery
+		if id == takerID {
+			query = findForNoKeyUpdateQuery
+		}
+		var s entity.OrderSuspension
+		if err := session.QueryRowCtx(ctx, &s, query, id); err != nil {
 			return nil, err
 		}
 		out = append(out, s)

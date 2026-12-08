@@ -18,6 +18,7 @@ import (
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
 	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
 	paymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_method"
+	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	apierrors "p2p-exchange/internal/errors"
 )
@@ -54,6 +55,8 @@ type ledgerState struct {
 	wallets     map[walletKey]balance
 	escrows     []escrowrepo.EscrowRecord
 	logs        []orderstatuslogrepo.OrderStatusLog
+	// cancelledBy 訂單 id 對應條件式 UPDATE 寫入的 cancelled_by_user_id。
+	cancelledBy map[int64]int64
 }
 
 func (s ledgerState) clone() ledgerState {
@@ -65,6 +68,10 @@ func (s ledgerState) clone() ledgerState {
 	c.wallets = make(map[walletKey]balance, len(s.wallets))
 	for k, v := range s.wallets {
 		c.wallets[k] = v
+	}
+	c.cancelledBy = make(map[int64]int64, len(s.cancelledBy))
+	for k, v := range s.cancelledBy {
+		c.cancelledBy[k] = v
 	}
 	c.escrows = append([]escrowrepo.EscrowRecord(nil), s.escrows...)
 	c.logs = append([]orderstatuslogrepo.OrderStatusLog(nil), s.logs...)
@@ -96,6 +103,7 @@ func newFakeStore(listing entity.Listing) *fakeStore {
 		orders:      map[int64]entity.Order{},
 		nextOrderID: testOrderID,
 		wallets:     map[walletKey]balance{},
+		cancelledBy: map[int64]int64{},
 	}}
 }
 
@@ -235,14 +243,56 @@ func (r *fakeOrderRepo) UpdateStatus(_ context.Context, id int64, fromStatus, to
 	return r.store.conditionalOrderUpdate(id, fromStatus, toStatus), nil
 }
 
-func (r *fakeOrderRepo) UpdateStatusInTx(_ context.Context, session sqlx.Session, id int64, fromStatus, toStatus string, _ map[string]interface{}) (int64, error) {
+func (r *fakeOrderRepo) UpdateStatusInTx(_ context.Context, session sqlx.Session, id int64, fromStatus, toStatus string, extras map[string]interface{}) (int64, error) {
 	if err := r.store.requireTx(session); err != nil {
 		return 0, err
 	}
 	if err := r.store.step("updateOrder:" + fromStatus + "->" + toStatus); err != nil {
 		return 0, err
 	}
-	return r.store.conditionalOrderUpdate(id, fromStatus, toStatus), nil
+	n := r.store.conditionalOrderUpdate(id, fromStatus, toStatus)
+	if by, ok := extras["cancelled_by_user_id"].(int64); ok && n == 1 {
+		r.store.state.cancelledBy[id] = by
+	}
+	return n, nil
+}
+
+// isTaker 與正式查詢的吃單者定義一致：吃 sell 掛單者為買方，吃 buy 掛單者為賣方。
+func isTaker(o entity.Order, userID int64) bool {
+	return (o.ListingType == "sell" && o.BuyerID == userID) || (o.ListingType == "buy" && o.SellerID == userID)
+}
+
+func (r *fakeOrderRepo) CountActiveAsTakerInTx(_ context.Context, session sqlx.Session, userID int64) (int64, error) {
+	if err := r.store.requireTx(session); err != nil {
+		return 0, err
+	}
+	if err := r.store.step("countActive"); err != nil {
+		return 0, err
+	}
+	var n int64
+	for _, o := range r.store.state.orders {
+		if isTaker(o, userID) && slices.Contains([]string{"matched", "paid", "releasing"}, o.Status) {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// CountCancelledByTakerTodayInTx 假資料不區分日期：所有本人取消且本人為吃單者的訂單都視為今日。
+func (r *fakeOrderRepo) CountCancelledByTakerTodayInTx(_ context.Context, session sqlx.Session, userID int64) (int64, error) {
+	if err := r.store.requireTx(session); err != nil {
+		return 0, err
+	}
+	if err := r.store.step("countCancelled"); err != nil {
+		return 0, err
+	}
+	var n int64
+	for id, o := range r.store.state.orders {
+		if o.Status == "cancelled" && r.store.state.cancelledBy[id] == userID && isTaker(o, userID) {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // fakeListingRepo 刻意不實作 FindByID：建單與釋放若改用不加鎖的讀取會直接 panic。
@@ -443,6 +493,8 @@ type fakeSuspensionRepo struct {
 	store     *fakeStore
 	suspended map[int64]string
 	lookups   [][]int64
+	// takerLocks 每次吃單鎖定時的吃單者 id（以 FOR NO KEY UPDATE 鎖定者）。
+	takerLocks []int64
 }
 
 func (r *fakeSuspensionRepo) FindForShareInTx(_ context.Context, session sqlx.Session, userIDs ...int64) ([]entity.OrderSuspension, error) {
@@ -462,4 +514,39 @@ func (r *fakeSuspensionRepo) FindForShareInTx(_ context.Context, session sqlx.Se
 		out = append(out, entity.OrderSuspension{UserID: id, Suspended: suspended, Reason: reason})
 	}
 	return out, nil
+}
+
+// LockForTakeInTx 與 FindForShareInTx 記錄相同的查詢順序，另記錄以吃單者模式鎖定的 user id。
+func (r *fakeSuspensionRepo) LockForTakeInTx(ctx context.Context, session sqlx.Session, takerID, ownerID int64) ([]entity.OrderSuspension, error) {
+	r.takerLocks = append(r.takerLocks, takerID)
+	return r.FindForShareInTx(ctx, session, takerID, ownerID)
+}
+
+// fakeSettingRepo 交易內讀取的系統設定；預設值寬鬆，不影響既有情境。
+type fakeSettingRepo struct {
+	systemsettingrepo.SystemSettingRepository
+	store    *fakeStore
+	settings entity.SystemSettings
+}
+
+func permissiveSettings() entity.SystemSettings {
+	return entity.SystemSettings{
+		PaymentTimeLimitMinutes: 15,
+		ReleaseTimeoutMinutes:   15,
+		OrderMinFiat:            decimal.Zero,
+		OrderMaxFiat:            decimal.NewFromInt(100_000_000),
+		MaxActiveOrders:         100,
+		MaxDailyCancellations:   100,
+	}
+}
+
+func (r *fakeSettingRepo) GetInTx(_ context.Context, session sqlx.Session) (*entity.SystemSettings, error) {
+	if err := r.store.requireTx(session); err != nil {
+		return nil, err
+	}
+	if err := r.store.step("settings"); err != nil {
+		return nil, err
+	}
+	s := r.settings
+	return &s, nil
 }

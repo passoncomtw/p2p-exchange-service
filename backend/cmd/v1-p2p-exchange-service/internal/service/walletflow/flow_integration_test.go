@@ -29,6 +29,7 @@ import (
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
 	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
 	paymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_method"
+	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	listing_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/listing"
 	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
@@ -51,6 +52,7 @@ type harness struct {
 	conn        sqlx.SqlConn
 	wallets     walletrepo.WalletRepository
 	suspensions ordersuspensionrepo.OrderSuspensionRepository
+	settings    systemsettingrepo.SystemSettingRepository
 	listingSvc  listing_service.ListingService
 	orderSvc    order_service.OrderService
 	expired     order_service.ExpiredOrderConsumerDeps
@@ -68,10 +70,13 @@ func newHarness(t *testing.T) *harness {
 	orders := orderrepo.New(conn)
 	statusLogs := orderstatuslogrepo.New(conn)
 	suspensions := ordersuspensionrepo.New()
+	settings := systemsettingrepo.New(conn)
+	resetPermissiveSettings(t, conn)
 	return &harness{
 		conn:        conn,
 		wallets:     wallets,
 		suspensions: suspensions,
+		settings:    settings,
 		listingSvc:  listing_service.New(conn, nil, listings, orders, wallets, suspensions),
 		orderSvc: order_service.New(order_service.Params{
 			DB:             conn,
@@ -82,6 +87,7 @@ func newHarness(t *testing.T) *harness {
 			EscrowRepo:     escrowrepo.New(conn),
 			StatusLogRepo:  statusLogs,
 			SuspensionRepo: suspensions,
+			SettingRepo:    settings,
 		}),
 		expired: order_service.ExpiredOrderConsumerDeps{
 			DB:            conn,
@@ -90,6 +96,18 @@ func newHarness(t *testing.T) *harness {
 			WalletRepo:    wallets,
 			StatusLogRepo: statusLogs,
 		},
+	}
+}
+
+// resetPermissiveSettings 把系統設定改為寬鬆值（單筆 1 至 100000000 TWD、進行中與每日取消上限 100），
+// 讓錢包流程情境不受系統上下限影響。系統設定為全域單列，本套件的測試不平行執行；
+// 驗證系統設定的情境自行修改後，下一個情境建立 harness 時會再重設。
+func resetPermissiveSettings(t *testing.T, conn sqlx.SqlConn) {
+	t.Helper()
+	if _, err := conn.ExecCtx(context.Background(), `UPDATE system_settings SET
+		payment_time_limit_minutes = 15, release_timeout_minutes = 15, order_min_fiat = 1, order_max_fiat = 100000000,
+		max_active_orders = 100, max_daily_cancellations = 100 WHERE id = 1`); err != nil {
+		t.Fatalf("reset system settings: %v", err)
 	}
 }
 

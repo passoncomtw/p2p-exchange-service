@@ -12,6 +12,7 @@ import (
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
 	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
 	paymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_method"
+	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
 	userrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/user"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 
@@ -28,6 +29,7 @@ var Module = fx.Module("repository",
 	fx.Provide(escrowrepo.New),
 	fx.Provide(orderstatuslogrepo.New),
 	fx.Provide(ordersuspensionrepo.New),
+	fx.Provide(systemsettingrepo.New),
 	fx.Provide(fiatdepositrepo.New),
 	fx.Provide(fiatwithdrawrepo.New),
 	fx.Provide(cryptodepositrepo.New),

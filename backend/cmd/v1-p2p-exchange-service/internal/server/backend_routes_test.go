@@ -40,6 +40,8 @@ var expectedAccess = map[string]map[perm.Role]bool{
 	"GET /backend/platform/wallet-info":        {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: true},
 	"GET /backend/fiat-withdrawals":            {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: true},
 	"PUT /backend/fiat-withdrawals/:id/review": {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: true},
+	"GET /backend/settings":                    {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
+	"PUT /backend/settings":                    {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
 	"GET /backend/me":                          {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: true},
 	"PUT /backend/me/password":                 {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: true},
 	"GET /backend/admins":                      {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},

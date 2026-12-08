@@ -9,3 +9,54 @@ export const isSuspendReason = (value) => {
   const length = [...value.trim()].length
   return length > 0 && length <= SUSPEND_REASON_MAX_LENGTH
 }
+
+// 系統設定：範圍與後端 service/system_setting 一致（後端仍會再驗證）
+export const SETTINGS_RULES = {
+  paymentTimeLimitMinutes: { kind: 'integer', min: 5, max: 60 },
+  releaseTimeoutMinutes: { kind: 'integer', min: 5, max: 60 },
+  orderMinFiat: { kind: 'amount', min: 1, max: 100000000 },
+  orderMaxFiat: { kind: 'amount', min: 1, max: 100000000, atLeast: 'orderMinFiat' },
+  maxActiveOrders: { kind: 'integer', min: 1, max: 100 },
+  maxDailyCancellations: { kind: 'integer', min: 1, max: 100 },
+  withdrawFee: { kind: 'amount', min: 0, max: 100000000 },
+  withdrawAutoApproveThreshold: { kind: 'amount', min: 0, max: 100000000 },
+  cardDepositMinFiat: { kind: 'amount', min: 1, max: 100000000 },
+  cardDepositMaxFiat: { kind: 'amount', min: 1, max: 100000000, atLeast: 'cardDepositMinFiat' },
+}
+
+const INTEGER_PATTERN = /^\d+$/
+// 金額：非負十進位，小數最多 4 位
+const AMOUNT_PATTERN = /^\d+(\.\d{1,4})?$/
+
+// 回傳 { 欄位: { rule, min, max } }，沒有錯誤時為空物件；rule 為 required | integer | amount | range | atLeast
+export const validateSettings = (values) => {
+  const errors = {}
+  Object.entries(SETTINGS_RULES).forEach(([field, rule]) => {
+    const raw = String(values[field] ?? '').trim()
+    if (raw === '') {
+      errors[field] = { rule: 'required' }
+      return
+    }
+    const pattern = rule.kind === 'integer' ? INTEGER_PATTERN : AMOUNT_PATTERN
+    if (!pattern.test(raw)) {
+      errors[field] = { rule: rule.kind }
+      return
+    }
+    const value = Number(raw)
+    if (value < rule.min || value > rule.max) {
+      errors[field] = { rule: 'range', min: rule.min, max: rule.max }
+      return
+    }
+    if (rule.atLeast && !errors[rule.atLeast] && value < Number(values[rule.atLeast])) {
+      errors[field] = { rule: 'atLeast' }
+    }
+  })
+  return errors
+}
+
+// 送出前轉為 API 格式：次數與分鐘為整數，金額維持十進位字串
+export const toSettingsPayload = (values) =>
+  Object.fromEntries(Object.entries(SETTINGS_RULES).map(([field, rule]) => {
+    const raw = String(values[field]).trim()
+    return [field, rule.kind === 'integer' ? Number(raw) : raw]
+  }))

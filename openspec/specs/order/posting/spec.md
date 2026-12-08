@@ -9,7 +9,7 @@
 
 ## 不變式
 
-1. **幣種合法性**：`cryptoCurrency` 與 `fiatCurrency` 必須在 `currencies` 表中存在且啟用。
+1. **幣種合法性**：`cryptoCurrency` 與 `fiatCurrency` 必須在 `currencies` 表中存在且啟用；本版 `fiatCurrency` 只接受 `TWD`（系統單筆上下限以 TWD 計），其他值回 400 `fiatCurrency must be TWD`。
 2. **金額正數**：`totalAmount > 0`，`price > 0`，`minOrderFiat <= maxOrderFiat`。
 3. **sell listing 須有收款帳號**：type=sell 的掛單者必須有至少一筆 paymentMethod 記錄。
 4. **sell listing 建立時鎖定全額**：type=sell 的掛單建立時，立即凍結掛單者錢包中等於 `totalAmount` 的加密貨幣。資產凍結與掛單建立在同一事務內完成，確保原子性。type=buy 掛單建立時不凍結任何資產（凍結發生在吃單時，由賣方吃單者提供）。
@@ -36,9 +36,8 @@
 - 情境：用戶誤填 min=10000, max=1000。
 - 規則：API 驗證 minOrderFiat <= maxOrderFiat，否則回傳 400。
 
-### BC-3：paymentTimeLimit 為零或過短
-- 情境：設置付款期限為 0 分鐘。
-- 規則：paymentTimeLimit 必須 >= 系統最低限制（15 分鐘），否則回傳 400。
+### BC-3：paymentTimeLimit
+- 規則：欄位保留相容，必須大於 0，否則回傳 400；存於掛單但不決定訂單的付款期限，訂單一律取自系統設定的付款時限（見 [`backend/system-settings`](../../backend/system-settings/spec.md)）。
 
 ### BC-4：用戶同時有多筆 active 掛單
 - 情境：同一用戶發布 10 筆 sell listing。
@@ -60,12 +59,12 @@
 |------|------|------|------|
 | type | string | 是 | `buy` 或 `sell` |
 | cryptoCurrency | string | 是 | 如 `USDT` |
-| fiatCurrency | string | 是 | 如 `TWD` |
+| fiatCurrency | string | 是 | 本版只接受 `TWD` |
 | totalAmount | string | 是 | 加密貨幣總量（Decimal string） |
 | price | string | 是 | 每單位加密貨幣的法幣價格 |
 | minOrderFiat | string | 是 | 單筆最低法幣金額 |
 | maxOrderFiat | string | 是 | 單筆最高法幣金額 |
-| paymentTimeLimit | int | 是 | 付款期限（分鐘，最低 15） |
+| paymentTimeLimit | int | 是 | 保留相容，須大於 0；訂單付款期限取自系統設定 |
 | paymentMethodID | int64 | sell only | 綁定的收款帳號 ID |
 
 回應：建立的 listing 詳情（含 id, status=active, remainingAmount=totalAmount）

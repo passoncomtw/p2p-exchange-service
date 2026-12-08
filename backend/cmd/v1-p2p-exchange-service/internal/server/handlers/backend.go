@@ -9,16 +9,18 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/middleware"
 	backend_admin_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_admin"
 	backend_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_auth"
+	systemsetting_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/system_setting"
 	"p2p-exchange/internal/response"
 )
 
 type BackendHandler struct {
-	authSvc  backend_auth_service.BackendAuthService
-	adminSvc backend_admin_service.BackendAdminService
+	authSvc    backend_auth_service.BackendAuthService
+	adminSvc   backend_admin_service.BackendAdminService
+	settingSvc systemsetting_service.SystemSettingService
 }
 
-func NewBackendHandler(authSvc backend_auth_service.BackendAuthService, adminSvc backend_admin_service.BackendAdminService) *BackendHandler {
-	return &BackendHandler{authSvc: authSvc, adminSvc: adminSvc}
+func NewBackendHandler(authSvc backend_auth_service.BackendAuthService, adminSvc backend_admin_service.BackendAdminService, settingSvc systemsetting_service.SystemSettingService) *BackendHandler {
+	return &BackendHandler{authSvc: authSvc, adminSvc: adminSvc, settingSvc: settingSvc}
 }
 
 // Login 後台管理員登入。
@@ -351,6 +353,53 @@ func (h *BackendHandler) ReviewFiatWithdrawal(w http.ResponseWriter, r *http.Req
 		return
 	}
 	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(nil))
+}
+
+// GetSystemSettings 後台查詢系統設定。
+//
+//	@Summary		後台查詢系統設定
+//	@Description	僅超級管理員可查詢。法幣金額為 TWD，提幣手續費與自動通過門檻為 USDT。
+//	@Tags			backend-settings
+//	@Security		ApiKeyAuth
+//	@Produce		json
+//	@Success		200	{object}	response.Body{data=backend_interface.SystemSettingsResponse}
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效"
+//	@Failure		403	{object}	response.ErrorBody	"無權限或須先修改密碼（code 40301）"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Router			/backend/settings [get]
+func (h *BackendHandler) GetSystemSettings(w http.ResponseWriter, r *http.Request) {
+	resp, err := h.settingSvc.Get(r.Context())
+	writeResult(w, r, resp, err)
+}
+
+// UpdateSystemSettings 後台修改系統設定。
+//
+//	@Summary		後台修改系統設定
+//	@Description	僅超級管理員可修改。整份取代，所有欄位皆必填；任一欄位超出範圍回 400 且不寫入。
+//	@Description	新設定只套用於之後建立的訂單，既有訂單的付款期限不變。操作人一律取自 Backend JWT，並與修改前後的值一起寫入變更紀錄。
+//	@Tags			backend-settings
+//	@Security		ApiKeyAuth
+//	@Accept			json
+//	@Produce		json
+//	@Param			request	body	backend_interface.UpdateSystemSettingsRequest	true	"請求內容"
+//	@Success		200	{object}	response.Body{data=backend_interface.SystemSettingsResponse}
+//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤、缺少欄位或超出範圍"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效"
+//	@Failure		403	{object}	response.ErrorBody	"無權限或須先修改密碼（code 40301）"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Router			/backend/settings [put]
+func (h *BackendHandler) UpdateSystemSettings(w http.ResponseWriter, r *http.Request) {
+	admin, ok := requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	var req backend_interface.UpdateSystemSettingsRequest
+	if err := httpx.Parse(r, &req); err != nil {
+		httpx.WriteJsonCtx(r.Context(), w, http.StatusBadRequest, response.Fail(http.StatusBadRequest, err.Error()))
+		return
+	}
+	resp, err := h.settingSvc.Update(r.Context(), admin.User.ID, req)
+	writeResult(w, r, resp, err)
 }
 
 // remoteIP 取連線來源位址（不採信 X-Forwarded-For，該標頭可由用戶端任意填寫）。

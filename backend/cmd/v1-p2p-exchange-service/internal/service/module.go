@@ -14,6 +14,7 @@ import (
 	notification_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/notification"
 	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	payment_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/payment_method"
+	systemsetting_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/system_setting"
 	wallet_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/wallet"
 	"p2p-exchange/pkg/schedule"
 
@@ -29,6 +30,7 @@ var Module = fx.Module("service",
 	fx.Provide(listing_service.New),
 	fx.Provide(order_service.New),
 	fx.Provide(wallet_service.New),
+	fx.Provide(systemsetting_service.New),
 	fx.Provide(fiatdeposit_service.New),
 	fx.Provide(fiatwithdraw_service.New),
 	fx.Provide(cryptodeposit_service.New),

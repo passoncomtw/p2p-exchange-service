@@ -134,6 +134,10 @@ func TestCreateListingValidatesAmounts(t *testing.T) {
 		{name: "zero paymentTimeLimit", mutate: func(r *app_interface.CreateListingRequest) { r.PaymentTimeLimit = 0 }},
 		{name: "negative paymentTimeLimit", mutate: func(r *app_interface.CreateListingRequest) { r.PaymentTimeLimit = -5 }},
 		{name: "totalAmount over 18 decimals", mutate: func(r *app_interface.CreateListingRequest) { r.TotalAmount = amt("1.0000000000000000001") }},
+		// 系統設定的單筆上下限以 TWD 計，非 TWD 掛單一律拒絕。
+		{name: "fiatCurrency USD", mutate: func(r *app_interface.CreateListingRequest) { r.FiatCurrency = "USD" }},
+		{name: "fiatCurrency lowercase twd", mutate: func(r *app_interface.CreateListingRequest) { r.FiatCurrency = "twd" }},
+		{name: "fiatCurrency empty", mutate: func(r *app_interface.CreateListingRequest) { r.FiatCurrency = "" }},
 	}
 
 	for _, tc := range cases {

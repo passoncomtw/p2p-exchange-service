@@ -16,7 +16,13 @@
 6. **fiatAmount 計算精度**：`fiatAmount = cryptoAmount * price`，以 Decimal 計算，捨入規則一致。
 7. **Escrow 原子性**：訂單建立與資產分配（sell listing）或凍結（buy listing）必須在同一事務中完成。
 8. **暫停下單**：吃單者被後台暫停下單時回 403 並帶原因；掛單者被暫停時，他人吃該掛單回 400 `listing is not available`，不透露原因。
-   檢查在交易內鎖定掛單列之後、錢包之前，依 user id 升冪以 `FOR SHARE` 讀取兩人的使用者列，詳見 [`backend/member-order-suspension`](../../backend/member-order-suspension/spec.md)。
+   檢查在交易內鎖定掛單列之後、錢包之前，依 user id 升冪鎖定兩人的使用者列（吃單者 `FOR NO KEY UPDATE`、掛單者 `FOR SHARE`），詳見 [`backend/member-order-suspension`](../../backend/member-order-suspension/spec.md)。
+9. **系統設定**：建單交易內讀取系統設定（[`backend/system-settings`](../../backend/system-settings/spec.md)），讀不到一律拒絕：
+   - 只接受 `fiatCurrency = TWD` 的掛單，否則回 400 `listing fiat currency is not supported`。
+   - `fiatAmount` 須同時落在掛單的 `minOrderFiat ~ maxOrderFiat` 與系統的單筆上下限內，低於或高於系統上下限回 400 `order amount below platform minimum` / `order amount above platform maximum`。
+   - `paymentDeadline = 建立時間 + 系統付款時限`，不取自掛單的 `paymentTimeLimit`。
+   - 吃單者本人為吃單者的進行中訂單（`matched`、`paid`、`releasing`）達上限回 400；本人為吃單者、且台北時間今日由本人取消的訂單達上限回 400。身為掛單方的訂單、付款逾時與對方取消不計。
+   - 筆數在取得吃單者使用者列的鎖之後、寫入訂單之前查詢；同一吃單者並發吃不同掛單時，成立的進行中訂單不超過上限。
 
 ---
 
@@ -34,7 +40,7 @@
 5. AcquireLock（賣方 / listing 錢包）
 6. TransactCtx：
    a. listing.remainingAmount -= cryptoAmount（從凍結池分配給此訂單）
-   b. INSERT orders（status=matched, paymentDeadline=now+paymentTimeLimit, sellerPaymentMethodID=listing.paymentMethodID）
+   b. INSERT orders（status=matched, paymentDeadline=now+系統付款時限, sellerPaymentMethodID=listing.paymentMethodID）
    c. INSERT escrow_records（action=allocate, fromListingID=listingID）
    d. INSERT order_status_logs（→ matched）
 7. 發送通知（買方、賣方）
@@ -53,7 +59,7 @@
 5. AcquireLock（賣方 / 吃單者錢包）
 6. TransactCtx：
    a. Wallet.FreezeInTx（凍結吃單者 cryptoAmount）
-   b. INSERT orders（status=matched, paymentDeadline=now+paymentTimeLimit）
+   b. INSERT orders（status=matched, paymentDeadline=now+系統付款時限）
    c. UPDATE listings SET remaining_amount = remaining_amount - cryptoAmount
    d. INSERT escrow_records（action=lock）
    e. INSERT order_status_logs（→ matched）

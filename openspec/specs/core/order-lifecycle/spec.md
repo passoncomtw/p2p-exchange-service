@@ -45,7 +45,7 @@ timeout  是 cancelled 的特殊形式，資產釋放邏輯相同
 3. **狀態不可逆**：`completed` 和 `cancelled` 為終態，任何狀態均不得從這兩個狀態往回轉換。
 4. **timeout 屬於 cancelled**：`timeout` 觸發後，資產釋放邏輯與 `cancelled` 完全相同。
 5. **confirm 前必須是 paid**：賣方確認只能在 `paid` 狀態下觸發，防止重複放幣。
-6. **付款期限（paymentDeadline）**：在訂單建立（`matched`）時設定，為建立時間 + listing.paymentTimeLimit 分鐘。
+6. **付款期限（paymentDeadline）**：在訂單建立（`matched`）時設定，為建立時間 + 系統設定的付款時限（分鐘），不取自掛單；修改系統設定不影響既有訂單。
 
 ---
 

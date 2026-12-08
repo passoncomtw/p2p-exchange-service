@@ -1,8 +1,9 @@
 // Package ordersuspension 在下單交易內檢查使用者是否被後台暫停下單。
 //
 // 「下單」包含吃單（建立訂單）與建立掛單；付款、放行、取消、逾時與出入金不受影響。
-// 檢查必須在下單交易內、掛單列之後與錢包之前執行，以 FOR SHARE 持有使用者列的共享鎖，
-// 與後台暫停的條件式 UPDATE 互斥：兩者並發時只會是「下單先成立」或「下單被拒」。
+// 檢查必須在下單交易內、掛單列之後與錢包之前執行，持有使用者列的鎖到交易結束（建立掛單為 FOR SHARE；
+// 吃單時吃單者為 FOR NO KEY UPDATE、掛單者為 FOR SHARE），與後台暫停的條件式 UPDATE 互斥：
+// 兩者並發時只會是「下單先成立」或「下單被拒」。
 package ordersuspension
 
 import (
@@ -24,9 +25,11 @@ func SuspendedError(reason string) *apierrors.AppError {
 }
 
 // RequireTakeAllowedInTx 吃單：吃單者與掛單者都不可被暫停。
-// 兩人的使用者列依 id 升冪以 FOR SHARE 鎖定；查不到使用者或查詢失敗一律拒絕。
+// 兩人的使用者列依 id 升冪鎖定（吃單者 FOR NO KEY UPDATE、掛單者 FOR SHARE），持有到交易結束；
+// 同一吃單者的建單因此依序執行，呼叫端在此之後查詢的進行中與取消筆數不會被並發建單穿過。
+// 查不到使用者或查詢失敗一律拒絕。
 func RequireTakeAllowedInTx(ctx context.Context, repo ordersuspensionrepo.OrderSuspensionRepository, session sqlx.Session, takerID, ownerID int64) error {
-	statuses, err := repo.FindForShareInTx(ctx, session, takerID, ownerID)
+	statuses, err := repo.LockForTakeInTx(ctx, session, takerID, ownerID)
 	if err != nil {
 		return rejectLookupError(err)
 	}

@@ -1,0 +1,54 @@
+# 系統設定（System Settings）
+
+後台可調整的交易規則與風控參數，存於資料庫，只有超級管理員可查詢與修改。
+
+## 設定項目
+
+| 欄位（API） | 資料表欄位 | 說明 | 範圍 | 預設 |
+|------|------|------|------|------|
+| `paymentTimeLimitMinutes` | `payment_time_limit_minutes` | 買家付款時限（分鐘） | 5-60 整數 | 15 |
+| `releaseTimeoutMinutes` | `release_timeout_minutes` | 放行逾時（分鐘） | 5-60 整數 | 15 |
+| `orderMinFiat` | `order_min_fiat` | 單筆下限（TWD） | >= 1 | 500 |
+| `orderMaxFiat` | `order_max_fiat` | 單筆上限（TWD） | >= 下限且 <= 100000000 | 500000 |
+| `maxActiveOrders` | `max_active_orders` | 使用者同時進行中訂單上限 | 1-100 整數 | 1 |
+| `maxDailyCancellations` | `max_daily_cancellations` | 每日取消上限 | 1-100 整數 | 3 |
+| `withdrawFee` | `withdraw_fee` | 提幣平台手續費（USDT） | 0-100000000 | 1 |
+| `withdrawAutoApproveThreshold` | `withdraw_auto_approve_threshold` | 小額提幣自動通過門檻（USDT） | 0-100000000 | 100 |
+| `cardDepositMinFiat` | `card_deposit_min_fiat` | 信用卡充值下限（TWD） | >= 1 | 100 |
+| `cardDepositMaxFiat` | `card_deposit_max_fiat` | 信用卡充值上限（TWD） | >= 下限且 <= 100000000 | 50000 |
+
+金額為十進位字串、小數最多 4 位。預設值為示意值。
+
+本版套用於下單的項目：付款時限、單筆上下限、進行中訂單上限、每日取消上限。
+放行逾時、提幣手續費與自動通過門檻、信用卡充值上下限目前只儲存與顯示，由對應功能另行套用。
+
+## 不變式
+
+1. **單列**：`system_settings` 以固定主鍵 `id = 1` 加 CHECK 保證只有一列；migration 寫入預設值。各欄位以 CHECK 限制範圍，與應用層驗證一致。
+2. **權限**：`GET /backend/settings` 需 `settings` view、`PUT /backend/settings` 需 `settings` full，目前只有 `super`；其他角色回 403。
+3. **整份取代**：PUT 的欄位全部必填，缺欄或格式錯誤回 400；任一欄位超出範圍回 400，不寫入任何資料。
+4. **操作人與紀錄**：操作人一律取自已驗證的後台 token。更新設定（`updated_by`、`updated_at`）與新增 `system_setting_changes`（`operator_id`、修改前後的完整設定）在同一交易內完成；紀錄只新增不修改。
+5. **下單套用**：吃單交易內讀取設定，讀不到一律拒絕；修改只影響之後建立的訂單，既有訂單的付款期限不變。細節見 [`order/matching`](../../order/matching/spec.md) 不變式 9：
+   - 付款期限 = 建立時間 + 付款時限，不取自掛單的 `paymentTimeLimit`。
+   - 單筆上下限比較訂單的 `fiatAmount`，與掛單的上下限同時適用；只接受 TWD 掛單（建立掛單也只接受 TWD）。
+   - 進行中訂單上限：只計吃單者本人為吃單者（吃 sell 掛單為買方、吃 buy 掛單為賣方）且狀態為 `matched`、`paid`、`releasing` 的訂單。
+   - 每日取消上限：只計吃單者本人為吃單者、`status = cancelled` 且 `cancelled_by_user_id` 為本人的訂單，日界為台北時間（`Asia/Taipei`）。付款逾時與對方取消不計。
+6. **取消人**：使用者取消訂單時，`orders.cancelled_by_user_id` 與狀態在同一條件式 UPDATE 寫入；付款逾時不寫。
+7. **並發**：吃單交易依 user id 升冪鎖定使用者列，吃單者為 `FOR NO KEY UPDATE`、掛單者為 `FOR SHARE`；筆數在鎖之後、寫入訂單之前查詢，同一吃單者並發下單不會超過上限。兩種鎖都不阻擋外鍵檢查，與提幣等寫入參照使用者的交易並發時不互相等待。
+
+## API 摘要
+
+| Method | Path | 說明 |
+|--------|------|------|
+| GET | `/backend/settings` | 回傳全部設定與 `updatedBy`（未修改過為 null）、`updatedAt`（RFC 3339） |
+| PUT | `/backend/settings` | body 為全部設定欄位；成功回傳更新後的設定；400 缺欄或超出範圍 |
+
+## 相關檔案
+
+| 層級 | 路徑 |
+|------|------|
+| Migration | `backend/migrations/011_system_settings.sql` |
+| Repository | `backend/cmd/v1-p2p-exchange-service/internal/repository/system_setting` |
+| 後台服務 | `backend/cmd/v1-p2p-exchange-service/internal/service/system_setting` |
+| 下單套用 | `backend/cmd/v1-p2p-exchange-service/internal/service/order/service.go` |
+| 營運後台 | `frontend/service-console/src/screens/SettingsScreen` |
