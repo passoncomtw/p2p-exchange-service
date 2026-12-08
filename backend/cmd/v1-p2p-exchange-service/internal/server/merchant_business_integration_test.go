@@ -44,6 +44,7 @@ import (
 	listingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/listing"
 	merchantrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/merchant"
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
+	orderpaymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_payment"
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
 	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
 	paymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_method"
@@ -58,6 +59,7 @@ import (
 	listing_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/listing"
 	merchant_admin_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_admin"
 	merchant_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_auth"
+	merchant_order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_order"
 	merchant_trade_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_trade"
 	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	payment_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/payment_method"
@@ -164,7 +166,8 @@ func newBizHarness(t *testing.T) *bizHarness {
 	})
 	trade := merchant_trade_service.New(merchants, payments, auth, listingSvc, withdrawSvc)
 	business := handlers.NewMerchantBusinessHandler(wallet_service.New(wallets), depositSvc, withdrawSvc,
-		payment_service.New(payments), listingSvc, orderSvc, trade)
+		payment_service.New(payments), listingSvc, orderSvc, trade,
+		merchant_order_service.New(orders, orderpaymentrepo.New(conn), statusLogs))
 
 	rt := router.NewRouter()
 	for _, r := range wrapMerchantRoutes(merchantRoutes(handlers.NewMerchantHandler(auth), business), settings, middleware.NewMerchantAuthz(auth)) {

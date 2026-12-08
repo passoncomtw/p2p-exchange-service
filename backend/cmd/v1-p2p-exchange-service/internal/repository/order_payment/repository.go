@@ -28,6 +28,8 @@ type OrderPaymentRepository interface {
 	FindByMerchantTradeNo(ctx context.Context, merchantTradeNo string) (*entity.OrderPayment, error)
 	// FindLatestByOrder 回傳訂單最新的一筆付款嘗試（不加鎖）。
 	FindLatestByOrder(ctx context.Context, orderID int64) (*entity.OrderPayment, error)
+	// FindSettledOrLatestByOrder 回傳訂單已確認付款（paid）的付款嘗試；沒有時回傳最新的一筆（不加鎖）。
+	FindSettledOrLatestByOrder(ctx context.Context, orderID int64) (*entity.OrderPayment, error)
 	// VoidPendingInTx 把訂單的 pending 付款嘗試（排除 exceptID）改為 void，回傳影響列數。
 	VoidPendingInTx(ctx context.Context, session sqlx.Session, orderID, exceptID int64) (int64, error)
 	// MarkPaidInTx 把 pending 或 void 的付款嘗試改為 paid 並記錄綠界交易編號，回傳影響列數。
@@ -111,6 +113,19 @@ func (r *orderPaymentRepository) FindLatestByOrder(ctx context.Context, orderID 
 	var p entity.OrderPayment
 	err := r.db.QueryRowCtx(ctx, &p,
 		`SELECT `+orderPaymentColumns+` FROM order_payments WHERE order_id = $1 ORDER BY id DESC LIMIT 1`,
+		orderID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+func (r *orderPaymentRepository) FindSettledOrLatestByOrder(ctx context.Context, orderID int64) (*entity.OrderPayment, error) {
+	var p entity.OrderPayment
+	err := r.db.QueryRowCtx(ctx, &p,
+		`SELECT `+orderPaymentColumns+` FROM order_payments WHERE order_id = $1
+		 ORDER BY (status = 'paid') DESC, id DESC LIMIT 1`,
 		orderID,
 	)
 	if err != nil {

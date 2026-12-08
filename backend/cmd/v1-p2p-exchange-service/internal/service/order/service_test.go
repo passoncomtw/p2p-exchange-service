@@ -538,6 +538,10 @@ func TestStatusTransitionConflictSkipsWalletOps(t *testing.T) {
 					t.Fatalf("unexpected message: %q", err.Error())
 				}
 				wantCalls := []string{"updateOrder:" + tc.fromStatus + "->" + tc.toStatus}
+				if tc.name == "Confirm" {
+					// 放行先鎖訂單列讀取實付金額，再做條件式轉換。
+					wantCalls = append([]string{"lockOrder"}, wantCalls...)
+				}
 				if !reflect.DeepEqual(d.store.calls, wantCalls) {
 					t.Fatalf("calls = %v, want only %v", d.store.calls, wantCalls)
 				}
@@ -918,7 +922,8 @@ func TestCreateOrderRejectsSuspendedUsers(t *testing.T) {
 }
 
 // TestConfirmCompletesDrainedListing 放行後掛單剩餘量為 0 且沒有其他進行中訂單時轉為 completed；
-// 鎖序為「訂單列條件式 UPDATE → 掛單列 FOR UPDATE → 錢包轉帳」，完成檢查在掛單列鎖內。
+// 鎖序為「訂單列 FOR UPDATE 與條件式 UPDATE → 掛單列 FOR UPDATE → 錢包轉帳」，完成檢查在掛單列鎖內，
+// 託管紀錄與狀態紀錄與放行同一交易寫入。
 func TestConfirmCompletesDrainedListing(t *testing.T) {
 	d := newSellDeps()
 	d.store.state.listing.RemainingAmount = decimal.Zero
@@ -928,9 +933,12 @@ func TestConfirmCompletesDrainedListing(t *testing.T) {
 	if err := d.svc.Confirm(context.Background(), testSellerID, testOrderID); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
-	want := []string{"updateOrder:paid->completed", "lockListing", "transfer", "hasActiveOrders", "completeListing"}
-	if got := d.store.calls[:len(d.store.calls)-1]; !reflect.DeepEqual(got, want) {
-		t.Fatalf("calls = %v, want %v (plus the post-commit status log)", d.store.calls, want)
+	want := []string{"lockOrder", "updateOrder:paid->completed", "lockListing", "transfer", "escrow", "hasActiveOrders", "completeListing", "statusLog"}
+	if got := d.store.calls; !reflect.DeepEqual(got, want) {
+		t.Fatalf("calls = %v, want %v", got, want)
+	}
+	if o := d.store.state.orders[testOrderID]; !o.ReleasedAmount.Valid || !o.ReleasedAmount.Decimal.Equal(toDecimal(testCryptoValue)) {
+		t.Fatalf("released amount = %+v, want %v", o.ReleasedAmount, testCryptoValue)
 	}
 	if got := d.store.state.listing.Status; got != entity.ListingStatusCompleted {
 		t.Fatalf("listing status = %q, want completed", got)
@@ -1008,5 +1016,76 @@ func TestCreateOrderSuspensionCheckedBeforeKYC(t *testing.T) {
 	}
 	if d.store.hasCall("kycCheck") {
 		t.Fatalf("kyc must not be checked after a suspension rejection, calls=%v", d.store.calls)
+	}
+}
+
+// seedPaidOrder 建立 paid 訂單：單價 32、數量 testCryptoValue，實付金額為 paid（新台幣元）。
+func seedPaidOrder(d *testDeps, paid int64) {
+	seedOrder(d, "paid")
+	o := d.store.state.orders[testOrderID]
+	o.Price = toDecimal(32)
+	o.PaymentChannel = entity.PaymentChannelECPay
+	o.PaidAmount = decimal.NullDecimal{Decimal: decimal.NewFromInt(paid), Valid: true}
+	d.store.state.orders[testOrderID] = o
+}
+
+// TestConfirmPartialRelease 少付時只放行實付金額換算的數量，其餘退回掛單；
+// 放行、退回、託管紀錄與狀態紀錄在同一交易，且 released + returned = cryptoAmount。
+func TestConfirmPartialRelease(t *testing.T) {
+	d := newSellDeps()
+	d.store.state.listing.RemainingAmount = toDecimal(testListingSize - testCryptoValue)
+	seedPaidOrder(d, 160) // 160 / 32 = 5
+
+	if err := d.svc.Confirm(context.Background(), testSellerID, testOrderID); err != nil {
+		t.Fatalf("confirm: %v", err)
+	}
+	want := []string{"lockOrder", "updateOrder:paid->completed", "lockListing", "transfer", "escrow",
+		"lockListing", "restoreListing", "escrow", "lockListing", "statusLog"}
+	if got := d.store.calls; !reflect.DeepEqual(got, want) {
+		t.Fatalf("calls = %v, want %v", got, want)
+	}
+	released, returned := toDecimal(5), toDecimal(5)
+	o := d.store.state.orders[testOrderID]
+	if !o.ReleasedAmount.Valid || !o.ReleasedAmount.Decimal.Equal(released) {
+		t.Fatalf("released amount = %+v, want %v", o.ReleasedAmount, released)
+	}
+	if got := d.store.state.listing.RemainingAmount; !got.Equal(toDecimal(testListingSize - testCryptoValue).Add(returned)) {
+		t.Fatalf("listing remaining = %v, want returned amount restored", got)
+	}
+	if b := d.store.state.wallets[walletKey{testBuyerID, "USDT"}]; !b.available.Equal(released) {
+		t.Fatalf("buyer available = %v, want %v", b.available, released)
+	}
+	escrows := d.store.state.escrows
+	if len(escrows) != 2 || escrows[0].Action != "release" || !escrows[0].Amount.Equal(released) ||
+		escrows[1].Action != "refund" || !escrows[1].Amount.Equal(returned) {
+		t.Fatalf("escrows = %+v, want release 5 then refund 5", escrows)
+	}
+	logs := d.store.state.logs
+	if len(logs) != 1 || logs[0].Remark == nil || logs[0].ToStatus != "completed" {
+		t.Fatalf("status log must note the partial release, got %+v", logs)
+	}
+	if d.store.state.listing.Status == entity.ListingStatusCompleted {
+		t.Fatalf("listing with returned amount must not complete")
+	}
+}
+
+// TestConfirmNothingToRelease 實付金額換算的放行數量為 0 時回 409，狀態與資金皆不變。
+func TestConfirmNothingToRelease(t *testing.T) {
+	d := newSellDeps()
+	seedPaidOrder(d, 0)
+	o := d.store.state.orders[testOrderID]
+	o.PaidAmount = decimal.NullDecimal{Decimal: toDecimal(0.0000000000000000001), Valid: true}
+	d.store.state.orders[testOrderID] = o
+	before := d.store.state.clone()
+
+	err := d.svc.Confirm(context.Background(), testSellerID, testOrderID)
+	if errCode(t, err) != 409 {
+		t.Fatalf("expected 409, got %v", err)
+	}
+	if !reflect.DeepEqual(d.store.state, before) {
+		t.Fatalf("state must be unchanged")
+	}
+	if len(d.store.publishLog) != 0 {
+		t.Fatalf("nothing must be published")
 	}
 }

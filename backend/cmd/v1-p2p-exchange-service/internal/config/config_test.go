@@ -61,3 +61,18 @@ func TestAppAndBackendSecretsMustDiffer(t *testing.T) {
 		t.Fatalf("expected Validate to pass with distinct secrets, got %v", err)
 	}
 }
+
+// TestAcceptsSimulatedPayment 模擬付款只在旗標開啟且服務模式不是正式（pro）時接受；正式模式下一律視同旗標關閉。
+func TestAcceptsSimulatedPayment(t *testing.T) {
+	for _, mode := range []string{"dev", "test", "rt", "pre", "pro"} {
+		for _, allow := range []bool{false, true} {
+			var c Config
+			c.Mode = mode
+			c.ECPay.AllowSimulatedPaid = allow
+			want := allow && mode != "pro"
+			if got := c.AcceptsSimulatedPayment(); got != want {
+				t.Errorf("mode=%s allow=%v: got %v, want %v", mode, allow, got, want)
+			}
+		}
+	}
+}

@@ -36,11 +36,15 @@ type Order struct {
 	Status            string          `db:"status"`
 	PaymentChannel    string          `db:"payment_channel"`
 	PaymentDeadline   time.Time       `db:"payment_deadline"`
-	PaidAt            *time.Time      `db:"paid_at"`
-	ConfirmedAt       *time.Time      `db:"confirmed_at"`
-	CompletedAt       *time.Time      `db:"completed_at"`
-	CancelledAt       *time.Time      `db:"cancelled_at"`
-	CancelReason      *string         `db:"cancel_reason"`
-	CreatedAt         time.Time       `db:"created_at"`
-	UpdatedAt         time.Time       `db:"updated_at"`
+	// PaidAmount 綠界查詢確認的實付金額（新台幣元）；manual 訂單與尚未付款的訂單為 NULL。
+	PaidAmount decimal.NullDecimal `db:"paid_amount"`
+	// ReleasedAmount 放行時實際轉給買方的數量；completed 且為 NULL 時視為 CryptoAmount（見 orderallocation.SettledReleasedAmount）。
+	ReleasedAmount decimal.NullDecimal `db:"released_amount"`
+	PaidAt         *time.Time          `db:"paid_at"`
+	ConfirmedAt    *time.Time          `db:"confirmed_at"`
+	CompletedAt    *time.Time          `db:"completed_at"`
+	CancelledAt    *time.Time          `db:"cancelled_at"`
+	CancelReason   *string             `db:"cancel_reason"`
+	CreatedAt      time.Time           `db:"created_at"`
+	UpdatedAt      time.Time           `db:"updated_at"`
 }

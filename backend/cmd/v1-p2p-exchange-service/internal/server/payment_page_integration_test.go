@@ -36,7 +36,7 @@ var (
 	pageFormPattern  = regexp.MustCompile(`<form id="ecpay-form" method="post" action="([^"]*)"`)
 )
 
-const pageNotice = "請轉入與訂單完全相同的金額，金額不符將不會成交；逾時後付款不會成交，以人工退款處理"
+const pageNotice = "請轉入與訂單完全相同的金額；少付依實付金額計算放行數量，多付部分由客服人工處理；逾時後付款不會成交，以人工退款處理"
 
 type pageResult struct {
 	status int

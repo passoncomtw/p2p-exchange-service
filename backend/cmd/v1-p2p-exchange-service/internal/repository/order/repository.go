@@ -10,8 +10,8 @@ import (
 
 const orderSelectCols = `id, order_no, listing_id, listing_type, seller_id, buyer_id, crypto_currency, fiat_currency,
   crypto_amount, price, fiat_amount, platform_fee_base, platform_fee_amount, payment_fee_base, payment_fee_amount,
-  total_fee, total_amount, payment_method_id, status, payment_channel, payment_deadline, paid_at, confirmed_at, completed_at,
-  cancelled_at, cancel_reason, created_at, updated_at`
+  total_fee, total_amount, payment_method_id, status, payment_channel, payment_deadline, paid_amount, released_amount,
+  paid_at, confirmed_at, completed_at, cancelled_at, cancel_reason, created_at, updated_at`
 
 // ActiveStatusesSQL 為訂單的非終態，SQL 片段與 p2p-listing 規格「進行中訂單」的定義一致。
 const ActiveStatusesSQL = `('matched', 'paid', 'releasing')`
@@ -237,7 +237,8 @@ func buildStatusUpdateQuery(id int64, fromStatus, toStatus string, extras map[st
 
 	for key, val := range extras {
 		switch key {
-		case "paid_at", "confirmed_at", "completed_at", "cancelled_at", "cancel_reason", "cancelled_by_user_id":
+		case "paid_at", "confirmed_at", "completed_at", "cancelled_at", "cancel_reason", "cancelled_by_user_id",
+			"paid_amount", "released_amount":
 			query += fmt.Sprintf(", %s = $%d", key, argIdx)
 			args = append(args, val)
 			argIdx++

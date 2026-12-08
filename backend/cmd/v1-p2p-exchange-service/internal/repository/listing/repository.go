@@ -210,7 +210,7 @@ func (r *listingRepository) BackendList(ctx context.Context, listType, status st
 		LEFT JOIN merchants m ON m.app_user_id = l.user_id
 		CROSS JOIN LATERAL (
 			SELECT COALESCE(SUM(crypto_amount) FILTER (WHERE status IN ('matched', 'paid')), 0) AS reserved_amount,
-			       COALESCE(SUM(crypto_amount) FILTER (WHERE status = 'completed'), 0) AS filled_amount,
+			       COALESCE(SUM(COALESCE(released_amount, crypto_amount)) FILTER (WHERE status = 'completed'), 0) AS filled_amount,
 			       COUNT(*) FILTER (WHERE status IN ` + orderrepo.ActiveStatusesSQL + `) AS active_order_count
 			FROM orders WHERE listing_id = l.id
 		) s

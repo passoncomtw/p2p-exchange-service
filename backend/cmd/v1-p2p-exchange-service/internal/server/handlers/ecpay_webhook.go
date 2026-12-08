@@ -48,8 +48,8 @@ func (h *ECPayWebhookHandler) Notify(w http.ResponseWriter, r *http.Request) {
 //
 //	@Summary		綠界訂單付款結果通知
 //	@Description	由 ECPay 以 form-urlencoded 呼叫，不含 JWT。所有 form 欄位皆納入 CheckMacValue 驗簽，且 MerchantID 須與本服務相同。
-//	@Description	RtnCode=1 時另以綠界查詢訂單確認已付款，確認且金額與應付金額相同才把訂單由 matched 轉為 paid；查詢失敗或未確認回 0|，由 ECPay 重送。
-//	@Description	金額不符、訂單已不在待付款或付款嘗試已非有效時不轉狀態，記一筆付款異常並回 1|OK。RtnCode 非 1 與未開放的模擬付款不改變訂單並回 1|OK。
+//	@Description	RtnCode=1 時另以綠界查詢訂單確認已付款，確認後以查詢到的實付金額把訂單由 matched 轉為 paid；查詢失敗或未確認回 0|，由 ECPay 重送。
+//	@Description	多付仍轉 paid 並記付款異常；實付金額無法換算出放行數量、訂單已不在待付款或付款嘗試已非有效時不轉狀態，記一筆付款異常並回 1|OK。RtnCode 非 1 與未開放的模擬付款不改變訂單並回 1|OK。
 //	@Description	回應為純文字：成功 1|OK，失敗 0|錯誤訊息，HTTP 狀態碼一律 200。
 //	@Tags			ecpay-webhook
 //	@Accept			x-www-form-urlencoded

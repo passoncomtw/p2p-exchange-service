@@ -65,9 +65,10 @@ suspended → suspended (營運重設密碼或重設二次驗證：狀態不變�
 - **身分**：使用者身分只取自授權中介層放入 context 的 `app_user_id`，不接受 path、query 或 body 指定；查詢只回本人資料，對他人的掛單或訂單操作由既有服務拒絕（403）。
 - **收款方式**：每個商家最多一筆啟用中的收款方式。新增時先 `FOR UPDATE` 鎖定商家列並確認仍為 `active` 且 token 版本相符，已有啟用中的收款方式回 409；新增的收款方式記錄所屬商家（`payment_methods.merchant_id`），部分唯一索引 `payment_methods_merchant_active_key` 為資料庫層的最後防線。
 - **掛單**：只能建立賣出掛單（`type` 省略或為 `sell`，其他值 400）；收款方式固定為本人唯一啟用中的收款方式（請求中的 `paymentMethodId`、`paymentTimeLimit` 不採用），沒有時 400。可修改單價與單筆上下限、暫停、恢復、下架本人掛單。建立、修改、暫停、恢復、下架的交易開頭都以 `FOR SHARE` 讀取商家列，要求仍為 `active` 且 token 版本相符，否則 401 且不異動掛單與額度。規則詳見 [`order/posting`](../../order/posting/spec.md) 與 [`core/trade-lifecycle`](../../core/trade-lifecycle/spec.md)。
-- **訂單**：列表固定為本人作為賣方的訂單（可依 `status` 篩選）；可放行（確認收款）本人的已付款訂單。
+- **訂單**：列表固定為本人作為賣方的訂單（可依 `status` 篩選）；可查詢本人為賣方的訂單詳情與處理紀錄；可放行（確認收款）本人的已付款訂單（與 App 放行同一流程，依實付金額放行）。
+- **訂單詳情與處理紀錄**：只認訂單的賣方為本人的 `app_user_id`；不是本人的訂單與不存在的訂單回相同的 404。詳情為訂單欄位加上付款方式（`paymentMethod`：已確認付款的付款嘗試，沒有時為最新一筆；`manual` 訂單或尚未選擇為 null）與綠界交易編號（`gatewayTradeNo`：只有已確認付款時有值）；不回虛擬帳號、銀行代碼與付款連結。處理紀錄為狀態轉換（`fromStatus`、`toStatus`、`operatorType`、`remark`、`createdAt`），依時間舊到新，不含操作人 ID。
 - **提領（下發）**：USDT 提領申請須帶 `totpCode`。先以獨立交易鎖定商家列驗證驗證碼（與登入共用 `totp_last_step` 與失敗計數、鎖定），通過後才建立提領申請並凍結餘額；驗證未通過時不建立申請、不凍結。缺碼、錯碼或已使用過的驗證碼回 400（不使 token 失效），鎖定期間回 429。
-- **不開放**：訂單詳情、付款、吃單、取消訂單、公開掛單列表、法幣入出金。
+- **不開放**：付款、吃單、取消訂單、公開掛單列表、法幣入出金。
 
 ## 停權與進行中的掛單、訂單
 
@@ -146,7 +147,9 @@ suspended → suspended (營運重設密碼或重設二次驗證：狀態不變�
 | PUT | `/merchant/listings/:id/resume` | 正常商家 | 恢復本人 `paused` 掛單 |
 | PUT | `/merchant/listings/:id/cancel` | 正常商家 | 下架本人掛單（有進行中訂單也可下架，只解除剩餘量） |
 | GET | `/merchant/orders` | 正常商家 | `status`、`limit`、`offset`；本人為賣方的訂單 |
-| PUT | `/merchant/orders/:id/confirm` | 正常商家 | 放行本人已付款的訂單 |
+| GET | `/merchant/orders/:id` | 正常商家 | 本人為賣方的訂單詳情（含 `paidAmount`、`releasableAmount`、`releasedAmount`、`paymentMethod`、`gatewayTradeNo`）；非本人與不存在回相同 404 |
+| GET | `/merchant/orders/:id/logs` | 正常商家 | 本人為賣方的訂單處理紀錄；非本人與不存在回相同 404 |
+| PUT | `/merchant/orders/:id/confirm` | 正常商家 | 放行本人已付款的訂單（依實付金額，未放行數量退回） |
 
 ## 相關檔案
 

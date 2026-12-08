@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/zeromicro/go-zero/core/conf"
+	"github.com/zeromicro/go-zero/core/service"
 	"github.com/zeromicro/go-zero/rest"
 )
 
@@ -42,7 +43,8 @@ type ECPayConf struct {
 	// PublicBaseURL 本 API 對外的 https 基底網址（例如 https://api.example.com），
 	// 用來組出購買訂單付款的綠界回調網址；未設定時新建訂單不走綠界付款。
 	PublicBaseURL string `json:",optional,env=ECPAY_PUBLIC_BASE_URL"`
-	// AllowSimulatedPaid 是否接受綠界後台「模擬付款」的通知（SimulatePaid=1），預設不接受。
+	// AllowSimulatedPaid 是否接受綠界後台「模擬付款」的通知（SimulatePaid=1），預設不接受；
+	// 服務模式為正式（Mode=pro）時一律不接受（見 Config.AcceptsSimulatedPayment）。
 	AllowSimulatedPaid bool `json:",optional,env=ECPAY_ALLOW_SIMULATED_PAID"`
 }
 
@@ -114,6 +116,12 @@ type Config struct {
 	// 不加入 Validate() 的必填檢查（本機開發不需要 ECPay/Tron 憑證也要能啟動）。
 	Tron  TronConf
 	ECPay ECPayConf
+}
+
+// AcceptsSimulatedPayment 是否接受綠界後台「模擬付款」的通知：ECPay.AllowSimulatedPaid 開啟且服務模式不是正式（pro）。
+// 正式模式下一律視同旗標關閉。
+func (c Config) AcceptsSimulatedPayment() bool {
+	return c.ECPay.AllowSimulatedPaid && c.Mode != service.ProMode
 }
 
 // Validate 檢查敏感欄位是否已透過環境變數注入；config.yaml 本身不再提供實際值，

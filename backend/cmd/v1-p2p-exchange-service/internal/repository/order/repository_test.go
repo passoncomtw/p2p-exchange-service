@@ -120,3 +120,26 @@ func TestBuildStatusUpdateQueryGuardsFromStatus(t *testing.T) {
 		})
 	}
 }
+
+// TestBuildStatusUpdateQueryWritesAmounts 實付金額與放行數量必須隨狀態轉換寫入（白名單內的欄位），
+// 漏寫會讓放行數量回到以 crypto_amount 計。
+func TestBuildStatusUpdateQueryWritesAmounts(t *testing.T) {
+	paid := decimal.NullDecimal{Decimal: decimal.RequireFromString("299"), Valid: true}
+	released := decimal.NullDecimal{Decimal: decimal.RequireFromString("9.966666666666666666"), Valid: true}
+	for _, tc := range []struct {
+		column string
+		value  decimal.NullDecimal
+	}{{"paid_amount", paid}, {"released_amount", released}} {
+		t.Run(tc.column, func(t *testing.T) {
+			query, args := buildStatusUpdateQuery(1, "paid", "completed", map[string]interface{}{tc.column: tc.value})
+			want := fmt.Sprintf(", %s = $2 WHERE id = $3 AND status = $4", tc.column)
+			if !strings.HasSuffix(query, want) {
+				t.Fatalf("query = %q, want suffix %q", query, want)
+			}
+			got, ok := args[1].(decimal.NullDecimal)
+			if !ok || !got.Valid || !got.Decimal.Equal(tc.value.Decimal) {
+				t.Fatalf("args[1] = %#v, want %s", args[1], tc.value.Decimal)
+			}
+		})
+	}
+}

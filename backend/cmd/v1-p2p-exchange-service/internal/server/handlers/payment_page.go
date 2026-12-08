@@ -39,7 +39,7 @@ const (
 )
 
 // paymentPageNotice 付款頁上的付款規則說明。
-const paymentPageNotice = "請轉入與訂單完全相同的金額，金額不符將不會成交；逾時後付款不會成交，以人工退款處理。"
+const paymentPageNotice = "請轉入與訂單完全相同的金額；少付依實付金額計算放行數量，多付部分由客服人工處理；逾時後付款不會成交，以人工退款處理。"
 
 // formActionOrigin CSP form-action 只接受 scheme://host[:port]，避免設定值把其他指令帶進 CSP。
 var formActionOrigin = regexp.MustCompile(`^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)

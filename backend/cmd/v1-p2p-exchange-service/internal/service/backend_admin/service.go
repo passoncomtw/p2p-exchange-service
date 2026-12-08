@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -19,6 +18,7 @@ import (
 	userrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/user"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	listing_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/listing"
+	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	apierrors "p2p-exchange/internal/errors"
 )
 
@@ -158,52 +158,7 @@ func (s *backendAdminService) ListOrders(ctx context.Context, req backend_interf
 
 	items := make([]app_interface.OrderItem, 0, len(orders))
 	for _, o := range orders {
-		items = append(items, toOrderItem(o))
+		items = append(items, order_service.ToOrderItem(o))
 	}
 	return &app_interface.ListOrdersResponse{List: items}, nil
-}
-
-func toOrderItem(o *entity.Order) app_interface.OrderItem {
-	item := app_interface.OrderItem{
-		ID:                o.ID,
-		OrderNo:           o.OrderNo,
-		ListingID:         o.ListingID,
-		ListingType:       o.ListingType,
-		SellerID:          o.SellerID,
-		BuyerID:           o.BuyerID,
-		CryptoCurrency:    o.CryptoCurrency,
-		FiatCurrency:      o.FiatCurrency,
-		CryptoAmount:      o.CryptoAmount,
-		Price:             o.Price,
-		FiatAmount:        o.FiatAmount,
-		PlatformFeeBase:   o.PlatformFeeBase,
-		PlatformFeeAmount: o.PlatformFeeAmount,
-		PaymentFeeBase:    o.PaymentFeeBase,
-		PaymentFeeAmount:  o.PaymentFeeAmount,
-		TotalFee:          o.TotalFee,
-		TotalAmount:       o.TotalAmount,
-		PaymentMethodID:   o.PaymentMethodID,
-		Status:            o.Status,
-		PaymentChannel:    o.PaymentChannel,
-		PaymentDeadline:   o.PaymentDeadline.Format(time.RFC3339),
-		CancelReason:      o.CancelReason,
-		CreatedAt:         o.CreatedAt.Format(time.RFC3339),
-	}
-	if o.PaidAt != nil {
-		s := o.PaidAt.Format(time.RFC3339)
-		item.PaidAt = &s
-	}
-	if o.ConfirmedAt != nil {
-		s := o.ConfirmedAt.Format(time.RFC3339)
-		item.ConfirmedAt = &s
-	}
-	if o.CompletedAt != nil {
-		s := o.CompletedAt.Format(time.RFC3339)
-		item.CompletedAt = &s
-	}
-	if o.CancelledAt != nil {
-		s := o.CancelledAt.Format(time.RFC3339)
-		item.CancelledAt = &s
-	}
-	return item
 }

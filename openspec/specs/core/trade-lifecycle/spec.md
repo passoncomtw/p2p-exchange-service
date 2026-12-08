@@ -53,8 +53,9 @@ paused → cancelled        （下架）
 
 1. **剩餘量範圍**：`0 <= remainingAmount <= totalAmount`；資料庫 CHECK 約束 `listings_remaining_in_range`（只檢查之後的寫入），訂單釋放時的剩餘量還原為條件式 UPDATE，超出總量時不寫入並回錯誤。
 2. **鎖定量**：sell 掛單的擁有者鎖定額度 = 該人 `active` / `paused` 掛單的 `remainingAmount` 合計 + 其掛單上進行中（`matched`、`paid`）訂單的數量合計。
-3. **下架只解除剩餘量**：下架交易以 `FOR UPDATE` 鎖定掛單列，條件式改為 `cancelled`（影響 0 列時 409，不解除任何額度），sell 掛單再把 `remainingAmount` 的鎖定轉回可用，流水 `type=unfreeze`、`ref_order_no = "L{listingID}"`。進行中訂單保留的數量不在剩餘量內：之後放行時由鎖定轉出，取消或逾時時以訂單編號解除鎖定，已下架掛單的剩餘量不還原。同一數量只會解除一次。
-4. **完成**：放行交易的鎖序為訂單列（條件式 UPDATE）→ 掛單列（`FOR UPDATE`）→ 錢包列；轉帳後在同一交易、同一把掛單列鎖內，若掛單仍為 `active` / `paused`、剩餘量為 0 且沒有其他進行中訂單，條件式改為 `completed`。
+   `active` / `paused` 掛單另有：`remainingAmount` + 進行中訂單數量 + 已完成訂單的放行數量 = `totalAmount`。
+3. **下架只解除剩餘量**：下架交易以 `FOR UPDATE` 鎖定掛單列，條件式改為 `cancelled`（影響 0 列時 409，不解除任何額度），sell 掛單再把 `remainingAmount` 的鎖定轉回可用，流水 `type=unfreeze`、`ref_order_no = "L{listingID}"`。進行中訂單保留的數量不在剩餘量內：之後放行時由鎖定轉出（部分放行的退回數量以訂單編號解除鎖定），取消或逾時時以訂單編號解除鎖定，已下架掛單的剩餘量不還原。同一數量只會解除一次。
+4. **完成**：放行交易的鎖序為訂單列（`FOR UPDATE` 與條件式 UPDATE）→ 掛單列（`FOR UPDATE`）→ 錢包列；轉帳與退回後在同一交易、同一把掛單列鎖內，若掛單仍為 `active` / `paused`、剩餘量為 0 且沒有其他進行中訂單，條件式改為 `completed`。部分放行的退回數量還原到剩餘量，因此最後一筆訂單部分放行後掛單維持原狀態。
 5. **修改條件**：只有 `active` / `paused` 掛單可修改（否則 400）；可修改 `price`（最多 8 位小數）、`minOrderFiat`、`maxOrderFiat`，同樣受系統單筆上下限限制。只改掛單列，既有訂單的單價與法幣金額在成立時已寫入訂單，不受影響。
 6. **暫停 / 恢復**：只改狀態，不動剩餘量與錢包；非 `active` 暫停、非 `paused` 恢復回 400。
 7. **商家守衛與擁有者**：商家路由的修改、暫停、恢復、下架都在交易開頭以 `FOR SHARE` 讀取商家列（要求 `active` 且 token 版本相符，否則 401），再鎖定掛單列並確認為本人掛單（否則 403）。
@@ -73,7 +74,10 @@ paused → cancelled        （下架）
 - 規則：兩者都以掛單列鎖序列化。訂單先釋放時剩餘量還原後一併由下架解除；下架先完成時剩餘量不再還原，訂單數量以訂單編號解除。兩種順序的解除總額都等於原本的鎖定量。
 
 ### BC-3：最後一筆放行與下架並發
-- 規則：放行一定成功。放行先完成時掛單轉為 `completed`，下架回 400；下架先完成時掛單維持 `cancelled`，放行照常轉出。
+- 規則：放行一定成功。放行先完成時：足額放行使掛單轉為 `completed`，下架回 400；部分放行的退回數量還原到剩餘量，掛單維持原狀態，下架照常成立並一併解除。下架先完成時掛單維持 `cancelled`，放行照常轉出，退回數量以訂單編號解除鎖定。各種順序下賣方在此掛單的鎖定最後都歸零。
+
+### BC-3a：部分放行後剩餘量低於單筆下限
+- 規則：退回數量還原後，剩餘量低於單筆最低金額的掛單仍維持 `active`（與取消時的剩餘量還原相同）；市場列表不列出，由掛單者自行下架。
 
 ### BC-4：多個吃單同時消耗剩餘量
 - 規則：吃單交易以掛單列鎖序列化並條件式扣減剩餘量，不超賣。剩餘量為 0 的 `active` 掛單在最後一筆進行中訂單放行時轉為 `completed`；進行中訂單取消或逾時時剩餘量還原，掛單維持 `active`。
@@ -105,7 +109,7 @@ paused → cancelled        （下架）
 - `PUT /merchant/listings/:id/pause`、`PUT /merchant/listings/:id/resume`。
 
 ### 營運掛單管理
-- `GET /backend/listings`（listings view）：`type`、`status`、`limit`、`offset`；回 `list`、`total`。每筆為掛單欄位加上 `ownerName`（商家名稱，非商家為使用者名稱）、`merchantId`（非商家為 0）、`reservedAmount`（`matched`、`paid` 訂單保留的數量）、`filledAmount`（`completed` 訂單的數量總和，字串）、`activeOrderCount`（`matched`、`paid`、`releasing` 訂單筆數）。
+- `GET /backend/listings`（listings view）：`type`、`status`、`limit`、`offset`；回 `list`、`total`。每筆為掛單欄位加上 `ownerName`（商家名稱，非商家為使用者名稱）、`merchantId`（非商家為 0）、`reservedAmount`（`matched`、`paid` 訂單保留的數量）、`filledAmount`（`completed` 訂單實際放行數量的總和，`released_amount` 為 null 時以 `cryptoAmount` 計，字串）、`activeOrderCount`（`matched`、`paid`、`releasing` 訂單筆數）。
 - `POST /backend/listings/:id/force-cancel`（獨立權限 `listing_force_cancel`，只有 `super`）：與下架相同的額度處理，不檢查擁有者；同一交易寫入一筆 `listing_operation_logs`（`action = force_cancel`、`status_before`、`status_after`、`operator_id`，操作人取自後台 token）。不存在 404，已是終態 400。
 
 ---

@@ -225,6 +225,21 @@ func (r *fakeOrderRepo) FindByID(_ context.Context, id int64) (*entity.Order, er
 	return &o, nil
 }
 
+// FindByIDForUpdateInTx 模擬鎖定訂單列：必須在交易內呼叫。
+func (r *fakeOrderRepo) FindByIDForUpdateInTx(_ context.Context, session sqlx.Session, id int64) (*entity.Order, error) {
+	if err := r.store.requireTx(session); err != nil {
+		return nil, err
+	}
+	if err := r.store.step("lockOrder"); err != nil {
+		return nil, err
+	}
+	o, ok := r.store.state.orders[id]
+	if !ok {
+		return nil, sqlx.ErrNotFound
+	}
+	return &o, nil
+}
+
 func (r *fakeOrderRepo) CreateInTx(_ context.Context, session sqlx.Session, o *entity.Order) (int64, error) {
 	if err := r.store.requireTx(session); err != nil {
 		return 0, err
@@ -257,6 +272,11 @@ func (r *fakeOrderRepo) UpdateStatusInTx(_ context.Context, session sqlx.Session
 	n := r.store.conditionalOrderUpdate(id, fromStatus, toStatus)
 	if by, ok := extras["cancelled_by_user_id"].(int64); ok && n == 1 {
 		r.store.state.cancelledBy[id] = by
+	}
+	if released, ok := extras["released_amount"].(decimal.NullDecimal); ok && n == 1 {
+		o := r.store.state.orders[id]
+		o.ReleasedAmount = released
+		r.store.state.orders[id] = o
 	}
 	return n, nil
 }

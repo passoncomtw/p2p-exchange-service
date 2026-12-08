@@ -15,6 +15,7 @@ import (
 	listing_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/listing"
 	merchant_admin_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_admin"
 	merchant_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_auth"
+	merchant_order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_order"
 	merchant_trade_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_trade"
 	notification_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/notification"
 	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
@@ -36,6 +37,7 @@ var Module = fx.Module("service",
 	fx.Provide(merchant_auth_service.New),
 	fx.Provide(merchant_admin_service.New),
 	fx.Provide(merchant_trade_service.New),
+	fx.Provide(merchant_order_service.New),
 	fx.Provide(payment_service.New),
 	fx.Provide(listing_service.New),
 	fx.Provide(order_service.New),

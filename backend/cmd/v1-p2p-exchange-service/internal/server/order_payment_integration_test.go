@@ -62,6 +62,7 @@ type payHarness struct {
 	rdb     *rdb.Client
 	router  http.Handler
 	expired order_service.ExpiredOrderConsumerDeps
+	orders  order_service.OrderService
 }
 
 func newPayHarness(t *testing.T) *payHarness {
@@ -135,6 +136,7 @@ func newPayHarness(t *testing.T) *payHarness {
 		{Method: http.MethodGet, Path: "/app/orders/:id", Handler: orderHandler.Get},
 		{Method: http.MethodPut, Path: "/app/orders/:id/pay", Handler: orderHandler.Pay},
 		{Method: http.MethodPut, Path: "/app/orders/:id/cancel", Handler: orderHandler.Cancel},
+		{Method: http.MethodPut, Path: "/app/orders/:id/confirm", Handler: orderHandler.Confirm},
 		{Method: http.MethodPost, Path: "/app/orders/:id/payment", Handler: paymentHandler.Create},
 		{Method: http.MethodGet, Path: "/app/orders/:id/payment", Handler: paymentHandler.Get},
 	} {
@@ -168,6 +170,7 @@ func newPayHarness(t *testing.T) *payHarness {
 			WalletRepo:    k.wallets,
 			StatusLogRepo: statusLogs,
 		},
+		orders: orderSvc,
 	}
 }
 
@@ -629,8 +632,8 @@ func TestOrderNotifyRacesWithTimeoutAndCancel(t *testing.T) {
 	}
 }
 
-// TestOrderPaymentAnomalies 逾時後才付款與金額不符各留一筆異常（重送不重複）；作廢的付款嘗試在訂單仍待付款時照常轉 paid；
-// 後台付款異常列表權限同訂單查詢。
+// TestOrderPaymentAnomalies 逾時後才付款與多付各留一筆異常（重送不重複）；少付照常轉 paid、不記異常；
+// 作廢的付款嘗試在訂單仍待付款時照常轉 paid；後台付款異常列表權限同訂單查詢。
 func TestOrderPaymentAnomalies(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
@@ -658,24 +661,40 @@ func TestOrderPaymentAnomalies(t *testing.T) {
 		t.Fatalf("late anomalies = %d", n)
 	}
 
-	// 金額不符：不轉狀態，記一筆異常。
-	mismatch := h.createOrder(t, p)
-	mismatchPay := h.startPayment(t, p, mismatch, "atm")
-	h.gateway.SetTrade(mismatchPay.MerchantTradeNo, ecpaytest.Trade{TradeNo: "2612091100000002", TradeAmt: 299, TradeStatus: ecpay.TradeStatusPaid})
+	// 少付：照常轉 paid 並記錄實付金額，不記異常；重送不重複轉換。
+	under := h.createOrder(t, p)
+	underPay := h.startPayment(t, p, under, "atm")
+	h.gateway.SetTrade(underPay.MerchantTradeNo, ecpaytest.Trade{TradeNo: "2612091100000002", TradeAmt: 299, TradeStatus: ecpay.TradeStatusPaid})
 	for i := 0; i < 3; i++ {
-		if body := h.postWebhook(t, "/webhook/ecpay/order-notify", paidNotify(mismatchPay.MerchantTradeNo, "2612091100000002", 300), true); body != "1|OK" {
-			t.Fatalf("mismatch notify = %q", body)
+		if body := h.postWebhook(t, "/webhook/ecpay/order-notify", paidNotify(underPay.MerchantTradeNo, "2612091100000002", 300), true); body != "1|OK" {
+			t.Fatalf("underpaid notify = %q", body)
 		}
 	}
-	if s := h.orderStatus(t, mismatch); s != "matched" {
-		t.Fatalf("mismatch order status = %s", s)
+	if s := h.orderStatus(t, under); s != "paid" {
+		t.Fatalf("underpaid order status = %s", s)
 	}
-	if n := h.anomalyCount(t, mismatchPay.MerchantTradeNo, "amount_mismatch"); n != 1 {
-		t.Fatalf("mismatch anomalies = %d", n)
+	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND paid_amount = 299`, under); n != 1 {
+		t.Fatal("underpaid order paid_amount")
 	}
-	if n := h.count(t, `SELECT COUNT(*) FROM payment_anomalies WHERE merchant_trade_no = $1 AND order_id = $2 AND amount = 299`,
-		mismatchPay.MerchantTradeNo, mismatch); n != 1 {
-		t.Fatal("mismatch anomaly fields")
+	if n := h.count(t, `SELECT COUNT(*) FROM payment_anomalies WHERE merchant_trade_no = $1`, underPay.MerchantTradeNo); n != 0 {
+		t.Fatalf("underpayment recorded %d anomalies", n)
+	}
+
+	// 多付：照常轉 paid，記一筆金額不符異常（重送不重複）。
+	over := h.createOrder(t, p)
+	overPay := h.startPayment(t, p, over, "atm")
+	h.gateway.SetTrade(overPay.MerchantTradeNo, ecpaytest.Trade{TradeNo: "2612091100000005", TradeAmt: 301, TradeStatus: ecpay.TradeStatusPaid})
+	for i := 0; i < 3; i++ {
+		if body := h.postWebhook(t, "/webhook/ecpay/order-notify", paidNotify(overPay.MerchantTradeNo, "2612091100000005", 300), true); body != "1|OK" {
+			t.Fatalf("overpaid notify = %q", body)
+		}
+	}
+	if s := h.orderStatus(t, over); s != "paid" {
+		t.Fatalf("overpaid order status = %s", s)
+	}
+	if n := h.count(t, `SELECT COUNT(*) FROM payment_anomalies WHERE merchant_trade_no = $1 AND order_id = $2 AND amount = 301
+		AND type = 'amount_mismatch'`, overPay.MerchantTradeNo, over); n != 1 {
+		t.Fatalf("overpaid anomalies = %d", n)
 	}
 
 	// 作廢的 ATM 嘗試收到付款且訂單仍待付款：照常轉 paid，另一筆待付款嘗試作廢；之後該筆付款為逾期付款。
@@ -711,7 +730,7 @@ func TestOrderPaymentAnomalies(t *testing.T) {
 	if err := json.Unmarshal(list.data, &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.Total != 3 || len(out.List) != 2 {
+	if out.Total != 3 || len(out.List) != 2 { // 逾期付款、多付、作廢嘗試的逾期付款
 		t.Fatalf("anomaly list = %s", list.raw)
 	}
 	h.want(t, "finance list", http.StatusForbidden, http.MethodGet, "/backend/payment-anomalies", h.tokens["finance"], "")

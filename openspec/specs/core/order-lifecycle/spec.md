@@ -47,6 +47,7 @@ timeout  是 cancelled 的特殊形式，資產釋放邏輯相同
 4. **timeout 屬於 cancelled**：`timeout` 觸發後，資產釋放邏輯與 `cancelled` 完全相同。
 5. **confirm 前必須是 paid**：賣方確認只能在 `paid` 狀態下觸發，防止重複放幣。
 6. **付款期限（paymentDeadline）**：在訂單建立（`matched`）時設定，為建立時間 + 系統設定的付款時限（分鐘），不取自掛單；修改系統設定不影響既有訂單。
+7. **放行數量**：放行數量 = 預計放行數量（見 [`order/payment`](../../order/payment/spec.md)「實付金額與放行數量」），`manual` 訂單為 `cryptoAmount`；退回數量 = `cryptoAmount` − 放行數量。兩者合計恆等於 `cryptoAmount`，每筆訂單只放行一次。
 
 ---
 
@@ -59,8 +60,7 @@ timeout  是 cancelled 的特殊形式，資產釋放邏輯相同
 
 ### BC-2：同一用戶同時發出兩個 confirm 請求（網路重試）
 - 情境：賣方點擊「確認收款」後網路延遲，用戶重試。
-- 規則：confirm 邏輯在 TransactCtx 內先 SELECT 檢查狀態；若已是 `completed`，冪等回傳成功。
-- 目前實作：`UPDATE orders SET status='completed' WHERE id=$1 AND status='paid'` 的 affected rows 檢查可防止雙重執行。
+- 規則：只有一個請求成功；其餘請求在交易外檢查到非 `paid` 回 400，或在交易內條件式轉換影響 0 列回 409，不轉帳、不退回。App 與商家放行入口共用同一流程。
 
 ### BC-3：cancel 與 timeout 競速（Race Condition）
 - 情境：用戶手動取消與 timeout job 同時觸發。
@@ -73,6 +73,10 @@ timeout  是 cancelled 的特殊形式，資產釋放邏輯相同
 ### BC-5：分散式鎖逾時（Lock Acquisition Timeout）
 - 情境：confirm 或 cancel 時，AcquireLock 等待超過 10 秒。
 - 規則：回傳 `ErrInternal`（500），不修改任何狀態，由用戶重試。
+
+### BC-6：部分放行與掛單狀態
+- 退回數量依掛單當下狀態處理，與取消相同：sell 掛單 `active` / `paused` 還原剩餘量（掛單維持原狀態，不轉 `completed`）；已 `cancelled` / `completed` 以訂單編號解除鎖定；buy 掛單解除鎖定並還原剩餘量。
+- 退回後剩餘量低於單筆最低金額的掛單仍維持 `active`（與取消時的剩餘量還原相同），由掛單者自行下架。
 
 ---
 
@@ -101,9 +105,14 @@ timeout  是 cancelled 的特殊形式，資產釋放邏輯相同
 ### 確認收款
 `PUT /app/orders/:id/confirm`
 
-- 前置條件：訂單狀態為 `paid`，呼叫者為賣方
-- sell listing 副作用：TransactCtx 內 status→completed、escrow_records(release)、Wallet.TransferInTx（將凍結池中對應金額轉移至買方）、listing.remainingAmount 保持不變（已在吃單時扣減）
-- buy listing 副作用：TransactCtx 內 status→completed、escrow_records(release)、Wallet.TransferInTx（凍結轉移至買方）
+- 前置條件：訂單狀態為 `paid`，呼叫者為賣方；商家端 `PUT /merchant/orders/:id/confirm` 為同一流程。
+- 單一交易，鎖序為訂單列（`FOR UPDATE`）→ 掛單列（`FOR UPDATE`）→ 錢包列（另有雙方錢包的 Redis 鎖）：
+  1. 鎖訂單列並依鎖內讀到的 `paid_amount` 計算放行與退回數量；放行數量為 0 時回 409，不做任何變更。
+  2. 條件式 `paid → completed`，同時寫入 confirmedAt、completedAt 與 `released_amount`；影響 0 列回 409。
+  3. Wallet.TransferInTx（放行數量，由賣方鎖定轉給買方）、escrow_records(release)。
+  4. 退回數量大於 0 時依 BC-6 退回、escrow_records(refund)。
+  5. 掛單仍為 `active` / `paused`、剩餘量為 0 且沒有其他進行中訂單時轉為 `completed`。
+  6. 寫入狀態紀錄（operator=seller；部分放行時備註放行與退回數量）。
 - 發布：NATS `order.status.changed`（status=completed）
 
 ### 取消訂單

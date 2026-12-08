@@ -366,7 +366,7 @@ func (s *orderService) List(ctx context.Context, uid int64, req app_interface.Li
 	}
 	list := make([]app_interface.OrderItem, 0, len(rows))
 	for _, row := range rows {
-		list = append(list, toOrderItem(row))
+		list = append(list, ToOrderItem(row))
 	}
 	return &app_interface.ListOrdersResponse{List: list}, nil
 }
@@ -386,7 +386,7 @@ func (s *orderService) Get(ctx context.Context, uid, id int64) (*app_interface.O
 	if order.BuyerID != uid && order.SellerID != uid {
 		return nil, apierrors.ErrNotFound
 	}
-	item := toOrderItem(order)
+	item := ToOrderItem(order)
 	return &item, nil
 }
 
@@ -453,11 +453,26 @@ func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
 	defer unlock()
 
 	fromStatus := "paid"
-	// 鎖序：訂單列（條件式 UPDATE）→ 掛單列（FOR UPDATE）→ 錢包列。
+	// 鎖序：訂單列（FOR UPDATE 後條件式 UPDATE）→ 掛單列（FOR UPDATE）→ 錢包列。
+	// 放行數量依鎖內讀到的實付金額計算，條件式 UPDATE 同時寫入放行數量；影響 0 列代表已被其他請求放行。
 	if err := s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
+		locked, err := s.orderRepo.FindByIDForUpdateInTx(ctx, session, id)
+		if err != nil {
+			return err
+		}
+		if locked.Status != fromStatus || locked.SellerID != uid {
+			return errOrderStatusChanged
+		}
+		released := orderallocation.ReleasableAmount(locked)
+		if !released.IsPositive() {
+			return errNothingToRelease
+		}
+		returned := locked.CryptoAmount.Sub(released)
+
 		n, err := s.orderRepo.UpdateStatusInTx(ctx, session, id, fromStatus, "completed", map[string]interface{}{
-			"confirmed_at": now,
-			"completed_at": now,
+			"confirmed_at":    now,
+			"completed_at":    now,
+			"released_amount": decimal.NullDecimal{Decimal: released, Valid: true},
 		})
 		if err != nil {
 			return err
@@ -465,28 +480,67 @@ func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
 		if n == 0 {
 			return errOrderStatusChanged
 		}
-		listing, err := s.listingRepo.FindByIDForUpdateInTx(ctx, session, order.ListingID)
+		listing, err := s.listingRepo.FindByIDForUpdateInTx(ctx, session, locked.ListingID)
 		if err != nil {
 			return err
 		}
-		if err := s.walletRepo.TransferInTx(ctx, session, order.SellerID, order.BuyerID, order.CryptoCurrency, order.CryptoAmount, order.OrderNo); err != nil {
+		if err := s.walletRepo.TransferInTx(ctx, session, locked.SellerID, locked.BuyerID, locked.CryptoCurrency, released, locked.OrderNo); err != nil {
 			return err
 		}
-		return s.completeListingIfDrainedInTx(ctx, session, listing)
+		if err := s.appendEscrowInTx(ctx, session, locked, released, "release"); err != nil {
+			return err
+		}
+		if returned.IsPositive() {
+			// 未放行的數量退回掛單（或已結束掛單的賣方可用額度），與取消相同的分支。
+			if err := orderallocation.ReturnInTx(ctx, session, s.listingRepo, s.walletRepo, locked, returned); err != nil {
+				return err
+			}
+			if err := s.appendEscrowInTx(ctx, session, locked, returned, "refund"); err != nil {
+				return err
+			}
+			if listing, err = s.listingRepo.FindByIDForUpdateInTx(ctx, session, locked.ListingID); err != nil {
+				return err
+			}
+		}
+		if err := s.completeListingIfDrainedInTx(ctx, session, listing); err != nil {
+			return err
+		}
+		return s.statusLogRepo.AppendInTx(ctx, session, &orderstatuslogrepo.OrderStatusLog{
+			OrderID:      id,
+			FromStatus:   &fromStatus,
+			ToStatus:     "completed",
+			OperatorType: "seller",
+			OperatorID:   &uid,
+			Remark:       partialReleaseRemark(locked, released, returned),
+		})
 	}); err != nil {
 		return err
 	}
 
-	_ = s.statusLogRepo.Append(ctx, &orderstatuslogrepo.OrderStatusLog{
-		OrderID:      id,
-		FromStatus:   &fromStatus,
-		ToStatus:     "completed",
-		OperatorType: "seller",
-		OperatorID:   &uid,
-	})
-
 	s.publishOrderStatusChanged(order, "completed")
 	return nil
+}
+
+// errNothingToRelease 依實付金額換算的放行數量為 0，訂單不可放行（狀態與資金皆不變）。
+var errNothingToRelease = apierrors.New(409, "order has no releasable amount")
+
+func (s *orderService) appendEscrowInTx(ctx context.Context, session sqlx.Session, o *entity.Order, amount decimal.Decimal, action string) error {
+	return s.escrowRepo.CreateInTx(ctx, session, &escrowrepo.EscrowRecord{
+		OrderID:        o.ID,
+		CryptoCurrency: o.CryptoCurrency,
+		Amount:         amount,
+		Action:         action,
+		Status:         "completed",
+	})
+}
+
+// partialReleaseRemark 部分放行時在狀態紀錄註明放行與退回的數量；足額放行回 nil。
+func partialReleaseRemark(o *entity.Order, released, returned decimal.Decimal) *string {
+	if !returned.IsPositive() {
+		return nil
+	}
+	remark := fmt.Sprintf("部分放行：放行 %s %s，退回 %s %s", released.String(), o.CryptoCurrency, returned.String(), o.CryptoCurrency)
+	return &remark
 }
 
 // completeListingIfDrainedInTx 放行後，掛單剩餘量為 0 且沒有其他進行中訂單時轉為 completed。
@@ -599,7 +653,11 @@ func toAppError(err error) error {
 	return apierrors.ErrInternal
 }
 
-func toOrderItem(o *entity.Order) app_interface.OrderItem {
+// ToOrderItem 訂單的回應格式（App、商家與後台共用）。金額欄位：
+//   - paidAmount：實付金額，沒有時為 null。
+//   - releasableAmount：只有 paid 訂單有值，為依實付金額換算的預計放行數量。
+//   - releasedAmount：只有 completed 訂單有值；沒有放行紀錄的舊訂單視為 cryptoAmount。
+func ToOrderItem(o *entity.Order) app_interface.OrderItem {
 	item := app_interface.OrderItem{
 		ID:                o.ID,
 		OrderNo:           o.OrderNo,
@@ -625,6 +683,15 @@ func toOrderItem(o *entity.Order) app_interface.OrderItem {
 		CancelReason:      o.CancelReason,
 		CreatedAt:         o.CreatedAt.Format(time.RFC3339),
 	}
+	if o.PaidAmount.Valid {
+		v := o.PaidAmount.Decimal
+		item.PaidAmount = &v
+	}
+	if o.Status == "paid" {
+		v := orderallocation.ReleasableAmount(o)
+		item.ReleasableAmount = &v
+	}
+	item.ReleasedAmount = orderallocation.SettledReleasedAmount(o)
 	if o.PaidAt != nil {
 		s := o.PaidAt.Format(time.RFC3339)
 		item.PaidAt = &s

@@ -136,7 +136,8 @@ func (h *OrderHandler) Pay(w http.ResponseWriter, r *http.Request) {
 // Confirm 確認收款。
 //
 //	@Summary		確認收款
-//	@Description	訂單必須為 paid 狀態，成功後轉為 completed 並放行幣給買方。
+//	@Description	訂單必須為 paid 狀態且呼叫者為賣方，成功後轉為 completed：依實付金額換算的數量（不超過訂單數量）放行給買方，
+//	@Description	未放行的數量退回掛單（掛單已下架或完成時解除鎖定）。放行不可撤回；同一訂單只會放行一次。
 //	@Tags			app-orders
 //	@Security		ApiKeyAuth
 //	@Produce		json
@@ -144,7 +145,7 @@ func (h *OrderHandler) Pay(w http.ResponseWriter, r *http.Request) {
 //	@Success		200	{object}	response.Body
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
 //	@Failure		404	{object}	response.ErrorBody	"訂單不存在"
-//	@Failure		409	{object}	response.ErrorBody	"訂單狀態已變更"
+//	@Failure		409	{object}	response.ErrorBody	"訂單狀態已變更，或沒有可放行的數量"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
 //	@Router			/app/orders/{id}/confirm [put]
 func (h *OrderHandler) Confirm(w http.ResponseWriter, r *http.Request) {

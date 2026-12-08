@@ -146,7 +146,7 @@ type BackendListingItem struct {
 	OwnerName        string          `json:"ownerName" example:"範例商行"`
 	MerchantID       int64           `json:"merchantId" example:"1"`
 	ReservedAmount   decimal.Decimal `json:"reservedAmount" swaggertype:"string" example:"30"`
-	FilledAmount     decimal.Decimal `json:"filledAmount" swaggertype:"string" example:"20"`
+	FilledAmount     decimal.Decimal `json:"filledAmount" swaggertype:"string" example:"20"` // completed 訂單實際放行數量的總和
 	ActiveOrderCount int64           `json:"activeOrderCount" example:"2"`
 }
 
