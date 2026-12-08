@@ -57,6 +57,13 @@ type Config struct {
 		AccessSecret string `json:",env=BACKEND_JWT_ACCESS_SECRET"`
 		AccessExpire int64
 	}
+	// Merchant 商家登入設定（選用）。AccessSecret 與 TOTPEncryptionKey 透過環境變數注入；
+	// 任一未設定或不合法時服務照常啟動，但商家登入與營運開通、重設端點回 503（見 MerchantSettings）。
+	Merchant struct {
+		AccessSecret      string `json:",optional,env=MERCHANT_JWT_ACCESS_SECRET"`
+		AccessExpire      int64  `json:",default=86400"`
+		TOTPEncryptionKey string `json:",optional,env=MERCHANT_TOTP_ENCRYPTION_KEY"`
+	}
 	// Database 連線設定（DSN 含帳密，透過環境變數注入，不得 commit，與 legacy 共用同一個 DB）
 	Database struct {
 		DSN string `json:"dsn,env=DATABASE_DSN"`

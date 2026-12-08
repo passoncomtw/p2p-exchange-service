@@ -40,6 +40,8 @@
 | `GET /backend/me`、`PUT /backend/me/password` | 任何有效管理員（含須改密碼） |
 | `GET /backend/admins` | admins view |
 | `POST /backend/admins`、`PUT /backend/admins/:id`、`POST /backend/admins/:id/reset-password` | admins full |
+| `GET /backend/merchants`、`GET /backend/merchants/:id` | merchants view（見 [`merchant-access`](../merchant-access/spec.md)） |
+| `POST /backend/merchants`、`POST /backend/merchants/:id/suspend`、`/resume`、`/reset-password`、`/reset-totp` | merchants full |
 | `GET /ws/backend`（8888 與 8889） | 任何有效管理員且不須改密碼 |
 
 ## 狀態機
@@ -77,7 +79,7 @@ JWT 帶 `tv`。變更角色、停用、啟用、改密碼、重設密碼時 `tok
 4. **密碼政策**：bcrypt DefaultCost；8 字元以上且不超過 72 bytes；不得與目前密碼或系統預設密碼相同。
 5. **臨時密碼**：crypto/rand 產生 16 字元，只在新增或重設的回應中出現一次，伺服器只存雜湊，不寫入 log。
 6. **登入紀錄**：成功與失敗皆寫入 `backend_login_logs`；IP 取連線來源位址，`X-Forwarded-For` 另存且僅供參考；不記錄密碼。
-7. **App 與後台 JWT 密鑰必須不同**：相同時服務啟動失敗。
+7. **App 與後台 JWT 密鑰必須不同**：相同時服務啟動失敗。商家 JWT 密鑰與兩者相同時，商家功能停用（見 [`merchant-access`](../merchant-access/spec.md)）。
 8. **操作人**：管理操作的操作人一律取自已驗證的 token，以 log 記錄操作人與目標。
 
 ## 邊界條件

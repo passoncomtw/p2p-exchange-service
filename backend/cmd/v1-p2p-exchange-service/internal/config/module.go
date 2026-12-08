@@ -10,6 +10,7 @@ import (
 
 var Module = fx.Module("config",
 	fx.Provide(NewConfig),
+	fx.Provide(NewMerchantSettings),
 	fx.Provide(func(cfg *Config) postgresql.Config {
 		return postgresql.Config{DSN: cfg.Database.DSN}
 	}),

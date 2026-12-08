@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
+	merchantrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/merchant"
 	userrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/user"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	apierrors "p2p-exchange/internal/errors"
@@ -46,24 +47,39 @@ type AuthService interface {
 	Register(ctx context.Context, username, password string) (*LoginOutput, error)
 }
 
+// errLoginFailed App 登入失敗的固定訊息；帳號不存在、密碼錯誤、商家帳號皆相同，避免列舉。
+var errLoginFailed = errors.New("帳號或密碼錯誤")
+
 type authService struct {
-	cfg        *config.Config
-	userRepo   userrepo.UserRepository
-	walletRepo walletrepo.WalletRepository
+	cfg          *config.Config
+	userRepo     userrepo.UserRepository
+	walletRepo   walletrepo.WalletRepository
+	merchantRepo merchantrepo.MerchantRepository
 }
 
-func New(cfg *config.Config, userRepo userrepo.UserRepository, walletRepo walletrepo.WalletRepository) AuthService {
-	return &authService{cfg: cfg, userRepo: userRepo, walletRepo: walletRepo}
+func New(cfg *config.Config, userRepo userrepo.UserRepository, walletRepo walletrepo.WalletRepository, merchantRepo merchantrepo.MerchantRepository) AuthService {
+	return &authService{cfg: cfg, userRepo: userRepo, walletRepo: walletRepo, merchantRepo: merchantRepo}
 }
 
 func (s *authService) Login(ctx context.Context, req LoginInput) (*LoginOutput, error) {
 	user, err := s.userRepo.FindByUsername(ctx, req.Username)
 	if err != nil {
-		return nil, errors.New("帳號或密碼錯誤")
+		return nil, errLoginFailed
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)); err != nil {
-		return nil, errors.New("帳號或密碼錯誤")
+		return nil, errLoginFailed
+	}
+
+	// 商家專屬的 app_users 列不可取得 App token（其密碼雜湊本身已不可用，此處再明確排除）；
+	// 查詢失敗時一律拒絕登入。
+	isMerchant, err := s.merchantRepo.IsMerchantAppUser(ctx, user.ID)
+	if err != nil {
+		logx.WithContext(ctx).Errorf("login: check merchant account for user %d failed: %v", user.ID, err)
+		return nil, errLoginFailed
+	}
+	if isMerchant {
+		return nil, errLoginFailed
 	}
 
 	tokenStr, err := s.issueAppToken(user.ID, user.Username)

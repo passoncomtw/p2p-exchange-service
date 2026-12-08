@@ -35,6 +35,10 @@ type Params struct {
 	BackendHandler        *handlers.BackendHandler
 	BackendAccountHandler *handlers.BackendAccountHandler
 	BackendAuthz          *middleware.BackendAuthz
+	BackendMerchant       *handlers.BackendMerchantHandler
+	MerchantHandler       *handlers.MerchantHandler
+	MerchantAuthz         *middleware.MerchantAuthz
+	MerchantSettings      config.MerchantSettings
 	WSHandler             *handlers.WSHandler
 	LC                    fx.Lifecycle
 }
@@ -226,9 +230,13 @@ func NewServer(p Params) *rest.Server {
 	// backend admin routes (JWT: Backend.AccessSecret)
 	// 每條路由都必須宣告權限，由 BackendAuthz 以 DB 現況授權；未宣告者一律 403。
 	server.AddRoutes(
-		wrapBackendRoutes(backendRoutes(p.BackendHandler, p.BackendAccountHandler), p.BackendAuthz),
+		wrapBackendRoutes(backendRoutes(p.BackendHandler, p.BackendAccountHandler, p.BackendMerchant), p.BackendAuthz),
 		rest.WithJwt(p.Config.Backend.AccessSecret),
 	)
+
+	// merchant routes (Merchant.AccessSecret，由 MerchantAuthz 自行驗證，不使用 rest.WithJwt)
+	// 商家設定停用時全部回 503，不以空或不合法的密鑰建立任何 JWT 驗證。
+	server.AddRoutes(wrapMerchantRoutes(merchantRoutes(p.MerchantHandler), p.MerchantSettings, p.MerchantAuthz))
 
 	// WebSocket routes
 	server.AddRoute(rest.Route{

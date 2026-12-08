@@ -16,6 +16,7 @@ import (
 
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
+	merchantrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/merchant"
 	userrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/user"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	apierrors "p2p-exchange/internal/errors"
@@ -93,8 +94,23 @@ func newTestConfig() *config.Config {
 	return cfg
 }
 
+// stubMerchantRepo 只實作 App 登入會用到的 IsMerchantAppUser。
+type stubMerchantRepo struct {
+	merchantrepo.MerchantRepository
+
+	merchantUserIDs map[int64]bool
+	err             error
+}
+
+func (m *stubMerchantRepo) IsMerchantAppUser(_ context.Context, appUserID int64) (bool, error) {
+	if m.err != nil {
+		return false, m.err
+	}
+	return m.merchantUserIDs[appUserID], nil
+}
+
 func newTestService(users *stubUserRepo, wallets *stubWalletRepo) AuthService {
-	return New(newTestConfig(), users, wallets)
+	return New(newTestConfig(), users, wallets, &stubMerchantRepo{})
 }
 
 func assertAppErrCode(t *testing.T, err error, want int) {
@@ -500,4 +516,55 @@ func TestLoginAndRegisterTokensShareSameShape(t *testing.T) {
 			t.Fatalf("claim %s 不一致：login %v vs register %v", key, loginClaims[key], registerClaims[key])
 		}
 	}
+}
+
+// TestLoginRejectsMerchantAccount 商家專屬的 app_users 列不可經 App 登入取得 App token。
+//
+// 情境：即使該列的密碼雜湊被改成可比對的值，只要它屬於商家，App 登入仍一律失敗，
+// 且訊息與一般帳密錯誤相同；查詢商家資料失敗時也拒絕登入（fail closed）。
+func TestLoginRejectsMerchantAccount(t *testing.T) {
+	hash, err := bcrypt.GenerateFromPassword([]byte("correct-password"), bcrypt.DefaultCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	merchantUser := &entity.AppUser{ID: 77, Username: "merchant_0011223344556677", PasswordHash: string(hash)}
+
+	t.Run("商家帳號即使密碼正確也無法登入", func(t *testing.T) {
+		svc := New(newTestConfig(), &stubUserRepo{existing: merchantUser}, &stubWalletRepo{},
+			&stubMerchantRepo{merchantUserIDs: map[int64]bool{77: true}})
+		out, err := svc.Login(context.Background(), LoginInput{Username: merchantUser.Username, Password: "correct-password"})
+		if err == nil || out != nil {
+			t.Fatalf("商家帳號取得 App token：%+v", out)
+		}
+		if err.Error() != "帳號或密碼錯誤" {
+			t.Fatalf("訊息應與帳密錯誤相同，實際為 %q", err.Error())
+		}
+	})
+
+	t.Run("商家查詢失敗時拒絕登入", func(t *testing.T) {
+		svc := New(newTestConfig(), &stubUserRepo{existing: merchantUser}, &stubWalletRepo{},
+			&stubMerchantRepo{err: errors.New("db down")})
+		if out, err := svc.Login(context.Background(), LoginInput{Username: merchantUser.Username, Password: "correct-password"}); err == nil {
+			t.Fatalf("查詢失敗仍登入成功：%+v", out)
+		}
+	})
+
+	t.Run("開通時寫入的不可用密碼雜湊無法比對成功", func(t *testing.T) {
+		unusable := &entity.AppUser{ID: 78, Username: "merchant_8899aabbccddeeff", PasswordHash: entity.MerchantAppUserPasswordHash}
+		svc := New(newTestConfig(), &stubUserRepo{existing: unusable}, &stubWalletRepo{}, &stubMerchantRepo{})
+		for _, pw := range []string{"", entity.MerchantAppUserPasswordHash, "a12345678"} {
+			if out, err := svc.Login(context.Background(), LoginInput{Username: unusable.Username, Password: pw}); err == nil {
+				t.Fatalf("密碼 %q 竟登入成功：%+v", pw, out)
+			}
+		}
+	})
+
+	t.Run("一般帳號不受影響", func(t *testing.T) {
+		normal := &entity.AppUser{ID: 79, Username: "alice", PasswordHash: string(hash)}
+		svc := New(newTestConfig(), &stubUserRepo{existing: normal}, &stubWalletRepo{},
+			&stubMerchantRepo{merchantUserIDs: map[int64]bool{77: true}})
+		if _, err := svc.Login(context.Background(), LoginInput{Username: "alice", Password: "correct-password"}); err != nil {
+			t.Fatalf("一般帳號登入失敗：%v", err)
+		}
+	})
 }

@@ -13,6 +13,14 @@ Backend:
   AccessSecret: ""
   AccessExpire: 86400
 
+# 商家登入（選用）。敏感欄位透過環境變數注入：MERCHANT_JWT_ACCESS_SECRET（至少 32 字元，不得與 App、後台密鑰相同）、
+# MERCHANT_TOTP_ENCRYPTION_KEY（base64 編碼的 32 bytes）。任一未設定或不合法時服務照常啟動，
+# 商家登入、/merchant/* 與營運開通、重設端點回 503。
+Merchant:
+  AccessSecret: ""
+  AccessExpire: 86400
+  TOTPEncryptionKey: ""
+
 # 敏感欄位透過環境變數注入：DATABASE_DSN（與 legacy 共用同一個 DB）
 Database:
   DSN: ""

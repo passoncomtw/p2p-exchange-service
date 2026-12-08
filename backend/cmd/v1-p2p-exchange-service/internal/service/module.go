@@ -11,6 +11,8 @@ import (
 	fiatdeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/fiat_deposit"
 	fiatwithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/fiat_withdraw"
 	listing_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/listing"
+	merchant_admin_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_admin"
+	merchant_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_auth"
 	notification_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/notification"
 	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	payment_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/payment_method"
@@ -26,6 +28,8 @@ var Module = fx.Module("service",
 	fx.Provide(backend_auth_service.New),
 	fx.Provide(backend_admin_service.New),
 	fx.Provide(backend_account_service.New),
+	fx.Provide(merchant_auth_service.New),
+	fx.Provide(merchant_admin_service.New),
 	fx.Provide(payment_service.New),
 	fx.Provide(listing_service.New),
 	fx.Provide(order_service.New),

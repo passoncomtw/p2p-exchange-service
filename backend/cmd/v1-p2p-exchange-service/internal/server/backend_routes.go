@@ -20,7 +20,7 @@ type backendRoute struct {
 }
 
 // backendRoutes 列出全部受保護的後台路由（/backend/auth/login 為公開路由，不在此列）。
-func backendRoutes(b *handlers.BackendHandler, a *handlers.BackendAccountHandler) []backendRoute {
+func backendRoutes(b *handlers.BackendHandler, a *handlers.BackendAccountHandler, m *handlers.BackendMerchantHandler) []backendRoute {
 	return []backendRoute{
 		{http.MethodGet, "/backend/dashboard", perm.Require(perm.ModuleDashboard, perm.LevelView), b.Dashboard},
 		{http.MethodGet, "/backend/listings", perm.Require(perm.ModuleListings, perm.LevelView), b.ListListings},
@@ -40,6 +40,13 @@ func backendRoutes(b *handlers.BackendHandler, a *handlers.BackendAccountHandler
 		{http.MethodPost, "/backend/admins", perm.Require(perm.ModuleAdmins, perm.LevelFull), a.CreateAdmin},
 		{http.MethodPut, "/backend/admins/:id", perm.Require(perm.ModuleAdmins, perm.LevelFull), a.UpdateAdmin},
 		{http.MethodPost, "/backend/admins/:id/reset-password", perm.Require(perm.ModuleAdmins, perm.LevelFull), a.ResetAdminPassword},
+		{http.MethodGet, "/backend/merchants", perm.Require(perm.ModuleMerchants, perm.LevelView), m.ListMerchants},
+		{http.MethodPost, "/backend/merchants", perm.Require(perm.ModuleMerchants, perm.LevelFull), m.CreateMerchant},
+		{http.MethodGet, "/backend/merchants/:id", perm.Require(perm.ModuleMerchants, perm.LevelView), m.GetMerchant},
+		{http.MethodPost, "/backend/merchants/:id/suspend", perm.Require(perm.ModuleMerchants, perm.LevelFull), m.SuspendMerchant},
+		{http.MethodPost, "/backend/merchants/:id/resume", perm.Require(perm.ModuleMerchants, perm.LevelFull), m.ResumeMerchant},
+		{http.MethodPost, "/backend/merchants/:id/reset-password", perm.Require(perm.ModuleMerchants, perm.LevelFull), m.ResetMerchantPassword},
+		{http.MethodPost, "/backend/merchants/:id/reset-totp", perm.Require(perm.ModuleMerchants, perm.LevelFull), m.ResetMerchantTOTP},
 	}
 }
 

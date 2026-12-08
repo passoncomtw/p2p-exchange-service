@@ -1,6 +1,8 @@
 package config
 
 import (
+	"encoding/base64"
+	"strings"
 	"testing"
 
 	"github.com/zeromicro/go-zero/core/conf"
@@ -20,6 +22,8 @@ func TestSensitiveFieldsRequireEnv(t *testing.T) {
 	t.Setenv("BACKEND_JWT_ACCESS_SECRET", "test-backend-secret")
 	t.Setenv("DATABASE_DSN", "postgresql://test:test@localhost/test")
 	t.Setenv("REDIS_ADDR", "localhost:6379")
+	t.Setenv("MERCHANT_JWT_ACCESS_SECRET", strings.Repeat("e", 40))
+	t.Setenv("MERCHANT_TOTP_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString(make([]byte, MerchantTOTPKeyBytes)))
 
 	var c2 Config
 	if err := conf.Load("../constants/config.yaml", &c2); err != nil {
@@ -33,6 +37,10 @@ func TestSensitiveFieldsRequireEnv(t *testing.T) {
 	}
 	if c2.Database.DSN != "postgresql://test:test@localhost/test" {
 		t.Errorf("Database.DSN = %q, want the env-injected value", c2.Database.DSN)
+	}
+	// 商家密鑰同樣由環境變數注入；config.yaml 只放空字串佔位。
+	if s := c2.MerchantSettings(); !s.Enabled || s.AccessSecret != strings.Repeat("e", 40) || s.AccessExpire != 86400 {
+		t.Errorf("merchant settings enabled=%v reason=%q expire=%d, want enabled from env", s.Enabled, s.DisabledReason, s.AccessExpire)
 	}
 }
 
