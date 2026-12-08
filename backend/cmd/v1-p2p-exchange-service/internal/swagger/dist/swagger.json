@@ -3112,7 +3112,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "僅超級管理員。回傳基本資料與狀態，不含密碼與二次驗證秘密。",
+                "description": "僅超級管理員。回傳基本資料與狀態（不含密碼與二次驗證秘密），以及統計：\nactive 與 paused 掛單數、USDT 鎖定額度、待付款（matched）與待放行（paid）訂單數，與最近 20 筆充值、下發紀錄。",
                 "produces": [
                     "application/json"
                 ],
@@ -3142,7 +3142,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/backend_interface.MerchantItem"
+                                            "$ref": "#/definitions/backend_interface.MerchantDetailResponse"
                                         }
                                     }
                                 }
@@ -3390,7 +3390,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "僅超級管理員。記錄停權前狀態（待啟用或正常），商家既有 token 立即失效且無法登入。",
+                "description": "僅超級管理員。記錄停權前狀態（待啟用或正常），商家既有 token 立即失效且無法登入，\n全部商家 API 拒絕；同一交易內把該商家所有 active 掛單改為 paused（鎖定額度不變），復權後不自動恢復。\n進行中訂單不受影響（付款期限與逾時照常），復權後由商家處理。",
                 "produces": [
                     "application/json"
                 ],
@@ -3834,6 +3834,257 @@
                 }
             }
         },
+        "/merchant/listings": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "只回傳本人的掛單，依建立時間新到舊。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant-listings"
+                ],
+                "summary": "商家本人的掛單",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "default": 20,
+                        "example": 20,
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 0,
+                        "example": 0,
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "active",
+                            "paused",
+                            "completed",
+                            "cancelled"
+                        ],
+                        "type": "string",
+                        "example": "active",
+                        "name": "status",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.ListListingsResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效（含停權）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "尚未完成首次設定（code 40302）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "商家功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "商家只能掛賣單（type 省略或為 sell，其他值 400）。建立時鎖定 totalAmount 的 USDT；\npaymentMethodId 必須是本人啟用中的收款方式。商家在建立當下已停權時回 401。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant-listings"
+                ],
+                "summary": "商家建立賣出掛單",
+                "parameters": [
+                    {
+                        "description": "掛單內容",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/merchant_interface.CreateListingRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.CreateListingResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "參數驗證失敗、收款方式不合法或可用額度不足",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效（含停權）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "尚未完成首次設定（code 40302）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "商家功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/merchant/listings/{id}/cancel": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "僅本人 active / paused 的掛單可下架；仍有進行中訂單時回 400；剩餘數量的鎖定額度轉回可用。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant-listings"
+                ],
+                "summary": "商家下架掛單",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 1,
+                        "description": "掛單 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Body"
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤、狀態不可下架或仍有進行中訂單",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效（含停權）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "尚未完成首次設定（code 40302），或不是本人的掛單",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "掛單不存在",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "掛單狀態已變更",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "商家功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
         "/merchant/me": {
             "get": {
                 "security": [
@@ -4087,6 +4338,776 @@
                     },
                     "429": {
                         "description": "失敗次數過多",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "商家功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/merchant/orders": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "只回傳本人為賣方的訂單，依建立時間新到舊。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant-orders"
+                ],
+                "summary": "商家訂單",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "default": 20,
+                        "example": 20,
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 0,
+                        "example": 0,
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "matched",
+                            "paid",
+                            "releasing",
+                            "completed",
+                            "cancelled",
+                            "timeout"
+                        ],
+                        "type": "string",
+                        "example": "paid",
+                        "name": "status",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.ListOrdersResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效（含停權）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "尚未完成首次設定（code 40302）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "商家功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/merchant/orders/{id}/confirm": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "僅本人為賣方且為 paid 狀態的訂單；成功後轉為 completed 並把 USDT 放行給買方。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant-orders"
+                ],
+                "summary": "商家確認收款並放行",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 1,
+                        "description": "訂單 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Body"
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤或訂單不是 paid 狀態",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效（含停權）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "尚未完成首次設定（code 40302），或不是本人的訂單",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "訂單不存在",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "訂單狀態已變更",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "商家功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/merchant/payment-methods": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "只回傳啟用中的收款方式。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant-payment-methods"
+                ],
+                "summary": "商家收款方式",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.ListPaymentMethodsResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效（含停權）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "尚未完成首次設定（code 40302）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "商家功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "欄位與 App 的新增收款帳戶相同；type 目前僅支援 bank_transfer。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant-payment-methods"
+                ],
+                "summary": "新增商家收款方式",
+                "parameters": [
+                    {
+                        "description": "請求內容",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/app_interface.CreatePaymentMethodRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.CreatePaymentMethodResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效（含停權）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "尚未完成首次設定（code 40302）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "商家功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/merchant/wallets": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "回傳各幣別的可用與鎖定額度（商家開通時已建立 USDT 錢包）。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant-wallets"
+                ],
+                "summary": "商家錢包餘額",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.ListWalletsResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效（含停權）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "尚未完成首次設定（code 40302）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "商家功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/merchant/wallets/USDT/ledgers": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "依時間新到舊分頁。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant-wallets"
+                ],
+                "summary": "商家 USDT 帳本流水",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "default": 20,
+                        "example": 20,
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 0,
+                        "example": 0,
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.ListWalletLedgersResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效（含停權）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "尚未完成首次設定（code 40302）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "錢包不存在",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "商家功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/merchant/wallets/crypto/deposit-info": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "回傳平台收款地址與商家專屬 memo；轉帳時必須帶入 memo 才能自動入帳。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant-wallets"
+                ],
+                "summary": "商家 USDT 充值資訊",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.GetCryptoDepositInfoResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效（含停權）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "尚未完成首次設定（code 40302）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "商家功能或 USDT 充值功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/merchant/wallets/crypto/deposits": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant-wallets"
+                ],
+                "summary": "商家 USDT 充值紀錄",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "default": 20,
+                        "example": 20,
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 0,
+                        "example": 0,
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.AppListCryptoDepositsResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效（含停權）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "尚未完成首次設定（code 40302）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "商家功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/merchant/wallets/crypto/withdraw": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "須附二次驗證碼（totpCode）。驗證通過後凍結對應餘額並建立申請，最低 10 USDT。\n未帶驗證碼、驗證碼錯誤或已使用過皆回 400，不建立申請也不凍結；與登入共用失敗計數，連續 5 次鎖定 15 分鐘（429）。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant-wallets"
+                ],
+                "summary": "商家 USDT 下發申請",
+                "parameters": [
+                    {
+                        "description": "請求內容",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/merchant_interface.CryptoWithdrawRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.CryptoWithdrawResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤、驗證碼缺漏或錯誤、地址或金額不合法、餘額不足",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效（含停權）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "尚未完成首次設定（code 40302）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "429": {
+                        "description": "失敗次數過多",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "商家功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/merchant/wallets/crypto/withdrawals": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant-wallets"
+                ],
+                "summary": "商家 USDT 下發紀錄",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "default": 20,
+                        "example": 20,
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 0,
+                        "example": 0,
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.AppListCryptoWithdrawalsResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效（含停權）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "尚未完成首次設定（code 40302）",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -5572,6 +6593,83 @@
                 }
             }
         },
+        "backend_interface.MerchantDetailResponse": {
+            "type": "object",
+            "properties": {
+                "contactName": {
+                    "type": "string",
+                    "example": "王小明"
+                },
+                "contactPhone": {
+                    "type": "string",
+                    "example": "0912345678"
+                },
+                "createdAt": {
+                    "type": "string",
+                    "example": "2026-12-09T08:00:00Z"
+                },
+                "id": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "legalEntity": {
+                    "type": "string",
+                    "example": "範例商行有限公司"
+                },
+                "loginEmail": {
+                    "type": "string",
+                    "example": "owner@example.com"
+                },
+                "mustChangePassword": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "name": {
+                    "type": "string",
+                    "example": "範例商行"
+                },
+                "recentDeposits": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/app_interface.CryptoDepositItem"
+                    }
+                },
+                "recentWithdrawals": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/app_interface.CryptoWithdrawalItem"
+                    }
+                },
+                "stats": {
+                    "$ref": "#/definitions/backend_interface.MerchantStats"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "pending",
+                        "active",
+                        "suspended"
+                    ],
+                    "example": "pending"
+                },
+                "statusBeforeSuspend": {
+                    "type": "string",
+                    "example": ""
+                },
+                "taxId": {
+                    "type": "string",
+                    "example": "00000000"
+                },
+                "totpBound": {
+                    "type": "boolean",
+                    "example": false
+                },
+                "updatedAt": {
+                    "type": "string",
+                    "example": "2026-12-09T08:00:00Z"
+                }
+            }
+        },
         "backend_interface.MerchantItem": {
             "type": "object",
             "properties": {
@@ -5631,6 +6729,31 @@
                 "updatedAt": {
                     "type": "string",
                     "example": "2026-12-09T08:00:00Z"
+                }
+            }
+        },
+        "backend_interface.MerchantStats": {
+            "type": "object",
+            "properties": {
+                "activeListings": {
+                    "type": "integer",
+                    "example": 2
+                },
+                "lockedAmount": {
+                    "type": "string",
+                    "example": "500.000000000000000000"
+                },
+                "matchedOrders": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "paidOrders": {
+                    "type": "integer",
+                    "example": 0
+                },
+                "pausedListings": {
+                    "type": "integer",
+                    "example": 0
                 }
             }
         },
@@ -5879,6 +7002,76 @@
             "type": "object",
             "properties": {
                 "code": {
+                    "type": "string",
+                    "example": "123456"
+                }
+            }
+        },
+        "merchant_interface.CreateListingRequest": {
+            "type": "object",
+            "properties": {
+                "cryptoCurrency": {
+                    "type": "string",
+                    "example": "USDT"
+                },
+                "fiatCurrency": {
+                    "description": "本版只接受 TWD",
+                    "type": "string",
+                    "example": "TWD"
+                },
+                "maxOrderFiat": {
+                    "description": "字串，不可小於 minOrderFiat",
+                    "type": "string",
+                    "example": "10000"
+                },
+                "minOrderFiat": {
+                    "description": "字串，不可為負",
+                    "type": "string",
+                    "example": "100"
+                },
+                "paymentMethodId": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "paymentTimeLimit": {
+                    "description": "保留相容，必須大於 0；訂單付款時限取自系統設定",
+                    "type": "integer",
+                    "example": 15
+                },
+                "price": {
+                    "description": "字串，必須大於 0",
+                    "type": "string",
+                    "example": "32.5"
+                },
+                "totalAmount": {
+                    "description": "字串，必須大於 0",
+                    "type": "string",
+                    "example": "500"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "sell"
+                    ],
+                    "example": "sell"
+                }
+            }
+        },
+        "merchant_interface.CryptoWithdrawRequest": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "description": "字串，十進位正數（最多 18 位小數），最低 10 USDT",
+                    "type": "string",
+                    "example": "10"
+                },
+                "toAddress": {
+                    "description": "Tron Base58Check 地址",
+                    "type": "string",
+                    "example": "TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf"
+                },
+                "totpCode": {
+                    "description": "6 位數二次驗證碼；未帶時回 400",
                     "type": "string",
                     "example": "123456"
                 }

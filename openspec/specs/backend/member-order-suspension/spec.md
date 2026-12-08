@@ -22,7 +22,7 @@
 1. **權限**：兩個端點需 `members` 模組 `full`（`super`、`cs`）；`finance` 回 403。
 2. **操作人**：一律取自已驗證的後台 token（授權中介層放入的目前管理員），不接受 request body 指定。
 3. **原因**：去除前後空白後 1-100 字，否則回 400；儲存去除空白後的值。恢復不需原因。
-4. **條件式變更**：暫停與恢復在同一交易內以條件式 UPDATE 變更狀態並寫入紀錄；狀態未變更回 409、不寫紀錄；使用者不存在回 404。
+4. **條件式變更**：暫停與恢復在同一交易內以條件式 UPDATE 變更狀態並寫入紀錄；狀態未變更回 409、不寫紀錄；使用者不存在或為商家專屬帳號回 404（商家由商家管理端點處理，見 [`backend/merchant-access`](../merchant-access/spec.md)）。
 5. **操作紀錄**：`user_order_suspension_logs` 每次成功操作新增一筆（`user_id`、`action` = `suspend` / `resume`、`reason`、`operator_id`、`created_at`），只新增不修改。
 6. **下單檢查**：吃單與建立掛單在下單交易內，於掛單列之後、錢包之前，依 user id 升冪鎖定使用者列並讀取暫停狀態：
    - 建立掛單：掛單者以 `SELECT ... FOR SHARE`。

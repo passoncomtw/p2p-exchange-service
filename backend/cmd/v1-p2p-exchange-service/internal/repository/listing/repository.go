@@ -30,6 +30,9 @@ type ListingRepository interface {
 	// 影響 0 列代表掛單狀態已被其他請求改變，呼叫端不得再解凍任何額度。
 	CancelInTx(ctx context.Context, session sqlx.Session, id int64) (int64, error)
 	RestoreAmountInTx(ctx context.Context, session sqlx.Session, id int64, amount decimal.Decimal) error
+	// PauseActiveByUserInTx 在交易內把 userID 所有 active 掛單改為 paused，回傳影響列數；
+	// 不動 remaining_amount 與錢包（鎖定額度仍由掛單保留）。
+	PauseActiveByUserInTx(ctx context.Context, session sqlx.Session, userID int64) (int64, error)
 }
 
 const (
@@ -40,6 +43,9 @@ const (
 
 	cancelQuery = `UPDATE listings SET status = 'cancelled', updated_at = NOW()
 		 WHERE id = $1 AND status IN ('active', 'paused')`
+
+	pauseActiveByUserQuery = `UPDATE listings SET status = 'paused', updated_at = NOW()
+		 WHERE user_id = $1 AND status = 'active'`
 )
 
 type listingRepository struct {
@@ -145,6 +151,10 @@ func (r *listingRepository) RestoreAmountInTx(ctx context.Context, session sqlx.
 		amount, id,
 	)
 	return err
+}
+
+func (r *listingRepository) PauseActiveByUserInTx(ctx context.Context, session sqlx.Session, userID int64) (int64, error) {
+	return execRowsAffected(ctx, session, pauseActiveByUserQuery, userID)
 }
 
 // execRowsAffected 在交易 session 內執行 UPDATE 並回傳影響列數，讓呼叫端以列數判斷條件是否成立。

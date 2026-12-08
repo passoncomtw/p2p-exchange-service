@@ -12,6 +12,8 @@
 1. **幣種合法性**：`cryptoCurrency` 與 `fiatCurrency` 必須在 `currencies` 表中存在且啟用；本版 `fiatCurrency` 只接受 `TWD`（系統單筆上下限以 TWD 計），其他值回 400 `fiatCurrency must be TWD`。
 2. **金額正數**：`totalAmount > 0`，`price > 0`，`minOrderFiat <= maxOrderFiat`。
 3. **sell listing 須有收款帳號**：type=sell 的掛單者必須有至少一筆 paymentMethod 記錄。
+   - 帶 `paymentMethodId` 時（sell 與 buy 皆同），該收款方式必須屬於掛單者且為啟用中；交易內寫入掛單前以 `FOR SHARE` 讀取，不符回 400 `paymentMethodId must be one of your active payment methods`，不留下掛單或鎖定。
+   - 商家路由（`POST /merchant/listings`）另有限制：只能建立 sell、`paymentMethodId` 必填，見 [`backend/merchant-access`](../../backend/merchant-access/spec.md)。
 4. **sell listing 建立時鎖定全額**：type=sell 的掛單建立時，立即凍結掛單者錢包中等於 `totalAmount` 的加密貨幣。資產凍結與掛單建立在同一事務內完成，確保原子性。type=buy 掛單建立時不凍結任何資產（凍結發生在吃單時，由賣方吃單者提供）。
    - 交易內先寫入掛單，再以 `FreezeInTx` 鎖定（鎖序：新掛單列 → 錢包列）；可用額度不足時掛單與鎖定一起回滾，不留下掛單或流水。
    - Redis 錢包鎖 `lock:wallet:{uid}:{currency}` 在交易外取得（與下架相同）。
@@ -65,7 +67,7 @@
 | minOrderFiat | string | 是 | 單筆最低法幣金額 |
 | maxOrderFiat | string | 是 | 單筆最高法幣金額 |
 | paymentTimeLimit | int | 是 | 保留相容，須大於 0；訂單付款期限取自系統設定 |
-| paymentMethodID | int64 | sell only | 綁定的收款帳號 ID |
+| paymentMethodID | int64 | sell only | 綁定的收款帳號 ID；須為本人啟用中的收款方式 |
 
 回應：建立的 listing 詳情（含 id, status=active, remainingAmount=totalAmount）
 

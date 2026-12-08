@@ -28,10 +28,15 @@ import (
 
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
 	backend_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/backend"
+	cryptodepositrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_deposit"
+	cryptowithdrawrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_withdraw"
+	listingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/listing"
 	merchantrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/merchant"
 	userrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/user"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/auth"
+	cryptodeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_deposit"
+	cryptowithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_withdraw"
 	merchant_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_auth"
 	apierrors "p2p-exchange/internal/errors"
 )
@@ -98,12 +103,20 @@ func newHarness(t *testing.T, settings config.MerchantSettings) *harness {
 	return &harness{
 		conn:    conn,
 		repo:    repo,
-		admin:   New(settings, repo),
+		admin:   newAdminService(conn, settings, repo),
 		auth:    merchant_auth_service.NewWithClock(settings, repo, c.Now),
 		appAuth: auth_service.New(appCfg, userrepo.New(conn), walletrepo.New(conn, nil), repo),
 		clock:   c,
 		actorID: actorID,
 	}
+}
+
+// newAdminService 以真實 repository 組出營運商家服務（Tron 未設定，充值與下發只查紀錄）。
+func newAdminService(conn sqlx.SqlConn, settings config.MerchantSettings, repo merchantrepo.MerchantRepository) MerchantAdminService {
+	wallets := walletrepo.New(conn, nil)
+	return New(settings, repo, listingrepo.New(conn), wallets,
+		cryptodeposit_service.New(&config.Config{}, cryptodepositrepo.New(conn)),
+		cryptowithdraw_service.New(conn, wallets, cryptowithdrawrepo.New(conn)))
 }
 
 func (h *harness) createMerchant(t *testing.T) (*backend_interface.MerchantTemporaryPasswordResponse, backend_interface.CreateMerchantRequest) {

@@ -1,5 +1,7 @@
 package backend_interface
 
+import app_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/app"
+
 // CreateMerchantRequest 營運開通商家；初始密碼由伺服器產生並於回應中回傳一次。
 // 商戶名稱與登入 Email 不分大小寫、去除前後空白後不可重複。
 type CreateMerchantRequest struct {
@@ -52,4 +54,22 @@ type MerchantTemporaryPasswordResponse struct {
 	LoginEmail        string `json:"loginEmail" example:"owner@example.com"`
 	Status            string `json:"status" example:"pending" enums:"pending,active,suspended"`
 	TemporaryPassword string `json:"temporaryPassword" example:"Xk7mPq2rTz9wNb4c"`
+}
+
+// MerchantStats 商家詳情統計（以商家專屬帳號查詢）。
+// LockedAmount 為 USDT 錢包的鎖定額度（十進位字串）；MatchedOrders、PaidOrders 為待付款與待放行的訂單數。
+type MerchantStats struct {
+	ActiveListings int64  `json:"activeListings" example:"2"`
+	PausedListings int64  `json:"pausedListings" example:"0"`
+	LockedAmount   string `json:"lockedAmount" example:"500.000000000000000000"`
+	MatchedOrders  int64  `json:"matchedOrders" example:"1"`
+	PaidOrders     int64  `json:"paidOrders" example:"0"`
+}
+
+// MerchantDetailResponse 商家詳情：基本資料、統計與最近 20 筆充值、下發（提領）紀錄（皆新到舊）。
+type MerchantDetailResponse struct {
+	MerchantItem
+	Stats             MerchantStats                        `json:"stats"`
+	RecentDeposits    []app_interface.CryptoDepositItem    `json:"recentDeposits"`
+	RecentWithdrawals []app_interface.CryptoWithdrawalItem `json:"recentWithdrawals"`
 }

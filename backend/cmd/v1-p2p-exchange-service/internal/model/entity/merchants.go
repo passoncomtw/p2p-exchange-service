@@ -70,3 +70,12 @@ type MerchantOperationLog struct {
 	OperatorID   int64     `db:"operator_id"`
 	CreatedAt    time.Time `db:"created_at"`
 }
+
+// MerchantStats 營運詳情的統計（以商家專屬的 app_users.id 查詢）。LockedAmount 為十進位字串。
+type MerchantStats struct {
+	ActiveListings int64  `db:"active_listings"`
+	PausedListings int64  `db:"paused_listings"`
+	LockedAmount   string `db:"locked_amount"`
+	MatchedOrders  int64  `db:"matched_orders"`
+	PaidOrders     int64  `db:"paid_orders"`
+}

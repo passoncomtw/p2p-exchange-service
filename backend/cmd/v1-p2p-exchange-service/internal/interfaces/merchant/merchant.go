@@ -1,6 +1,8 @@
 // Package merchant_interface 商家端（/merchant/*）的請求與回應結構。
 package merchant_interface
 
+import "p2p-exchange/internal/money"
+
 // LoginRequest 商家登入。已綁定二次驗證的帳號必須帶 code。
 type LoginRequest struct {
 	Email    string `json:"email" example:"owner@example.com"`
@@ -44,4 +46,50 @@ type MeResponse struct {
 	Status             string `json:"status" example:"pending" enums:"pending,active"`
 	MustChangePassword bool   `json:"mustChangePassword" example:"true"`
 	TOTPBound          bool   `json:"totpBound" example:"false"`
+}
+
+// CreateListingRequest 商家建立掛單。商家只能掛賣單：type 可省略（視為 sell），其他值回 400。
+// 建立時鎖定 totalAmount 的 USDT；paymentMethodId 必須是本人啟用中的收款方式。
+type CreateListingRequest struct {
+	Type             string       `json:"type,optional" enums:"sell" example:"sell"`
+	CryptoCurrency   string       `json:"cryptoCurrency" example:"USDT"`
+	FiatCurrency     string       `json:"fiatCurrency" example:"TWD"`                        // 本版只接受 TWD
+	TotalAmount      money.Amount `json:"totalAmount" swaggertype:"string" example:"500"`    // 字串，必須大於 0
+	Price            money.Amount `json:"price" swaggertype:"string" example:"32.5"`         // 字串，必須大於 0
+	MinOrderFiat     money.Amount `json:"minOrderFiat" swaggertype:"string" example:"100"`   // 字串，不可為負
+	MaxOrderFiat     money.Amount `json:"maxOrderFiat" swaggertype:"string" example:"10000"` // 字串，不可小於 minOrderFiat
+	PaymentTimeLimit int64        `json:"paymentTimeLimit" example:"15"`                     // 保留相容，必須大於 0；訂單付款時限取自系統設定
+	PaymentMethodID  int64        `json:"paymentMethodId" example:"1"`
+}
+
+// ListListingsRequest 本人掛單列表查詢；status 為空時不過濾。
+type ListListingsRequest struct {
+	Status string `form:"status,optional" example:"active" enums:"active,paused,completed,cancelled"`
+	Limit  int64  `form:"limit,optional,default=20" default:"20" example:"20"`
+	Offset int64  `form:"offset,optional,default=0" default:"0" example:"0"`
+}
+
+// ListOrdersRequest 本人（賣方）訂單列表查詢；status 為空時不過濾。
+type ListOrdersRequest struct {
+	Status string `form:"status,optional" enums:"matched,paid,releasing,completed,cancelled,timeout" example:"paid"`
+	Limit  int64  `form:"limit,optional,default=20" default:"20" example:"20"`
+	Offset int64  `form:"offset,optional,default=0" default:"0" example:"0"`
+}
+
+// PageRequest 分頁查詢。
+type PageRequest struct {
+	Limit  int64 `form:"limit,optional,default=20" default:"20" example:"20"`
+	Offset int64 `form:"offset,optional,default=0" default:"0" example:"0"`
+}
+
+// IDPathRequest 只帶路徑參數 id 的請求。
+type IDPathRequest struct {
+	ID int64 `path:"id" swaggerignore:"true"`
+}
+
+// CryptoWithdrawRequest 商家 USDT 提領（下發）申請；須附二次驗證碼。
+type CryptoWithdrawRequest struct {
+	ToAddress string `json:"toAddress" example:"TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf"` // Tron Base58Check 地址
+	Amount    string `json:"amount" example:"10"`                                    // 字串，十進位正數（最多 18 位小數），最低 10 USDT
+	TOTPCode  string `json:"totpCode,optional" example:"123456"`                     // 6 位數二次驗證碼；未帶時回 400
 }

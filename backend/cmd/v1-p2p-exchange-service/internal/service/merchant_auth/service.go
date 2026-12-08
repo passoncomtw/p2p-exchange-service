@@ -56,6 +56,8 @@ var (
 	ErrTOTPAlreadyBound    = apierrors.New(http.StatusConflict, "已完成二次驗證綁定")
 	ErrTOTPNotSetUp        = apierrors.New(http.StatusConflict, "請先產生二次驗證金鑰")
 	ErrInvalidTOTPCode     = apierrors.New(http.StatusBadRequest, "驗證碼錯誤")
+	// ErrActionCodeRequired 敏感操作（如提領）未帶二次驗證碼。刻意用 400 而非 401，避免前端誤判為登入失效。
+	ErrActionCodeRequired = apierrors.New(http.StatusBadRequest, "請輸入二次驗證碼")
 )
 
 // Session 商家 JWT 內與授權相關的欄位。
@@ -108,6 +110,10 @@ type MerchantAuthService interface {
 	SetupTOTP(ctx context.Context, s Session) (*TOTPSetup, error)
 	// ConfirmTOTP 以驗證碼確認綁定；成功後帳號轉為正常、撤銷既有 token 並回傳新 token。
 	ConfirmTOTP(ctx context.Context, s Session, code string) (*TokenOutput, error)
+	// VerifyActionCode 敏感操作前以獨立交易再驗一次二次驗證碼：鎖定商家列、須為正常狀態，
+	// 沿用防重放（totp_last_step）與登入共用的失敗計數與鎖定。
+	// 缺碼回 ErrActionCodeRequired（400）、錯碼或重複使用回 ErrInvalidTOTPCode（400）、鎖定中回 ErrTooManyAttempts（429）。
+	VerifyActionCode(ctx context.Context, s Session, code string) error
 }
 
 type merchantAuthService struct {
@@ -371,6 +377,41 @@ func (s *merchantAuthService) ConfirmTOTP(ctx context.Context, sess Session, cod
 	}
 	logx.WithContext(ctx).Infof("[merchant-auth] merchant=%d action=confirm_totp status=%s", sess.MerchantID, out.Status)
 	return out, nil
+}
+
+func (s *merchantAuthService) VerifyActionCode(ctx context.Context, sess Session, code string) error {
+	if !s.settings.Enabled {
+		return ErrMerchantUnavailable
+	}
+	if strings.TrimSpace(code) == "" {
+		return ErrActionCodeRequired
+	}
+	var codeErr error
+	err := s.withLockedSession(ctx, sess, func(ctx context.Context, session sqlx.Session, m *entity.Merchant) error {
+		if m.Status != entity.MerchantStatusActive || !m.TOTPConfirmed {
+			return ErrSessionInvalid
+		}
+		now := s.now()
+		if m.LockedAt(now) {
+			return ErrTooManyAttempts
+		}
+		step, ok, err := s.checkCode(m, code, now)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			// 失敗計數須寫入，因此回傳 nil 讓交易提交，錯誤另外帶出。
+			codeErr = ErrInvalidTOTPCode
+			return s.recordFailureInTx(ctx, session, m, now)
+		}
+		m.TOTPLastStep = sql.NullInt64{Int64: step, Valid: true}
+		clearFailures(m)
+		return s.repo.UpdateStateInTx(ctx, session, m)
+	})
+	if err != nil {
+		return s.publicError(ctx, "verify action code", err)
+	}
+	return codeErr
 }
 
 // withLockedSession 在交易內鎖定 token 所屬的商家列，以鎖定後的現況重新驗證 token 再執行 fn。

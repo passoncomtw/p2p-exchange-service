@@ -18,14 +18,29 @@ type merchantRoute struct {
 	Handler      http.HandlerFunc
 }
 
-// merchantRoutes 列出全部 /merchant/* 路由。本階段只有登入與首次設定，皆允許待啟用商家呼叫。
-func merchantRoutes(h *handlers.MerchantHandler) []merchantRoute {
+// merchantRoutes 列出全部 /merchant/* 路由。登入與首次設定允許待啟用商家呼叫；業務路由只開放正常（active）商家。
+// 刻意不開放：訂單詳情、付款、吃單、取消訂單、公開掛單、法幣出入金。
+func merchantRoutes(h *handlers.MerchantHandler, b *handlers.MerchantBusinessHandler) []merchantRoute {
 	return []merchantRoute{
 		{Method: http.MethodPost, Path: "/merchant/auth/login", Public: true, Handler: h.Login},
 		{Method: http.MethodGet, Path: "/merchant/me", AllowPending: true, Handler: h.Me},
 		{Method: http.MethodPut, Path: "/merchant/me/password", AllowPending: true, Handler: h.ChangePassword},
 		{Method: http.MethodPost, Path: "/merchant/me/totp", AllowPending: true, Handler: h.SetupTOTP},
 		{Method: http.MethodPost, Path: "/merchant/me/totp/confirm", AllowPending: true, Handler: h.ConfirmTOTP},
+
+		{Method: http.MethodGet, Path: "/merchant/wallets", Handler: b.ListWallets},
+		{Method: http.MethodGet, Path: "/merchant/wallets/USDT/ledgers", Handler: b.ListLedgers},
+		{Method: http.MethodGet, Path: "/merchant/wallets/crypto/deposit-info", Handler: b.GetDepositInfo},
+		{Method: http.MethodGet, Path: "/merchant/wallets/crypto/deposits", Handler: b.ListDeposits},
+		{Method: http.MethodGet, Path: "/merchant/wallets/crypto/withdrawals", Handler: b.ListWithdrawals},
+		{Method: http.MethodPost, Path: "/merchant/wallets/crypto/withdraw", Handler: b.Withdraw},
+		{Method: http.MethodGet, Path: "/merchant/payment-methods", Handler: b.ListPaymentMethods},
+		{Method: http.MethodPost, Path: "/merchant/payment-methods", Handler: b.CreatePaymentMethod},
+		{Method: http.MethodGet, Path: "/merchant/listings", Handler: b.ListListings},
+		{Method: http.MethodPost, Path: "/merchant/listings", Handler: b.CreateListing},
+		{Method: http.MethodPut, Path: "/merchant/listings/:id/cancel", Handler: b.CancelListing},
+		{Method: http.MethodGet, Path: "/merchant/orders", Handler: b.ListOrders},
+		{Method: http.MethodPut, Path: "/merchant/orders/:id/confirm", Handler: b.ConfirmOrder},
 	}
 }
 

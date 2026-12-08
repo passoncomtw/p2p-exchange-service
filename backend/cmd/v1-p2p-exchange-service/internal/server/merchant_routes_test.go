@@ -24,12 +24,27 @@ import (
 
 const testMerchantSecret = "test-merchant-secret-at-least-32-chars"
 
-// expectedMerchantRoutes 已核准的 /merchant/* 路由（執行合約範圍 3）：值為「待啟用商家可否呼叫」，公開路由另列。
+// expectedMerchantRoutes 已核准的 /merchant/* 路由：值為「待啟用商家可否呼叫」，公開路由另列。
+// 業務路由（#37 第二階段）只開放正常商家；訂單詳情、付款、吃單、取消訂單、公開掛單、法幣出入金刻意不開放。
 var expectedMerchantRoutes = map[string]bool{
 	"GET /merchant/me":               true,
 	"PUT /merchant/me/password":      true,
 	"POST /merchant/me/totp":         true,
 	"POST /merchant/me/totp/confirm": true,
+
+	"GET /merchant/wallets":                     false,
+	"GET /merchant/wallets/USDT/ledgers":        false,
+	"GET /merchant/wallets/crypto/deposit-info": false,
+	"GET /merchant/wallets/crypto/deposits":     false,
+	"GET /merchant/wallets/crypto/withdrawals":  false,
+	"POST /merchant/wallets/crypto/withdraw":    false,
+	"GET /merchant/payment-methods":             false,
+	"POST /merchant/payment-methods":            false,
+	"GET /merchant/listings":                    false,
+	"POST /merchant/listings":                   false,
+	"PUT /merchant/listings/:id/cancel":         false,
+	"GET /merchant/orders":                      false,
+	"PUT /merchant/orders/:id/confirm":          false,
 }
 
 var publicMerchantRoutes = map[string]bool{
@@ -87,7 +102,7 @@ func merchantProbe(w http.ResponseWriter, r *http.Request) {
 func buildMerchantRoutes(t *testing.T, settings config.MerchantSettings, merchants *fakeMerchants) map[string]http.Handler {
 	t.Helper()
 	authz := middleware.NewMerchantAuthz(merchant_auth_service.New(settings, merchants))
-	routes := merchantRoutes(nil)
+	routes := merchantRoutes(nil, nil)
 	for i := range routes {
 		routes[i].Handler = merchantProbe
 	}
@@ -127,7 +142,7 @@ func signHS256(t *testing.T, secret string, claims map[string]any) string {
 // TestMerchantRouteTable 已註冊的 /merchant/* 路由與期望表完全一致。
 func TestMerchantRouteTable(t *testing.T) {
 	seen := make(map[string]bool)
-	for _, r := range merchantRoutes(nil) {
+	for _, r := range merchantRoutes(nil, nil) {
 		key := r.Method + " " + r.Path
 		if seen[key] {
 			t.Errorf("duplicate route %s", key)
@@ -159,15 +174,21 @@ func TestMerchantRouteTable(t *testing.T) {
 	}
 }
 
-// TestMerchantTokenReachesMerchantRoutes 正常與待啟用商家的 token 都能抵達首次設定相關路由，
-// 中介層放入的身分為商家專屬 app_users 列的 ID。
+// TestMerchantTokenReachesMerchantRoutes 正常商家的 token 能抵達全部商家路由、待啟用商家只能抵達首次設定相關路由
+// （業務路由回 403、code 40302）；中介層放入的身分為商家專屬 app_users 列的 ID。
 func TestMerchantTokenReachesMerchantRoutes(t *testing.T) {
 	merchants := newFakeMerchants()
 	built := buildMerchantRoutes(t, enabledMerchantSettings(), merchants)
 	for _, mid := range []int64{midActive, midPending} {
 		token := signToken(t, testMerchantSecret, merchantClaims(mid, merchants.merchants[mid].TokenVersion))
-		for key := range expectedMerchantRoutes {
+		for key, allowPending := range expectedMerchantRoutes {
 			code, body := call(built[key], methodOf(key), token)
+			if mid == midPending && !allowPending {
+				if code != http.StatusForbidden || body.Code != middleware.CodeMerchantSetupRequired {
+					t.Errorf("pending merchant on %s: got %d code=%d, want 403 code=%d", key, code, body.Code, middleware.CodeMerchantSetupRequired)
+				}
+				continue
+			}
 			if code != http.StatusOK {
 				t.Errorf("merchant %d on %s: got %d", mid, key, code)
 				continue

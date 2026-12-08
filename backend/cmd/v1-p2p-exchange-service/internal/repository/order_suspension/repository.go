@@ -20,13 +20,13 @@ type OrderSuspensionRepository interface {
 	// 因此其他交易寫入參照 app_users 的資料（訂單、提幣申請）不會被擋住。
 	// 兩人為同一 id 時只鎖一次（以吃單者模式）；任一使用者不存在時回傳 sqlx.ErrNotFound。
 	LockForTakeInTx(ctx context.Context, session sqlx.Session, takerID, ownerID int64) ([]entity.OrderSuspension, error)
-	// SuspendInTx 以條件式 UPDATE 把未暫停的使用者改為暫停，回傳影響列數；
-	// 0 代表使用者不存在或已是暫停狀態，以 ExistsInTx 區分。
+	// SuspendInTx 以條件式 UPDATE 把未暫停的 App 會員改為暫停，回傳影響列數；
+	// 0 代表會員不存在（含商家專屬帳號）或已是暫停狀態，以 ExistsInTx 區分。
 	SuspendInTx(ctx context.Context, session sqlx.Session, userID, operatorID int64, reason string) (int64, error)
-	// ResumeInTx 以條件式 UPDATE 把暫停中的使用者恢復，回傳影響列數；
-	// 0 代表使用者不存在或未暫停，以 ExistsInTx 區分。
+	// ResumeInTx 以條件式 UPDATE 把暫停中的 App 會員恢復，回傳影響列數；
+	// 0 代表會員不存在（含商家專屬帳號）或未暫停，以 ExistsInTx 區分。
 	ResumeInTx(ctx context.Context, session sqlx.Session, userID int64) (int64, error)
-	// ExistsInTx 使用者是否存在。
+	// ExistsInTx App 會員是否存在；商家專屬帳號視為不存在（營運的會員操作不適用於商家）。
 	ExistsInTx(ctx context.Context, session sqlx.Session, userID int64) (bool, error)
 	// AppendLogInTx 新增一筆暫停或恢復紀錄；created_at 由資料庫填入。
 	AppendLogInTx(ctx context.Context, session sqlx.Session, log *entity.OrderSuspensionLog) error
@@ -41,11 +41,14 @@ const (
 
 	suspendQuery = `UPDATE app_users
 		SET order_suspended_at = NOW(), order_suspend_reason = $2, order_suspended_by = $3, updated_at = NOW()
-		WHERE id = $1 AND order_suspended_at IS NULL`
+		WHERE id = $1 AND order_suspended_at IS NULL` + notMerchantCondition
 
 	resumeQuery = `UPDATE app_users
 		SET order_suspended_at = NULL, order_suspend_reason = NULL, order_suspended_by = NULL, updated_at = NOW()
-		WHERE id = $1 AND order_suspended_at IS NOT NULL`
+		WHERE id = $1 AND order_suspended_at IS NOT NULL` + notMerchantCondition
+
+	// notMerchantCondition 營運的會員暫停與恢復不適用於商家專屬帳號。
+	notMerchantCondition = ` AND NOT EXISTS (SELECT 1 FROM merchants m WHERE m.app_user_id = app_users.id)`
 
 	appendLogQuery = `INSERT INTO user_order_suspension_logs (user_id, action, reason, operator_id) VALUES ($1, $2, $3, $4)`
 )
@@ -102,7 +105,7 @@ func (r *orderSuspensionRepository) ResumeInTx(ctx context.Context, session sqlx
 
 func (r *orderSuspensionRepository) ExistsInTx(ctx context.Context, session sqlx.Session, userID int64) (bool, error) {
 	var exists bool
-	err := session.QueryRowCtx(ctx, &exists, `SELECT EXISTS(SELECT 1 FROM app_users WHERE id = $1)`, userID)
+	err := session.QueryRowCtx(ctx, &exists, `SELECT EXISTS(SELECT 1 FROM app_users WHERE id = $1`+notMerchantCondition+`)`, userID)
 	return exists, err
 }
 

@@ -13,6 +13,7 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	listingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/listing"
 	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
+	paymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_method"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	apierrors "p2p-exchange/internal/errors"
 )
@@ -87,13 +88,35 @@ func (r *fakeSuspensionRepo) FindForShareInTx(_ context.Context, session sqlx.Se
 	return out, nil
 }
 
+// fakePaymentRepo 收款帳戶擁有者檢查：owned 內的 (id, userID) 視為本人啟用中的收款帳戶；nil 時一律視為本人。
+type fakePaymentRepo struct {
+	paymentrepo.PaymentMethodRepository
+	owned map[[2]int64]bool
+	calls int
+}
+
+func (r *fakePaymentRepo) IsActiveOwnedForShareInTx(_ context.Context, session sqlx.Session, id, userID int64) (bool, error) {
+	if _, ok := session.(createSession); !ok {
+		return false, errors.New("IsActiveOwnedForShareInTx called outside transaction")
+	}
+	r.calls++
+	if r.owned == nil {
+		return true, nil
+	}
+	return r.owned[[2]int64{id, userID}], nil
+}
+
 func newCreateService(listings *fakeListingRepo, wallet *fakeWalletRepo) (ListingService, *int) {
 	return newCreateServiceWithSuspensions(listings, wallet, &fakeSuspensionRepo{})
 }
 
 func newCreateServiceWithSuspensions(listings *fakeListingRepo, wallet *fakeWalletRepo, suspensions *fakeSuspensionRepo) (ListingService, *int) {
+	return newCreateServiceWithPayments(listings, wallet, suspensions, &fakePaymentRepo{})
+}
+
+func newCreateServiceWithPayments(listings *fakeListingRepo, wallet *fakeWalletRepo, suspensions *fakeSuspensionRepo, payments *fakePaymentRepo) (ListingService, *int) {
 	txCount := 0
-	return New(createTxConn{txCount: &txCount}, nil, listings, nil, wallet, suspensions), &txCount
+	return New(createTxConn{txCount: &txCount}, nil, listings, nil, wallet, suspensions, payments), &txCount
 }
 
 // amt 以測試用的字串建立 API 金額型別。
@@ -286,5 +309,56 @@ func TestCreateListingRejectsSuspendedUser(t *testing.T) {
 				t.Fatalf("suspended user must not freeze balance, got %d calls", wallet.freezeCalls)
 			}
 		})
+	}
+}
+
+// TestCreateListingRejectsForeignOrInactivePaymentMethod 迴歸測試：paymentMethodId 不是掛單者本人啟用中的收款帳戶時回 400，
+// 整筆交易在寫入掛單與鎖定之前即中止（App 與商家共用此檢查）。
+func TestCreateListingRejectsForeignOrInactivePaymentMethod(t *testing.T) {
+	for _, typ := range []string{"sell", "buy"} {
+		t.Run(typ, func(t *testing.T) {
+			wallet := &fakeWalletRepo{}
+			listings := &fakeListingRepo{}
+			payments := &fakePaymentRepo{owned: map[[2]int64]bool{{5, testUID + 1}: true}}
+			svc, _ := newCreateServiceWithPayments(listings, wallet, &fakeSuspensionRepo{}, payments)
+
+			req := validSellListingRequest()
+			req.Type = typ
+			_, err := svc.Create(context.Background(), testUID, req)
+			if code := errCode(t, err); code != 400 {
+				t.Fatalf("expected 400, got %d (%v)", code, err)
+			}
+			if payments.calls != 1 || listings.createCalls != 0 || wallet.freezeCalls != 0 {
+				t.Fatalf("payment checks=%d creates=%d freezes=%d, want 1/0/0", payments.calls, listings.createCalls, wallet.freezeCalls)
+			}
+		})
+	}
+}
+
+// TestCreateGuardedRunsGuardFirst guard 在同一交易內、寫入任何資料之前執行；guard 失敗時錯誤原樣回傳且不寫入。
+func TestCreateGuardedRunsGuardFirst(t *testing.T) {
+	guardErr := apierrors.New(401, "guard rejected")
+	wallet := &fakeWalletRepo{}
+	listings := &fakeListingRepo{}
+	payments := &fakePaymentRepo{}
+	svc, txCount := newCreateServiceWithPayments(listings, wallet, &fakeSuspensionRepo{}, payments)
+
+	guardCalls := 0
+	_, err := svc.CreateGuarded(context.Background(), testUID, validSellListingRequest(), func(_ context.Context, session sqlx.Session) error {
+		if _, ok := session.(createSession); !ok {
+			t.Fatal("guard called outside transaction")
+		}
+		guardCalls++
+		return guardErr
+	})
+	if !errors.Is(err, guardErr) {
+		t.Fatalf("got %v, want guard error", err)
+	}
+	if guardCalls != 1 || *txCount != 1 || payments.calls != 0 || listings.createCalls != 0 || wallet.freezeCalls != 0 {
+		t.Fatalf("guard=%d tx=%d payment=%d create=%d freeze=%d", guardCalls, *txCount, payments.calls, listings.createCalls, wallet.freezeCalls)
+	}
+
+	if _, err := svc.CreateGuarded(context.Background(), testUID, validSellListingRequest(), nil); errCode(t, err) != 500 {
+		t.Fatalf("nil guard must be rejected, got %v", err)
 	}
 }

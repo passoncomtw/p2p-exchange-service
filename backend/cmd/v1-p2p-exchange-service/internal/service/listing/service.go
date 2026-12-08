@@ -13,6 +13,7 @@ import (
 	listingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/listing"
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
 	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
+	paymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_method"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/ordersuspension"
 	apierrors "p2p-exchange/internal/errors"
@@ -20,8 +21,14 @@ import (
 	"p2p-exchange/internal/money"
 )
 
+// TxGuard 在建立掛單交易的最開頭（寫入任何資料之前）執行的檢查；回傳錯誤時整筆交易回滾。
+// 例如商家掛單以此鎖定並檢查商家狀態，鎖序因此為「守衛鎖定的列 → 新掛單列 → 使用者列 → 錢包列」。
+type TxGuard func(ctx context.Context, session sqlx.Session) error
+
 type ListingService interface {
 	Create(ctx context.Context, uid int64, req app_interface.CreateListingRequest) (*app_interface.CreateListingResponse, error)
+	// CreateGuarded 與 Create 相同，另在同一交易的最開頭執行 guard。
+	CreateGuarded(ctx context.Context, uid int64, req app_interface.CreateListingRequest, guard TxGuard) (*app_interface.CreateListingResponse, error)
 	List(ctx context.Context, req app_interface.ListListingsRequest) (*app_interface.ListListingsResponse, error)
 	ListMine(ctx context.Context, uid int64, req app_interface.ListListingsRequest) (*app_interface.ListListingsResponse, error)
 	Get(ctx context.Context, id int64) (*app_interface.ListingItem, error)
@@ -39,6 +46,9 @@ var errFiatCurrencyNotSupported = apierrors.New(400, "fiatCurrency must be TWD")
 // errListingNotCancellable 掛單已是終態（cancelled / completed），不可再取消。
 var errListingNotCancellable = apierrors.New(400, "only active or paused listings can be cancelled")
 
+// errInvalidPaymentMethod paymentMethodId 不屬於掛單者或已停用。
+var errInvalidPaymentMethod = apierrors.New(400, "paymentMethodId must be one of your active payment methods")
+
 type listingService struct {
 	db          sqlx.SqlConn
 	rdb         *rdb.Client
@@ -47,13 +57,26 @@ type listingService struct {
 	walletRepo  walletrepo.WalletRepository
 	// suspensionRepo 建立掛單的交易內讀取掛單者的暫停下單狀態。
 	suspensionRepo ordersuspensionrepo.OrderSuspensionRepository
+	// paymentRepo 建立掛單的交易內確認 paymentMethodId 屬於掛單者且啟用中。
+	paymentRepo paymentrepo.PaymentMethodRepository
 }
 
-func New(db sqlx.SqlConn, rdb *rdb.Client, listingRepo listingrepo.ListingRepository, orderRepo orderrepo.OrderRepository, walletRepo walletrepo.WalletRepository, suspensionRepo ordersuspensionrepo.OrderSuspensionRepository) ListingService {
-	return &listingService{db: db, rdb: rdb, listingRepo: listingRepo, orderRepo: orderRepo, walletRepo: walletRepo, suspensionRepo: suspensionRepo}
+func New(db sqlx.SqlConn, rdb *rdb.Client, listingRepo listingrepo.ListingRepository, orderRepo orderrepo.OrderRepository, walletRepo walletrepo.WalletRepository, suspensionRepo ordersuspensionrepo.OrderSuspensionRepository, paymentRepo paymentrepo.PaymentMethodRepository) ListingService {
+	return &listingService{db: db, rdb: rdb, listingRepo: listingRepo, orderRepo: orderRepo, walletRepo: walletRepo, suspensionRepo: suspensionRepo, paymentRepo: paymentRepo}
 }
 
 func (s *listingService) Create(ctx context.Context, uid int64, req app_interface.CreateListingRequest) (*app_interface.CreateListingResponse, error) {
+	return s.create(ctx, uid, req, nil)
+}
+
+func (s *listingService) CreateGuarded(ctx context.Context, uid int64, req app_interface.CreateListingRequest, guard TxGuard) (*app_interface.CreateListingResponse, error) {
+	if guard == nil {
+		return nil, apierrors.ErrInternal
+	}
+	return s.create(ctx, uid, req, guard)
+}
+
+func (s *listingService) create(ctx context.Context, uid int64, req app_interface.CreateListingRequest, guard TxGuard) (*app_interface.CreateListingResponse, error) {
 	if err := validateCreateListingRequest(req); err != nil {
 		return nil, err
 	}
@@ -95,9 +118,18 @@ func (s *listingService) Create(ctx context.Context, uid int64, req app_interfac
 
 	// 賣幣掛單：建立掛單與鎖定掛單總量在同一筆交易內完成，可用額度不足時兩者一起回滾。
 	// 鎖定流水的 ref_order_no 為 "L{掛單 id}"，可追溯到這筆掛單。
-	// 交易內的鎖序為「新掛單列 → 使用者列（FOR SHARE，暫停下單檢查）→ 錢包列」；被暫停時整筆回滾，不留下掛單或流水。
+	// 交易內的鎖序為「（guard 鎖定的列）→ 收款帳戶列（FOR SHARE）→ 新掛單列 → 使用者列（FOR SHARE，暫停下單檢查）→ 錢包列」；
+	// 任一檢查失敗時整筆回滾，不留下掛單或流水。
 	var id int64
 	if err := s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
+		if guard != nil {
+			if err := guard(ctx, session); err != nil {
+				return err
+			}
+		}
+		if err := s.requireOwnPaymentMethodInTx(ctx, session, uid, l.PaymentMethodID); err != nil {
+			return err
+		}
 		var err error
 		id, err = s.listingRepo.CreateInTx(ctx, session, l)
 		if err != nil {
@@ -221,6 +253,21 @@ func (s *listingService) Cancel(ctx context.Context, uid, id int64) error {
 	})
 	if err != nil {
 		return toAppError(err)
+	}
+	return nil
+}
+
+// requireOwnPaymentMethodInTx 有帶 paymentMethodId 時，必須是掛單者本人且啟用中的收款帳戶。
+func (s *listingService) requireOwnPaymentMethodInTx(ctx context.Context, session sqlx.Session, uid int64, paymentMethodID *int64) error {
+	if paymentMethodID == nil {
+		return nil
+	}
+	owned, err := s.paymentRepo.IsActiveOwnedForShareInTx(ctx, session, *paymentMethodID, uid)
+	if err != nil {
+		return err
+	}
+	if !owned {
+		return errInvalidPaymentMethod
 	}
 	return nil
 }

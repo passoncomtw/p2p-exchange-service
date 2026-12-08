@@ -91,6 +91,9 @@ type WalletRepository interface {
 	// 本方法不異動任何既有餘額、不寫帳本，因此也不需要取 Redis 鎖
 	// （新帳號的錢包在建立當下不可能有其他交易競爭）。
 	CreateEmpty(ctx context.Context, userID int64, currency string) error
+	// CreateEmptyInTx 在呼叫端傳入的交易 session 內建立餘額為零的錢包；已存在時不做任何事（ON CONFLICT DO NOTHING），
+	// 不異動既有餘額、不寫帳本。
+	CreateEmptyInTx(ctx context.Context, session sqlx.Session, userID int64, currency string) error
 }
 
 type walletRepository struct {
@@ -548,6 +551,16 @@ func (r *walletRepository) CreateEmpty(ctx context.Context, userID int64, curren
 	_, err := r.db.ExecCtx(ctx,
 		`INSERT INTO wallets (user_id, currency, available_balance, frozen_balance)
 		 VALUES ($1, $2, 0, 0)`,
+		userID, currency,
+	)
+	return err
+}
+
+func (r *walletRepository) CreateEmptyInTx(ctx context.Context, session sqlx.Session, userID int64, currency string) error {
+	_, err := session.ExecCtx(ctx,
+		`INSERT INTO wallets (user_id, currency, available_balance, frozen_balance)
+		 VALUES ($1, $2, 0, 0)
+		 ON CONFLICT (user_id, currency) DO NOTHING`,
 		userID, currency,
 	)
 	return err

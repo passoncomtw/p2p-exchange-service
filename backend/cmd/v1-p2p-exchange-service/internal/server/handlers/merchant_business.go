@@ -1,0 +1,449 @@
+package handlers
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/zeromicro/go-zero/core/logx"
+	"github.com/zeromicro/go-zero/rest/httpx"
+	app_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/app"
+	merchant_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/merchant"
+	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/middleware"
+	cryptodeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_deposit"
+	cryptowithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_withdraw"
+	listing_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/listing"
+	merchant_trade_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_trade"
+	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
+	payment_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/payment_method"
+	wallet_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/wallet"
+	apierrors "p2p-exchange/internal/errors"
+	"p2p-exchange/internal/response"
+)
+
+// merchantWalletCurrency 商家錢包唯一開放的幣別。
+const merchantWalletCurrency = "USDT"
+
+// merchantOrderRole 商家只能是賣方，訂單列表固定查詢本人為賣方的訂單。
+const merchantOrderRole = "seller"
+
+const messageBadRequest = "請求格式錯誤"
+
+// MerchantBusinessHandler 商家業務（錢包、充值與下發、收款方式、掛單、訂單）。
+// 薄層：呼叫既有的 App 服務，使用者身分一律為商家授權中介層放入的商家專屬 app_users.id，
+// 不讀取 context 的 uid，也不接受呼叫端指定。只開放正常（active）商家。
+type MerchantBusinessHandler struct {
+	walletSvc   wallet_service.WalletService
+	depositSvc  cryptodeposit_service.CryptoDepositService
+	withdrawSvc cryptowithdraw_service.CryptoWithdrawService
+	paymentSvc  payment_service.PaymentMethodService
+	listingSvc  listing_service.ListingService
+	orderSvc    order_service.OrderService
+	tradeSvc    merchant_trade_service.MerchantTradeService
+}
+
+func NewMerchantBusinessHandler(
+	walletSvc wallet_service.WalletService,
+	depositSvc cryptodeposit_service.CryptoDepositService,
+	withdrawSvc cryptowithdraw_service.CryptoWithdrawService,
+	paymentSvc payment_service.PaymentMethodService,
+	listingSvc listing_service.ListingService,
+	orderSvc order_service.OrderService,
+	tradeSvc merchant_trade_service.MerchantTradeService,
+) *MerchantBusinessHandler {
+	return &MerchantBusinessHandler{
+		walletSvc:   walletSvc,
+		depositSvc:  depositSvc,
+		withdrawSvc: withdrawSvc,
+		paymentSvc:  paymentSvc,
+		listingSvc:  listingSvc,
+		orderSvc:    orderSvc,
+		tradeSvc:    tradeSvc,
+	}
+}
+
+// ListWallets 商家錢包餘額。
+//
+//	@Summary		商家錢包餘額
+//	@Description	回傳各幣別的可用與鎖定額度（商家開通時已建立 USDT 錢包）。
+//	@Tags			merchant-wallets
+//	@Security		ApiKeyAuth
+//	@Produce		json
+//	@Success		200	{object}	response.Body{data=app_interface.ListWalletsResponse}
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
+//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302）"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Failure		503	{object}	response.ErrorBody	"商家功能暫不開放"
+//	@Router			/merchant/wallets [get]
+func (h *MerchantBusinessHandler) ListWallets(w http.ResponseWriter, r *http.Request) {
+	current, ok := requireMerchant(w, r)
+	if !ok {
+		return
+	}
+	resp, err := h.walletSvc.ListWallets(r.Context(), current.AppUserID)
+	writeMerchantResult(w, r, resp, err)
+}
+
+// ListLedgers 商家 USDT 帳本流水。
+//
+//	@Summary		商家 USDT 帳本流水
+//	@Description	依時間新到舊分頁。
+//	@Tags			merchant-wallets
+//	@Security		ApiKeyAuth
+//	@Produce		json
+//	@Param			request	query	merchant_interface.PageRequest	false	"分頁"
+//	@Success		200	{object}	response.Body{data=app_interface.ListWalletLedgersResponse}
+//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
+//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302）"
+//	@Failure		404	{object}	response.ErrorBody	"錢包不存在"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Failure		503	{object}	response.ErrorBody	"商家功能暫不開放"
+//	@Router			/merchant/wallets/USDT/ledgers [get]
+func (h *MerchantBusinessHandler) ListLedgers(w http.ResponseWriter, r *http.Request) {
+	current, ok := requireMerchant(w, r)
+	if !ok {
+		return
+	}
+	var req merchant_interface.PageRequest
+	if !parseMerchantRequest(w, r, &req) {
+		return
+	}
+	resp, err := h.walletSvc.ListLedgers(r.Context(), current.AppUserID, merchantWalletCurrency, req.Limit, req.Offset)
+	writeMerchantResult(w, r, resp, err)
+}
+
+// GetDepositInfo 商家 USDT 充值資訊。
+//
+//	@Summary		商家 USDT 充值資訊
+//	@Description	回傳平台收款地址與商家專屬 memo；轉帳時必須帶入 memo 才能自動入帳。
+//	@Tags			merchant-wallets
+//	@Security		ApiKeyAuth
+//	@Produce		json
+//	@Success		200	{object}	response.Body{data=app_interface.GetCryptoDepositInfoResponse}
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
+//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302）"
+//	@Failure		503	{object}	response.ErrorBody	"商家功能或 USDT 充值功能暫不開放"
+//	@Router			/merchant/wallets/crypto/deposit-info [get]
+func (h *MerchantBusinessHandler) GetDepositInfo(w http.ResponseWriter, r *http.Request) {
+	current, ok := requireMerchant(w, r)
+	if !ok {
+		return
+	}
+	resp, err := h.depositSvc.GetDepositInfo(r.Context(), current.AppUserID)
+	writeMerchantResult(w, r, resp, err)
+}
+
+// ListDeposits 商家 USDT 充值紀錄。
+//
+//	@Summary		商家 USDT 充值紀錄
+//	@Tags			merchant-wallets
+//	@Security		ApiKeyAuth
+//	@Produce		json
+//	@Param			request	query	merchant_interface.PageRequest	false	"分頁（limit 上限 100）"
+//	@Success		200	{object}	response.Body{data=app_interface.AppListCryptoDepositsResponse}
+//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
+//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302）"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Failure		503	{object}	response.ErrorBody	"商家功能暫不開放"
+//	@Router			/merchant/wallets/crypto/deposits [get]
+func (h *MerchantBusinessHandler) ListDeposits(w http.ResponseWriter, r *http.Request) {
+	current, ok := requireMerchant(w, r)
+	if !ok {
+		return
+	}
+	var req merchant_interface.PageRequest
+	if !parseMerchantRequest(w, r, &req) {
+		return
+	}
+	resp, err := h.depositSvc.ListDeposits(r.Context(), current.AppUserID, req.Limit, req.Offset)
+	writeMerchantResult(w, r, resp, err)
+}
+
+// ListWithdrawals 商家 USDT 下發（提領）紀錄。
+//
+//	@Summary		商家 USDT 下發紀錄
+//	@Tags			merchant-wallets
+//	@Security		ApiKeyAuth
+//	@Produce		json
+//	@Param			request	query	merchant_interface.PageRequest	false	"分頁（limit 上限 100）"
+//	@Success		200	{object}	response.Body{data=app_interface.AppListCryptoWithdrawalsResponse}
+//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
+//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302）"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Failure		503	{object}	response.ErrorBody	"商家功能暫不開放"
+//	@Router			/merchant/wallets/crypto/withdrawals [get]
+func (h *MerchantBusinessHandler) ListWithdrawals(w http.ResponseWriter, r *http.Request) {
+	current, ok := requireMerchant(w, r)
+	if !ok {
+		return
+	}
+	var req merchant_interface.PageRequest
+	if !parseMerchantRequest(w, r, &req) {
+		return
+	}
+	resp, err := h.withdrawSvc.ListWithdrawals(r.Context(), current.AppUserID, req.Limit, req.Offset)
+	writeMerchantResult(w, r, resp, err)
+}
+
+// Withdraw 商家 USDT 下發（提領）申請。
+//
+//	@Summary		商家 USDT 下發申請
+//	@Description	須附二次驗證碼（totpCode）。驗證通過後凍結對應餘額並建立申請，最低 10 USDT。
+//	@Description	未帶驗證碼、驗證碼錯誤或已使用過皆回 400，不建立申請也不凍結；與登入共用失敗計數，連續 5 次鎖定 15 分鐘（429）。
+//	@Tags			merchant-wallets
+//	@Security		ApiKeyAuth
+//	@Accept			json
+//	@Produce		json
+//	@Param			request	body	merchant_interface.CryptoWithdrawRequest	true	"請求內容"
+//	@Success		200	{object}	response.Body{data=app_interface.CryptoWithdrawResponse}
+//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤、驗證碼缺漏或錯誤、地址或金額不合法、餘額不足"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
+//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302）"
+//	@Failure		429	{object}	response.ErrorBody	"失敗次數過多"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Failure		503	{object}	response.ErrorBody	"商家功能暫不開放"
+//	@Router			/merchant/wallets/crypto/withdraw [post]
+func (h *MerchantBusinessHandler) Withdraw(w http.ResponseWriter, r *http.Request) {
+	current, ok := requireMerchant(w, r)
+	if !ok {
+		return
+	}
+	var req merchant_interface.CryptoWithdrawRequest
+	if !parseMerchantRequest(w, r, &req) {
+		return
+	}
+	resp, err := h.tradeSvc.RequestWithdraw(r.Context(), tradeMerchant(current), req)
+	writeMerchantResult(w, r, resp, err)
+}
+
+// ListPaymentMethods 商家收款方式。
+//
+//	@Summary		商家收款方式
+//	@Description	只回傳啟用中的收款方式。
+//	@Tags			merchant-payment-methods
+//	@Security		ApiKeyAuth
+//	@Produce		json
+//	@Success		200	{object}	response.Body{data=app_interface.ListPaymentMethodsResponse}
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
+//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302）"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Failure		503	{object}	response.ErrorBody	"商家功能暫不開放"
+//	@Router			/merchant/payment-methods [get]
+func (h *MerchantBusinessHandler) ListPaymentMethods(w http.ResponseWriter, r *http.Request) {
+	current, ok := requireMerchant(w, r)
+	if !ok {
+		return
+	}
+	resp, err := h.paymentSvc.List(r.Context(), current.AppUserID)
+	writeMerchantResult(w, r, resp, err)
+}
+
+// CreatePaymentMethod 新增商家收款方式。
+//
+//	@Summary		新增商家收款方式
+//	@Description	欄位與 App 的新增收款帳戶相同；type 目前僅支援 bank_transfer。
+//	@Tags			merchant-payment-methods
+//	@Security		ApiKeyAuth
+//	@Accept			json
+//	@Produce		json
+//	@Param			request	body	app_interface.CreatePaymentMethodRequest	true	"請求內容"
+//	@Success		200	{object}	response.Body{data=app_interface.CreatePaymentMethodResponse}
+//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
+//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302）"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Failure		503	{object}	response.ErrorBody	"商家功能暫不開放"
+//	@Router			/merchant/payment-methods [post]
+func (h *MerchantBusinessHandler) CreatePaymentMethod(w http.ResponseWriter, r *http.Request) {
+	current, ok := requireMerchant(w, r)
+	if !ok {
+		return
+	}
+	var req app_interface.CreatePaymentMethodRequest
+	if !parseMerchantRequest(w, r, &req) {
+		return
+	}
+	resp, err := h.paymentSvc.Create(r.Context(), current.AppUserID, req)
+	writeMerchantResult(w, r, resp, err)
+}
+
+// ListListings 商家本人的掛單。
+//
+//	@Summary		商家本人的掛單
+//	@Description	只回傳本人的掛單，依建立時間新到舊。
+//	@Tags			merchant-listings
+//	@Security		ApiKeyAuth
+//	@Produce		json
+//	@Param			request	query	merchant_interface.ListListingsRequest	false	"查詢條件"
+//	@Success		200	{object}	response.Body{data=app_interface.ListListingsResponse}
+//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
+//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302）"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Failure		503	{object}	response.ErrorBody	"商家功能暫不開放"
+//	@Router			/merchant/listings [get]
+func (h *MerchantBusinessHandler) ListListings(w http.ResponseWriter, r *http.Request) {
+	current, ok := requireMerchant(w, r)
+	if !ok {
+		return
+	}
+	var req merchant_interface.ListListingsRequest
+	if !parseMerchantRequest(w, r, &req) {
+		return
+	}
+	resp, err := h.listingSvc.ListMine(r.Context(), current.AppUserID, app_interface.ListListingsRequest{
+		Status: req.Status, Limit: req.Limit, Offset: req.Offset,
+	})
+	writeMerchantResult(w, r, resp, err)
+}
+
+// CreateListing 商家建立賣出掛單。
+//
+//	@Summary		商家建立賣出掛單
+//	@Description	商家只能掛賣單（type 省略或為 sell，其他值 400）。建立時鎖定 totalAmount 的 USDT；
+//	@Description	paymentMethodId 必須是本人啟用中的收款方式。商家在建立當下已停權時回 401。
+//	@Tags			merchant-listings
+//	@Security		ApiKeyAuth
+//	@Accept			json
+//	@Produce		json
+//	@Param			request	body	merchant_interface.CreateListingRequest	true	"掛單內容"
+//	@Success		200	{object}	response.Body{data=app_interface.CreateListingResponse}
+//	@Failure		400	{object}	response.ErrorBody	"參數驗證失敗、收款方式不合法或可用額度不足"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
+//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302）"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Failure		503	{object}	response.ErrorBody	"商家功能暫不開放"
+//	@Router			/merchant/listings [post]
+func (h *MerchantBusinessHandler) CreateListing(w http.ResponseWriter, r *http.Request) {
+	current, ok := requireMerchant(w, r)
+	if !ok {
+		return
+	}
+	var req merchant_interface.CreateListingRequest
+	if !parseMerchantRequest(w, r, &req) {
+		return
+	}
+	resp, err := h.tradeSvc.CreateListing(r.Context(), tradeMerchant(current), req)
+	writeMerchantResult(w, r, resp, err)
+}
+
+// CancelListing 商家下架掛單。
+//
+//	@Summary		商家下架掛單
+//	@Description	僅本人 active / paused 的掛單可下架；仍有進行中訂單時回 400；剩餘數量的鎖定額度轉回可用。
+//	@Tags			merchant-listings
+//	@Security		ApiKeyAuth
+//	@Produce		json
+//	@Param			id	path	int	true	"掛單 ID"	Example(1)
+//	@Success		200	{object}	response.Body
+//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤、狀態不可下架或仍有進行中訂單"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
+//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302），或不是本人的掛單"
+//	@Failure		404	{object}	response.ErrorBody	"掛單不存在"
+//	@Failure		409	{object}	response.ErrorBody	"掛單狀態已變更"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Failure		503	{object}	response.ErrorBody	"商家功能暫不開放"
+//	@Router			/merchant/listings/{id}/cancel [put]
+func (h *MerchantBusinessHandler) CancelListing(w http.ResponseWriter, r *http.Request) {
+	current, ok := requireMerchant(w, r)
+	if !ok {
+		return
+	}
+	var req merchant_interface.IDPathRequest
+	if !parseMerchantRequest(w, r, &req) {
+		return
+	}
+	err := h.listingSvc.Cancel(r.Context(), current.AppUserID, req.ID)
+	writeMerchantResult(w, r, nil, err)
+}
+
+// ListOrders 商家本人（賣方）的訂單。
+//
+//	@Summary		商家訂單
+//	@Description	只回傳本人為賣方的訂單，依建立時間新到舊。
+//	@Tags			merchant-orders
+//	@Security		ApiKeyAuth
+//	@Produce		json
+//	@Param			request	query	merchant_interface.ListOrdersRequest	false	"查詢條件"
+//	@Success		200	{object}	response.Body{data=app_interface.ListOrdersResponse}
+//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
+//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302）"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Failure		503	{object}	response.ErrorBody	"商家功能暫不開放"
+//	@Router			/merchant/orders [get]
+func (h *MerchantBusinessHandler) ListOrders(w http.ResponseWriter, r *http.Request) {
+	current, ok := requireMerchant(w, r)
+	if !ok {
+		return
+	}
+	var req merchant_interface.ListOrdersRequest
+	if !parseMerchantRequest(w, r, &req) {
+		return
+	}
+	resp, err := h.orderSvc.List(r.Context(), current.AppUserID, app_interface.ListOrdersRequest{
+		Role: merchantOrderRole, Status: req.Status, Limit: req.Limit, Offset: req.Offset,
+	})
+	writeMerchantResult(w, r, resp, err)
+}
+
+// ConfirmOrder 商家確認收款並放行。
+//
+//	@Summary		商家確認收款並放行
+//	@Description	僅本人為賣方且為 paid 狀態的訂單；成功後轉為 completed 並把 USDT 放行給買方。
+//	@Tags			merchant-orders
+//	@Security		ApiKeyAuth
+//	@Produce		json
+//	@Param			id	path	int	true	"訂單 ID"	Example(1)
+//	@Success		200	{object}	response.Body
+//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或訂單不是 paid 狀態"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
+//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302），或不是本人的訂單"
+//	@Failure		404	{object}	response.ErrorBody	"訂單不存在"
+//	@Failure		409	{object}	response.ErrorBody	"訂單狀態已變更"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Failure		503	{object}	response.ErrorBody	"商家功能暫不開放"
+//	@Router			/merchant/orders/{id}/confirm [put]
+func (h *MerchantBusinessHandler) ConfirmOrder(w http.ResponseWriter, r *http.Request) {
+	current, ok := requireMerchant(w, r)
+	if !ok {
+		return
+	}
+	var req merchant_interface.IDPathRequest
+	if !parseMerchantRequest(w, r, &req) {
+		return
+	}
+	err := h.orderSvc.Confirm(r.Context(), current.AppUserID, req.ID)
+	writeMerchantResult(w, r, nil, err)
+}
+
+func tradeMerchant(current middleware.CurrentMerchant) merchant_trade_service.Merchant {
+	return merchant_trade_service.Merchant{
+		MerchantID: current.Merchant.ID,
+		AppUserID:  current.AppUserID,
+		Session:    current.Session,
+	}
+}
+
+// parseMerchantRequest 解析請求；失敗時回 400 固定訊息（不回傳解析細節）。
+func parseMerchantRequest(w http.ResponseWriter, r *http.Request, v any) bool {
+	if err := httpx.Parse(r, v); err != nil {
+		httpx.WriteJsonCtx(r.Context(), w, http.StatusBadRequest, response.Fail(http.StatusBadRequest, messageBadRequest))
+		return false
+	}
+	return true
+}
+
+// writeMerchantResult 業務錯誤（AppError）原樣回傳；其餘錯誤記錄後回 500，不把內部訊息帶到回應。
+func writeMerchantResult(w http.ResponseWriter, r *http.Request, data any, err error) {
+	if err != nil {
+		var appErr *apierrors.AppError
+		if !errors.As(err, &appErr) {
+			logx.WithContext(r.Context()).Errorf("[merchant-api] %s %s failed: %v", r.Method, r.URL.Path, err)
+			err = apierrors.ErrInternal
+		}
+	}
+	writeResult(w, r, data, err)
+}

@@ -133,7 +133,7 @@ func newCancelDeps(listingType string) (*cancelStore, ListingService) {
 		locked:  base,
 	}
 	// 下架不檢查暫停下單狀態，suspension repository 傳 nil（誤用即 panic）。
-	svc := New(fakeTxConn{store: st}, nil, &cancelListingRepo{store: st}, &cancelOrderRepo{store: st}, &cancelWalletRepo{store: st}, nil)
+	svc := New(fakeTxConn{store: st}, nil, &cancelListingRepo{store: st}, &cancelOrderRepo{store: st}, &cancelWalletRepo{store: st}, nil, nil)
 	return st, svc
 }
 

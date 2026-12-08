@@ -73,7 +73,8 @@ func (s *backendAdminService) DepositToMember(ctx context.Context, adminUID int6
 		return nil, apierrors.New(400, "unsupported currency")
 	}
 
-	if _, err := s.userRepo.FindByID(ctx, id); err != nil {
+	// 只接受 App 會員；商家專屬帳號回 404（商家不適用營運的會員入金）。
+	if _, err := s.userRepo.FindMemberByID(ctx, id); err != nil {
 		if err == sqlx.ErrNotFound {
 			return nil, apierrors.ErrNotFound
 		}

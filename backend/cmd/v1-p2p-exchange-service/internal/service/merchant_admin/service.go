@@ -3,6 +3,9 @@
 // 開通時一律建立新的專屬 app_users 列，不連結任何既有帳號。每個寫入操作與其操作紀錄在同一交易內完成；
 // 停權、復權、重設密碼、重設二次驗證皆遞增 token_version，使商家既有 token 立即失效。
 // 操作人（actorID）一律由 handler 從授權中介層取得。臨時密碼只出現在回應中一次，不寫入任何 log。
+//
+// 開通時在同一交易內建立商家的 USDT 錢包；停權時在同一交易內把商家全部 active 掛單改為 paused
+// （鎖序：商家列 → 掛單列；不動錢包與掛單剩餘量），復權不自動恢復掛單。
 package merchant_admin_service
 
 import (
@@ -23,8 +26,12 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
 	backend_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/backend"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
+	listingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/listing"
 	merchantrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/merchant"
+	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	backend_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_auth"
+	cryptodeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_deposit"
+	cryptowithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_withdraw"
 	merchant_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_auth"
 	apierrors "p2p-exchange/internal/errors"
 )
@@ -38,6 +45,11 @@ const (
 
 	// appUsernamePrefix 商家專屬 app_users 列的帳號前綴，後接隨機字串，不可被預先佔用。
 	appUsernamePrefix = "merchant_"
+
+	// walletCurrency 商家開通時建立的錢包幣別，也是詳情鎖定額度的幣別。
+	walletCurrency = "USDT"
+	// recentRecordLimit 詳情顯示的最近充值、下發紀錄筆數。
+	recentRecordLimit = 20
 )
 
 var (
@@ -67,8 +79,9 @@ type MerchantAdminService interface {
 	// Create 開通商家：建立專屬 app_users 列與待啟用的商家，回傳只出現一次的初始密碼。
 	Create(ctx context.Context, actorID int64, req backend_interface.CreateMerchantRequest) (*backend_interface.MerchantTemporaryPasswordResponse, error)
 	List(ctx context.Context, req backend_interface.ListMerchantsRequest) (*backend_interface.ListMerchantsResponse, error)
-	Get(ctx context.Context, id int64) (*backend_interface.MerchantItem, error)
-	// Suspend 停權：記錄停權前狀態（待啟用或正常），撤銷既有 token。
+	// Get 詳情：基本資料、掛單與訂單統計、鎖定額度、最近充值與下發紀錄；一律以 DB 中的 app_user_id 查詢。
+	Get(ctx context.Context, id int64) (*backend_interface.MerchantDetailResponse, error)
+	// Suspend 停權：記錄停權前狀態（待啟用或正常），撤銷既有 token，並把全部 active 掛單改為 paused。
 	Suspend(ctx context.Context, actorID, id int64) error
 	// Resume 復權：回到停權前狀態，撤銷既有 token。
 	Resume(ctx context.Context, actorID, id int64) error
@@ -79,12 +92,30 @@ type MerchantAdminService interface {
 }
 
 type merchantAdminService struct {
-	settings config.MerchantSettings
-	repo     merchantrepo.MerchantRepository
+	settings    config.MerchantSettings
+	repo        merchantrepo.MerchantRepository
+	listingRepo listingrepo.ListingRepository
+	walletRepo  walletrepo.WalletRepository
+	depositSvc  cryptodeposit_service.CryptoDepositService
+	withdrawSvc cryptowithdraw_service.CryptoWithdrawService
 }
 
-func New(settings config.MerchantSettings, repo merchantrepo.MerchantRepository) MerchantAdminService {
-	return &merchantAdminService{settings: settings, repo: repo}
+func New(
+	settings config.MerchantSettings,
+	repo merchantrepo.MerchantRepository,
+	listingRepo listingrepo.ListingRepository,
+	walletRepo walletrepo.WalletRepository,
+	depositSvc cryptodeposit_service.CryptoDepositService,
+	withdrawSvc cryptowithdraw_service.CryptoWithdrawService,
+) MerchantAdminService {
+	return &merchantAdminService{
+		settings:    settings,
+		repo:        repo,
+		listingRepo: listingRepo,
+		walletRepo:  walletRepo,
+		depositSvc:  depositSvc,
+		withdrawSvc: withdrawSvc,
+	}
 }
 
 func (s *merchantAdminService) Create(ctx context.Context, actorID int64, req backend_interface.CreateMerchantRequest) (*backend_interface.MerchantTemporaryPasswordResponse, error) {
@@ -118,6 +149,9 @@ func (s *merchantAdminService) Create(ctx context.Context, actorID int64, req ba
 		m.AppUserID = appUserID
 		id, err := s.repo.CreateInTx(ctx, session, m)
 		if err != nil {
+			return err
+		}
+		if err := s.walletRepo.CreateEmptyInTx(ctx, session, appUserID, walletCurrency); err != nil {
 			return err
 		}
 		m.ID = id
@@ -162,7 +196,7 @@ func (s *merchantAdminService) List(ctx context.Context, req backend_interface.L
 	return &backend_interface.ListMerchantsResponse{List: items, Total: total}, nil
 }
 
-func (s *merchantAdminService) Get(ctx context.Context, id int64) (*backend_interface.MerchantItem, error) {
+func (s *merchantAdminService) Get(ctx context.Context, id int64) (*backend_interface.MerchantDetailResponse, error) {
 	m, err := s.repo.FindByID(ctx, id)
 	if errors.Is(err, sqlx.ErrNotFound) {
 		return nil, ErrMerchantNotFound
@@ -171,18 +205,44 @@ func (s *merchantAdminService) Get(ctx context.Context, id int64) (*backend_inte
 		logx.WithContext(ctx).Errorf("[merchant-admin] get merchant %d failed: %v", id, err)
 		return nil, apierrors.ErrInternal
 	}
-	item := toItem(m)
-	return &item, nil
+	stats, err := s.repo.FindStats(ctx, m.AppUserID, walletCurrency)
+	if err != nil {
+		logx.WithContext(ctx).Errorf("[merchant-admin] stats of merchant %d failed: %v", id, err)
+		return nil, apierrors.ErrInternal
+	}
+	deposits, err := s.depositSvc.ListDeposits(ctx, m.AppUserID, recentRecordLimit, 0)
+	if err != nil {
+		return nil, err
+	}
+	withdrawals, err := s.withdrawSvc.ListWithdrawals(ctx, m.AppUserID, recentRecordLimit, 0)
+	if err != nil {
+		return nil, err
+	}
+	return &backend_interface.MerchantDetailResponse{
+		MerchantItem: toItem(m),
+		Stats: backend_interface.MerchantStats{
+			ActiveListings: stats.ActiveListings,
+			PausedListings: stats.PausedListings,
+			LockedAmount:   stats.LockedAmount,
+			MatchedOrders:  stats.MatchedOrders,
+			PaidOrders:     stats.PaidOrders,
+		},
+		RecentDeposits:    deposits.List,
+		RecentWithdrawals: withdrawals.List,
+	}, nil
 }
 
 func (s *merchantAdminService) Suspend(ctx context.Context, actorID, id int64) error {
-	_, err := s.mutate(ctx, actorID, id, entity.MerchantActionSuspend, func(m *entity.Merchant) error {
+	_, err := s.mutateInTx(ctx, actorID, id, entity.MerchantActionSuspend, func(ctx context.Context, session sqlx.Session, m *entity.Merchant) error {
 		if m.Status == entity.MerchantStatusSuspended {
 			return ErrAlreadySuspended
 		}
 		m.StatusBeforeSuspend = sql.NullString{String: m.Status, Valid: true}
 		m.Status = entity.MerchantStatusSuspended
-		return nil
+		// 商家列已鎖定（FOR UPDATE）：同時進行的商家建單（FOR SHARE 商家列）會等本交易結束後讀到 suspended 而失敗，
+		// 已提交的掛單則在此一併下架，因此停權後不會留下 active 掛單。
+		_, err := s.listingRepo.PauseActiveByUserInTx(ctx, session, m.AppUserID)
+		return err
 	})
 	return err
 }
@@ -243,6 +303,13 @@ func (s *merchantAdminService) ResetTOTP(ctx context.Context, actorID, id int64)
 
 // mutate 在交易內鎖定商家、套用 change、遞增 token_version，並寫入同一交易的操作紀錄。
 func (s *merchantAdminService) mutate(ctx context.Context, actorID, id int64, action string, change func(m *entity.Merchant) error) (*entity.Merchant, error) {
+	return s.mutateInTx(ctx, actorID, id, action, func(_ context.Context, _ sqlx.Session, m *entity.Merchant) error {
+		return change(m)
+	})
+}
+
+// mutateInTx 與 mutate 相同，change 另可在同一交易內寫入其他資料（鎖序：商家列在前）。
+func (s *merchantAdminService) mutateInTx(ctx context.Context, actorID, id int64, action string, change func(ctx context.Context, session sqlx.Session, m *entity.Merchant) error) (*entity.Merchant, error) {
 	var updated *entity.Merchant
 	err := s.repo.Transact(ctx, func(ctx context.Context, session sqlx.Session) error {
 		m, err := s.repo.FindByIDForUpdateInTx(ctx, session, id)
@@ -253,7 +320,7 @@ func (s *merchantAdminService) mutate(ctx context.Context, actorID, id int64, ac
 			return err
 		}
 		before := m.Status
-		if err := change(m); err != nil {
+		if err := change(ctx, session, m); err != nil {
 			return err
 		}
 		m.TokenVersion++

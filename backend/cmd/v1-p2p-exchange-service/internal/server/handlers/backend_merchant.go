@@ -83,12 +83,13 @@ func (h *BackendMerchantHandler) ListMerchants(w http.ResponseWriter, r *http.Re
 // GetMerchant 商家詳情（基本資料）。
 //
 //	@Summary		商家詳情
-//	@Description	僅超級管理員。回傳基本資料與狀態，不含密碼與二次驗證秘密。
+//	@Description	僅超級管理員。回傳基本資料與狀態（不含密碼與二次驗證秘密），以及統計：
+//	@Description	active 與 paused 掛單數、USDT 鎖定額度、待付款（matched）與待放行（paid）訂單數，與最近 20 筆充值、下發紀錄。
 //	@Tags			backend-merchants
 //	@Security		ApiKeyAuth
 //	@Produce		json
 //	@Param			id	path	int	true	"商家 ID"	Example(1)
-//	@Success		200	{object}	response.Body{data=backend_interface.MerchantItem}
+//	@Success		200	{object}	response.Body{data=backend_interface.MerchantDetailResponse}
 //	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效"
 //	@Failure		403	{object}	response.ErrorBody	"無權限或須先修改密碼（code 40301）"
 //	@Failure		404	{object}	response.ErrorBody	"商家不存在"
@@ -110,7 +111,9 @@ func (h *BackendMerchantHandler) GetMerchant(w http.ResponseWriter, r *http.Requ
 // SuspendMerchant 停權商家。
 //
 //	@Summary		停權商家
-//	@Description	僅超級管理員。記錄停權前狀態（待啟用或正常），商家既有 token 立即失效且無法登入。
+//	@Description	僅超級管理員。記錄停權前狀態（待啟用或正常），商家既有 token 立即失效且無法登入，
+//	@Description	全部商家 API 拒絕；同一交易內把該商家所有 active 掛單改為 paused（鎖定額度不變），復權後不自動恢復。
+//	@Description	進行中訂單不受影響（付款期限與逾時照常），復權後由商家處理。
 //	@Tags			backend-merchants
 //	@Security		ApiKeyAuth
 //	@Produce		json

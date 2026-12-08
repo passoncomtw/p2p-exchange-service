@@ -50,6 +50,9 @@ type MerchantRepository interface {
 	FindByID(ctx context.Context, id int64) (*entity.Merchant, error)
 	// FindByIDForUpdateInTx 在交易內鎖定並讀取單一商家；查無資料時回傳 sqlx.ErrNotFound。
 	FindByIDForUpdateInTx(ctx context.Context, session sqlx.Session, id int64) (*entity.Merchant, error)
+	// FindByIDForShareInTx 在交易內以 FOR SHARE 讀取單一商家並持有共享鎖到交易結束，
+	// 與營運寫入（FOR UPDATE）互斥；查無資料時回傳 sqlx.ErrNotFound。
+	FindByIDForShareInTx(ctx context.Context, session sqlx.Session, id int64) (*entity.Merchant, error)
 	// FindByEmailForUpdateInTx 在交易內以正規化後的登入 Email 鎖定並讀取商家；查無資料時回傳 sqlx.ErrNotFound。
 	FindByEmailForUpdateInTx(ctx context.Context, session sqlx.Session, normalizedEmail string) (*entity.Merchant, error)
 	// UpdateStateInTx 寫回可變狀態欄位（密碼、狀態、token_version、二次驗證、失敗計數）。
@@ -63,6 +66,9 @@ type MerchantRepository interface {
 
 	// IsMerchantAppUser appUserID 是否為商家專屬的 app_users 列。
 	IsMerchantAppUser(ctx context.Context, appUserID int64) (bool, error)
+
+	// FindStats 以商家專屬的 app_users.id 統計掛單、鎖定額度與進行中訂單（營運詳情用）。
+	FindStats(ctx context.Context, appUserID int64, currency string) (*entity.MerchantStats, error)
 }
 
 type merchantRepository struct {
@@ -136,6 +142,14 @@ func (r *merchantRepository) FindByIDForUpdateInTx(ctx context.Context, session 
 	return &m, nil
 }
 
+func (r *merchantRepository) FindByIDForShareInTx(ctx context.Context, session sqlx.Session, id int64) (*entity.Merchant, error) {
+	var m entity.Merchant
+	if err := session.QueryRowCtx(ctx, &m, `SELECT `+merchantColumns+` FROM merchants WHERE id = $1 FOR SHARE`, id); err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
 func (r *merchantRepository) FindByEmailForUpdateInTx(ctx context.Context, session sqlx.Session, normalizedEmail string) (*entity.Merchant, error) {
 	var m entity.Merchant
 	err := session.QueryRowCtx(ctx, &m,
@@ -194,4 +208,21 @@ func (r *merchantRepository) IsMerchantAppUser(ctx context.Context, appUserID in
 	err := r.db.QueryRowCtx(ctx, &exists,
 		`SELECT EXISTS (SELECT 1 FROM merchants WHERE app_user_id = $1)`, appUserID)
 	return exists, err
+}
+
+// statsQuery 掛單數依狀態分開計算；鎖定額度為該幣別錢包的 frozen_balance（無錢包時為 0）；
+// 進行中訂單只計 matched 與 paid（買賣任一方為本人）。
+const statsQuery = `SELECT
+	(SELECT COUNT(*) FROM listings WHERE user_id = $1 AND status = 'active') AS active_listings,
+	(SELECT COUNT(*) FROM listings WHERE user_id = $1 AND status = 'paused') AS paused_listings,
+	(SELECT COALESCE(SUM(frozen_balance), 0)::text FROM wallets WHERE user_id = $1 AND currency = $2) AS locked_amount,
+	(SELECT COUNT(*) FROM orders WHERE (seller_id = $1 OR buyer_id = $1) AND status = 'matched') AS matched_orders,
+	(SELECT COUNT(*) FROM orders WHERE (seller_id = $1 OR buyer_id = $1) AND status = 'paid') AS paid_orders`
+
+func (r *merchantRepository) FindStats(ctx context.Context, appUserID int64, currency string) (*entity.MerchantStats, error) {
+	var stats entity.MerchantStats
+	if err := r.db.QueryRowCtx(ctx, &stats, statsQuery, appUserID, currency); err != nil {
+		return nil, err
+	}
+	return &stats, nil
 }

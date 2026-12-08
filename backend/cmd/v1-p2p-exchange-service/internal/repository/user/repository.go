@@ -19,7 +19,9 @@ type UserRepository interface {
 	UpdatePushToken(ctx context.Context, userID int64, token string) error
 	// FindByID 依主鍵查詢使用者；查無資料時回傳 sqlx.ErrNotFound。
 	FindByID(ctx context.Context, id int64) (*entity.AppUser, error)
-	// List 分頁查詢使用者，keyword 非空時比對 username / email（不分大小寫的模糊比對）。
+	// FindMemberByID 依主鍵查詢 App 會員（不含商家專屬帳號）；查無資料或為商家帳號時回傳 sqlx.ErrNotFound。
+	FindMemberByID(ctx context.Context, id int64) (*entity.AppUser, error)
+	// List 分頁查詢 App 會員（不含商家專屬帳號），keyword 非空時比對 username / email（不分大小寫的模糊比對）。
 	List(ctx context.Context, keyword string, limit, offset int64) ([]*entity.AppUser, error)
 	// Count 回傳與 List 相同過濾條件下的總筆數。
 	Count(ctx context.Context, keyword string) (int64, error)
@@ -57,10 +59,25 @@ const userColumns = `id, username, password_hash, email, expo_push_token, create
 // $1 明確標註 ::text，避免 PostgreSQL 在與空字串比較時無法推導參數型別。
 const keywordFilter = `WHERE ($1::text = '' OR username ILIKE '%' || $1::text || '%' OR email ILIKE '%' || $1::text || '%')`
 
+// notMerchantFilter 排除商家專屬的 app_users 列（商家由營運的商家管理處理，不列入會員）。
+const notMerchantFilter = ` AND NOT EXISTS (SELECT 1 FROM merchants m WHERE m.app_user_id = app_users.id)`
+
 func (r *userRepository) FindByID(ctx context.Context, id int64) (*entity.AppUser, error) {
 	var user entity.AppUser
 	err := r.db.QueryRowCtx(ctx, &user,
 		`SELECT `+userColumns+` FROM app_users WHERE id = $1`,
+		id,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
+func (r *userRepository) FindMemberByID(ctx context.Context, id int64) (*entity.AppUser, error) {
+	var user entity.AppUser
+	err := r.db.QueryRowCtx(ctx, &user,
+		`SELECT `+userColumns+` FROM app_users WHERE id = $1`+notMerchantFilter,
 		id,
 	)
 	if err != nil {
@@ -79,7 +96,7 @@ func (r *userRepository) List(ctx context.Context, keyword string, limit, offset
 
 	var rows []*entity.AppUser
 	err := r.db.QueryRowsCtx(ctx, &rows,
-		fmt.Sprintf(`SELECT %s FROM app_users %s ORDER BY id DESC LIMIT $2 OFFSET $3`, userColumns, keywordFilter),
+		fmt.Sprintf(`SELECT %s FROM app_users %s%s ORDER BY id DESC LIMIT $2 OFFSET $3`, userColumns, keywordFilter, notMerchantFilter),
 		keyword, limit, offset,
 	)
 	if err != nil {
@@ -91,7 +108,7 @@ func (r *userRepository) List(ctx context.Context, keyword string, limit, offset
 func (r *userRepository) Count(ctx context.Context, keyword string) (int64, error) {
 	var count int64
 	err := r.db.QueryRowCtx(ctx, &count,
-		`SELECT COUNT(*) FROM app_users `+keywordFilter,
+		`SELECT COUNT(*) FROM app_users `+keywordFilter+notMerchantFilter,
 		keyword,
 	)
 	return count, err

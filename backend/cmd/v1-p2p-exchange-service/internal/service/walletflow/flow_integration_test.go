@@ -77,7 +77,7 @@ func newHarness(t *testing.T) *harness {
 		wallets:     wallets,
 		suspensions: suspensions,
 		settings:    settings,
-		listingSvc:  listing_service.New(conn, nil, listings, orders, wallets, suspensions),
+		listingSvc:  listing_service.New(conn, nil, listings, orders, wallets, suspensions, paymentrepo.New(conn)),
 		orderSvc: order_service.New(order_service.Params{
 			DB:             conn,
 			OrderRepo:      orders,
