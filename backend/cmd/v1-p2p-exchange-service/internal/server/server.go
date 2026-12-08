@@ -33,6 +33,7 @@ type Params struct {
 	ListingHandler        *handlers.ListingHandler
 	OrderHandler          *handlers.OrderHandler
 	OrderPaymentHandler   *handlers.OrderPaymentHandler
+	PaymentPageHandler    *handlers.PaymentPageHandler
 	ECPayWebhookHandler   *handlers.ECPayWebhookHandler
 	HealthzHandler        *handlers.HealthzHandler
 	BackendHandler        *handlers.BackendHandler
@@ -51,11 +52,12 @@ type Params struct {
 }
 
 // newRestServer 建立 go-zero server。送審實名資料（POST /app/kyc）由 kycSubmit 處理、綠界通知（POST /webhook/ecpay/*）
-// 由 ecpayWebhooks 處理，兩者都不經 go-zero 的路由中介層（見 kyc_submit_route.go、ecpay_webhook_route.go）；
-// 其餘路由照常註冊到 go-zero router。
-func newRestServer(c rest.RestConf, kycSubmit http.Handler, ecpayWebhooks map[string]http.Handler) *rest.Server {
+// 由 ecpayWebhooks 處理、付款頁（/pay/ecpay/*）由 paymentPage 處理，三者都不經 go-zero 的路由中介層
+// （見 kyc_submit_route.go、ecpay_webhook_route.go、payment_page_route.go）；其餘路由照常註冊到 go-zero router。
+func newRestServer(c rest.RestConf, kycSubmit http.Handler, ecpayWebhooks map[string]http.Handler, paymentPage http.Handler) *rest.Server {
 	return rest.MustNewServer(c,
-		rest.WithRouter(newECPayWebhookRouter(newKYCSubmitRouter(router.NewRouter(), kycSubmit), ecpayWebhooks)),
+		rest.WithRouter(newPaymentPageRouter(
+			newECPayWebhookRouter(newKYCSubmitRouter(router.NewRouter(), kycSubmit), ecpayWebhooks), paymentPage)),
 		// 換掉預設 router 後重新套用 go-zero 預設的 404 處理（含請求日誌）。
 		rest.WithNotFoundHandler(nil),
 		rest.WithCors("*"),
@@ -69,7 +71,8 @@ func NewServer(p Params) *rest.Server {
 	server := newRestServer(p.Config.RestConf,
 		newKYCSubmitHandler(p.Config.App.AccessSecret, kycSubmitTimeout, p.KYCHandler.Submit),
 		newECPayWebhookRoutes(p.ECPayWebhookHandler,
-			ecpayWebhookMaxBytes(p.Config.RestConf.Middlewares.MaxBytes, p.Config.RestConf.MaxBytes), ecpayWebhookTimeout))
+			ecpayWebhookMaxBytes(p.Config.RestConf.Middlewares.MaxBytes, p.Config.RestConf.MaxBytes), ecpayWebhookTimeout),
+		newPaymentPageRoute(p.PaymentPageHandler, paymentPageTimeout))
 
 	// public routes
 	server.AddRoute(rest.Route{
@@ -97,6 +100,8 @@ func NewServer(p Params) *rest.Server {
 	// 綠界通知（/webhook/ecpay/notify、/webhook/ecpay/order-notify、/webhook/ecpay/order-payment-info）：
 	// 由 ECPay 伺服器直接呼叫，不可能帶我方 JWT，呼叫方身分由 CheckMacValue 簽章驗證；
 	// 已在 newRestServer 的 ecpayWebhookRouter 註冊，不再註冊到 go-zero router。
+	// 付款頁（GET /pay/ecpay/<token>）：由 App 以瀏覽器開啟，不帶 JWT，以一次性連結代碼識別付款嘗試；
+	// 已在 newRestServer 的 paymentPageRouter 註冊。
 
 	// app private routes (JWT: App.AccessSecret)
 	server.AddRoutes(

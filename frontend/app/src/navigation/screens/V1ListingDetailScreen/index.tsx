@@ -1,13 +1,13 @@
 import * as React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { demoApi, PayMethod } from '@/apis/demo/demoApi';
 import { kycApi } from '@/apis/kycApi';
 import { listingsApi } from '@/apis/listingsApi';
 import { p2pOrdersApi } from '@/apis/p2pOrdersApi';
 import { Button, Card, ErrorText, Field, Hint, InlineButton, Loading, Num, Row, Screen } from '@/components/kit';
 import { isKycApproved } from '@/constants/kyc';
 import { ACTIVE_ORDER_STATUSES } from '@/constants/orderStatus';
+import type { OrderPaymentMethod } from '@/interfaces/order';
 import { useFocusData } from '@/hooks/useFocusData';
 import { useAppDispatch } from '@/navigation/store/hooks';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
@@ -16,10 +16,10 @@ import { formatTwd, formatUsdt, maxOrderTwd, minOrderTwd, twdToUsdt } from '@/ut
 
 const DAILY_CANCEL_LIMIT = 3;
 
-const PAY_METHODS = [
+const PAY_METHODS: { value: OrderPaymentMethod; label: string; sub: string }[] = [
   { value: 'atm', label: 'ATM 虛擬帳號', sub: '每筆訂單專屬帳號' },
-  { value: 'card', label: '信用卡', sub: '前往綠界付款頁，3D 驗證' },
-] as const;
+  { value: 'credit', label: '信用卡', sub: '前往綠界付款頁，3D 驗證' },
+];
 
 export default function V1ListingDetailScreen() {
   const dispatch = useAppDispatch();
@@ -37,7 +37,7 @@ export default function V1ListingDetailScreen() {
   const { data, loading } = useFocusData(loader);
 
   const [amount, setAmount] = React.useState('');
-  const [method, setMethod] = React.useState<PayMethod>('atm');
+  const [method, setMethod] = React.useState<OrderPaymentMethod>('atm');
   const [submitting, setSubmitting] = React.useState(false);
 
   if (!data) {
@@ -80,12 +80,23 @@ export default function V1ListingDetailScreen() {
         fiatAmount: BigInt(twd).toString(),
       });
       dispatch(pushNotification({ type: 'success', message: '訂單已建立' }));
-      await demoApi.setPayMethod(result.id, method).catch(() => {});
-      navigation.replace('EcpayDemo', { kind: 'order', orderId: result.id, method });
+      await startEcpayPayment(result.id);
+      navigation.replace('OrderDetail', { id: result.id });
     } catch (e: any) {
       const message = e?.response?.data?.message || '下單失敗，請稍後再試';
       dispatch(pushNotification({ type: 'error', message }));
       setSubmitting(false);
+    }
+  };
+
+  // 綠界付款的訂單以選擇的方式建立付款；失敗時仍進入訂單頁，可在待付款頁重新選擇並前往付款
+  const startEcpayPayment = async (orderId: number) => {
+    try {
+      const order = await p2pOrdersApi.getById(orderId);
+      if (order.paymentChannel === 'ecpay') await p2pOrdersApi.createPayment(orderId, method);
+    } catch (e: any) {
+      const message = e?.response?.data?.message || '建立付款失敗，請在訂單頁重新前往付款';
+      dispatch(pushNotification({ type: 'error', message }));
     }
   };
 

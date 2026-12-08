@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -37,6 +38,7 @@ import (
 	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	orderpayment_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order_payment"
 	paymentanomaly_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/payment_anomaly"
+	"p2p-exchange/internal/infra/rdb"
 	"p2p-exchange/internal/response"
 	"p2p-exchange/pkg/ecpay"
 	"p2p-exchange/pkg/ecpay/ecpaytest"
@@ -50,19 +52,26 @@ const (
 	payTestPublicBase = "https://api.example.test"
 )
 
-// payHarness 在 kycHarness 的暫存資料庫上，以綠界設定組出訂單、付款、回調（與正式環境相同的 ecpayWebhookRouter）
-// 與後台付款異常路由；
-// 綠界查詢由 ecpaytest 假伺服器回應，不連線外部服務。
+// payHarness 在 kycHarness 的暫存資料庫上，以綠界設定組出訂單、付款、回調（與正式環境相同的 ecpayWebhookRouter）、
+// 付款頁（與正式環境相同的 paymentPageRouter）與後台付款異常路由；
+// 綠界查詢由 ecpaytest 假伺服器回應，不連線外部服務。付款頁連結存於 TEST_REDIS_ADDR 指向的 Redis。
 type payHarness struct {
 	*kycHarness
 	cfg     *config.Config
 	gateway *ecpaytest.Server
+	rdb     *rdb.Client
 	router  http.Handler
 	expired order_service.ExpiredOrderConsumerDeps
 }
 
 func newPayHarness(t *testing.T) *payHarness {
 	t.Helper()
+	redisAddr := os.Getenv("TEST_REDIS_ADDR")
+	if redisAddr == "" {
+		t.Skip("TEST_REDIS_ADDR not set; skipping order payment integration test")
+	}
+	redisClient := rdb.NewFromConfig(rdb.Config{Addr: redisAddr})
+	t.Cleanup(func() { _ = redisClient.Close() })
 	k := newKYCHarness(t, true)
 	gateway := ecpaytest.NewServer(t, payTestMerchantID, payTestHashKey, payTestHashIV)
 
@@ -110,7 +119,8 @@ func newPayHarness(t *testing.T) *payHarness {
 	})
 
 	orderHandler := handlers.NewOrderHandler(orderSvc)
-	paymentHandler := handlers.NewOrderPaymentHandler(orderpayment_service.New(cfg, conn, orders, payments))
+	paymentSvc := orderpayment_service.New(cfg, conn, orders, payments, redisClient)
+	paymentHandler := handlers.NewOrderPaymentHandler(paymentSvc)
 	webhookHandler := handlers.NewECPayWebhookHandler(webhook)
 
 	unauthorized := handler.WithUnauthorizedCallback(func(w http.ResponseWriter, r *http.Request, _ error) {
@@ -147,7 +157,10 @@ func newPayHarness(t *testing.T) *payHarness {
 		kycHarness: k,
 		cfg:        cfg,
 		gateway:    gateway,
-		router:     newECPayWebhookRouter(rt, newECPayWebhookRoutes(webhookHandler, 1<<20, ecpayWebhookTimeout)),
+		rdb:        redisClient,
+		router: newPaymentPageRouter(
+			newECPayWebhookRouter(rt, newECPayWebhookRoutes(webhookHandler, 1<<20, ecpayWebhookTimeout)),
+			newPaymentPageRoute(handlers.NewPaymentPageHandler(cfg, paymentSvc), paymentPageTimeout)),
 		expired: order_service.ExpiredOrderConsumerDeps{
 			DB:            conn,
 			OrderRepo:     orders,
@@ -226,6 +239,7 @@ type paymentForm struct {
 	Amount          int64             `json:"amount"`
 	PaymentURL      string            `json:"paymentUrl"`
 	FormParams      map[string]string `json:"formParams"`
+	PageURL         string            `json:"pageUrl"`
 }
 
 func (h *payHarness) startPayment(t *testing.T, p payParties, orderID int64, method string) paymentForm {

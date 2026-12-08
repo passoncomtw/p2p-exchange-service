@@ -5,6 +5,9 @@ import type {
   ListOrdersParams,
   ListOrdersResponse,
   CreateOrderParams,
+  OrderPayment,
+  OrderPaymentMethod,
+  OrderPaymentStart,
 } from '@/interfaces/order';
 
 const listByRole = async (params: ListOrdersParams): Promise<Order[]> => {
@@ -51,5 +54,27 @@ export const p2pOrdersApi = {
 
   cancel: async (id: number, reason: string): Promise<void> => {
     await httpClientWithAuth.putWithToken(`/app/orders/${id}/cancel`, { reason });
+  },
+
+  /** 以指定方式建立（或沿用）綠界付款，每次呼叫都取得新的付款頁連結。僅買方可呼叫。 */
+  createPayment: async (id: number, method: OrderPaymentMethod): Promise<OrderPaymentStart> => {
+    const response = await httpClientWithAuth.postWithToken<ApiResponse<OrderPaymentStart>>(
+      `/app/orders/${id}/payment`,
+      { method }
+    );
+    return response.data.data;
+  },
+
+  /** 訂單目前的綠界付款；尚未建立付款時回傳 null。僅買方可呼叫。 */
+  getPayment: async (id: number): Promise<OrderPayment | null> => {
+    try {
+      const response = await httpClientWithAuth.getWithToken<ApiResponse<OrderPayment>>(
+        `/app/orders/${id}/payment`
+      );
+      return response.data.data;
+    } catch (error: any) {
+      if (error?.response?.status === 404) return null;
+      throw error;
+    }
   },
 };

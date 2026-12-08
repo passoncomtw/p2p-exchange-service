@@ -24,6 +24,7 @@ func NewOrderPaymentHandler(svc orderpayment_service.OrderPaymentService) *Order
 //	@Description	只有該訂單的買方可呼叫，其他人（含賣方）回 404。訂單須為綠界付款（paymentChannel=ecpay）、matched 且未逾付款時限。
 //	@Description	已有同方式的待付款嘗試時回傳原嘗試；改用另一種方式時原嘗試作廢。回傳綠界付款表單，前端以 POST form 將 formParams 送往 paymentUrl。
 //	@Description	ATM 虛擬帳號繳費期限為 1 天；訂單只在綠界確認付款且金額相符時轉為 paid，付款時限內未確認仍會逾時。
+//	@Description	回應另含付款頁一次性連結 pageUrl（GET /pay/ecpay/{token}）：5 分鐘內有效、開啟一次即失效，每次呼叫都產生新連結。無法產生連結時回 503。
 //	@Tags			app-orders
 //	@Security		ApiKeyAuth
 //	@Accept			json
@@ -35,7 +36,7 @@ func NewOrderPaymentHandler(svc orderpayment_service.OrderPaymentService) *Order
 //	@Failure		401	{object}	response.ErrorBody	"未登入"
 //	@Failure		404	{object}	response.ErrorBody	"訂單不存在"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
-//	@Failure		503	{object}	response.ErrorBody	"綠界付款未開放"
+//	@Failure		503	{object}	response.ErrorBody	"綠界付款未開放或暫時無法產生付款頁連結"
 //	@Router			/app/orders/{id}/payment [post]
 func (h *OrderPaymentHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var req app_interface.CreateOrderPaymentRequest

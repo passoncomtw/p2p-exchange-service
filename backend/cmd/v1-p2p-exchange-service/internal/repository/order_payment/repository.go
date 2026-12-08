@@ -22,6 +22,8 @@ type OrderPaymentRepository interface {
 	FindPendingByOrderForUpdateInTx(ctx context.Context, session sqlx.Session, orderID int64) (*entity.OrderPayment, error)
 	// FindByIDForUpdateInTx 鎖定並回傳付款嘗試。
 	FindByIDForUpdateInTx(ctx context.Context, session sqlx.Session, id int64) (*entity.OrderPayment, error)
+	// FindByID 依 ID 查詢（不加鎖）。
+	FindByID(ctx context.Context, id int64) (*entity.OrderPayment, error)
 	// FindByMerchantTradeNo 依交易號查詢（不加鎖）。
 	FindByMerchantTradeNo(ctx context.Context, merchantTradeNo string) (*entity.OrderPayment, error)
 	// FindLatestByOrder 回傳訂單最新的一筆付款嘗試（不加鎖）。
@@ -78,6 +80,15 @@ func (r *orderPaymentRepository) FindByIDForUpdateInTx(ctx context.Context, sess
 		`SELECT `+orderPaymentColumns+` FROM order_payments WHERE id = $1 FOR UPDATE`,
 		id,
 	)
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+func (r *orderPaymentRepository) FindByID(ctx context.Context, id int64) (*entity.OrderPayment, error) {
+	var p entity.OrderPayment
+	err := r.db.QueryRowCtx(ctx, &p, `SELECT `+orderPaymentColumns+` FROM order_payments WHERE id = $1`, id)
 	if err != nil {
 		return nil, err
 	}

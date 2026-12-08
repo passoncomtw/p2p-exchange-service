@@ -19,6 +19,18 @@ func (c *Client) Get(ctx context.Context, key string) (string, bool, error) {
 	return val, true, nil
 }
 
+// GetDel 以單一指令原子取出並刪除 key（Redis 6.2 以上）；key 不存在時 found 為 false。
+func (c *Client) GetDel(ctx context.Context, key string) (string, bool, error) {
+	val, err := c.rdb.GetDel(ctx, key).Result()
+	if err != nil {
+		if errors.Is(err, redis.Nil) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	return val, true, nil
+}
+
 func (c *Client) Set(ctx context.Context, key, val string, ttl time.Duration) error {
 	return c.rdb.Set(ctx, key, val, ttl).Err()
 }

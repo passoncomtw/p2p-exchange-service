@@ -1184,7 +1184,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "只有該訂單的買方可呼叫，其他人（含賣方）回 404。訂單須為綠界付款（paymentChannel=ecpay）、matched 且未逾付款時限。\n已有同方式的待付款嘗試時回傳原嘗試；改用另一種方式時原嘗試作廢。回傳綠界付款表單，前端以 POST form 將 formParams 送往 paymentUrl。\nATM 虛擬帳號繳費期限為 1 天；訂單只在綠界確認付款且金額相符時轉為 paid，付款時限內未確認仍會逾時。",
+                "description": "只有該訂單的買方可呼叫，其他人（含賣方）回 404。訂單須為綠界付款（paymentChannel=ecpay）、matched 且未逾付款時限。\n已有同方式的待付款嘗試時回傳原嘗試；改用另一種方式時原嘗試作廢。回傳綠界付款表單，前端以 POST form 將 formParams 送往 paymentUrl。\nATM 虛擬帳號繳費期限為 1 天；訂單只在綠界確認付款且金額相符時轉為 paid，付款時限內未確認仍會逾時。\n回應另含付款頁一次性連結 pageUrl（GET /pay/ecpay/{token}）：5 分鐘內有效、開啟一次即失效，每次呼叫都產生新連結。無法產生連結時回 503。",
                 "consumes": [
                     "application/json"
                 ],
@@ -1258,7 +1258,7 @@
                         }
                     },
                     "503": {
-                        "description": "綠界付款未開放",
+                        "description": "綠界付款未開放或暫時無法產生付款頁連結",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -6325,6 +6325,47 @@
                 }
             }
         },
+        "/pay/ecpay/{token}": {
+            "get": {
+                "description": "App 以瀏覽器開啟 POST /app/orders/{id}/payment 回傳的 pageUrl。不需 JWT；連結 5 分鐘內有效且只能開啟一次。\n回傳 HTML：自動以 POST 表單導向綠界，另有可手動點擊的送出鈕。連結無效、已使用、已過期，或付款嘗試與訂單已不可付款時一律回相同的 404 頁面。",
+                "produces": [
+                    "text/html"
+                ],
+                "tags": [
+                    "app-orders"
+                ],
+                "summary": "綠界付款頁",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "付款頁連結代碼",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "付款頁",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "付款連結無效",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "503": {
+                        "description": "暫時無法開啟付款頁",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/webhook/ecpay/notify": {
             "post": {
                 "description": "由 ECPay 以 form-urlencoded 呼叫，不含 JWT。所有 form 欄位皆納入 CheckMacValue 驗簽，且 MerchantID 須與本服務相同。\nRtnCode=1 時另以綠界查詢訂單確認已付款，確認且金額與入金記錄相同才入帳；查詢失敗或未確認回 0|，由 ECPay 重送。\n金額不符時不入帳，記一筆付款異常並回 1|OK；未開放的模擬付款不入帳並回 1|OK。\n回應為純文字：成功 1|OK，失敗 0|錯誤訊息，HTTP 狀態碼一律 200。",
@@ -7604,6 +7645,11 @@
                         "credit"
                     ],
                     "example": "atm"
+                },
+                "pageUrl": {
+                    "description": "PageURL 付款頁一次性連結：5 分鐘內有效，開啟一次即失效；每次建立付款都會產生新連結。",
+                    "type": "string",
+                    "example": "https://api.example.com/pay/ecpay/3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
                 },
                 "paymentUrl": {
                     "type": "string",

@@ -105,7 +105,7 @@ func startWebhookLogTestServer(t *testing.T, routes map[string]http.Handler) str
 	if err := conf.LoadFromJsonBytes([]byte(fmt.Sprintf(`{"Name":"ecpay-log-test","Mode":"test","Host":"127.0.0.1","Port":%d}`, port)), &c); err != nil {
 		t.Fatal(err)
 	}
-	srv := newRestServer(c, http.NotFoundHandler(), routes)
+	srv := newRestServer(c, http.NotFoundHandler(), routes, http.NotFoundHandler())
 	srv.AddRoute(rest.Route{Method: http.MethodPost, Path: "/control/echo-fail", Handler: func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.ReadAll(r.Body)
 		w.WriteHeader(http.StatusInternalServerError)

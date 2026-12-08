@@ -6,7 +6,8 @@ type CreateOrderPaymentRequest struct {
 	Method string `json:"method" enums:"atm,credit" example:"atm"` // atm：ATM 虛擬帳號；credit：信用卡
 }
 
-// OrderPaymentFormResponse 綠界付款表單：前端以 POST form 將 formParams 送往 paymentUrl。
+// OrderPaymentFormResponse 綠界付款表單：前端以 POST form 將 formParams 送往 paymentUrl，
+// 或以瀏覽器開啟 pageUrl（付款頁會自動以相同表單導向綠界）。
 type OrderPaymentFormResponse struct {
 	MerchantTradeNo string            `json:"merchantTradeNo" example:"O3K9ZQ2M7X1B8C4D6E0F"`
 	Method          string            `json:"method" enums:"atm,credit" example:"atm"`
@@ -14,6 +15,8 @@ type OrderPaymentFormResponse struct {
 	Amount          int64             `json:"amount" example:"3000"` // 新台幣整數元
 	PaymentURL      string            `json:"paymentUrl" example:"https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5"`
 	FormParams      map[string]string `json:"formParams" example:"MerchantID:2000132,TotalAmount:3000"` // 已含 CheckMacValue
+	// PageURL 付款頁一次性連結：5 分鐘內有效，開啟一次即失效；每次建立付款都會產生新連結。
+	PageURL string `json:"pageUrl" example:"https://api.example.com/pay/ecpay/3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"`
 }
 
 // OrderPaymentResponse 訂單目前（最新一筆）綠界付款嘗試。ATM 取號完成後才有 bankCode、virtualAccount、expireAt。

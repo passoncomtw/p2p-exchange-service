@@ -33,8 +33,22 @@
 - 僅買方；第三人、賣方與不存在的訂單回相同的 404。
 - 前置條件：訂單為 `ecpay` 管道、狀態 `matched`、未逾付款期限；否則回 400。綠界未設定回 503。
 - 在鎖住訂單列的事務內處理：已有相同方式的 `pending` 嘗試時回傳該筆；方式不同時作廢舊嘗試並建立新嘗試。
-- 回應：綠界付款網址與表單欄位（含 CheckMacValue），前端以 POST 表單導向綠界。
+- 回應：綠界付款網址與表單欄位（含 CheckMacValue），以及付款頁一次性連結 `pageUrl`（`ECPAY_PUBLIC_BASE_URL` + `/pay/ecpay/<token>`）。
+- 每次呼叫都產生新的付款頁連結（同一筆付款嘗試亦同）；連結無法保存時回 503，不回 `pageUrl`。
 - ATM：ExpireDate 為 1 天，附 PaymentInfoURL 接收取號結果。
+
+### 付款頁
+`GET /pay/ecpay/<token>`（不需 JWT，App 以瀏覽器開啟 `pageUrl`）
+
+- 連結代碼為 32 位元組亂數（base64url）；Redis 以代碼的 SHA-256 為鍵、付款嘗試 ID 為值，存活 5 分鐘。
+- 開啟時以單一指令取出並刪除（一次性）；再讀付款嘗試與訂單，須付款嘗試為 `pending`、訂單為 `ecpay` 管道且 `matched`、未逾付款期限。
+- 不符合（代碼不存在、已使用、已過期、格式錯誤、付款嘗試或訂單已不可付款、非 GET）一律回相同的 404 頁面；Redis 或資料庫無法使用回 503。
+- 成功回 HTML：表單以 POST 自動送往綠界 AioCheckOut（帶 nonce 的腳本），另有可手動點擊的送出鈕；欄位與「建立付款」回傳的表單相同。
+- 頁面說明：請轉入與訂單完全相同的金額，金額不符將不會成交；逾時後付款不會成交，以人工退款處理。
+- 回應標頭：`Cache-Control: no-store`、`Referrer-Policy: no-referrer`、`X-Content-Type-Options: nosniff`、
+  `Content-Security-Policy: default-src 'none'; script-src 'nonce-<每次隨機>'; form-action <綠界來源>; frame-ancestors 'none'`（錯誤頁為 `default-src 'none'; frame-ancestors 'none'`），不帶跨來源存取標頭。
+- `/pay/ecpay` 之下的請求不經一般路由中介層：任何狀態碼（含逾時 503、panic 500）都不記錄請求路徑與頁面內容；處理逾時 10 秒。
+- 付款結果只以綠界通知與查詢確認為準，不以瀏覽器是否完成付款頁判定。
 
 ### 查詢付款
 `GET /app/orders/:id/payment`
@@ -97,3 +111,5 @@
 |----------|------|
 | `ECPAY_PUBLIC_BASE_URL` | 綠界回呼使用的對外網址；空值時新訂單為 `manual` |
 | `ECPAY_ALLOW_SIMULATED_PAID` | 預設 false；開啟後模擬付款通知仍須經 QueryTradeInfo 確認 |
+
+付款頁連結存於 Redis；未設定或無法連線 Redis 時，綠界訂單無法建立付款（503）。

@@ -105,7 +105,7 @@ func startLogTestServer(t *testing.T, svc kyc_service.KYCService, submitTimeout 
 	if err := conf.LoadFromJsonBytes([]byte(fmt.Sprintf(`{"Name":"kyc-log-test","Mode":"test","Host":"127.0.0.1","Port":%d}`, port)), &c); err != nil {
 		t.Fatal(err)
 	}
-	srv := newRestServer(c, newKYCSubmitHandler(testAppSecret, submitTimeout, handlers.NewKYCHandler(svc).Submit), nil)
+	srv := newRestServer(c, newKYCSubmitHandler(testAppSecret, submitTimeout, handlers.NewKYCHandler(svc).Submit), nil, http.NotFoundHandler())
 	srv.AddRoute(rest.Route{Method: http.MethodPost, Path: "/control/echo-fail", Handler: func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.ReadAll(r.Body)
 		w.WriteHeader(http.StatusInternalServerError)
