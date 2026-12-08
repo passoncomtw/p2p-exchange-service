@@ -64,6 +64,11 @@ type Config struct {
 		AccessExpire      int64  `json:",default=86400"`
 		TOTPEncryptionKey string `json:",optional,env=MERCHANT_TOTP_ENCRYPTION_KEY"`
 	}
+	// KYC 實名資料加密設定（選用）。EncryptionKey 透過環境變數注入；未設定或不合法時服務照常啟動，
+	// 但送審、後台實名詳情、照片與審核回 503，實名限制仍生效（見 KYCSettings）。
+	KYC struct {
+		EncryptionKey string `json:",optional,env=KYC_ENCRYPTION_KEY"`
+	}
 	// Database 連線設定（DSN 含帳密，透過環境變數注入，不得 commit，與 legacy 共用同一個 DB）
 	Database struct {
 		DSN string `json:"dsn,env=DATABASE_DSN"`

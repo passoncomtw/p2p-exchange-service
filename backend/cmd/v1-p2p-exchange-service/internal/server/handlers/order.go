@@ -28,7 +28,7 @@ func NewOrderHandler(svc order_service.OrderService) *OrderHandler {
 //	@Param			request	body	app_interface.CreateOrderRequest	true	"請求內容"
 //	@Success		200	{object}	response.Body{data=app_interface.CreateOrderResponse}
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤、驗證失敗或掛單不可交易"
-//	@Failure		403	{object}	response.ErrorBody	"下單功能已被後台暫停（訊息含原因）"
+//	@Failure		403	{object}	response.ErrorBody	"下單功能已被後台暫停（訊息含原因），或未通過實名認證（body code 40303）"
 //	@Failure		404	{object}	response.ErrorBody	"掛單不存在"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
 //	@Router			/app/orders [post]
@@ -41,8 +41,7 @@ func (h *OrderHandler) Create(w http.ResponseWriter, r *http.Request) {
 	uid := ctxUID(r)
 	resp, err := h.svc.Create(r.Context(), uid, req)
 	if err != nil {
-		code := appErrCode(err)
-		httpx.WriteJsonCtx(r.Context(), w, code, response.Fail(code, err.Error()))
+		writeAppError(w, r, err)
 		return
 	}
 	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(resp))

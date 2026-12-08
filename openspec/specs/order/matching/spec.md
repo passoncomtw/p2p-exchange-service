@@ -17,7 +17,9 @@
 7. **Escrow 原子性**：訂單建立與資產分配（sell listing）或凍結（buy listing）必須在同一事務中完成。
 8. **暫停下單**：吃單者被後台暫停下單時回 403 並帶原因；掛單者被暫停時，他人吃該掛單回 400 `listing is not available`，不透露原因。
    檢查在交易內鎖定掛單列之後、錢包之前，依 user id 升冪鎖定兩人的使用者列（吃單者 `FOR NO KEY UPDATE`、掛單者 `FOR SHARE`），詳見 [`backend/member-order-suspension`](../../backend/member-order-suspension/spec.md)。
-9. **系統設定**：建單交易內讀取系統設定（[`backend/system-settings`](../../backend/system-settings/spec.md)），讀不到一律拒絕：
+9. **實名認證**：吃單者須已通過實名（商家專屬帳號視為通過），否則回 HTTP 403、body `code` 為 `40303` 並回滾。
+   檢查在暫停下單檢查之後以一般讀取判斷；查無使用者或查詢失敗一律拒絕，詳見 [`app/kyc`](../../app/kyc/spec.md)。
+10. **系統設定**：建單交易內讀取系統設定（[`backend/system-settings`](../../backend/system-settings/spec.md)），讀不到一律拒絕：
    - 只接受 `fiatCurrency = TWD` 的掛單，否則回 400 `listing fiat currency is not supported`。
    - `fiatAmount` 須同時落在掛單的 `minOrderFiat ~ maxOrderFiat` 與系統的單筆上下限內，低於或高於系統上下限回 400 `order amount below platform minimum` / `order amount above platform maximum`。
    - `paymentDeadline = 建立時間 + 系統付款時限`，不取自掛單的 `paymentTimeLimit`。

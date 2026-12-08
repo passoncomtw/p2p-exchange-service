@@ -11,6 +11,7 @@ import (
 	exchangerate_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/exchange_rate"
 	fiatdeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/fiat_deposit"
 	fiatwithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/fiat_withdraw"
+	kyc_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/kyc"
 	listing_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/listing"
 	merchant_admin_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_admin"
 	merchant_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_auth"
@@ -44,6 +45,7 @@ var Module = fx.Module("service",
 	fx.Provide(cryptodeposit_service.New),
 	fx.Provide(cryptowithdraw_service.New),
 	fx.Provide(ecpaywebhook_service.New),
+	fx.Provide(kyc_service.New),
 	// 定時任務：注冊進 schedule_runner group，由 Scheduler 統一啟停
 	fx.Provide(fx.Annotate(
 		order_service.NewOrderTimeoutRunner,

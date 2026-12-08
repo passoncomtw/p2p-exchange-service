@@ -212,6 +212,146 @@
                 }
             }
         },
+        "/app/kyc": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "status：none（未送出）、pending（審核中）、approved（已通過）、rejected（已駁回，rejectReason 為原因，可重新送出）。\n商家專屬帳號一律為 approved。實名功能未開放時仍可查詢，maskedIdNumber 為空字串。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "app-kyc"
+                ],
+                "summary": "查詢本人的實名狀態",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.KYCStatusResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "未登入",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "只有未送出（none）與已駁回（rejected）可送出，送出後為 pending；審核中或已通過回 409。\nDemo 只可使用測試資料，不要上傳真實證件。照片為標準 base64，每張解碼後不超過 2 MiB 且須為 JPEG 或 PNG；\n整個請求不超過 6 MiB（可用 gzip 傳輸，解壓後同樣不超過 6 MiB），超過回 413。\n本路由不經一般請求日誌，任何錯誤都不會記錄請求內容。實名功能未開放時回 503（不讀取請求內容）。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "app-kyc"
+                ],
+                "summary": "送審實名資料",
+                "parameters": [
+                    {
+                        "description": "請求內容",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/app_interface.SubmitKYCRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.KYCStatusResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤或驗證失敗",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "審核中或已通過",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "413": {
+                        "description": "請求內容過大",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "415": {
+                        "description": "不支援的 Content-Encoding",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "實名認證功能暫不開放或逾時",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
         "/app/listings": {
             "get": {
                 "security": [
@@ -688,7 +828,7 @@
                         }
                     },
                     "403": {
-                        "description": "下單功能已被後台暫停（訊息含原因）",
+                        "description": "下單功能已被後台暫停（訊息含原因），或未通過實名認證（body code 40303）",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -1301,6 +1441,12 @@
                             "$ref": "#/definitions/response.ErrorBody"
                         }
                     },
+                    "403": {
+                        "description": "未通過實名認證（body code 40303）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
                     "500": {
                         "description": "內部錯誤",
                         "schema": {
@@ -1434,6 +1580,12 @@
                             "$ref": "#/definitions/response.ErrorBody"
                         }
                     },
+                    "403": {
+                        "description": "未通過實名認證（body code 40303）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
                     "500": {
                         "description": "內部錯誤",
                         "schema": {
@@ -1557,6 +1709,12 @@
                     },
                     "400": {
                         "description": "請求格式錯誤或驗證失敗",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "未通過實名認證（body code 40303）",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -1690,6 +1848,12 @@
                     },
                     "400": {
                         "description": "請求格式錯誤或驗證失敗",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "未通過實名認證（body code 40303）",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -2216,7 +2380,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "回傳目前登入的管理員帳號與角色（取自 DB）。",
+                "description": "回傳目前登入的管理員帳號與角色（取自 DB），以及審核中的實名申請數 pendingKycCount（不含商家專屬帳號）。",
                 "produces": [
                     "application/json"
                 ],
@@ -2429,6 +2593,426 @@
                     },
                     "500": {
                         "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/backend/kyc": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "可依狀態篩選，依送審時間倒序分頁（limit 預設 20、上限 100）。不含姓名、身分證字號與照片；不含商家專屬帳號。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-kyc"
+                ],
+                "summary": "實名審核列表",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "default": 20,
+                        "example": 20,
+                        "description": "上限 100",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 0,
+                        "example": 0,
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "pending",
+                            "approved",
+                            "rejected"
+                        ],
+                        "type": "string",
+                        "example": "pending",
+                        "name": "status",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/backend_interface.ListKYCResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "狀態不正確",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/backend/kyc/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "回傳姓名、完整身分證字號、照片格式與審核紀錄（審核人與時間）；照片內容另以照片端點取得。\n每次查看都會先寫入查看紀錄（管理員、對象、時間），寫入失敗回 500 且不回資料。回應禁止快取。\n實名功能未開放時回 503。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-kyc"
+                ],
+                "summary": "實名詳情",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 12,
+                        "description": "App 使用者 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/backend_interface.KYCDetailResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "沒有實名資料",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "實名認證功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/backend/kyc/{id}/approve": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "只有審核中（pending）可通過；通過後本版不可撤銷。審核人與時間寫入審核紀錄（與狀態變更同一交易）。\n並發審核只有一筆生效，其餘回 409。實名功能未開放時回 503。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-kyc"
+                ],
+                "summary": "通過實名申請",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 12,
+                        "description": "App 使用者 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Body"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "沒有實名資料",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "不是審核中狀態",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "實名認證功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/backend/kyc/{id}/photos/{side}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "side 為 front（正面）或 back（反面）；回傳 MIME 類型與標準 base64。\n每次查看都會先寫入查看紀錄，寫入失敗回 500 且不回資料。回應禁止快取。實名功能未開放時回 503。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-kyc"
+                ],
+                "summary": "查看身分證照片",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 12,
+                        "description": "App 使用者 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "front",
+                            "back"
+                        ],
+                        "type": "string",
+                        "description": "照片面",
+                        "name": "side",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/backend_interface.KYCPhotoResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "side 不正確",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "沒有實名資料",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "實名認證功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/backend/kyc/{id}/reject": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "只有審核中（pending）可駁回；原因去除前後空白後須為 1-100 字，會顯示給使用者，使用者可重新送出。\n審核人、時間與原因寫入審核紀錄（與狀態變更同一交易）。並發審核只有一筆生效，其餘回 409。實名功能未開放時回 503。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-kyc"
+                ],
+                "summary": "駁回實名申請",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 12,
+                        "description": "App 使用者 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "請求內容",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/backend_interface.RejectKYCRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Body"
+                        }
+                    },
+                    "400": {
+                        "description": "原因不合規定",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "沒有實名資料",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "不是審核中狀態",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "實名認證功能暫不開放",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -6124,6 +6708,40 @@
                 }
             }
         },
+        "app_interface.KYCStatusResponse": {
+            "type": "object",
+            "properties": {
+                "maskedIdNumber": {
+                    "type": "string",
+                    "example": "A******789"
+                },
+                "rejectReason": {
+                    "description": "只在 rejected 時有值",
+                    "type": "string",
+                    "example": "照片模糊，請重新拍攝"
+                },
+                "reviewedAt": {
+                    "description": "審核時間（RFC 3339），pending 時為 null",
+                    "type": "string",
+                    "example": "2026-12-09T04:00:00Z"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "none",
+                        "pending",
+                        "approved",
+                        "rejected"
+                    ],
+                    "example": "rejected"
+                },
+                "submittedAt": {
+                    "description": "最近一次送審時間（RFC 3339）",
+                    "type": "string",
+                    "example": "2026-12-09T03:00:00Z"
+                }
+            }
+        },
         "app_interface.ListListingsResponse": {
             "type": "object",
             "properties": {
@@ -6589,6 +7207,31 @@
                 }
             }
         },
+        "app_interface.SubmitKYCRequest": {
+            "type": "object",
+            "properties": {
+                "backPhoto": {
+                    "description": "身分證反面照片（base64）",
+                    "type": "string",
+                    "example": "iVBORw0KGgo="
+                },
+                "frontPhoto": {
+                    "description": "身分證正面照片（base64）",
+                    "type": "string",
+                    "example": "/9j/4AAQSkZJRg=="
+                },
+                "idNumber": {
+                    "description": "中華民國國民身分證字號（檢查碼須正確），不分大小寫",
+                    "type": "string",
+                    "example": "A123456789"
+                },
+                "name": {
+                    "description": "去除前後空白後 1 至 50 字",
+                    "type": "string",
+                    "example": "測試用戶"
+                }
+            }
+        },
         "app_interface.WalletItem": {
             "type": "object",
             "properties": {
@@ -6989,6 +7632,10 @@
         "backend_interface.DashboardResponse": {
             "type": "object",
             "properties": {
+                "pendingKycCount": {
+                    "type": "integer",
+                    "example": 3
+                },
                 "role": {
                     "type": "string",
                     "enum": [
@@ -7121,6 +7768,175 @@
                 }
             }
         },
+        "backend_interface.KYCDetailResponse": {
+            "type": "object",
+            "properties": {
+                "backPhotoMime": {
+                    "type": "string",
+                    "enum": [
+                        "image/jpeg",
+                        "image/png"
+                    ],
+                    "example": "image/png"
+                },
+                "frontPhotoMime": {
+                    "type": "string",
+                    "enum": [
+                        "image/jpeg",
+                        "image/png"
+                    ],
+                    "example": "image/jpeg"
+                },
+                "idNumber": {
+                    "type": "string",
+                    "example": "A123456789"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "測試用戶"
+                },
+                "phone": {
+                    "description": "未設定手機時為空字串",
+                    "type": "string",
+                    "example": "0912345678"
+                },
+                "rejectReason": {
+                    "description": "只在 rejected 時有值",
+                    "type": "string",
+                    "example": ""
+                },
+                "reviewedAt": {
+                    "description": "pending 時為 null",
+                    "type": "string",
+                    "example": "2026-12-09T04:00:00Z"
+                },
+                "reviewerUsername": {
+                    "description": "pending 時為空字串",
+                    "type": "string",
+                    "example": "cs001"
+                },
+                "reviews": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/backend_interface.KYCReviewLogItem"
+                    }
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "pending",
+                        "approved",
+                        "rejected"
+                    ],
+                    "example": "pending"
+                },
+                "submittedAt": {
+                    "type": "string",
+                    "example": "2026-12-09T03:00:00Z"
+                },
+                "userId": {
+                    "type": "integer",
+                    "example": 12
+                },
+                "username": {
+                    "type": "string",
+                    "example": "0912345678"
+                }
+            }
+        },
+        "backend_interface.KYCListItem": {
+            "type": "object",
+            "properties": {
+                "phone": {
+                    "description": "未設定手機時為空字串",
+                    "type": "string",
+                    "example": "0912345678"
+                },
+                "rejectReason": {
+                    "description": "只在 rejected 時有值",
+                    "type": "string",
+                    "example": ""
+                },
+                "reviewedAt": {
+                    "description": "pending 時為 null",
+                    "type": "string",
+                    "example": "2026-12-09T04:00:00Z"
+                },
+                "reviewerUsername": {
+                    "description": "pending 時為空字串",
+                    "type": "string",
+                    "example": "cs001"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "pending",
+                        "approved",
+                        "rejected"
+                    ],
+                    "example": "pending"
+                },
+                "submittedAt": {
+                    "type": "string",
+                    "example": "2026-12-09T03:00:00Z"
+                },
+                "userId": {
+                    "type": "integer",
+                    "example": 12
+                },
+                "username": {
+                    "type": "string",
+                    "example": "0912345678"
+                }
+            }
+        },
+        "backend_interface.KYCPhotoResponse": {
+            "type": "object",
+            "properties": {
+                "base64": {
+                    "description": "標準 base64",
+                    "type": "string",
+                    "example": "/9j/4AAQSkZJRg=="
+                },
+                "mime": {
+                    "type": "string",
+                    "enum": [
+                        "image/jpeg",
+                        "image/png"
+                    ],
+                    "example": "image/jpeg"
+                }
+            }
+        },
+        "backend_interface.KYCReviewLogItem": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "approve",
+                        "reject"
+                    ],
+                    "example": "reject"
+                },
+                "createdAt": {
+                    "type": "string",
+                    "example": "2026-12-09T04:00:00Z"
+                },
+                "operatorId": {
+                    "type": "integer",
+                    "example": 2
+                },
+                "operatorUsername": {
+                    "type": "string",
+                    "example": "cs001"
+                },
+                "reason": {
+                    "type": "string",
+                    "example": "照片模糊，請重新拍攝"
+                }
+            }
+        },
         "backend_interface.ListAdminsResponse": {
             "type": "object",
             "properties": {
@@ -7129,6 +7945,21 @@
                     "items": {
                         "$ref": "#/definitions/backend_interface.AdminItem"
                     }
+                }
+            }
+        },
+        "backend_interface.ListKYCResponse": {
+            "type": "object",
+            "properties": {
+                "list": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/backend_interface.KYCListItem"
+                    }
+                },
+                "total": {
+                    "type": "integer",
+                    "example": 1
                 }
             }
         },
@@ -7471,6 +8302,15 @@
                 },
                 "tron": {
                     "$ref": "#/definitions/backend_interface.TronWalletInfo"
+                }
+            }
+        },
+        "backend_interface.RejectKYCRequest": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string",
+                    "example": "照片模糊，請重新拍攝"
                 }
             }
         },

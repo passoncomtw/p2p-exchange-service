@@ -30,7 +30,7 @@
 2. **權限**：`GET /backend/settings` 需 `settings` view、`PUT /backend/settings` 需 `settings` full，目前只有 `super`；其他角色回 403。
 3. **整份取代**：PUT 的欄位全部必填，缺欄或格式錯誤回 400；任一欄位超出範圍回 400，不寫入任何資料。
 4. **操作人與紀錄**：操作人一律取自已驗證的後台 token。更新設定（`updated_by`、`updated_at`）與新增 `system_setting_changes`（`operator_id`、修改前後的完整設定）在同一交易內完成；紀錄只新增不修改。
-5. **下單套用**：吃單交易內讀取設定，讀不到一律拒絕；修改只影響之後建立的訂單，既有訂單的付款期限不變。細節見 [`order/matching`](../../order/matching/spec.md) 不變式 9：
+5. **下單套用**：吃單交易內讀取設定，讀不到一律拒絕；修改只影響之後建立的訂單，既有訂單的付款期限不變。細節見 [`order/matching`](../../order/matching/spec.md) 不變式 10：
    - 付款期限 = 建立時間 + 付款時限，不取自掛單的 `paymentTimeLimit`。
    - 單筆上下限比較訂單的 `fiatAmount`，與掛單的上下限同時適用；只接受 TWD 掛單（建立掛單也只接受 TWD）。
    - 進行中訂單上限：只計吃單者本人為吃單者（吃 sell 掛單為買方、吃 buy 掛單為賣方）且狀態為 `matched`、`paid`、`releasing` 的訂單。

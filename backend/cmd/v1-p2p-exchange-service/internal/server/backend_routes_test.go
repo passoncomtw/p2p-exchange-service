@@ -57,6 +57,12 @@ var expectedAccess = map[string]map[perm.Role]bool{
 	"POST /backend/merchants/:id/resume":         {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
 	"POST /backend/merchants/:id/reset-password": {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
 	"POST /backend/merchants/:id/reset-totp":     {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
+	// 實名審核（issue #35）：超級管理員與客服，財務不可。
+	"GET /backend/kyc":                  {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
+	"GET /backend/kyc/:id":              {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
+	"GET /backend/kyc/:id/photos/:side": {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
+	"POST /backend/kyc/:id/approve":     {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
+	"POST /backend/kyc/:id/reject":      {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
 }
 
 // selfRoutes 須改密碼的帳號仍可呼叫的路由。
@@ -138,7 +144,7 @@ func buildRoutes(t *testing.T, users *fakeBackendUsers) map[string]http.Handler 
 	cfg.Backend.AccessSecret = testBackendSecret
 	authz := middleware.NewBackendAuthz(backend_auth_service.New(cfg, users, nil))
 
-	routes := backendRoutes(nil, nil, nil)
+	routes := backendRoutes(nil, nil, nil, nil)
 	for i := range routes {
 		routes[i].Handler = reachedHandler
 	}
@@ -173,7 +179,7 @@ func methodOf(key string) string {
 
 // TestEveryBackendRouteDeclaresPermission 已註冊的 /backend/* 路由與期望表完全一致，且每條都有權限宣告。
 func TestEveryBackendRouteDeclaresPermission(t *testing.T) {
-	routes := backendRoutes(nil, nil, nil)
+	routes := backendRoutes(nil, nil, nil, nil)
 	seen := make(map[string]bool)
 	for _, r := range routes {
 		key := r.Method + " " + r.Path

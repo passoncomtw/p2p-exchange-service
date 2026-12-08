@@ -12,10 +12,11 @@ type LoginResponse struct {
 	MustChangePassword bool `json:"mustChangePassword" example:"false"`
 }
 
-// DashboardResponse 目前登入的管理員；role 取自 DB。
+// DashboardResponse 目前登入的管理員；role 取自 DB。PendingKYCCount 為審核中的實名申請數（不含商家專屬帳號）。
 type DashboardResponse struct {
-	Username string `json:"username" example:"admin001"`
-	Role     string `json:"role" example:"super" enums:"super,cs,finance"`
+	Username        string `json:"username" example:"admin001"`
+	Role            string `json:"role" example:"super" enums:"super,cs,finance"`
+	PendingKYCCount int64  `json:"pendingKycCount" example:"3"`
 }
 
 // LoginRecord 單筆登入紀錄。IP 為連線來源位址，經由代理時可能是代理位址。

@@ -12,6 +12,7 @@ import (
 
 	"github.com/zeromicro/go-zero/rest"
 	"github.com/zeromicro/go-zero/rest/httpx"
+	"github.com/zeromicro/go-zero/rest/router"
 	"go.uber.org/fx"
 )
 
@@ -37,6 +38,8 @@ type Params struct {
 	BackendAccountHandler *handlers.BackendAccountHandler
 	BackendAuthz          *middleware.BackendAuthz
 	BackendMerchant       *handlers.BackendMerchantHandler
+	BackendKYC            *handlers.BackendKYCHandler
+	KYCHandler            *handlers.KYCHandler
 	MerchantHandler       *handlers.MerchantHandler
 	MerchantBusiness      *handlers.MerchantBusinessHandler
 	MerchantAuthz         *middleware.MerchantAuthz
@@ -45,13 +48,23 @@ type Params struct {
 	LC                    fx.Lifecycle
 }
 
-func NewServer(p Params) *rest.Server {
-	server := rest.MustNewServer(p.Config.RestConf,
+// newRestServer 建立 go-zero server。送審實名資料（POST /app/kyc）由 kycSubmit 處理，不經 go-zero 的路由中介層
+// （見 kyc_submit_route.go）；其餘路由照常註冊到 go-zero router。
+func newRestServer(c rest.RestConf, kycSubmit http.Handler) *rest.Server {
+	return rest.MustNewServer(c,
+		rest.WithRouter(newKYCSubmitRouter(router.NewRouter(), kycSubmit)),
+		// 換掉預設 router 後重新套用 go-zero 預設的 404 處理（含請求日誌）。
+		rest.WithNotFoundHandler(nil),
 		rest.WithCors("*"),
 		rest.WithUnauthorizedCallback(func(w http.ResponseWriter, r *http.Request, _ error) {
 			httpx.WriteJsonCtx(r.Context(), w, http.StatusUnauthorized, response.Fail(http.StatusUnauthorized, "Unauthorized"))
 		}),
 	)
+}
+
+func NewServer(p Params) *rest.Server {
+	server := newRestServer(p.Config.RestConf,
+		newKYCSubmitHandler(p.Config.App.AccessSecret, kycSubmitTimeout, p.KYCHandler.Submit))
 
 	// public routes
 	server.AddRoute(rest.Route{
@@ -127,6 +140,12 @@ func NewServer(p Params) *rest.Server {
 				Method:  http.MethodGet,
 				Path:    "/app/exchange-rate",
 				Handler: p.ExchangeRateHandler.Get,
+			},
+			// 送審（POST /app/kyc）不在此群組，見 newRestServer。
+			{
+				Method:  http.MethodGet,
+				Path:    "/app/kyc",
+				Handler: p.KYCHandler.Get,
 			},
 			{
 				Method:  http.MethodPost,
@@ -237,7 +256,7 @@ func NewServer(p Params) *rest.Server {
 	// backend admin routes (JWT: Backend.AccessSecret)
 	// 每條路由都必須宣告權限，由 BackendAuthz 以 DB 現況授權；未宣告者一律 403。
 	server.AddRoutes(
-		wrapBackendRoutes(backendRoutes(p.BackendHandler, p.BackendAccountHandler, p.BackendMerchant), p.BackendAuthz),
+		wrapBackendRoutes(backendRoutes(p.BackendHandler, p.BackendAccountHandler, p.BackendMerchant, p.BackendKYC), p.BackendAuthz),
 		rest.WithJwt(p.Config.Backend.AccessSecret),
 	)
 
@@ -264,7 +283,7 @@ func NewServer(p Params) *rest.Server {
 
 	p.LC.Append(fx.Hook{
 		OnStart: func(_ context.Context) error {
-			go server.Start()
+			go server.StartWithOpts(extendNetworkTimeouts)
 			return nil
 		},
 		OnStop: func(_ context.Context) error {

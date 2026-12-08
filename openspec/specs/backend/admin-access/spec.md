@@ -27,13 +27,15 @@
 | 路由 | 權限 |
 |------|------|
 | `POST /backend/auth/login` | 公開 |
-| `GET /backend/dashboard` | dashboard view |
+| `GET /backend/dashboard` | dashboard view（回應含 `pendingKycCount`） |
 | `GET /backend/listings` | listings view |
 | `POST /backend/listings/:id/force-cancel` | listing_force_cancel（見 [`trade-lifecycle`](../../core/trade-lifecycle/spec.md)） |
 | `GET /backend/orders` | orders view |
 | `GET /backend/members` | members view |
 | `POST /backend/members/:id/deposit` | manual_deposit |
 | `POST /backend/members/:id/suspend`、`POST /backend/members/:id/resume` | members full（見 [`member-order-suspension`](../member-order-suspension/spec.md)） |
+| `GET /backend/kyc` | kyc view（見 [`app/kyc`](../../app/kyc/spec.md)） |
+| `GET /backend/kyc/:id`、`GET /backend/kyc/:id/photos/:side`、`POST /backend/kyc/:id/approve`、`POST /backend/kyc/:id/reject` | kyc full |
 | `GET /backend/platform/wallet-info` | wallet view |
 | `GET /backend/fiat-withdrawals` | wallet view |
 | `PUT /backend/fiat-withdrawals/:id/review` | wallet full |

@@ -40,6 +40,7 @@ import (
 	cryptowithdrawrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_withdraw"
 	escrowrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/escrow_record"
 	fiatwithdrawrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/fiat_withdraw"
+	kycrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/kyc"
 	listingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/listing"
 	merchantrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/merchant"
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
@@ -159,6 +160,7 @@ func newBizHarness(t *testing.T) *bizHarness {
 		StatusLogRepo:  statusLogs,
 		SuspensionRepo: suspensions,
 		SettingRepo:    systemsettingrepo.New(conn),
+		KYCRepo:        kycrepo.New(conn),
 	})
 	trade := merchant_trade_service.New(merchants, payments, auth, listingSvc, withdrawSvc)
 	business := handlers.NewMerchantBusinessHandler(wallet_service.New(wallets), depositSvc, withdrawSvc,
@@ -358,7 +360,13 @@ func (h *bizHarness) createListing(t *testing.T, m *activeMerchant, total string
 	return resp.ID
 }
 
-// newAppUser 一般 App 使用者（含收款帳戶與 USDT 錢包）。
+// approvedKYCFixture 把使用者的實名設為已通過（測試資料，密文欄位為佔位值；審核人取任一後台帳號）。
+// 吃單需要吃單者已通過實名（issue #35），既有吃單情境的使用者一律以此設定。
+const approvedKYCFixture = `INSERT INTO user_kyc (user_id, status, name_enc, id_number_enc, front_photo_enc, front_photo_mime,
+	back_photo_enc, back_photo_mime, reviewed_at, reviewed_by)
+	VALUES ($1, 'approved', '\x00', '\x00', '\x00', 'image/png', '\x00', 'image/png', NOW(), (SELECT MIN(id) FROM backend_users))`
+
+// newAppUser 一般 App 使用者（含收款帳戶、USDT 錢包，實名已通過）。
 func (h *bizHarness) newAppUser(t *testing.T) int64 {
 	t.Helper()
 	ctx := context.Background()
@@ -369,6 +377,9 @@ func (h *bizHarness) newAppUser(t *testing.T) int64 {
 	}
 	if _, err := h.conn.ExecCtx(ctx,
 		`INSERT INTO payment_methods (user_id, bank_name, account_name, account_number) VALUES ($1, 'b', 'a', '000')`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.conn.ExecCtx(ctx, approvedKYCFixture, id); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.wallets.CreateEmpty(ctx, id, bizCurrency); err != nil {

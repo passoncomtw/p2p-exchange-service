@@ -12,6 +12,7 @@ import (
 
 	app_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/app"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
+	kyc_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/kyc"
 	apierrors "p2p-exchange/internal/errors"
 )
 
@@ -28,6 +29,7 @@ type testDeps struct {
 	store       *fakeStore
 	payments    *fakePaymentRepo
 	suspensions *fakeSuspensionRepo
+	kyc         *fakeKYCRepo
 	settings    *fakeSettingRepo
 	svc         OrderService
 	expired     ExpiredOrderConsumerDeps
@@ -43,10 +45,12 @@ func newTestDeps(listing entity.Listing) *testDeps {
 	payments := &fakePaymentRepo{store: st}
 	suspensions := &fakeSuspensionRepo{store: st, suspended: map[int64]string{}}
 	settings := &fakeSettingRepo{store: st, settings: permissiveSettings()}
+	kyc := &fakeKYCRepo{store: st, unverified: map[int64]bool{}}
 	return &testDeps{
 		store:       st,
 		payments:    payments,
 		suspensions: suspensions,
+		kyc:         kyc,
 		settings:    settings,
 		svc: New(Params{
 			DB:             conn,
@@ -59,6 +63,7 @@ func newTestDeps(listing entity.Listing) *testDeps {
 			StatusLogRepo:  logs,
 			SuspensionRepo: suspensions,
 			SettingRepo:    settings,
+			KYCRepo:        kyc,
 		}),
 		expired: ExpiredOrderConsumerDeps{
 			DB:            conn,
@@ -259,7 +264,7 @@ func TestCreateOrderSellListingDoesNotFreeze(t *testing.T) {
 	if resp == nil || resp.ID != testOrderID || resp.OrderNo == "" {
 		t.Fatalf("unexpected response: %+v", resp)
 	}
-	wantCalls := []string{"lockListing", "ownerMerchant", "suspensionCheck", "settings", "countActive", "countCancelled", "createOrder", "deductListing", "escrow", "statusLog"}
+	wantCalls := []string{"lockListing", "ownerMerchant", "suspensionCheck", "kycCheck", "settings", "countActive", "countCancelled", "createOrder", "deductListing", "escrow", "statusLog"}
 	if !reflect.DeepEqual(d.store.calls, wantCalls) {
 		t.Fatalf("calls = %v, want %v", d.store.calls, wantCalls)
 	}
@@ -332,7 +337,7 @@ func TestCreateOrderRejectsListingOfNonActiveMerchant(t *testing.T) {
 // 不留下訂單、凍結、扣量、託管紀錄或狀態日誌，並回 500（不外洩資料庫錯誤訊息）。
 // legacy 的託管紀錄、狀態日誌與扣量都在交易外執行且忽略錯誤。
 func TestCreateOrderRollsBackOnAnyStepFailure(t *testing.T) {
-	steps := []string{"lockListing", "ownerMerchant", "suspensionCheck", "settings", "countActive", "countCancelled", "createOrder", "deductListing", "escrow", "statusLog"}
+	steps := []string{"lockListing", "ownerMerchant", "suspensionCheck", "kycCheck", "settings", "countActive", "countCancelled", "createOrder", "deductListing", "escrow", "statusLog"}
 	for _, step := range steps {
 		t.Run(step, func(t *testing.T) {
 			d := newSellDeps()
@@ -886,4 +891,44 @@ func TestConfirmKeepsListingOpen(t *testing.T) {
 			t.Fatalf("listing must stay active while another order is in progress, calls=%v", d.store.calls)
 		}
 	})
+}
+
+// TestCreateOrderRejectsUnverifiedTaker 吃單者未通過實名：在暫停檢查之後、讀取系統設定之前回 403（ErrVerificationRequired），
+// 只查詢吃單者，整筆回滾（不建單、不扣量、不寫託管與日誌）、不發布事件。
+func TestCreateOrderRejectsUnverifiedTaker(t *testing.T) {
+	d := newSellDeps()
+	d.kyc.unverified[testBuyerID] = true
+	before := d.store.state.clone()
+
+	_, err := d.create(testBuyerID, testCryptoValue)
+	if !errors.Is(err, kyc_service.ErrVerificationRequired) {
+		t.Fatalf("expected ErrVerificationRequired, got %v", err)
+	}
+	if code := errCode(t, err); code != 403 {
+		t.Fatalf("expected 403, got %d", code)
+	}
+	if want := []string{"lockListing", "ownerMerchant", "suspensionCheck", "kycCheck"}; !reflect.DeepEqual(d.store.calls, want) {
+		t.Fatalf("calls = %v, want %v", d.store.calls, want)
+	}
+	if want := []int64{testBuyerID}; !reflect.DeepEqual(d.kyc.lookups, want) {
+		t.Fatalf("kyc lookups = %v, want %v (taker only)", d.kyc.lookups, want)
+	}
+	if d.store.rollbacks != 1 || !reflect.DeepEqual(d.store.state, before) || len(d.store.publishLog) != 0 {
+		t.Fatalf("state must be fully rolled back without publishing (rollbacks=%d)", d.store.rollbacks)
+	}
+}
+
+// TestCreateOrderSuspensionCheckedBeforeKYC 吃單者同時被暫停且未通過實名時回暫停的 403（暫停檢查在前）。
+func TestCreateOrderSuspensionCheckedBeforeKYC(t *testing.T) {
+	d := newSellDeps()
+	d.kyc.unverified[testBuyerID] = true
+	d.suspensions.suspended[testBuyerID] = "違規測試"
+
+	_, err := d.create(testBuyerID, testCryptoValue)
+	if errors.Is(err, kyc_service.ErrVerificationRequired) || errCode(t, err) != 403 {
+		t.Fatalf("expected suspension 403, got %v", err)
+	}
+	if d.store.hasCall("kycCheck") {
+		t.Fatalf("kyc must not be checked after a suspension rejection, calls=%v", d.store.calls)
+	}
 }

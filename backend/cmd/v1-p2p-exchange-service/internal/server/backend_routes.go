@@ -20,7 +20,7 @@ type backendRoute struct {
 }
 
 // backendRoutes 列出全部受保護的後台路由（/backend/auth/login 為公開路由，不在此列）。
-func backendRoutes(b *handlers.BackendHandler, a *handlers.BackendAccountHandler, m *handlers.BackendMerchantHandler) []backendRoute {
+func backendRoutes(b *handlers.BackendHandler, a *handlers.BackendAccountHandler, m *handlers.BackendMerchantHandler, k *handlers.BackendKYCHandler) []backendRoute {
 	return []backendRoute{
 		{http.MethodGet, "/backend/dashboard", perm.Require(perm.ModuleDashboard, perm.LevelView), b.Dashboard},
 		{http.MethodGet, "/backend/listings", perm.Require(perm.ModuleListings, perm.LevelView), b.ListListings},
@@ -48,6 +48,12 @@ func backendRoutes(b *handlers.BackendHandler, a *handlers.BackendAccountHandler
 		{http.MethodPost, "/backend/merchants/:id/resume", perm.Require(perm.ModuleMerchants, perm.LevelFull), m.ResumeMerchant},
 		{http.MethodPost, "/backend/merchants/:id/reset-password", perm.Require(perm.ModuleMerchants, perm.LevelFull), m.ResetMerchantPassword},
 		{http.MethodPost, "/backend/merchants/:id/reset-totp", perm.Require(perm.ModuleMerchants, perm.LevelFull), m.ResetMerchantTOTP},
+		// 實名審核：查看個資（詳情、照片）與審核皆需 full（super、cs），財務無權限。
+		{http.MethodGet, "/backend/kyc", perm.Require(perm.ModuleKYC, perm.LevelView), k.ListKYC},
+		{http.MethodGet, "/backend/kyc/:id", perm.Require(perm.ModuleKYC, perm.LevelFull), k.GetKYC},
+		{http.MethodGet, "/backend/kyc/:id/photos/:side", perm.Require(perm.ModuleKYC, perm.LevelFull), k.GetKYCPhoto},
+		{http.MethodPost, "/backend/kyc/:id/approve", perm.Require(perm.ModuleKYC, perm.LevelFull), k.ApproveKYC},
+		{http.MethodPost, "/backend/kyc/:id/reject", perm.Require(perm.ModuleKYC, perm.LevelFull), k.RejectKYC},
 	}
 }
 

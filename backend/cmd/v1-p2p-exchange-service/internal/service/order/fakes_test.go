@@ -13,6 +13,7 @@ import (
 
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	escrowrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/escrow_record"
+	kycrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/kyc"
 	listingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/listing"
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
@@ -564,6 +565,25 @@ func (r *fakeSuspensionRepo) FindForShareInTx(_ context.Context, session sqlx.Se
 func (r *fakeSuspensionRepo) LockForTakeInTx(ctx context.Context, session sqlx.Session, takerID, ownerID int64) ([]entity.OrderSuspension, error) {
 	r.takerLocks = append(r.takerLocks, takerID)
 	return r.FindForShareInTx(ctx, session, takerID, ownerID)
+}
+
+// fakeKYCRepo 交易內的實名狀態：unverified 內的 user id 視為未通過，其餘視為已通過。
+type fakeKYCRepo struct {
+	kycrepo.KYCRepository
+	store      *fakeStore
+	unverified map[int64]bool
+	lookups    []int64
+}
+
+func (r *fakeKYCRepo) IsVerifiedInTx(_ context.Context, session sqlx.Session, userID int64) (bool, error) {
+	if err := r.store.requireTx(session); err != nil {
+		return false, err
+	}
+	if err := r.store.step("kycCheck"); err != nil {
+		return false, err
+	}
+	r.lookups = append(r.lookups, userID)
+	return !r.unverified[userID], nil
 }
 
 // fakeSettingRepo 交易內讀取的系統設定；預設值寬鬆，不影響既有情境。

@@ -31,6 +31,7 @@ pending → rejected  (後台 review action=reject，退還餘額)
 3. **rejected 退款**：rejected 時系統將申請金額退回 available_balance。
 4. **用戶銀行帳號**：出金申請必須包含目標銀行帳號資訊（用戶自填），後台審核時可見。
 5. **後台審核者標記**：approved/rejected 需記錄操作的後台帳號 ID（審計用）。
+6. **實名認證**：App 申請法幣提領（`POST /app/wallets/fiat/withdraw`）須已通過實名，否則回 HTTP 403、body `code` 為 `40303`，不鎖定餘額（見 [`app/kyc`](../../app/kyc/spec.md)）。
 
 ### 邊界條件
 
@@ -75,6 +76,7 @@ pending → failed          (私鑰錯誤、餘額不足等）
 2. **私鑰安全**：HotWalletPrivateKey 僅存於環境變數，不 commit 至 git。
 3. **手續費預留**：出金金額需包含鏈上手續費或系統另外收取手續費（待確認）。
 4. **地址驗證**：目標地址必須是合法的 Tron 地址格式（以 T 開頭的 Base58 地址）。
+5. **實名認證**：App 申請 USDT 提領（`POST /app/wallets/crypto/withdraw`）須已通過實名，否則回 HTTP 403、body `code` 為 `40303`，不鎖定餘額（見 [`app/kyc`](../../app/kyc/spec.md)）。商家路由不受影響。
 
 ### 邊界條件
 

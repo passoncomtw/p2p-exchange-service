@@ -9,6 +9,7 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/middleware"
 	backend_admin_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_admin"
 	backend_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_auth"
+	kyc_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/kyc"
 	systemsetting_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/system_setting"
 	"p2p-exchange/internal/response"
 )
@@ -17,10 +18,11 @@ type BackendHandler struct {
 	authSvc    backend_auth_service.BackendAuthService
 	adminSvc   backend_admin_service.BackendAdminService
 	settingSvc systemsetting_service.SystemSettingService
+	kycSvc     kyc_service.KYCService
 }
 
-func NewBackendHandler(authSvc backend_auth_service.BackendAuthService, adminSvc backend_admin_service.BackendAdminService, settingSvc systemsetting_service.SystemSettingService) *BackendHandler {
-	return &BackendHandler{authSvc: authSvc, adminSvc: adminSvc, settingSvc: settingSvc}
+func NewBackendHandler(authSvc backend_auth_service.BackendAuthService, adminSvc backend_admin_service.BackendAdminService, settingSvc systemsetting_service.SystemSettingService, kycSvc kyc_service.KYCService) *BackendHandler {
+	return &BackendHandler{authSvc: authSvc, adminSvc: adminSvc, settingSvc: settingSvc, kycSvc: kycSvc}
 }
 
 // Login 後台管理員登入。
@@ -66,7 +68,7 @@ func (h *BackendHandler) Login(w http.ResponseWriter, r *http.Request) {
 // Dashboard 後台 Dashboard。
 //
 //	@Summary		後台 Dashboard
-//	@Description	回傳目前登入的管理員帳號與角色（取自 DB）。
+//	@Description	回傳目前登入的管理員帳號與角色（取自 DB），以及審核中的實名申請數 pendingKycCount（不含商家專屬帳號）。
 //	@Tags			backend-admin
 //	@Security		ApiKeyAuth
 //	@Produce		json
@@ -81,9 +83,16 @@ func (h *BackendHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJsonCtx(r.Context(), w, http.StatusUnauthorized, response.Fail(http.StatusUnauthorized, "Unauthorized"))
 		return
 	}
+	pendingKYC, err := h.kycSvc.CountPending(r.Context())
+	if err != nil {
+		code := appErrCode(err)
+		httpx.WriteJsonCtx(r.Context(), w, code, response.Fail(code, err.Error()))
+		return
+	}
 	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(backend_interface.DashboardResponse{
-		Username: admin.User.Username,
-		Role:     admin.User.Role,
+		Username:        admin.User.Username,
+		Role:            admin.User.Role,
+		PendingKYCCount: pendingKYC,
 	}))
 }
 

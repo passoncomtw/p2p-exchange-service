@@ -31,6 +31,7 @@ pending → failed   (付款失敗/逾時)
 1. **Webhook 驗簽**：ECPay 回呼必須驗證 HashKey/HashIV 簽名，簽名錯誤一律拒絕。
 2. **冪等**：同一筆 ECPay MerchantTradeNo 的 Webhook 可能重複回呼，系統需先查詢 fiat_deposits 狀態，已處理過的跳過。
 3. **原子性**：Webhook 收到後，更新 fiat_deposit.status + wallet.available_balance 必須在同一事務中完成。
+4. **實名認證**：App 建立法幣充值（`POST /app/wallets/fiat/deposit`）須已通過實名，否則回 HTTP 403、body `code` 為 `40303`，不建立紀錄（見 [`app/kyc`](../../app/kyc/spec.md)）。商家路由不受影響。
 
 ### 邊界條件
 
@@ -68,6 +69,7 @@ pending → failed     (鏈上交易失敗)
 2. **防重複入帳**：以 txHash + toAddress 為唯一鍵，避免同一鏈上交易重複入帳。
 3. **原子性**：INSERT crypto_deposits + wallet available_balance 更新在同一事務。
 4. **地址驗證**：只有屬於系統用戶的地址才觸發入帳。
+5. **實名認證**：App 查詢充值地址（`GET /app/wallets/crypto/deposit-info`）須已通過實名，否則回 HTTP 403、body `code` 為 `40303`（見 [`app/kyc`](../../app/kyc/spec.md)）。商家路由不受影響。
 
 ### 邊界條件
 

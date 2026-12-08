@@ -26,6 +26,7 @@ import (
 
 	app_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/app"
 	escrowrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/escrow_record"
+	kycrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/kyc"
 	listingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/listing"
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
@@ -90,6 +91,7 @@ func newHarness(t *testing.T) *harness {
 			StatusLogRepo:  statusLogs,
 			SuspensionRepo: suspensions,
 			SettingRepo:    settings,
+			KYCRepo:        kycrepo.New(conn),
 		}),
 		expired: order_service.ExpiredOrderConsumerDeps{
 			DB:            conn,
@@ -115,6 +117,12 @@ func resetPermissiveSettings(t *testing.T, conn sqlx.SqlConn) {
 
 // ---------- 測試資料 ----------
 
+// approvedKYCFixture 把使用者的實名設為已通過（測試資料，密文欄位為佔位值；審核人取任一後台帳號）。
+// 吃單需要吃單者已通過實名（issue #35），既有吃單情境的使用者一律以此設定。
+const approvedKYCFixture = `INSERT INTO user_kyc (user_id, status, name_enc, id_number_enc, front_photo_enc, front_photo_mime,
+	back_photo_enc, back_photo_mime, reviewed_at, reviewed_by)
+	VALUES ($1, 'approved', '\x00', '\x00', '\x00', 'image/png', '\x00', 'image/png', NOW(), (SELECT MIN(id) FROM backend_users))`
+
 type user struct {
 	id              int64
 	paymentMethodID int64
@@ -137,6 +145,9 @@ func (h *harness) newUser(t *testing.T, initial string) user {
 	var pmID int64
 	if err := h.conn.QueryRowCtx(ctx, &pmID,
 		`INSERT INTO payment_methods (user_id, bank_name, account_name, account_number) VALUES ($1, 'b', 'a', '000') RETURNING id`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.conn.ExecCtx(ctx, approvedKYCFixture, id); err != nil {
 		t.Fatal(err)
 	}
 	amount := decimal.RequireFromString(initial)

@@ -21,6 +21,12 @@ Merchant:
   AccessExpire: 86400
   TOTPEncryptionKey: ""
 
+# 實名資料加密（選用）。敏感欄位透過環境變數注入：KYC_ENCRYPTION_KEY（base64 編碼的 32 bytes，
+# 不得與 MERCHANT_TOTP_ENCRYPTION_KEY 相同）。未設定或不合法時服務照常啟動，
+# 送審、後台實名詳情、照片與審核回 503；未通過實名者仍不可下單、充值、提幣。
+KYC:
+  EncryptionKey: ""
+
 # 敏感欄位透過環境變數注入：DATABASE_DSN（與 legacy 共用同一個 DB）
 Database:
   DSN: ""

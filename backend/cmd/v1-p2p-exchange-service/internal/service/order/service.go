@@ -12,6 +12,7 @@ import (
 	app_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/app"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	escrowrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/escrow_record"
+	kycrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/kyc"
 	listingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/listing"
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
@@ -19,6 +20,7 @@ import (
 	paymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_method"
 	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
+	kyc_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/kyc"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/orderallocation"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/ordersuspension"
 	apierrors "p2p-exchange/internal/errors"
@@ -66,6 +68,7 @@ type orderService struct {
 	statusLogRepo  orderstatuslogrepo.OrderStatusLogRepository
 	suspensionRepo ordersuspensionrepo.OrderSuspensionRepository
 	settingRepo    systemsettingrepo.SystemSettingRepository
+	kycRepo        kycrepo.KYCRepository
 }
 
 type Params struct {
@@ -83,6 +86,8 @@ type Params struct {
 	SuspensionRepo ordersuspensionrepo.OrderSuspensionRepository
 	// SettingRepo 建單交易內讀取系統設定（付款時限、單筆上下限、進行中與每日取消上限）。
 	SettingRepo systemsettingrepo.SystemSettingRepository
+	// KYCRepo 建單交易內讀取吃單者的實名狀態（未通過不可吃單）。
+	KYCRepo kycrepo.KYCRepository
 }
 
 func New(p Params) OrderService {
@@ -97,6 +102,7 @@ func New(p Params) OrderService {
 		statusLogRepo:  p.StatusLogRepo,
 		suspensionRepo: p.SuspensionRepo,
 		settingRepo:    p.SettingRepo,
+		kycRepo:        p.KYCRepo,
 	}
 }
 
@@ -132,6 +138,12 @@ func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.
 		// 吃單者被暫停回 403（含原因），掛單者被暫停回 400 且不透露原因。
 		// 吃單者列的鎖持有到交易結束，同一吃單者的建單依序執行，下方的筆數檢查不會被並發建單穿過。
 		if err := ordersuspension.RequireTakeAllowedInTx(ctx, s.suspensionRepo, session, uid, listing.UserID); err != nil {
+			return err
+		}
+
+		// 實名檢查：吃單者須已通過實名（商家專屬帳號視為通過），否則回 403（body code 40303）並回滾。
+		// 在暫停檢查之後以一般讀取判斷；查無使用者或查詢失敗一律拒絕。
+		if err := kyc_service.RequireVerifiedInTx(ctx, s.kycRepo, session, uid); err != nil {
 			return err
 		}
 
