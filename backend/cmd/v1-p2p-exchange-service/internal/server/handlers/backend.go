@@ -204,6 +204,69 @@ func (h *BackendHandler) Deposit(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(resp))
 }
 
+// SuspendMemberOrdering 後台暫停會員下單。
+//
+//	@Summary		後台暫停會員下單
+//	@Description	暫停後該會員不可吃單或建立掛單（付款、放行、取消、出入金不受影響），下單時回 403 並顯示 reason；
+//	@Description	他人吃該會員的掛單時回 400，不透露原因。reason 去除前後空白後須為 1-100 字。操作人一律取自 Backend JWT。
+//	@Tags			backend-members
+//	@Security		ApiKeyAuth
+//	@Accept			json
+//	@Produce		json
+//	@Param			id	path		int	true	"會員 ID"	Example(1)
+//	@Param			request	body	backend_interface.SuspendMemberOrderingRequest	true	"請求內容"
+//	@Success		200	{object}	response.Body
+//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或原因不合規定"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效"
+//	@Failure		403	{object}	response.ErrorBody	"無權限或須先修改密碼（code 40301）"
+//	@Failure		404	{object}	response.ErrorBody	"會員不存在"
+//	@Failure		409	{object}	response.ErrorBody	"會員已是暫停下單狀態"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Router			/backend/members/{id}/suspend [post]
+func (h *BackendHandler) SuspendMemberOrdering(w http.ResponseWriter, r *http.Request) {
+	admin, ok := requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	var req backend_interface.SuspendMemberOrderingRequest
+	if err := httpx.Parse(r, &req); err != nil {
+		httpx.WriteJsonCtx(r.Context(), w, http.StatusBadRequest, response.Fail(http.StatusBadRequest, err.Error()))
+		return
+	}
+	err := h.adminSvc.SuspendMemberOrdering(r.Context(), admin.User.ID, req.ID, req.Reason)
+	writeResult(w, r, nil, err)
+}
+
+// ResumeMemberOrdering 後台恢復會員下單。
+//
+//	@Summary		後台恢復會員下單
+//	@Description	操作人一律取自 Backend JWT。
+//	@Tags			backend-members
+//	@Security		ApiKeyAuth
+//	@Produce		json
+//	@Param			id	path		int	true	"會員 ID"	Example(1)
+//	@Success		200	{object}	response.Body
+//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效"
+//	@Failure		403	{object}	response.ErrorBody	"無權限或須先修改密碼（code 40301）"
+//	@Failure		404	{object}	response.ErrorBody	"會員不存在"
+//	@Failure		409	{object}	response.ErrorBody	"會員未暫停下單"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Router			/backend/members/{id}/resume [post]
+func (h *BackendHandler) ResumeMemberOrdering(w http.ResponseWriter, r *http.Request) {
+	admin, ok := requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	var req backend_interface.MemberIDRequest
+	if err := httpx.Parse(r, &req); err != nil {
+		httpx.WriteJsonCtx(r.Context(), w, http.StatusBadRequest, response.Fail(http.StatusBadRequest, err.Error()))
+		return
+	}
+	err := h.adminSvc.ResumeMemberOrdering(r.Context(), admin.User.ID, req.ID)
+	writeResult(w, r, nil, err)
+}
+
 // PlatformWalletInfo 查詢平台熱錢包鏈上餘額與虛擬餘額。
 //
 //	@Summary		查詢平台熱錢包鏈上餘額與虛擬餘額

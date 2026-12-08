@@ -15,9 +15,11 @@ import (
 	listingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/listing"
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
+	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
 	paymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_method"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/orderallocation"
+	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/ordersuspension"
 	apierrors "p2p-exchange/internal/errors"
 	"p2p-exchange/internal/money"
 	"p2p-exchange/pkg/mq"
@@ -45,14 +47,15 @@ type OrderService interface {
 }
 
 type orderService struct {
-	db            sqlx.SqlConn
-	mqPublisher   mq.Publisher
-	orderRepo     orderrepo.OrderRepository
-	listingRepo   listingrepo.ListingRepository
-	paymentRepo   paymentrepo.PaymentMethodRepository
-	walletRepo    walletrepo.WalletRepository
-	escrowRepo    escrowrepo.EscrowRepository
-	statusLogRepo orderstatuslogrepo.OrderStatusLogRepository
+	db             sqlx.SqlConn
+	mqPublisher    mq.Publisher
+	orderRepo      orderrepo.OrderRepository
+	listingRepo    listingrepo.ListingRepository
+	paymentRepo    paymentrepo.PaymentMethodRepository
+	walletRepo     walletrepo.WalletRepository
+	escrowRepo     escrowrepo.EscrowRepository
+	statusLogRepo  orderstatuslogrepo.OrderStatusLogRepository
+	suspensionRepo ordersuspensionrepo.OrderSuspensionRepository
 }
 
 type Params struct {
@@ -66,18 +69,21 @@ type Params struct {
 	WalletRepo    walletrepo.WalletRepository
 	EscrowRepo    escrowrepo.EscrowRepository
 	StatusLogRepo orderstatuslogrepo.OrderStatusLogRepository
+	// SuspensionRepo 建單交易內讀取吃單者與掛單者的暫停下單狀態。
+	SuspensionRepo ordersuspensionrepo.OrderSuspensionRepository
 }
 
 func New(p Params) OrderService {
 	return &orderService{
-		db:            p.DB,
-		mqPublisher:   p.MQPublisher,
-		orderRepo:     p.OrderRepo,
-		listingRepo:   p.ListingRepo,
-		paymentRepo:   p.PaymentRepo,
-		walletRepo:    p.WalletRepo,
-		escrowRepo:    p.EscrowRepo,
-		statusLogRepo: p.StatusLogRepo,
+		db:             p.DB,
+		mqPublisher:    p.MQPublisher,
+		orderRepo:      p.OrderRepo,
+		listingRepo:    p.ListingRepo,
+		paymentRepo:    p.PaymentRepo,
+		walletRepo:     p.WalletRepo,
+		escrowRepo:     p.EscrowRepo,
+		statusLogRepo:  p.StatusLogRepo,
+		suspensionRepo: p.SuspensionRepo,
 	}
 }
 
@@ -100,6 +106,12 @@ func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.
 			if err == sqlx.ErrNotFound {
 				return apierrors.ErrNotFound
 			}
+			return err
+		}
+
+		// 暫停下單檢查：在掛單列鎖之後、錢包之前，依 user id 升冪以 FOR SHARE 鎖定吃單者與掛單者；
+		// 吃單者被暫停回 403（含原因），掛單者被暫停回 400 且不透露原因。
+		if err := ordersuspension.RequireTakeAllowedInTx(ctx, s.suspensionRepo, session, uid, listing.UserID); err != nil {
 			return err
 		}
 

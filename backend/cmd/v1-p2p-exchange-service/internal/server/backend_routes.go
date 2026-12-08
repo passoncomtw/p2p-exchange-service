@@ -27,6 +27,8 @@ func backendRoutes(b *handlers.BackendHandler, a *handlers.BackendAccountHandler
 		{http.MethodGet, "/backend/orders", perm.Require(perm.ModuleOrders, perm.LevelView), b.ListOrders},
 		{http.MethodGet, "/backend/members", perm.Require(perm.ModuleMembers, perm.LevelView), b.ListMembers},
 		{http.MethodPost, "/backend/members/:id/deposit", perm.Require(perm.ModuleManualDeposit, perm.LevelFull), b.Deposit},
+		{http.MethodPost, "/backend/members/:id/suspend", perm.Require(perm.ModuleMembers, perm.LevelFull), b.SuspendMemberOrdering},
+		{http.MethodPost, "/backend/members/:id/resume", perm.Require(perm.ModuleMembers, perm.LevelFull), b.ResumeMemberOrdering},
 		{http.MethodGet, "/backend/platform/wallet-info", perm.Require(perm.ModuleWallet, perm.LevelView), b.PlatformWalletInfo},
 		{http.MethodGet, "/backend/fiat-withdrawals", perm.Require(perm.ModuleWallet, perm.LevelView), b.ListFiatWithdrawals},
 		{http.MethodPut, "/backend/fiat-withdrawals/:id/review", perm.Require(perm.ModuleWallet, perm.LevelFull), b.ReviewFiatWithdrawal},

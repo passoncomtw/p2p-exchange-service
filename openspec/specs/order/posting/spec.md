@@ -17,7 +17,10 @@
    - Redis 錢包鎖 `lock:wallet:{uid}:{currency}` 在交易外取得（與下架相同）。
    - 鎖定流水 `type=freeze`、`ref_order_no = "L{listingID}"`。
 5. **手續費參數**：platformFeeBase/Rate 與 paymentFeeBase/Rate 由平台設定填入，不由用戶自定義（目前均為 0）。
-6. **下架解除鎖定**：sell 掛單無進行中訂單時下架，剩餘可購（`remainingAmount`）的鎖定轉回可用，流水 `type=unfreeze`、`ref_order_no = "L{listingID}"`；
+6. **暫停下單**：掛單者被後台暫停下單時，建立掛單（sell 與 buy）回 403 並帶原因，整筆回滾。
+   檢查在交易內寫入新掛單之後、鎖定錢包之前，以 `FOR SHARE` 讀取使用者列，詳見 [`backend/member-order-suspension`](../../backend/member-order-suspension/spec.md)。
+   下架不受暫停影響。
+7. **下架解除鎖定**：sell 掛單無進行中訂單時下架，剩餘可購（`remainingAmount`）的鎖定轉回可用，流水 `type=unfreeze`、`ref_order_no = "L{listingID}"`；
    鎖定額度不足時回 400 `insufficient frozen balance` 且掛單維持原狀態。掛單鎖定數量恆等於「訂單保留中 + 剩餘可購」。
 
 ---

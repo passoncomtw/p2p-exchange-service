@@ -12,7 +12,9 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	listingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/listing"
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
+	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
+	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/ordersuspension"
 	apierrors "p2p-exchange/internal/errors"
 	"p2p-exchange/internal/infra/rdb"
 	"p2p-exchange/internal/money"
@@ -38,10 +40,12 @@ type listingService struct {
 	listingRepo listingrepo.ListingRepository
 	orderRepo   orderrepo.OrderRepository
 	walletRepo  walletrepo.WalletRepository
+	// suspensionRepo 建立掛單的交易內讀取掛單者的暫停下單狀態。
+	suspensionRepo ordersuspensionrepo.OrderSuspensionRepository
 }
 
-func New(db sqlx.SqlConn, rdb *rdb.Client, listingRepo listingrepo.ListingRepository, orderRepo orderrepo.OrderRepository, walletRepo walletrepo.WalletRepository) ListingService {
-	return &listingService{db: db, rdb: rdb, listingRepo: listingRepo, orderRepo: orderRepo, walletRepo: walletRepo}
+func New(db sqlx.SqlConn, rdb *rdb.Client, listingRepo listingrepo.ListingRepository, orderRepo orderrepo.OrderRepository, walletRepo walletrepo.WalletRepository, suspensionRepo ordersuspensionrepo.OrderSuspensionRepository) ListingService {
+	return &listingService{db: db, rdb: rdb, listingRepo: listingRepo, orderRepo: orderRepo, walletRepo: walletRepo, suspensionRepo: suspensionRepo}
 }
 
 func (s *listingService) Create(ctx context.Context, uid int64, req app_interface.CreateListingRequest) (*app_interface.CreateListingResponse, error) {
@@ -75,7 +79,7 @@ func (s *listingService) Create(ctx context.Context, uid int64, req app_interfac
 		Status:           "active",
 	}
 
-	// Redis 錢包鎖在交易外取得（與取消掛單相同的鎖），交易內的鎖序為「新掛單列 → 錢包列」。
+	// Redis 錢包鎖在交易外取得（與取消掛單相同的鎖）。
 	if l.Type == "sell" && s.rdb != nil {
 		unlock, err := s.rdb.AcquireLock(ctx, walletLockKey(uid, l.CryptoCurrency), walletLockTTL)
 		if err != nil {
@@ -86,11 +90,15 @@ func (s *listingService) Create(ctx context.Context, uid int64, req app_interfac
 
 	// 賣幣掛單：建立掛單與鎖定掛單總量在同一筆交易內完成，可用額度不足時兩者一起回滾。
 	// 鎖定流水的 ref_order_no 為 "L{掛單 id}"，可追溯到這筆掛單。
+	// 交易內的鎖序為「新掛單列 → 使用者列（FOR SHARE，暫停下單檢查）→ 錢包列」；被暫停時整筆回滾，不留下掛單或流水。
 	var id int64
 	if err := s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		var err error
 		id, err = s.listingRepo.CreateInTx(ctx, session, l)
 		if err != nil {
+			return err
+		}
+		if err := ordersuspension.RequirePostAllowedInTx(ctx, s.suspensionRepo, session, uid); err != nil {
 			return err
 		}
 		if l.Type != "sell" {

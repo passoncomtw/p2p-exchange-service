@@ -33,6 +33,18 @@ type BackendDepositRequest struct {
 	Amount   string `json:"amount" example:"100"`    // 字串，必須為正數
 }
 
+// SuspendMemberOrderingRequest 暫停會員下單請求。
+// Reason 會顯示給該會員，去除前後空白後須為 1-100 字；操作人一律取自授權中介層，不在此結構出現。
+type SuspendMemberOrderingRequest struct {
+	ID     int64  `path:"id" swaggerignore:"true"`
+	Reason string `json:"reason" example:"交易糾紛處理中，請聯繫客服"`
+}
+
+// MemberIDRequest 只帶路徑參數 id（會員 ID）的請求。
+type MemberIDRequest struct {
+	ID int64 `path:"id" swaggerignore:"true"`
+}
+
 // BackendListFiatWithdrawalsRequest 後台法幣提領申請列表查詢條件。
 // Status 為空字串或 "all" 時回全部狀態。
 type BackendListFiatWithdrawalsRequest struct {

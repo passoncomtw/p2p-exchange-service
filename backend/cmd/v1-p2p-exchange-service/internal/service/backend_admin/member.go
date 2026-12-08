@@ -30,13 +30,22 @@ func (s *backendAdminService) ListMembers(ctx context.Context, keyword string, l
 		if u.Email != nil {
 			email = *u.Email
 		}
-		items = append(items, backend_interface.MemberItem{
+		item := backend_interface.MemberItem{
 			ID:        u.ID,
 			Username:  u.Username,
 			Email:     email,
 			CreatedAt: u.CreatedAt.Format(time.RFC3339),
 			UpdatedAt: u.UpdatedAt.Format(time.RFC3339),
-		})
+		}
+		if u.OrderSuspendedAt != nil {
+			suspendedAt := u.OrderSuspendedAt.UTC().Format(time.RFC3339)
+			item.OrderSuspended = true
+			item.OrderSuspendedAt = &suspendedAt
+			if u.OrderSuspendReason != nil {
+				item.OrderSuspendReason = *u.OrderSuspendReason
+			}
+		}
+		items = append(items, item)
 	}
 
 	return &backend_interface.BackendListMembersResponse{List: items, Total: total}, nil

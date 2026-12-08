@@ -69,7 +69,6 @@ export const db = {
     cardMinTwd: '',
     cardMaxTwd: '',
   },
-  suspendedUserIds: new Set(),
   orderStats: { turnoverTwd: 97550, completedCount: 2, inProgressCount: 4 },
   abnormalOrders: [
     {

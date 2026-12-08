@@ -288,6 +288,12 @@
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
+                    },
+                    "403": {
+                        "description": "下單功能已被後台暫停（訊息含原因）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
                     }
                 }
             }
@@ -631,7 +637,13 @@
                         }
                     },
                     "400": {
-                        "description": "請求格式錯誤或驗證失敗",
+                        "description": "請求格式錯誤、驗證失敗或掛單不可交易",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "下單功能已被後台暫停（訊息含原因）",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -1963,19 +1975,7 @@
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/response.Body"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/backend_interface.AdminItem"
-                                        }
-                                    }
-                                }
-                            ]
+                            "$ref": "#/definitions/response.Body"
                         }
                     },
                     "400": {
@@ -2765,6 +2765,160 @@
                     },
                     "404": {
                         "description": "會員不存在",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/backend/members/{id}/resume": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "操作人一律取自 Backend JWT。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-members"
+                ],
+                "summary": "後台恢復會員下單",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 1,
+                        "description": "會員 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Body"
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "會員不存在",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "會員未暫停下單",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/backend/members/{id}/suspend": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "暫停後該會員不可吃單或建立掛單（付款、放行、取消、出入金不受影響），下單時回 403 並顯示 reason；\n他人吃該會員的掛單時回 400，不透露原因。reason 去除前後空白後須為 1-100 字。操作人一律取自 Backend JWT。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-members"
+                ],
+                "summary": "後台暫停會員下單",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 1,
+                        "description": "會員 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "請求內容",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/backend_interface.SuspendMemberOrderingRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Body"
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤或原因不合規定",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "會員不存在",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "會員已是暫停下單狀態",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -4354,6 +4508,18 @@
                     "type": "integer",
                     "example": 1
                 },
+                "orderSuspendReason": {
+                    "type": "string",
+                    "example": ""
+                },
+                "orderSuspended": {
+                    "type": "boolean",
+                    "example": false
+                },
+                "orderSuspendedAt": {
+                    "type": "string",
+                    "example": "2026-12-08T04:30:00Z"
+                },
                 "updatedAt": {
                     "type": "string",
                     "example": "2026-11-21T04:30:00Z"
@@ -4372,6 +4538,15 @@
                 },
                 "tron": {
                     "$ref": "#/definitions/backend_interface.TronWalletInfo"
+                }
+            }
+        },
+        "backend_interface.SuspendMemberOrderingRequest": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string",
+                    "example": "交易糾紛處理中，請聯繫客服"
                 }
             }
         },

@@ -12,6 +12,7 @@ import (
 	fiatwithdrawrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/fiat_withdraw"
 	listingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/listing"
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
+	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
 	userrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/user"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	apierrors "p2p-exchange/internal/errors"
@@ -26,6 +27,13 @@ type BackendAdminService interface {
 	// adminUID 為執行此操作的後台帳號 ID，必須由 handler 從 JWT context 取得後傳入，
 	// 用於稽核記錄；絕不可來自 request body。
 	DepositToMember(ctx context.Context, adminUID int64, id int64, currency string, amount string) (*backend_interface.BackendDepositResponse, error)
+	// SuspendMemberOrdering 暫停會員下單（吃單與建立掛單），reason 會顯示給該會員。
+	// operatorID 為操作人（後台帳號 ID），必須由 handler 從授權中介層取得；絕不可來自 request body。
+	// 會員不存在回 404，已是暫停狀態回 409。
+	SuspendMemberOrdering(ctx context.Context, operatorID, memberID int64, reason string) error
+	// ResumeMemberOrdering 恢復會員下單。operatorID 規則同 SuspendMemberOrdering；
+	// 會員不存在回 404，未暫停回 409。
+	ResumeMemberOrdering(ctx context.Context, operatorID, memberID int64) error
 	// GetPlatformWalletInfo 聚合平台 Tron 熱錢包與 ECPay 設定資訊（唯讀，永遠成功回應）。
 	GetPlatformWalletInfo(ctx context.Context) (*backend_interface.PlatformWalletInfoResponse, error)
 	// ListFiatWithdrawals 分頁查詢法幣提領申請（含完整銀行帳號，供後台審核核對）。
@@ -44,6 +52,7 @@ type backendAdminService struct {
 	walletRepo       walletrepo.WalletRepository
 	userRepo         userrepo.UserRepository
 	fiatWithdrawRepo fiatwithdrawrepo.FiatWithdrawRepository
+	suspensionRepo   ordersuspensionrepo.OrderSuspensionRepository
 }
 
 func New(
@@ -54,6 +63,7 @@ func New(
 	walletRepo walletrepo.WalletRepository,
 	userRepo userrepo.UserRepository,
 	fiatWithdrawRepo fiatwithdrawrepo.FiatWithdrawRepository,
+	suspensionRepo ordersuspensionrepo.OrderSuspensionRepository,
 ) BackendAdminService {
 	return &backendAdminService{
 		db:               db,
@@ -63,6 +73,7 @@ func New(
 		walletRepo:       walletRepo,
 		userRepo:         userRepo,
 		fiatWithdrawRepo: fiatWithdrawRepo,
+		suspensionRepo:   suspensionRepo,
 	}
 }
 

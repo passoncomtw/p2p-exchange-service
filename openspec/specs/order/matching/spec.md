@@ -15,6 +15,8 @@
 5. **buy listing：吃單者（賣方）必須有銀行帳號**：系統自動取第一筆，若無則拒絕撮合。
 6. **fiatAmount 計算精度**：`fiatAmount = cryptoAmount * price`，以 Decimal 計算，捨入規則一致。
 7. **Escrow 原子性**：訂單建立與資產分配（sell listing）或凍結（buy listing）必須在同一事務中完成。
+8. **暫停下單**：吃單者被後台暫停下單時回 403 並帶原因；掛單者被暫停時，他人吃該掛單回 400 `listing is not available`，不透露原因。
+   檢查在交易內鎖定掛單列之後、錢包之前，依 user id 升冪以 `FOR SHARE` 讀取兩人的使用者列，詳見 [`backend/member-order-suspension`](../../backend/member-order-suspension/spec.md)。
 
 ---
 

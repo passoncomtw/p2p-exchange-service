@@ -233,9 +233,25 @@ export default {
     summary: '共 {{total}} 条・第 {{page}} 页',
     suspend: '暂停下单',
     resume: '恢复下单',
-    suspendedMock: '已暂停下单（模拟，未发送到后端）',
-    resumedMock: '已恢复下单（模拟，未发送到后端）',
-    orderingMockNotice: '下单状态与暂停、恢复操作为示意数据，不会发送到后端，用户实际仍可下单。',
+    reason: '暂停原因',
+    reasonHint: '原因会显示给该用户，请勿填写内部信息；1 至 {{max}} 字',
+    suspendedReason: '原因：{{reason}}',
+    suspendedAt: '暂停时间：{{time}}',
+    suspendedNotice: '已暂停 {{username}} 下单',
+    resumedNotice: '已恢复 {{username}} 下单',
+    confirm: {
+      suspend: {
+        title: '暂停下单',
+        body: '暂停后 {{username}} 无法吃单或创建挂单，进行中的订单、付款、放行与出入金不受影响；其他用户也无法吃他的挂单。',
+      },
+      resume: {
+        title: '恢复下单',
+        body: '确定要恢复 {{username}} 下单？恢复后可再吃单与创建挂单。',
+      },
+    },
+    error: {
+      reasonInvalid: '请填写暂停原因（1 至 {{max}} 字）',
+    },
     column: {
       username: '账号',
       email: '电子邮件',

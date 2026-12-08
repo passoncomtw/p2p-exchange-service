@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/shopspring/decimal"
+	"slices"
 	"strings"
 
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -15,6 +16,7 @@ import (
 	listingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/listing"
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
+	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
 	paymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_method"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	apierrors "p2p-exchange/internal/errors"
@@ -432,4 +434,32 @@ func (p fakePublisher) Publish(_ context.Context, _ string, _ []byte) error {
 
 func (p fakePublisher) PublishAsync(_ string, _ []byte) {
 	p.store.publishLog = append(p.store.publishLog, p.store.inTx)
+}
+
+// fakeSuspensionRepo 暫停下單狀態：suspended 內的 user id 視為暫停中（值為原因），其餘為正常。
+// 記錄每次查詢的 user id 順序（依 id 升冪去重，與正式 repository 一致）。
+type fakeSuspensionRepo struct {
+	ordersuspensionrepo.OrderSuspensionRepository
+	store     *fakeStore
+	suspended map[int64]string
+	lookups   [][]int64
+}
+
+func (r *fakeSuspensionRepo) FindForShareInTx(_ context.Context, session sqlx.Session, userIDs ...int64) ([]entity.OrderSuspension, error) {
+	if err := r.store.requireTx(session); err != nil {
+		return nil, err
+	}
+	if err := r.store.step("suspensionCheck"); err != nil {
+		return nil, err
+	}
+	ids := append([]int64(nil), userIDs...)
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	r.lookups = append(r.lookups, ids)
+	out := make([]entity.OrderSuspension, 0, len(ids))
+	for _, id := range ids {
+		reason, suspended := r.suspended[id]
+		out = append(out, entity.OrderSuspension{UserID: id, Suspended: suspended, Reason: reason})
+	}
+	return out, nil
 }

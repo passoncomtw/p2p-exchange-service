@@ -27,6 +27,7 @@ import (
 	listingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/listing"
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
+	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
 	paymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_method"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	listing_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/listing"
@@ -47,11 +48,12 @@ func TestMain(m *testing.M) {
 }
 
 type harness struct {
-	conn       sqlx.SqlConn
-	wallets    walletrepo.WalletRepository
-	listingSvc listing_service.ListingService
-	orderSvc   order_service.OrderService
-	expired    order_service.ExpiredOrderConsumerDeps
+	conn        sqlx.SqlConn
+	wallets     walletrepo.WalletRepository
+	suspensions ordersuspensionrepo.OrderSuspensionRepository
+	listingSvc  listing_service.ListingService
+	orderSvc    order_service.OrderService
+	expired     order_service.ExpiredOrderConsumerDeps
 }
 
 func newHarness(t *testing.T) *harness {
@@ -65,18 +67,21 @@ func newHarness(t *testing.T) *harness {
 	listings := listingrepo.New(conn)
 	orders := orderrepo.New(conn)
 	statusLogs := orderstatuslogrepo.New(conn)
+	suspensions := ordersuspensionrepo.New()
 	return &harness{
-		conn:       conn,
-		wallets:    wallets,
-		listingSvc: listing_service.New(conn, nil, listings, orders, wallets),
+		conn:        conn,
+		wallets:     wallets,
+		suspensions: suspensions,
+		listingSvc:  listing_service.New(conn, nil, listings, orders, wallets, suspensions),
 		orderSvc: order_service.New(order_service.Params{
-			DB:            conn,
-			OrderRepo:     orders,
-			ListingRepo:   listings,
-			PaymentRepo:   paymentrepo.New(conn),
-			WalletRepo:    wallets,
-			EscrowRepo:    escrowrepo.New(conn),
-			StatusLogRepo: statusLogs,
+			DB:             conn,
+			OrderRepo:      orders,
+			ListingRepo:    listings,
+			PaymentRepo:    paymentrepo.New(conn),
+			WalletRepo:     wallets,
+			EscrowRepo:     escrowrepo.New(conn),
+			StatusLogRepo:  statusLogs,
+			SuspensionRepo: suspensions,
 		}),
 		expired: order_service.ExpiredOrderConsumerDeps{
 			DB:            conn,

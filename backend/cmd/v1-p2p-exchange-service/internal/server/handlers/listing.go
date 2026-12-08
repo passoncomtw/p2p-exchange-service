@@ -30,6 +30,7 @@ func NewListingHandler(svc listing_service.ListingService) *ListingHandler {
 //	@Param			request	body		app_interface.CreateListingRequest	true	"掛單內容"
 //	@Success		200		{object}	response.Body{data=app_interface.CreateListingResponse}
 //	@Failure		400		{object}	response.ErrorBody	"參數驗證失敗或餘額不足"
+//	@Failure		403		{object}	response.ErrorBody	"下單功能已被後台暫停（訊息含原因）"
 //	@Router			/app/listings [post]
 func (h *ListingHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var req app_interface.CreateListingRequest

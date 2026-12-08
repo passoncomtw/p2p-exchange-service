@@ -25,10 +25,11 @@ const (
 )
 
 type testDeps struct {
-	store    *fakeStore
-	payments *fakePaymentRepo
-	svc      OrderService
-	expired  ExpiredOrderConsumerDeps
+	store       *fakeStore
+	payments    *fakePaymentRepo
+	suspensions *fakeSuspensionRepo
+	svc         OrderService
+	expired     ExpiredOrderConsumerDeps
 }
 
 func newTestDeps(listing entity.Listing) *testDeps {
@@ -39,18 +40,21 @@ func newTestDeps(listing entity.Listing) *testDeps {
 	wallets := &fakeWalletRepo{store: st}
 	logs := &fakeStatusLogRepo{store: st}
 	payments := &fakePaymentRepo{store: st}
+	suspensions := &fakeSuspensionRepo{store: st, suspended: map[int64]string{}}
 	return &testDeps{
-		store:    st,
-		payments: payments,
+		store:       st,
+		payments:    payments,
+		suspensions: suspensions,
 		svc: New(Params{
-			DB:            conn,
-			MQPublisher:   fakePublisher{store: st},
-			OrderRepo:     orders,
-			ListingRepo:   listings,
-			PaymentRepo:   payments,
-			WalletRepo:    wallets,
-			EscrowRepo:    &fakeEscrowRepo{store: st},
-			StatusLogRepo: logs,
+			DB:             conn,
+			MQPublisher:    fakePublisher{store: st},
+			OrderRepo:      orders,
+			ListingRepo:    listings,
+			PaymentRepo:    payments,
+			WalletRepo:     wallets,
+			EscrowRepo:     &fakeEscrowRepo{store: st},
+			StatusLogRepo:  logs,
+			SuspensionRepo: suspensions,
 		}),
 		expired: ExpiredOrderConsumerDeps{
 			DB:            conn,
@@ -253,7 +257,7 @@ func TestCreateOrderSellListingDoesNotFreeze(t *testing.T) {
 	if resp == nil || resp.ID != testOrderID || resp.OrderNo == "" {
 		t.Fatalf("unexpected response: %+v", resp)
 	}
-	wantCalls := []string{"lockListing", "createOrder", "deductListing", "escrow", "statusLog"}
+	wantCalls := []string{"lockListing", "suspensionCheck", "createOrder", "deductListing", "escrow", "statusLog"}
 	if !reflect.DeepEqual(d.store.calls, wantCalls) {
 		t.Fatalf("calls = %v, want %v", d.store.calls, wantCalls)
 	}
@@ -289,7 +293,7 @@ func TestCreateOrderBuyListingFreezesTaker(t *testing.T) {
 	if _, err := d.create(testSellerID, testCryptoValue); err != nil {
 		t.Fatalf("expected success, got %v", err)
 	}
-	wantCalls := []string{"lockListing", "freeze", "createOrder", "deductListing", "escrow", "statusLog"}
+	wantCalls := []string{"lockListing", "suspensionCheck", "freeze", "createOrder", "deductListing", "escrow", "statusLog"}
 	if !reflect.DeepEqual(d.store.calls, wantCalls) {
 		t.Fatalf("calls = %v, want %v", d.store.calls, wantCalls)
 	}
@@ -346,8 +350,8 @@ func TestCreateOrderBuyListingInsufficientBalance(t *testing.T) {
 // legacy 的託管紀錄、狀態日誌與扣量都在交易外執行且忽略錯誤。
 func TestCreateOrderRollsBackOnAnyStepFailure(t *testing.T) {
 	steps := map[string][]string{
-		"sell": {"lockListing", "createOrder", "deductListing", "escrow", "statusLog"},
-		"buy":  {"lockListing", "freeze", "createOrder", "deductListing", "escrow", "statusLog"},
+		"sell": {"lockListing", "suspensionCheck", "createOrder", "deductListing", "escrow", "statusLog"},
+		"buy":  {"lockListing", "suspensionCheck", "freeze", "createOrder", "deductListing", "escrow", "statusLog"},
 	}
 	for listingType, names := range steps {
 		for _, step := range names {
@@ -797,6 +801,52 @@ func TestFreezeAndReleaseAmountFormatConsistent(t *testing.T) {
 				}
 				if got := d.store.wallet(testSellerID).frozen; !got.IsZero() {
 					t.Fatalf("seller frozen must return to 0, got %v", got)
+				}
+			})
+		}
+	}
+}
+
+// TestCreateOrderRejectsSuspendedUsers 暫停下單：吃單者被暫停回 403 並帶原因；掛單者被暫停回 400 且不透露原因。
+// 兩種情況都在掛單列鎖之後、任何錢包或訂單寫入之前拒絕，狀態完全不變；
+// 吃單者與掛單者依 user id 升冪查詢。
+func TestCreateOrderRejectsSuspendedUsers(t *testing.T) {
+	for _, listingType := range []string{"sell", "buy"} {
+		taker := takerOf(listingType)
+		owner := testSellerID
+		if listingType == "buy" {
+			owner = testBuyerID
+		}
+		cases := []struct {
+			name      string
+			suspended int64
+			wantCode  int
+			wantMsg   string
+		}{
+			{name: "taker suspended", suspended: taker, wantCode: 403, wantMsg: "您的下單功能已暫停，原因：違規測試"},
+			{name: "owner suspended", suspended: owner, wantCode: 400, wantMsg: "listing is not available"},
+		}
+		for _, tc := range cases {
+			t.Run(listingType+"/"+tc.name, func(t *testing.T) {
+				d := newDepsFor(listingType)
+				d.suspensions.suspended[tc.suspended] = "違規測試"
+				before := d.store.state.clone()
+
+				_, err := d.create(taker, testCryptoValue)
+				if code := errCode(t, err); code != tc.wantCode || err.Error() != tc.wantMsg {
+					t.Fatalf("expected %d %q, got %d %q", tc.wantCode, tc.wantMsg, code, err.Error())
+				}
+				if want := []string{"lockListing", "suspensionCheck"}; !reflect.DeepEqual(d.store.calls, want) {
+					t.Fatalf("calls = %v, want %v", d.store.calls, want)
+				}
+				if want := [][]int64{{testSellerID, testBuyerID}}; !reflect.DeepEqual(d.suspensions.lookups, want) {
+					t.Fatalf("suspension lookups = %v, want %v (ascending user id)", d.suspensions.lookups, want)
+				}
+				if d.store.rollbacks != 1 || !reflect.DeepEqual(d.store.state, before) {
+					t.Fatalf("state must be fully rolled back (rollbacks=%d)", d.store.rollbacks)
+				}
+				if len(d.store.publishLog) != 0 {
+					t.Fatalf("nothing must be published on rejection")
 				}
 			})
 		}

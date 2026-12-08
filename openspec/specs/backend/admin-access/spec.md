@@ -31,6 +31,7 @@
 | `GET /backend/orders` | orders view |
 | `GET /backend/members` | members view |
 | `POST /backend/members/:id/deposit` | manual_deposit |
+| `POST /backend/members/:id/suspend`、`POST /backend/members/:id/resume` | members full（見 [`member-order-suspension`](../member-order-suspension/spec.md)） |
 | `GET /backend/platform/wallet-info` | wallet view |
 | `GET /backend/fiat-withdrawals` | wallet view |
 | `PUT /backend/fiat-withdrawals/:id/review` | wallet full |

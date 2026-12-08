@@ -10,4 +10,30 @@ type AppUser struct {
 	ExpoPushToken *string   `db:"expo_push_token"`
 	CreatedAt     time.Time `db:"created_at"`
 	UpdatedAt     time.Time `db:"updated_at"`
+	// OrderSuspendedAt 非 NULL 代表目前被後台暫停下單；原因與操作人同時有值。
+	OrderSuspendedAt   *time.Time `db:"order_suspended_at"`
+	OrderSuspendReason *string    `db:"order_suspend_reason"`
+	OrderSuspendedBy   *int64     `db:"order_suspended_by"`
+}
+
+const (
+	OrderSuspensionActionSuspend = "suspend"
+	OrderSuspensionActionResume  = "resume"
+)
+
+// OrderSuspension 下單交易內讀到的使用者暫停狀態。
+type OrderSuspension struct {
+	UserID    int64  `db:"id"`
+	Suspended bool   `db:"suspended"`
+	Reason    string `db:"reason"`
+}
+
+// OrderSuspensionLog 暫停與恢復下單的操作紀錄（只新增）。
+type OrderSuspensionLog struct {
+	ID         int64     `db:"id"`
+	UserID     int64     `db:"user_id"`
+	Action     string    `db:"action"`
+	Reason     string    `db:"reason"`
+	OperatorID int64     `db:"operator_id"`
+	CreatedAt  time.Time `db:"created_at"`
 }

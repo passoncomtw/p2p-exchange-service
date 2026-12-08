@@ -61,12 +61,16 @@ type TemporaryPasswordResponse struct {
 }
 
 // MemberItem 後台會員列表單筆資料（Email 為 NULL 時輸出空字串）。
+// 未暫停下單時 OrderSuspended 為 false、OrderSuspendReason 為空字串、OrderSuspendedAt 為 null。
 type MemberItem struct {
-	ID        int64  `json:"id" example:"1"`
-	Username  string `json:"username" example:"testdemo001"`
-	Email     string `json:"email" example:"testdemo001@example.com"`
-	CreatedAt string `json:"createdAt" example:"2026-11-21T04:30:00Z"`
-	UpdatedAt string `json:"updatedAt" example:"2026-11-21T04:30:00Z"`
+	ID                 int64   `json:"id" example:"1"`
+	Username           string  `json:"username" example:"testdemo001"`
+	Email              string  `json:"email" example:"testdemo001@example.com"`
+	CreatedAt          string  `json:"createdAt" example:"2026-11-21T04:30:00Z"`
+	UpdatedAt          string  `json:"updatedAt" example:"2026-11-21T04:30:00Z"`
+	OrderSuspended     bool    `json:"orderSuspended" example:"false"`
+	OrderSuspendReason string  `json:"orderSuspendReason" example:""`
+	OrderSuspendedAt   *string `json:"orderSuspendedAt" example:"2026-12-08T04:30:00Z"`
 }
 
 type BackendListMembersResponse struct {

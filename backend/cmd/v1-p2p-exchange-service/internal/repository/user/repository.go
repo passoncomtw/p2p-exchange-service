@@ -49,7 +49,8 @@ func (r *userRepository) GetPushToken(ctx context.Context, userID int64) (string
 }
 
 // userColumns 使用者查詢的共用欄位清單。
-const userColumns = `id, username, password_hash, email, expo_push_token, created_at, updated_at`
+const userColumns = `id, username, password_hash, email, expo_push_token, created_at, updated_at,
+	order_suspended_at, order_suspend_reason, order_suspended_by`
 
 // keywordFilter 關鍵字過濾條件：keyword 為空字串時不過濾。
 // 關鍵字一律以查詢參數傳入（不做字串拼接），避免 SQL injection；
@@ -121,8 +122,7 @@ func (r *userRepository) UpdatePushToken(ctx context.Context, userID int64, toke
 func (r *userRepository) FindByUsername(ctx context.Context, username string) (*entity.AppUser, error) {
 	var user entity.AppUser
 	err := r.db.QueryRowCtx(ctx, &user,
-		`SELECT id, username, password_hash, email, expo_push_token, created_at, updated_at
-		 FROM app_users WHERE username = $1`,
+		`SELECT `+userColumns+` FROM app_users WHERE username = $1`,
 		username,
 	)
 	if err != nil {

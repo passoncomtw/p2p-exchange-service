@@ -233,9 +233,25 @@ export default {
     summary: '共 {{total}} 筆・第 {{page}} 頁',
     suspend: '暫停下單',
     resume: '恢復下單',
-    suspendedMock: '已暫停下單（模擬，未送到後端）',
-    resumedMock: '已恢復下單（模擬，未送到後端）',
-    orderingMockNotice: '下單狀態與暫停、恢復操作為示意資料，不會送到後端，使用者實際仍可下單。',
+    reason: '暫停原因',
+    reasonHint: '原因會顯示給該使用者，請勿填寫內部資訊；1 至 {{max}} 字',
+    suspendedReason: '原因：{{reason}}',
+    suspendedAt: '暫停時間：{{time}}',
+    suspendedNotice: '已暫停 {{username}} 下單',
+    resumedNotice: '已恢復 {{username}} 下單',
+    confirm: {
+      suspend: {
+        title: '暫停下單',
+        body: '暫停後 {{username}} 無法吃單或建立掛單，進行中的訂單、付款、放行與出入金不受影響；其他使用者也無法吃他的掛單。',
+      },
+      resume: {
+        title: '恢復下單',
+        body: '確定要恢復 {{username}} 下單？恢復後可再吃單與建立掛單。',
+      },
+    },
+    error: {
+      reasonInvalid: '請填寫暫停原因（1 至 {{max}} 字）',
+    },
     column: {
       username: '帳號',
       email: '電子郵件',

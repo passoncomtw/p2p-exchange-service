@@ -12,6 +12,7 @@ import (
 	app_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/app"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	listingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/listing"
+	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	apierrors "p2p-exchange/internal/errors"
 )
@@ -66,9 +67,33 @@ func (r *fakeListingRepo) CreateInTx(_ context.Context, session sqlx.Session, _ 
 	return 1, nil
 }
 
+// fakeSuspensionRepo 暫停下單狀態：suspended 內的 user id 視為暫停中（值為原因）。
+type fakeSuspensionRepo struct {
+	ordersuspensionrepo.OrderSuspensionRepository
+	suspended map[int64]string
+	calls     int
+}
+
+func (r *fakeSuspensionRepo) FindForShareInTx(_ context.Context, session sqlx.Session, userIDs ...int64) ([]entity.OrderSuspension, error) {
+	if _, ok := session.(createSession); !ok {
+		return nil, errors.New("FindForShareInTx called outside transaction")
+	}
+	r.calls++
+	out := make([]entity.OrderSuspension, 0, len(userIDs))
+	for _, id := range userIDs {
+		reason, suspended := r.suspended[id]
+		out = append(out, entity.OrderSuspension{UserID: id, Suspended: suspended, Reason: reason})
+	}
+	return out, nil
+}
+
 func newCreateService(listings *fakeListingRepo, wallet *fakeWalletRepo) (ListingService, *int) {
+	return newCreateServiceWithSuspensions(listings, wallet, &fakeSuspensionRepo{})
+}
+
+func newCreateServiceWithSuspensions(listings *fakeListingRepo, wallet *fakeWalletRepo, suspensions *fakeSuspensionRepo) (ListingService, *int) {
 	txCount := 0
-	return New(createTxConn{txCount: &txCount}, nil, listings, nil, wallet), &txCount
+	return New(createTxConn{txCount: &txCount}, nil, listings, nil, wallet, suspensions), &txCount
 }
 
 // amt 以測試用的字串建立 API 金額型別。
@@ -233,4 +258,29 @@ func errCode(t *testing.T, err error) int {
 		t.Fatalf("expected *apierrors.AppError, got %T: %v", err, err)
 	}
 	return appErr.Code
+}
+
+// TestCreateListingRejectsSuspendedUser 暫停下單的使用者建立掛單（sell 與 buy）：交易內回 403 並帶原因，
+// 不會鎖定錢包額度（交易回滾後新掛單列也不留下，由整合測試以真實資料庫驗證）。
+func TestCreateListingRejectsSuspendedUser(t *testing.T) {
+	for _, listingType := range []string{"sell", "buy"} {
+		t.Run(listingType, func(t *testing.T) {
+			wallet := &fakeWalletRepo{}
+			suspensions := &fakeSuspensionRepo{suspended: map[int64]string{testUID: "違規測試"}}
+			svc, txCount := newCreateServiceWithSuspensions(&fakeListingRepo{}, wallet, suspensions)
+
+			req := validSellListingRequest()
+			req.Type = listingType
+			_, err := svc.Create(context.Background(), testUID, req)
+			if code := errCode(t, err); code != 403 || err.Error() != "您的下單功能已暫停，原因：違規測試" {
+				t.Fatalf("expected 403 with reason, got %d %q", code, err.Error())
+			}
+			if *txCount != 1 || suspensions.calls != 1 {
+				t.Fatalf("suspension must be checked once inside the transaction (tx=%d checks=%d)", *txCount, suspensions.calls)
+			}
+			if wallet.freezeCalls != 0 {
+				t.Fatalf("suspended user must not freeze balance, got %d calls", wallet.freezeCalls)
+			}
+		})
+	}
 }

@@ -27,7 +27,8 @@ func NewOrderHandler(svc order_service.OrderService) *OrderHandler {
 //	@Produce		json
 //	@Param			request	body	app_interface.CreateOrderRequest	true	"請求內容"
 //	@Success		200	{object}	response.Body{data=app_interface.CreateOrderResponse}
-//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
+//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤、驗證失敗或掛單不可交易"
+//	@Failure		403	{object}	response.ErrorBody	"下單功能已被後台暫停（訊息含原因）"
 //	@Failure		404	{object}	response.ErrorBody	"掛單不存在"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
 //	@Router			/app/orders [post]
