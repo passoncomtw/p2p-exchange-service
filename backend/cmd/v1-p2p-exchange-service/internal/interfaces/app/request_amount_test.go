@@ -40,3 +40,25 @@ func TestCreateOrderRequestRejectsNonStringAmount(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateListingRequestPaymentMethodIDIsOptional(t *testing.T) {
+	const fields = `"type":"buy","cryptoCurrency":"USDT","fiatCurrency":"TWD","totalAmount":"500","price":"32.5","minOrderFiat":"100","maxOrderFiat":"10000","paymentTimeLimit":15`
+	for body, want := range map[string]int64{
+		`{` + fields + `}`:                     0,
+		`{` + fields + `,"paymentMethodId":7}`: 7,
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		var req CreateListingRequest
+		if err := httpx.Parse(r, &req); err != nil {
+			t.Fatalf("%s: %v", body, err)
+		}
+		var got int64
+		if req.PaymentMethodID != nil {
+			got = *req.PaymentMethodID
+		}
+		if got != want {
+			t.Errorf("%s: paymentMethodId = %d, want %d", body, got, want)
+		}
+	}
+}

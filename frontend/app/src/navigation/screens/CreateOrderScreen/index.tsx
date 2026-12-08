@@ -20,9 +20,10 @@ import {
   FlatList,
   ActivityIndicator,
 } from 'react-native';
-import { useNavigation, useRoute, RouteProp, useFocusEffect } from '@react-navigation/native';
+import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
-import { fetchBankCardsRequest } from '../../store/actions/bankCardsActions';
+import { paymentMethodsApi } from '@/apis/paymentMethodsApi';
+import { useFocusData } from '@/hooks/useFocusData';
 import { createListingRequest } from '../../store/actions/ordersActions';
 import logger from '@pkg/logger';
 
@@ -45,7 +46,6 @@ export default function CreateOrderScreen() {
   const route = useRoute<CreateOrderRouteProp>();
   const dispatch = useAppDispatch();
   const { user } = useAppSelector((state) => state.auth);
-  const { cards: bankCards, loading: bankCardsLoading } = useAppSelector((state) => state.bankCards);
   const { creating } = useAppSelector((state) => state.orders);
   
   // 從路由名稱判斷是買幣還是賣幣
@@ -55,36 +55,26 @@ export default function CreateOrderScreen() {
   // 從用戶資料獲取可用餘額（賣幣時使用）
   const availableBalance = user?.wallet?.usefulBalance || 0;
 
-  // 當頁面聚焦時，取得銀行卡列表並檢查是否已有掛單
-  useFocusEffect(
-    React.useCallback(() => {
-      if (!isBuy) {
-        dispatch(fetchBankCardsRequest());
-      }
-    }, [dispatch, isBuy])
+  // 收款帳戶僅賣幣需要
+  const loadPaymentMethods = React.useCallback(
+    async () => (isBuy ? [] : paymentMethodsApi.list()),
+    [isBuy],
   );
+  const { data: paymentMethods, loading: paymentMethodsLoading } = useFocusData(loadPaymentMethods);
 
-  // 將銀行卡資料轉換為 PaymentAccount 格式
-  const paymentAccounts: PaymentAccount[] = React.useMemo(() => {
-    const accounts = bankCards.map((card) => {
-      logger.debug('CreateOrderScreen - 轉換銀行卡資料', {
-        id: card.id,
-        name: card.name,
-        cardNumber: card.cardNumber,
-        bankName: card.bank.bankName,
-      });
-      return {
-        id: String(card.id),
-        type: 'bank' as const,
-        name: card.name,
-        accountNumber: card.cardNumber,
-        bankName: card.bank.bankName,
-      };
-    });
-    
-    logger.info('CreateOrderScreen - 銀行卡轉換完成', { count: accounts.length });
-    return accounts;
-  }, [bankCards]);
+  const paymentAccounts: PaymentAccount[] = React.useMemo(
+    () =>
+      (paymentMethods ?? [])
+        .filter((method) => method.isActive)
+        .map((method) => ({
+          id: String(method.id),
+          type: 'bank' as const,
+          name: method.accountName,
+          accountNumber: method.accountNumber,
+          bankName: method.bankName,
+        })),
+    [paymentMethods],
+  );
   
   const [amount, setAmount] = useState('');
   const [selectedAccount, setSelectedAccount] = useState<PaymentAccount | null>(null);
@@ -400,7 +390,7 @@ export default function CreateOrderScreen() {
                 <Text style={styles.modalCloseText}>✕</Text>
               </TouchableOpacity>
             </View>
-            {bankCardsLoading ? (
+            {paymentMethodsLoading ? (
               <View style={styles.modalLoading}>
                 <Text style={styles.modalLoadingText}>載入中...</Text>
               </View>

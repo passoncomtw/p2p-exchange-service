@@ -40,6 +40,5 @@ export interface ListOrdersResponse {
 
 export interface CreateOrderParams {
   listingId: number;
-  /** 後端僅接受十進位字串 */
-  cryptoAmount: string;
+  cryptoAmount: string | number;
 }

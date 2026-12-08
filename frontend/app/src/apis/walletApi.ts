@@ -14,6 +14,7 @@ import type {
   FiatWithdrawRequest,
   FiatWithdrawResponse,
 } from '@/interfaces/wallet';
+import { toAmountString } from '@/utils/decimal';
 
 export const walletApi = {
   listWallets: async (): Promise<ListWalletsResponse> => {
@@ -66,7 +67,7 @@ export const walletApi = {
   fiatDeposit: async (req: FiatDepositRequest): Promise<FiatDepositResponse> => {
     const response = await httpClientWithAuth.postWithToken<ApiResponse<FiatDepositResponse>>(
       '/app/wallets/fiat/deposit',
-      req
+      { amount: toAmountString(req.amount) }
     );
     return response.data.data;
   },

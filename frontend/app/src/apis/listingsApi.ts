@@ -6,6 +6,7 @@ import type {
   ListListingsParams,
   ListListingsResponse,
 } from '@/interfaces/listing';
+import { toAmountString } from '@/utils/decimal';
 
 export const listingsApi = {
   list: async (params?: ListListingsParams): Promise<ListingItem[]> => {
@@ -28,6 +29,10 @@ export const listingsApi = {
       '/app/listings',
       {
         ...params,
+        totalAmount: toAmountString(params.totalAmount),
+        price: toAmountString(params.price),
+        minOrderFiat: toAmountString(params.minOrderFiat),
+        maxOrderFiat: toAmountString(params.maxOrderFiat),
         cryptoCurrency: params.cryptoCurrency ?? 'USDT',
         fiatCurrency: params.fiatCurrency ?? 'TWD',
         paymentTimeLimit: params.paymentTimeLimit ?? 900,

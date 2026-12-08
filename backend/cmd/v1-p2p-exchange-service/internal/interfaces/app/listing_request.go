@@ -11,7 +11,7 @@ type CreateListingRequest struct {
 	MinOrderFiat     money.Amount `json:"minOrderFiat" example:"100"`    // 不可為負
 	MaxOrderFiat     money.Amount `json:"maxOrderFiat" example:"10000"`  // 不可小於 minOrderFiat
 	PaymentTimeLimit int64        `json:"paymentTimeLimit" example:"15"` // 保留相容，必須大於 0；訂單的付款時限取自系統設定，不取自此欄位
-	PaymentMethodID  *int64       `json:"paymentMethodId,omitempty" example:"1"`
+	PaymentMethodID  *int64       `json:"paymentMethodId,optional,omitempty" example:"1"`
 }
 
 type ListListingsRequest struct {
