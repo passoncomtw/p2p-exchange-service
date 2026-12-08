@@ -62,7 +62,8 @@ const OrderListScreen = () => {
     { key: 'buyer', label: t('order.column.buyer'), mono: true },
     { key: 'fiatAmount', label: t('order.column.fiatAmount'), align: 'right', mono: true, render: (o) => formatTwd(o.fiatAmount) },
     { key: 'paidAmount', label: t('order.column.paidAmount'), align: 'right', mono: true, render: (o) => formatTwd(o.paidAmount) },
-    { key: 'cryptoAmount', label: 'USDT', align: 'right', mono: true, render: (o) => formatUsdt(o.cryptoAmount) },
+    { key: 'cryptoAmount', label: t('order.column.cryptoAmount'), align: 'right', mono: true, render: (o) => formatUsdt(o.cryptoAmount) },
+    { key: 'releasedAmount', label: t('order.column.releasedAmount'), align: 'right', mono: true, render: (o) => formatUsdt(o.releasedAmount) },
     {
       key: 'status',
       label: t('order.column.status'),

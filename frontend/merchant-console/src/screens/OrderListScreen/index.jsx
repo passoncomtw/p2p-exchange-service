@@ -1,127 +1,23 @@
 import { useState } from 'react'
 import { useOutletContext } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import { Box, Button, Checkbox, FormControlLabel, Typography } from '@mui/material'
+import { Box, Button } from '@mui/material'
+import { SecondaryButton } from 'src/components/Buttons'
 import { DataTable } from 'src/components/DataTable'
-import { DetailDrawer } from 'src/components/DetailDrawer'
-import { InfoGrid } from 'src/components/InfoGrid'
-import { PageStack } from 'src/components/PageStack'
-import { StatusChip } from 'src/components/StatusChip'
-import { tokens } from 'src/theme/tokens'
-import { ordersApi } from 'src/apis/orders'
-import { ORDER_STATUS } from 'src/constants/status'
-import { useSubmit } from 'src/hooks/useSubmit'
-import { PrimaryButton, SecondaryButton } from 'src/components/Buttons'
 import { FilterTabs } from 'src/components/FilterTabs'
-import { Modal, ModalActions } from 'src/components/Modal'
-import { SummaryList } from 'src/components/SummaryList'
-import { EMPTY, formatFiat, formatUsdt } from 'src/utils/money'
+import { PageStack } from 'src/components/PageStack'
+import { ORDER_STATUS } from 'src/constants/status'
+import { monoSx } from 'src/theme/sx'
+import { tokens } from 'src/theme/tokens'
+import { formatFiat, formatUsdt } from 'src/utils/money'
 import { formatTime, maskUid, orderStatus } from 'src/utils/records'
-import { monoSx, mutedSx } from 'src/theme/sx'
+import { OrderDetail } from './OrderDetail'
+import { canRelease, releaseQuantity, Status } from './orderFields'
+import { ReleaseDialog } from './ReleaseDialog'
 
 const TABS = ['paid', 'pending', 'done', 'all']
 
 const inTab = (order, tab) => tab === 'all' || ORDER_STATUS[orderStatus(order)]?.tab === tab
-
-const canRelease = (order) => order.status === 'paid'
-
-const Status = ({ order }) => {
-  const { t } = useTranslation()
-  const status = orderStatus(order)
-  return <StatusChip tone={ORDER_STATUS[status]?.tone} label={t(`order.status.${status}`, { defaultValue: status })} />
-}
-
-const cancelText = (order, t) => {
-  if (order.status === 'timeout') return t('order.timeline.timeout')
-  return order.cancelReason
-    ? t('order.timeline.cancelledWithReason', { reason: order.cancelReason })
-    : t('order.timeline.cancelled')
-}
-
-const timelineOf = (order, t) => [
-  [order.createdAt, t('order.timeline.created', { amount: formatUsdt(order.cryptoAmount) })],
-  [order.paidAt, t('order.timeline.paid')],
-  [order.completedAt, t('order.timeline.completed')],
-  [order.cancelledAt, cancelText(order, t)],
-].filter(([at]) => at)
-
-const OrderDetail = ({ order, onRelease, onClose }) => {
-  const { t } = useTranslation()
-
-  return (
-  <DetailDrawer open onClose={onClose} title={order.orderNo} status={<Status order={order} />}>
-    <InfoGrid
-      items={[
-        { label: t('order.field.payment'), value: EMPTY },
-        { label: t('order.field.buyer'), value: maskUid(order.buyerId) },
-        { label: t('order.field.fiat'), value: formatFiat(order.fiatAmount) },
-        { label: t('order.field.paid'), value: EMPTY },
-        { label: t('order.field.crypto'), value: formatUsdt(order.cryptoAmount) },
-        { label: t('order.field.listing'), value: `#${order.listingId}` },
-        { label: t('order.field.createdAt'), value: formatTime(order.createdAt) },
-      ]}
-    />
-    <Box component="section" aria-label={t('order.timelineTitle')} sx={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-      <Typography component="h3" sx={{ fontSize: 15, fontWeight: 500 }}>{t('order.timelineTitle')}</Typography>
-      {timelineOf(order, t).map(([at, text]) => (
-        <Box key={text} sx={{ display: 'flex', gap: '10px', fontSize: 14, lineHeight: 1.5 }}>
-          <Box aria-hidden sx={{ width: 8, height: 8, mt: '7px', borderRadius: '50%', bgcolor: tokens.textDisabled, flexShrink: 0 }} />
-          <span>{formatTime(at)} {text}</span>
-        </Box>
-      ))}
-    </Box>
-    {canRelease(order) && (
-      <Box sx={{ pt: '16px', borderTop: `1px solid ${tokens.bgSubtle}`, display: 'flex' }}>
-        <PrimaryButton sx={{ flex: 1 }} onClick={() => onRelease(order)}>{t('order.releaseAction')}</PrimaryButton>
-      </Box>
-    )}
-    {order.status === 'matched' && (
-      <Typography sx={{ ...mutedSx, pt: '16px', borderTop: `1px solid ${tokens.bgSubtle}` }}>
-        {t('order.waitingPayment')}
-      </Typography>
-    )}
-  </DetailDrawer>
-  )
-}
-
-const ReleaseDialog = ({ order, onClose, onDone }) => {
-  const { t } = useTranslation()
-  const [checked, setChecked] = useState(false)
-  const { busy, submit } = useSubmit()
-  const amount = formatUsdt(order.cryptoAmount)
-
-  const release = async () => {
-    await submit(() => ordersApi.confirm(order.id), t('order.released'))
-    onDone()
-  }
-
-  return (
-    <Modal title={t('order.releaseAction')} maxWidth={480} onClose={busy ? undefined : onClose}>
-      <SummaryList
-        items={[
-          [t('order.release.fiat'), `NT$ ${formatFiat(order.fiatAmount)}`],
-          [t('order.release.paid'), EMPTY],
-          [t('order.field.payment'), EMPTY],
-          [t('order.release.tradeNo'), EMPTY],
-          [t('order.release.amount'), `${amount} USDT`],
-          [t('order.column.orderNo'), order.orderNo],
-        ]}
-      />
-      <Typography sx={{ fontSize: 13, lineHeight: 1.6, color: tokens.warning }}>
-        {t('order.release.warning')}
-      </Typography>
-      <FormControlLabel
-        control={<Checkbox checked={checked} onChange={(e) => setChecked(e.target.checked)} />}
-        label={t('order.release.check', { amount })}
-        slotProps={{ typography: { sx: { fontSize: 14 } } }}
-      />
-      <ModalActions>
-        <SecondaryButton disabled={busy} onClick={onClose}>{t('common.cancel')}</SecondaryButton>
-        <PrimaryButton disabled={!checked || busy} onClick={release}>{t('order.release.confirm')}</PrimaryButton>
-      </ModalActions>
-    </Modal>
-  )
-}
 
 const OrderListScreen = () => {
   const { t } = useTranslation()
@@ -141,10 +37,11 @@ const OrderListScreen = () => {
   const columns = [
     { key: 'orderNo', label: t('order.column.orderNo'), mono: true },
     { key: 'listing', label: t('order.field.listing'), mono: true, render: (o) => muted(`#${o.listingId}`) },
-    { key: 'pay', label: t('order.column.payment'), render: (o) => <>{EMPTY} <Box component="span" sx={{ ...monoSx, fontSize: 12, color: tokens.textMuted }}>{maskUid(o.buyerId)}</Box></> },
+    { key: 'pay', label: t('order.column.payment'), render: (o) => <>{t(`order.method.${o.paymentChannel}`)} <Box component="span" sx={{ ...monoSx, fontSize: 12, color: tokens.textMuted }}>{maskUid(o.buyerId)}</Box></> },
     { key: 'fiat', label: t('order.field.fiat'), align: 'right', mono: true, render: (o) => formatFiat(o.fiatAmount) },
-    { key: 'paid', label: t('order.field.paid'), align: 'right', mono: true, render: () => EMPTY },
+    { key: 'paid', label: t('order.field.paid'), align: 'right', mono: true, render: (o) => formatFiat(o.paidAmount) },
     { key: 'crypto', label: t('order.field.crypto'), align: 'right', mono: true, render: (o) => formatUsdt(o.cryptoAmount) },
+    { key: 'release', label: t('order.column.release'), align: 'right', mono: true, render: (o) => formatUsdt(releaseQuantity(o)) },
     { key: 'status', label: t('common.status'), render: (o) => <Status order={o} /> },
     { key: 'time', label: t('order.field.createdAt'), mono: true, render: (o) => muted(formatTime(o.createdAt)) },
     {
@@ -174,7 +71,7 @@ const OrderListScreen = () => {
         loading={loading && !data}
         error={error}
         emptyText={t('order.empty')}
-        minWidth={860}
+        minWidth={960}
       />
       {detail && <OrderDetail order={detail} onRelease={setReleasing} onClose={() => setDetail(null)} />}
       {releasing && <ReleaseDialog order={releasing} onClose={() => setReleasing(null)} onDone={closeAll} />}

@@ -14,7 +14,7 @@ import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import type { Order, OrderPayment, OrderPaymentMethod } from '@/interfaces/order';
 import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
-import { formatTwd, formatUsdt } from '@/utils/decimal';
+import { formatOptionalTwd, formatOptionalUsdt, formatTwd, formatUsdt } from '@/utils/decimal';
 import { formatCountdown } from '@/utils/format';
 
 type Action = (title: string, run: () => Promise<void>, success: string) => void;
@@ -30,8 +30,7 @@ const ECPAY_METHOD_LABEL: Record<OrderPaymentMethod, string> = {
 };
 
 const ECPAY_NOTICE = [
-  '請轉入與訂單完全相同的金額，金額不符將不會成交',
-  '逾時後付款不會成交，以人工退款處理',
+  '請轉入與訂單完全相同的金額；少付依實付金額計算放行數量，多付部分由客服人工處理；逾時後付款不會成交，以人工退款處理。',
   '付款結果以綠界通知為準，確認後本頁會轉為等待放行',
   '付款完成後就不能取消訂單',
 ];
@@ -361,9 +360,12 @@ function WaitingRelease({ order, payment, isSeller, acting, confirmAction, reloa
       <Card style={styles.paidCard}>
         <Hint>訂單金額</Hint>
         <Num style={styles.paidAmount}>NT$ {formatTwd(order.totalAmount)}</Num>
+        <Hint>
+          實付金額 <Text style={styles.secondaryNum}>{formatOptionalTwd(order.paidAmount)}</Text>
+        </Hint>
         <Hint>付款方式 {paymentLabel(order, payment)}</Hint>
         <Hint>
-          商家放行後，<Text style={styles.secondaryNum}>{formatUsdt(order.cryptoAmount)}</Text> USDT 將轉入
+          商家放行後，<Text style={styles.secondaryNum}>{formatOptionalUsdt(order.releasableAmount)}</Text> USDT 將轉入
           {isSeller ? '買方' : '你的'}錢包
         </Hint>
       </Card>
@@ -449,7 +451,7 @@ function OrderResult({
       {completed ? (
         <Num style={styles.received}>
           {isSeller ? '−' : '+'}
-          {formatUsdt(order.cryptoAmount)} USDT
+          {formatOptionalUsdt(order.releasedAmount)} USDT
         </Num>
       ) : (
         <Text style={styles.closedNote}>
@@ -463,6 +465,7 @@ function OrderResult({
         <Row label="商家" value={merchant.name} />
         {completed ? (
           <>
+            <Row label="實付金額" value={formatOptionalTwd(order.paidAmount)} mono />
             <Row label="付款方式" value={paymentLabel(order, payment)} />
             <Row label="手續費" value={formatTwd(order.totalFee)} mono />
           </>

@@ -21,10 +21,10 @@ export const maskUid = (id) => `U****${String(id).padStart(4, '0').slice(-4)}`
 // 掛單額度：成交與保留由該掛單的訂單加總，剩餘取後端值（下架後已解除鎖定）
 export const listingUsage = (listing, orders) => {
   const own = orders.filter((order) => order.listingId === listing.id)
-  const amountsOf = (statuses) => sumUnits(own.filter((o) => statuses.includes(o.status)).map((o) => o.cryptoAmount))
+  const amountsOf = (statuses, amountOf) => sumUnits(own.filter((o) => statuses.includes(o.status)).map(amountOf))
   return {
-    sold: amountsOf(['completed']),
-    reserved: amountsOf(OPEN_ORDER_STATUSES),
+    sold: amountsOf(['completed'], (o) => o.releasedAmount ?? o.cryptoAmount),
+    reserved: amountsOf(OPEN_ORDER_STATUSES, (o) => o.cryptoAmount),
     remaining: listing.status === 'cancelled' ? 0n : toUnits(listing.remainingAmount),
     total: toUnits(listing.totalAmount),
   }

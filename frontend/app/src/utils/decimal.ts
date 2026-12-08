@@ -36,10 +36,19 @@ export function formatUsdt(value: Value): string {
   return `${group(integer)}.${fraction.slice(0, 2)}`;
 }
 
-/** 新台幣顯示 */
+/** 新台幣顯示：最多 2 位小數，無條件捨去 */
 export function formatTwd(value: Value): string {
-  return Number(value).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  return formatUsdt(value).replace(/\.?0+$/, '');
 }
+
+export const EMPTY_AMOUNT = '—';
+
+/** 後端的可空金額欄位 */
+export const formatOptionalTwd = (value: Value | null) =>
+  value === null ? EMPTY_AMOUNT : `NT$ ${formatTwd(value)}`;
+
+export const formatOptionalUsdt = (value: Value | null) =>
+  value === null ? EMPTY_AMOUNT : formatUsdt(value);
 
 export const isPositive = (value: Value) => toScaled(value) > ZERO;
 

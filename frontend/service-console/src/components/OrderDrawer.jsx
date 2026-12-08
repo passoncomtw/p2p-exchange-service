@@ -7,7 +7,7 @@ import { ORDER_STATUS_TONE } from 'src/constants/status'
 import { formatDateTime, formatTwd, formatUsdt, EMPTY } from 'src/utils/format'
 import { tokens } from 'src/theme/tokens'
 
-// order: { orderNo, status, merchant, buyer, fiatAmount, paidAmount, cryptoAmount, listing, cancelReason, timeline: [{ at, event }] }
+// order: { orderNo, status, merchant, buyer, fiatAmount, paidAmount, cryptoAmount, releasedAmount, listing, cancelReason, timeline: [{ at, event }] }
 export const OrderDrawer = ({ order, onClose, children }) => {
   const { t } = useTranslation()
   if (!order) return null
@@ -18,6 +18,7 @@ export const OrderDrawer = ({ order, onClose, children }) => {
     { label: t('order.detail.fiatAmount'), value: `NT$ ${formatTwd(order.fiatAmount)}` },
     { label: t('order.detail.paidAmount'), value: order.paidAmount == null ? EMPTY : `NT$ ${formatTwd(order.paidAmount)}` },
     { label: t('order.detail.quantity'), value: `${formatUsdt(order.cryptoAmount)} USDT` },
+    { label: t('order.detail.releasedQuantity'), value: order.releasedAmount == null ? EMPTY : `${formatUsdt(order.releasedAmount)} USDT` },
     { label: t('order.detail.listing'), value: order.listing },
   ]
   if (order.cancelReason) items.push({ label: t('order.detail.cancelReason'), value: order.cancelReason })

@@ -16,6 +16,12 @@ export interface Order {
   paymentFeeAmount: number;
   totalFee: number;
   totalAmount: number;
+  /** 綠界確認的實付金額（新台幣）；manual 或尚未付款為 null */
+  paidAmount: string | null;
+  /** 實際到帳數量，只有 completed 有值 */
+  releasedAmount: string | null;
+  /** 預計放行數量，只有 paid 有值 */
+  releasableAmount: string | null;
   paymentMethodId: number;
   /** manual：買方線下付款後自行回報；ecpay：經綠界付款，由綠界確認後轉為待放行 */
   paymentChannel: 'manual' | 'ecpay';

@@ -19,7 +19,10 @@ export const formatSignedUsdt = (value) => {
   return `${value > 0 ? '+' : '−'}${formatUsdt(Math.abs(value))}`
 }
 
-export const formatTwd = (value) =>
-  isBlank(value) ? EMPTY : Number(value).toLocaleString('en-US', { maximumFractionDigits: 2 })
+// 新台幣與單價：最多 2 位小數，以字串截斷避免浮點誤差
+export const formatTwd = (value) => {
+  const usdtStyle = formatUsdt(value)
+  return usdtStyle === EMPTY ? EMPTY : usdtStyle.replace(/\.?0+$/, '')
+}
 
 export const formatDateTime = (iso) => (iso ? new Date(iso).toLocaleString() : EMPTY)
