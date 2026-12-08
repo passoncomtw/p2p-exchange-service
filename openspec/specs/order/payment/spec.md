@@ -1,0 +1,99 @@
+# 訂單綠界付款（Order ECPay Payment）
+
+## 付款管道
+
+| 管道 | 說明 |
+|------|------|
+| `manual` | 買方線下轉帳後以 `PUT /app/orders/:id/pay` 標記付款（既有流程） |
+| `ecpay` | 買方經綠界 ATM 或信用卡付款，由綠界通知並經查詢確認後轉為 `paid` |
+
+- 訂單建立時決定管道並寫入 `orders.payment_channel`，之後不變。
+- 綠界已設定（`ECPAY_MERCHANT_ID`、`ECPAY_HASH_KEY`、`ECPAY_HASH_IV`）且 `ECPAY_PUBLIC_BASE_URL` 非空時，新訂單為 `ecpay`；否則為 `manual`。
+
+## 付款嘗試（order_payments）
+
+| 狀態 | 說明 |
+|------|------|
+| `pending` | 已產生綠界交易，等待付款 |
+| `paid` | 綠界確認付款，訂單已轉為 `paid` |
+| `void` | 被同一訂單的新付款方式或已確認的付款取代 |
+
+### 不變式
+
+1. 同一訂單同時最多一筆 `pending` 付款嘗試（部分唯一索引）。
+2. 特店交易編號（MerchantTradeNo）全域唯一，最多 20 碼英數字，以 `O` 開頭。
+3. 金額為訂單 `totalAmount`（新台幣整數元）。
+4. `paid` 必須有綠界交易編號（TradeNo）與付款時間。
+
+## API
+
+### 建立付款
+`POST /app/orders/:id/payment`，body `{ "method": "atm" | "credit" }`
+
+- 僅買方；第三人、賣方與不存在的訂單回相同的 404。
+- 前置條件：訂單為 `ecpay` 管道、狀態 `matched`、未逾付款期限；否則回 400。綠界未設定回 503。
+- 在鎖住訂單列的事務內處理：已有相同方式的 `pending` 嘗試時回傳該筆；方式不同時作廢舊嘗試並建立新嘗試。
+- 回應：綠界付款網址與表單欄位（含 CheckMacValue），前端以 POST 表單導向綠界。
+- ATM：ExpireDate 為 1 天，附 PaymentInfoURL 接收取號結果。
+
+### 查詢付款
+`GET /app/orders/:id/payment`
+
+- 僅買方；回傳最新一筆付款嘗試（ATM 含銀行代碼、虛擬帳號與繳費期限）；沒有付款嘗試回 404。
+
+### 手動付款與取消
+- `ecpay` 訂單不可使用 `PUT /app/orders/:id/pay`（回 400）。
+- `ecpay` 訂單在 `matched` 時賣方不可取消（回 400），買方可取消。
+- `manual` 訂單行為不變。
+
+## 綠界通知
+
+| 路徑 | 用途 |
+|------|------|
+| `POST /webhook/ecpay/order-notify` | 付款結果（ReturnURL） |
+| `POST /webhook/ecpay/order-payment-info` | ATM 取號結果（PaymentInfoURL） |
+
+不需 JWT。回應純文字 `1|OK`（已處理，不需重送）或 `0|<原因>`（綠界會重送）。
+
+三條綠界通知路由（含 `/webhook/ecpay/notify`）共同規則：
+- 處理逾時為綠界查詢逾時（10 秒）加 10 秒；逾時回 HTTP 503 `0|timeout`，處理中 panic 回 HTTP 500 `0|internal error`，綠界會依其規則重送。
+- 請求大小上限與其他路由相同（`MaxBytes`），超過回 413。
+- 通知內容不寫入日誌（任何狀態碼皆同）。
+
+### 共同前置檢查（依序，任一不通過即回 `0|` 且不寫入任何資料）
+1. 綠界已設定。
+2. CheckMacValue 驗證通過（固定時間比對）。
+3. MerchantID 為本服務特店代號。
+4. 依 MerchantTradeNo 找到付款嘗試。
+
+### 付款結果
+- `RtnCode != 1`：回 `1|OK`，不取消訂單、不釋放掛單。
+- `SimulatePaid=1` 且 `ECPAY_ALLOW_SIMULATED_PAID` 未開啟：回 `1|OK`，狀態不變。
+- `RtnCode = 1`：在事務外呼叫綠界 QueryTradeInfo 確認。查詢失敗、TradeStatus 不是 1、MerchantID 或 MerchantTradeNo 不符、TradeNo 與通知不符時回 `0|`，狀態不變。
+- 查詢金額與付款嘗試金額不符：記 `amount_mismatch` 異常，回 `1|OK`，狀態不變。
+- 確認無誤後在單一事務內依序鎖訂單列、付款嘗試列：
+  - 付款嘗試已是 `paid` 且 TradeNo 相同：冪等，不重複轉換。
+  - 訂單已不是 `matched`（逾時、取消等）或付款嘗試已由其他交易確認：記 `late_payment` 異常，回 `1|OK`。
+  - 否則以 `UPDATE ... WHERE status='matched'` 轉為 `paid`、記錄 paidAt、將付款嘗試標為 `paid`、作廢其他 `pending` 嘗試、寫入狀態紀錄（system）。`void` 嘗試在訂單仍為 `matched` 且金額相符時同樣轉換。
+- 事務提交後發布 `order.status.changed`（status=paid）。不動掛單量與錢包。
+
+### ATM 取號結果
+- 僅 `RtnCode = 2` 且付款嘗試為 `pending` 的 ATM 嘗試寫入銀行代碼、虛擬帳號與繳費期限；其他情況回 `1|OK` 不變更。
+
+## 付款異常（payment_anomalies）
+
+| 類型 | 說明 |
+|------|------|
+| `late_payment` | 綠界確認付款時訂單已非待付款，或付款嘗試已由其他交易確認 |
+| `amount_mismatch` | 綠界確認金額與記錄金額不符（訂單付款或法幣入金，入金時 order_id 為空） |
+
+- 以 (merchant_trade_no, type, gateway_trade_no) 去重，重送不重複記錄。
+- 後台查詢：`GET /backend/payment-anomalies?limit=&offset=`，權限同後台訂單查詢（orders 模組 view）。
+- 異常僅供人工處理，系統不自動退款。
+
+## 設定
+
+| 環境變數 | 說明 |
+|----------|------|
+| `ECPAY_PUBLIC_BASE_URL` | 綠界回呼使用的對外網址；空值時新訂單為 `manual` |
+| `ECPAY_ALLOW_SIMULATED_PAID` | 預設 false；開啟後模擬付款通知仍須經 QueryTradeInfo 確認 |

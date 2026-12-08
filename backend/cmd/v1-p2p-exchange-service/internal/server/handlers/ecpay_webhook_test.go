@@ -12,15 +12,30 @@ import (
 
 // stubWebhookService 記錄收到的 params，用來驗證 handler 是否把「所有」form 欄位都轉交給驗簽。
 type stubWebhookService struct {
-	got  map[string]string
-	ok   bool
-	msg  string
-	call int
+	got   map[string]string
+	ok    bool
+	msg   string
+	call  int
+	route string
 }
 
 func (s *stubWebhookService) HandleNotify(_ context.Context, params map[string]string) (bool, string) {
 	s.call++
 	s.got = params
+	return s.ok, s.msg
+}
+
+func (s *stubWebhookService) HandleOrderNotify(_ context.Context, params map[string]string) (bool, string) {
+	s.call++
+	s.got = params
+	s.route = "order-notify"
+	return s.ok, s.msg
+}
+
+func (s *stubWebhookService) HandleOrderPaymentInfo(_ context.Context, params map[string]string) (bool, string) {
+	s.call++
+	s.got = params
+	s.route = "order-payment-info"
 	return s.ok, s.msg
 }
 
@@ -109,5 +124,29 @@ func TestNotifyParseErrorDoesNotReachService(t *testing.T) {
 	}
 	if rec.Code != http.StatusOK || rec.Body.String() != "0|parse error" {
 		t.Fatalf("got %d %q, want 200 %q", rec.Code, rec.Body.String(), "0|parse error")
+	}
+}
+
+// TestOrderWebhooksRouteToOwnHandlers 訂單付款結果與 ATM 取號結果通知各自交給對應的 service 方法，回應格式與入金通知相同。
+func TestOrderWebhooksRouteToOwnHandlers(t *testing.T) {
+	for _, tt := range []struct {
+		route string
+		call  func(h *ECPayWebhookHandler, w http.ResponseWriter, r *http.Request)
+	}{
+		{"order-notify", (*ECPayWebhookHandler).OrderNotify},
+		{"order-payment-info", (*ECPayWebhookHandler).OrderPaymentInfo},
+	} {
+		svc := &stubWebhookService{ok: false, msg: "payment not confirmed"}
+		h := NewECPayWebhookHandler(svc)
+		req := httptest.NewRequest(http.MethodPost, "/webhook/ecpay/"+tt.route, strings.NewReader("MerchantTradeNo=O1&RtnCode=1"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		tt.call(h, rec, req)
+		if svc.route != tt.route || svc.got["MerchantTradeNo"] != "O1" {
+			t.Fatalf("%s: routed to %q with %v", tt.route, svc.route, svc.got)
+		}
+		if rec.Code != http.StatusOK || rec.Body.String() != "0|payment not confirmed" {
+			t.Fatalf("%s: got %d %q", tt.route, rec.Code, rec.Body.String())
+		}
 	}
 }

@@ -27,7 +27,8 @@ type OrderItem struct {
 	TotalAmount       decimal.Decimal `json:"totalAmount" example:"3250"`
 	PaymentMethodID   int64           `json:"paymentMethodId" example:"1"`
 	Status            string          `json:"status" enums:"matched,paid,releasing,completed,cancelled,timeout" example:"matched"` // matched / paid / releasing / completed / cancelled / timeout
-	PaymentDeadline   string          `json:"paymentDeadline" example:"2026-11-21T04:45:00Z"`                                                        // UTC RFC3339
+	PaymentChannel    string          `json:"paymentChannel" enums:"manual,ecpay" example:"ecpay"`                                 // manual：買方標記已付款；ecpay：由綠界付款確認
+	PaymentDeadline   string          `json:"paymentDeadline" example:"2026-11-21T04:45:00Z"`                                      // UTC RFC3339
 	PaidAt            *string         `json:"paidAt,omitempty" example:"2026-11-21T04:35:00Z"`
 	ConfirmedAt       *string         `json:"confirmedAt,omitempty" example:"2026-11-21T04:40:00Z"`
 	CompletedAt       *string         `json:"completedAt,omitempty" example:"2026-11-21T04:41:00Z"`

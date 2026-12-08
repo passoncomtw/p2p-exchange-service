@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
 	app_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/app"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	escrowrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/escrow_record"
@@ -54,6 +55,12 @@ var errInvalidFiatAmount = apierrors.New(400, "fiatAmount must be a positive who
 // errFiatAmountTooSmall 下單金額依單價換算後的加密貨幣數量為 0。
 var errFiatAmountTooSmall = apierrors.New(400, "fiatAmount is too small for the listing price")
 
+// errECPayOrderManualPay 綠界付款的訂單只能由綠界付款確認轉為已付款，不可手動標記。
+var errECPayOrderManualPay = apierrors.New(400, "this order must be paid through ECPay")
+
+// errECPayOrderSellerCancel 綠界付款的訂單在待付款時只有買方可取消。
+var errECPayOrderSellerCancel = apierrors.New(400, "seller cannot cancel an ECPay order awaiting payment")
+
 type OrderService interface {
 	Create(ctx context.Context, uid int64, req app_interface.CreateOrderRequest) (*app_interface.CreateOrderResponse, error)
 	List(ctx context.Context, uid int64, req app_interface.ListOrdersRequest) (*app_interface.ListOrdersResponse, error)
@@ -76,6 +83,7 @@ type orderService struct {
 	suspensionRepo ordersuspensionrepo.OrderSuspensionRepository
 	settingRepo    systemsettingrepo.SystemSettingRepository
 	kycRepo        kycrepo.KYCRepository
+	cfg            *config.Config
 }
 
 type Params struct {
@@ -95,6 +103,8 @@ type Params struct {
 	SettingRepo systemsettingrepo.SystemSettingRepository
 	// KYCRepo 建單交易內讀取吃單者的實名狀態（未通過不可吃單）。
 	KYCRepo kycrepo.KYCRepository
+	// Config 決定新建訂單的付款管道（ECPay.OrderPaymentEnabled）；未提供時一律為 manual。
+	Config *config.Config `optional:"true"`
 }
 
 func New(p Params) OrderService {
@@ -110,7 +120,16 @@ func New(p Params) OrderService {
 		suspensionRepo: p.SuspensionRepo,
 		settingRepo:    p.SettingRepo,
 		kycRepo:        p.KYCRepo,
+		cfg:            p.Config,
 	}
+}
+
+// newOrderPaymentChannel 新建訂單的付款管道：綠界已設定且有對外網址時為 ecpay，否則為 manual。
+func (s *orderService) newOrderPaymentChannel() string {
+	if s.cfg != nil && s.cfg.ECPay.OrderPaymentEnabled() {
+		return entity.PaymentChannelECPay
+	}
+	return entity.PaymentChannelManual
 }
 
 func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.CreateOrderRequest) (*app_interface.CreateOrderResponse, error) {
@@ -121,6 +140,7 @@ func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.
 	// 收款帳戶查詢走連線池而非交易 session，必須在交易外完成：交易已持有一條連線時再向連線池要第二條，
 	// 並發量高時會耗盡連線池而互相等待。只有吃 buy 掛單（且掛單未指定收款帳戶）時才會用到結果。
 	takerPaymentMethods, takerPaymentErr := s.paymentRepo.FindByUserID(ctx, uid)
+	paymentChannel := s.newOrderPaymentChannel()
 
 	var order *entity.Order
 	// 依 p2p-order「建立訂單的鎖與原子性」：以掛單列的 FOR UPDATE 鎖序列化同一掛單的建單、
@@ -164,6 +184,7 @@ func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.
 		if err != nil {
 			return err
 		}
+		order.PaymentChannel = paymentChannel
 
 		if err := s.requireTakerWithinLimitsInTx(ctx, session, uid, settings); err != nil {
 			return err
@@ -333,6 +354,7 @@ func buildOrder(uid int64, listing *entity.Listing, fiatAmount decimal.Decimal, 
 		TotalAmount:       fiatAmount,
 		PaymentMethodID:   paymentMethodID,
 		Status:            "matched",
+		PaymentChannel:    entity.PaymentChannelManual,
 		PaymentDeadline:   time.Now().Add(time.Duration(settings.PaymentTimeLimitMinutes) * time.Minute),
 	}, nil
 }
@@ -378,6 +400,9 @@ func (s *orderService) Pay(ctx context.Context, uid, id int64) error {
 	}
 	if order.BuyerID != uid {
 		return apierrors.ErrForbidden
+	}
+	if order.PaymentChannel == entity.PaymentChannelECPay {
+		return errECPayOrderManualPay
 	}
 	if order.Status != "matched" {
 		return apierrors.New(400, "order is not in matched status")
@@ -492,6 +517,10 @@ func (s *orderService) Cancel(ctx context.Context, uid int64, req app_interface.
 	if order.Status != "matched" {
 		return apierrors.New(400, "order can only be cancelled in matched status")
 	}
+	// 綠界付款的訂單：買方可能已在綠界付款而通知尚未送達，賣方不可在待付款時取消。
+	if order.PaymentChannel == entity.PaymentChannelECPay && uid == order.SellerID {
+		return errECPayOrderSellerCancel
+	}
 
 	now := time.Now()
 	reason := req.Reason
@@ -539,7 +568,12 @@ func (s *orderService) Cancel(ctx context.Context, uid int64, req app_interface.
 }
 
 func (s *orderService) publishOrderStatusChanged(order *entity.Order, status string) {
-	if s.mqPublisher == nil {
+	PublishOrderStatusChanged(s.mqPublisher, order, status)
+}
+
+// PublishOrderStatusChanged 發布訂單狀態變更事件（後台、買方、賣方各一則）；publisher 為 nil 時不發布。
+func PublishOrderStatusChanged(publisher mq.Publisher, order *entity.Order, status string) {
+	if publisher == nil {
 		return
 	}
 	data, err := json.Marshal(pkgws.OrderStatusChangedData{
@@ -551,9 +585,9 @@ func (s *orderService) publishOrderStatusChanged(order *entity.Order, status str
 	if err != nil {
 		return
 	}
-	s.mqPublisher.PublishAsync(pkgws.SubjectNotifyAdmin, data)
-	s.mqPublisher.PublishAsync(pkgws.SubjectNotifyBuyerPrefix+strconv.FormatInt(order.BuyerID, 10), data)
-	s.mqPublisher.PublishAsync(pkgws.SubjectNotifySellerPrefix+strconv.FormatInt(order.SellerID, 10), data)
+	publisher.PublishAsync(pkgws.SubjectNotifyAdmin, data)
+	publisher.PublishAsync(pkgws.SubjectNotifyBuyerPrefix+strconv.FormatInt(order.BuyerID, 10), data)
+	publisher.PublishAsync(pkgws.SubjectNotifySellerPrefix+strconv.FormatInt(order.SellerID, 10), data)
 }
 
 // toAppError 保留交易中回傳的 AppError；其餘（資料庫等）錯誤一律轉為 500，不把內部訊息回給使用者。
@@ -586,6 +620,7 @@ func toOrderItem(o *entity.Order) app_interface.OrderItem {
 		TotalAmount:       o.TotalAmount,
 		PaymentMethodID:   o.PaymentMethodID,
 		Status:            o.Status,
+		PaymentChannel:    o.PaymentChannel,
 		PaymentDeadline:   o.PaymentDeadline.Format(time.RFC3339),
 		CancelReason:      o.CancelReason,
 		CreatedAt:         o.CreatedAt.Format(time.RFC3339),

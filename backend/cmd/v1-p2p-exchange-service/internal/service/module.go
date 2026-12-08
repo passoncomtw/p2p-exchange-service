@@ -18,6 +18,8 @@ import (
 	merchant_trade_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_trade"
 	notification_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/notification"
 	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
+	orderpayment_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order_payment"
+	paymentanomaly_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/payment_anomaly"
 	payment_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/payment_method"
 	systemsetting_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/system_setting"
 	wallet_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/wallet"
@@ -37,6 +39,8 @@ var Module = fx.Module("service",
 	fx.Provide(payment_service.New),
 	fx.Provide(listing_service.New),
 	fx.Provide(order_service.New),
+	fx.Provide(orderpayment_service.New),
+	fx.Provide(paymentanomaly_service.New),
 	fx.Provide(wallet_service.New),
 	fx.Provide(systemsetting_service.New),
 	fx.Provide(exchangerate_service.New),

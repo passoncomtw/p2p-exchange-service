@@ -68,10 +68,12 @@ func TestCreateInTxUsesSession(t *testing.T) {
 	if len(s.queries) != 1 || !strings.HasPrefix(normalizeSQL(s.queries[0]), "INSERT INTO orders") {
 		t.Fatalf("expected one INSERT INTO orders on the session, got %v", s.queries)
 	}
-	if got := len(s.args[0]); got != 19 {
-		t.Fatalf("expected 19 args, got %d", got)
+	if got := len(s.args[0]); got != 20 {
+		t.Fatalf("expected 20 args, got %d", got)
 	}
-	if s.args[0][0] != "P2P1" || s.args[0][1] != int64(10) || !decimal.RequireFromString("1.5").Equal(s.args[0][7].(decimal.Decimal)) || s.args[0][17] != "matched" {
+	// 未指定付款管道時寫入 manual。
+	if s.args[0][0] != "P2P1" || s.args[0][1] != int64(10) || !decimal.RequireFromString("1.5").Equal(s.args[0][7].(decimal.Decimal)) || s.args[0][17] != "matched" ||
+		s.args[0][19] != entity.PaymentChannelManual {
 		t.Fatalf("unexpected args: %v", s.args[0])
 	}
 }

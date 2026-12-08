@@ -926,7 +926,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "僅 matched 狀態可取消。",
+                "description": "僅 matched 狀態可取消。綠界付款的訂單（paymentChannel=ecpay）只有買方可取消，賣方回 400。",
                 "consumes": [
                     "application/json"
                 ],
@@ -1056,7 +1056,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "訂單必須為 matched 狀態，成功後轉為 paid。",
+                "description": "訂單必須為 matched 狀態，成功後轉為 paid。綠界付款的訂單（paymentChannel=ecpay）不可手動標記，回 400。",
                 "produces": [
                     "application/json"
                 ],
@@ -1101,6 +1101,164 @@
                     },
                     "500": {
                         "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/app/orders/{id}/payment": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "只有該訂單的買方可呼叫，其他人（含賣方）回 404。回傳最新一筆付款嘗試；ATM 取號完成後才有銀行代碼、虛擬帳號與繳費期限。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "app-orders"
+                ],
+                "summary": "查詢訂單的綠界付款",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 1,
+                        "description": "訂單 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.OrderPaymentResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "訂單不存在或尚未建立付款",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "只有該訂單的買方可呼叫，其他人（含賣方）回 404。訂單須為綠界付款（paymentChannel=ecpay）、matched 且未逾付款時限。\n已有同方式的待付款嘗試時回傳原嘗試；改用另一種方式時原嘗試作廢。回傳綠界付款表單，前端以 POST form 將 formParams 送往 paymentUrl。\nATM 虛擬帳號繳費期限為 1 天；訂單只在綠界確認付款且金額相符時轉為 paid，付款時限內未確認仍會逾時。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "app-orders"
+                ],
+                "summary": "建立訂單的綠界付款",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 1,
+                        "description": "訂單 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "請求內容",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/app_interface.CreateOrderPaymentRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.OrderPaymentFormResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "付款方式錯誤、訂單非綠界付款、非待付款或已逾付款時限",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "訂單不存在",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "綠界付款未開放",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -4246,6 +4404,83 @@
                 }
             }
         },
+        "/backend/payment-anomalies": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "需人工處理的付款紀錄，依建立時間新到舊。late_payment：訂單已不在待付款或付款嘗試已非有效時收到付款；\namount_mismatch：綠界確認的付款金額與應付金額不符。orderId 為空代表法幣入金。權限同後台訂單查詢。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-admin"
+                ],
+                "summary": "後台查詢付款異常列表",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "default": 20,
+                        "example": 20,
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 0,
+                        "example": 0,
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/backend_interface.BackendListPaymentAnomaliesResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤或驗證失敗",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
         "/backend/platform/wallet-info": {
             "get": {
                 "security": [
@@ -6092,7 +6327,7 @@
         },
         "/webhook/ecpay/notify": {
             "post": {
-                "description": "由 ECPay 以 form-urlencoded 呼叫，不含 JWT。所有 form 欄位皆納入 CheckMacValue 驗簽。回應為純文字：成功 1|OK，失敗 0|錯誤訊息，HTTP 狀態碼一律 200。",
+                "description": "由 ECPay 以 form-urlencoded 呼叫，不含 JWT。所有 form 欄位皆納入 CheckMacValue 驗簽，且 MerchantID 須與本服務相同。\nRtnCode=1 時另以綠界查詢訂單確認已付款，確認且金額與入金記錄相同才入帳；查詢失敗或未確認回 0|，由 ECPay 重送。\n金額不符時不入帳，記一筆付款異常並回 1|OK；未開放的模擬付款不入帳並回 1|OK。\n回應為純文字：成功 1|OK，失敗 0|錯誤訊息，HTTP 狀態碼一律 200。",
                 "consumes": [
                     "application/x-www-form-urlencoded"
                 ],
@@ -6104,6 +6339,14 @@
                 ],
                 "summary": "ECPay 付款結果通知",
                 "parameters": [
+                    {
+                        "type": "string",
+                        "example": "2000132",
+                        "description": "綠界商店代號",
+                        "name": "MerchantID",
+                        "in": "formData",
+                        "required": true
+                    },
                     {
                         "type": "string",
                         "example": "P178495360000000",
@@ -6132,6 +6375,160 @@
                         "example": "Credit_CreditCard",
                         "description": "付款方式",
                         "name": "PaymentType",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "ECPay 簽章",
+                        "name": "CheckMacValue",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "1|OK",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/webhook/ecpay/order-notify": {
+            "post": {
+                "description": "由 ECPay 以 form-urlencoded 呼叫，不含 JWT。所有 form 欄位皆納入 CheckMacValue 驗簽，且 MerchantID 須與本服務相同。\nRtnCode=1 時另以綠界查詢訂單確認已付款，確認且金額與應付金額相同才把訂單由 matched 轉為 paid；查詢失敗或未確認回 0|，由 ECPay 重送。\n金額不符、訂單已不在待付款或付款嘗試已非有效時不轉狀態，記一筆付款異常並回 1|OK。RtnCode 非 1 與未開放的模擬付款不改變訂單並回 1|OK。\n回應為純文字：成功 1|OK，失敗 0|錯誤訊息，HTTP 狀態碼一律 200。",
+                "consumes": [
+                    "application/x-www-form-urlencoded"
+                ],
+                "produces": [
+                    "text/plain"
+                ],
+                "tags": [
+                    "ecpay-webhook"
+                ],
+                "summary": "綠界訂單付款結果通知",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "example": "2000132",
+                        "description": "綠界商店代號",
+                        "name": "MerchantID",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "example": "O3K9ZQ2M7X1B8C4D6E0F",
+                        "description": "付款交易號（order_payments.merchant_trade_no）",
+                        "name": "MerchantTradeNo",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "example": "1",
+                        "description": "1 為付款成功",
+                        "name": "RtnCode",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "example": "2612091000000001",
+                        "description": "綠界交易編號",
+                        "name": "TradeNo",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "example": "3000",
+                        "description": "交易金額",
+                        "name": "TradeAmt",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "example": "0",
+                        "description": "1 為綠界後台模擬付款",
+                        "name": "SimulatePaid",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "ECPay 簽章",
+                        "name": "CheckMacValue",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "1|OK",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/webhook/ecpay/order-payment-info": {
+            "post": {
+                "description": "由 ECPay 以 form-urlencoded 呼叫，不含 JWT。驗簽與 MerchantID 檢查同付款結果通知。\nRtnCode=2 且為 ATM 付款嘗試時記錄銀行代碼、虛擬帳號與繳費期限（限 pending 的付款嘗試），不改變訂單狀態。\n回應為純文字：成功 1|OK，失敗 0|錯誤訊息，HTTP 狀態碼一律 200。",
+                "consumes": [
+                    "application/x-www-form-urlencoded"
+                ],
+                "produces": [
+                    "text/plain"
+                ],
+                "tags": [
+                    "ecpay-webhook"
+                ],
+                "summary": "綠界訂單 ATM 取號結果通知",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "example": "2000132",
+                        "description": "綠界商店代號",
+                        "name": "MerchantID",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "example": "O3K9ZQ2M7X1B8C4D6E0F",
+                        "description": "付款交易號",
+                        "name": "MerchantTradeNo",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "example": "2",
+                        "description": "ATM 取號成功為 2",
+                        "name": "RtnCode",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "example": "812",
+                        "description": "銀行代碼",
+                        "name": "BankCode",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "example": "9103522175887271",
+                        "description": "虛擬帳號",
+                        "name": "vAccount",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "example": "2026/12/10",
+                        "description": "繳費期限（yyyy/MM/dd）",
+                        "name": "ExpireDate",
                         "in": "formData"
                     },
                     {
@@ -6376,6 +6773,20 @@
                 "id": {
                     "type": "integer",
                     "example": 1
+                }
+            }
+        },
+        "app_interface.CreateOrderPaymentRequest": {
+            "type": "object",
+            "properties": {
+                "method": {
+                    "description": "atm：ATM 虛擬帳號；credit：信用卡",
+                    "type": "string",
+                    "enum": [
+                        "atm",
+                        "credit"
+                    ],
+                    "example": "atm"
                 }
             }
         },
@@ -7098,6 +7509,15 @@
                     "type": "string",
                     "example": "2026-11-21T04:35:00Z"
                 },
+                "paymentChannel": {
+                    "description": "manual：買方標記已付款；ecpay：由綠界付款確認",
+                    "type": "string",
+                    "enum": [
+                        "manual",
+                        "ecpay"
+                    ],
+                    "example": "ecpay"
+                },
                 "paymentDeadline": {
                     "description": "UTC RFC3339",
                     "type": "string",
@@ -7151,6 +7571,101 @@
                 "totalFee": {
                     "type": "number",
                     "example": 0
+                }
+            }
+        },
+        "app_interface.OrderPaymentFormResponse": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "description": "新台幣整數元",
+                    "type": "integer",
+                    "example": 3000
+                },
+                "formParams": {
+                    "description": "已含 CheckMacValue",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "example": {
+                        "MerchantID": "2000132",
+                        "TotalAmount": "3000"
+                    }
+                },
+                "merchantTradeNo": {
+                    "type": "string",
+                    "example": "O3K9ZQ2M7X1B8C4D6E0F"
+                },
+                "method": {
+                    "type": "string",
+                    "enum": [
+                        "atm",
+                        "credit"
+                    ],
+                    "example": "atm"
+                },
+                "paymentUrl": {
+                    "type": "string",
+                    "example": "https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "pending"
+                    ],
+                    "example": "pending"
+                }
+            }
+        },
+        "app_interface.OrderPaymentResponse": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "integer",
+                    "example": 3000
+                },
+                "bankCode": {
+                    "type": "string",
+                    "example": "812"
+                },
+                "createdAt": {
+                    "type": "string",
+                    "example": "2026-12-09T02:55:00Z"
+                },
+                "expireAt": {
+                    "description": "UTC RFC3339",
+                    "type": "string",
+                    "example": "2026-12-10T15:59:59Z"
+                },
+                "merchantTradeNo": {
+                    "type": "string",
+                    "example": "O3K9ZQ2M7X1B8C4D6E0F"
+                },
+                "method": {
+                    "type": "string",
+                    "enum": [
+                        "atm",
+                        "credit"
+                    ],
+                    "example": "atm"
+                },
+                "paidAt": {
+                    "type": "string",
+                    "example": "2026-12-09T03:00:00Z"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "pending",
+                        "paid",
+                        "void"
+                    ],
+                    "example": "pending"
+                },
+                "virtualAccount": {
+                    "type": "string",
+                    "example": "9103522175887271"
                 }
             }
         },
@@ -7426,6 +7941,21 @@
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/backend_interface.MemberItem"
+                    }
+                },
+                "total": {
+                    "type": "integer",
+                    "example": 1
+                }
+            }
+        },
+        "backend_interface.BackendListPaymentAnomaliesResponse": {
+            "type": "object",
+            "properties": {
+                "list": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/backend_interface.PaymentAnomalyItem"
                     }
                 },
                 "total": {
@@ -8309,6 +8839,46 @@
                 "temporaryPassword": {
                     "type": "string",
                     "example": "Xk7mPq2rTz9wNb4c"
+                }
+            }
+        },
+        "backend_interface.PaymentAnomalyItem": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "description": "綠界確認的付款金額（新台幣整數元）",
+                    "type": "integer",
+                    "example": 3000
+                },
+                "createdAt": {
+                    "type": "string",
+                    "example": "2026-12-09T03:00:00Z"
+                },
+                "gatewayTradeNo": {
+                    "type": "string",
+                    "example": "2612091000000001"
+                },
+                "id": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "merchantTradeNo": {
+                    "type": "string",
+                    "example": "O3K9ZQ2M7X1B8C4D6E0F"
+                },
+                "orderId": {
+                    "description": "法幣入金時不回傳",
+                    "type": "integer",
+                    "example": 12
+                },
+                "type": {
+                    "description": "late_payment：逾期或非有效付款；amount_mismatch：金額不符",
+                    "type": "string",
+                    "enum": [
+                        "late_payment",
+                        "amount_mismatch"
+                    ],
+                    "example": "late_payment"
                 }
             }
         },

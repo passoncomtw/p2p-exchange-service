@@ -30,7 +30,8 @@ timeout  是 cancelled 的特殊形式，資產釋放邏輯相同
 | 轉換 | 觸發者 | API Endpoint |
 |------|--------|-------------|
 | → `matched` | 買方或賣方（吃單方） | `POST /app/orders` |
-| → `paid` | 買方（付款方） | `PUT /app/orders/:id/pay` |
+| → `paid` | 買方（付款方，`manual` 管道） | `PUT /app/orders/:id/pay` |
+| → `paid` | 系統（綠界確認付款，`ecpay` 管道） | `POST /webhook/ecpay/order-notify`（見 [`order/payment`](../../order/payment/spec.md)） |
 | → `releasing` | 賣方（確認方） | `PUT /app/orders/:id/confirm`（內部自動） |
 | → `completed` | 系統（confirm 觸發） | confirm 邏輯 |
 | → `cancelled` | 買方或賣方（matched 階段） | `PUT /app/orders/:id/cancel` |
@@ -94,7 +95,7 @@ timeout  是 cancelled 的特殊形式，資產釋放邏輯相同
 ### 標記付款
 `PUT /app/orders/:id/pay`
 
-- 前置條件：訂單狀態為 `matched`，呼叫者為買方
+- 前置條件：訂單狀態為 `matched`，呼叫者為買方，付款管道為 `manual`（`ecpay` 訂單回 400）
 - 副作用：更新狀態為 `paid`、記錄 paidAt、發送通知給賣方、發布 NATS `order.status.changed`
 
 ### 確認收款
@@ -108,7 +109,7 @@ timeout  是 cancelled 的特殊形式，資產釋放邏輯相同
 ### 取消訂單
 `PUT /app/orders/:id/cancel`
 
-- 前置條件：訂單狀態為 `matched`，呼叫者為買方或賣方
+- 前置條件：訂單狀態為 `matched`，呼叫者為買方或賣方；`ecpay` 訂單僅買方可取消（賣方回 400）
 - sell listing 副作用：TransactCtx 內 status→cancelled、escrow_records(restore)、Listing.RestoreAmountInTx（恢復 remainingAmount，凍結金額退回 listing 凍結池）
 - buy listing 副作用：TransactCtx 內 status→cancelled、escrow_records(refund)、Wallet.UnfreezeInTx、Listing.RestoreAmountInTx
 

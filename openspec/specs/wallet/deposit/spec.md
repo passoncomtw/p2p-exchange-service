@@ -28,10 +28,13 @@ pending → failed   (付款失敗/逾時)
 
 ### 不變式
 
-1. **Webhook 驗簽**：ECPay 回呼必須驗證 HashKey/HashIV 簽名，簽名錯誤一律拒絕。
+1. **Webhook 驗簽**：ECPay 回呼必須驗證 HashKey/HashIV 簽名（固定時間比對），簽名錯誤一律拒絕；MerchantID 必須為本服務特店代號。
 2. **冪等**：同一筆 ECPay MerchantTradeNo 的 Webhook 可能重複回呼，系統需先查詢 fiat_deposits 狀態，已處理過的跳過。
 3. **原子性**：Webhook 收到後，更新 fiat_deposit.status + wallet.available_balance 必須在同一事務中完成。
 4. **實名認證**：App 建立法幣充值（`POST /app/wallets/fiat/deposit`）須已通過實名，否則回 HTTP 403、body `code` 為 `40303`，不建立紀錄（見 [`app/kyc`](../../app/kyc/spec.md)）。商家路由不受影響。
+5. **查詢確認**：`RtnCode=1` 的通知須經綠界 QueryTradeInfo 確認（TradeStatus=1、MerchantID 與 MerchantTradeNo 相符、TradeNo 與通知相符）才入帳；查詢失敗或未確認回 `0|` 讓綠界重送，不入帳。
+6. **金額相符**：查詢確認的金額必須等於入金單金額才入帳；不符時不入帳、入金單維持 `pending`，記一筆 `amount_mismatch` 付款異常（order_id 為空，見 [`order/payment`](../../order/payment/spec.md)）並回 `1|OK`。
+7. **模擬付款**：`SimulatePaid=1` 且 `ECPAY_ALLOW_SIMULATED_PAID` 未開啟時回 `1|OK`，不入帳。
 
 ### 邊界條件
 

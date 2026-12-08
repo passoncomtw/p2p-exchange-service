@@ -6,6 +6,14 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+// 訂單付款管道（orders.payment_channel）：建單時決定、之後不變。
+const (
+	// PaymentChannelManual 買方自行標記已付款。
+	PaymentChannelManual = "manual"
+	// PaymentChannelECPay 只能由綠界付款確認轉為已付款。
+	PaymentChannelECPay = "ecpay"
+)
+
 type Order struct {
 	ID                int64           `db:"id"`
 	OrderNo           string          `db:"order_no"`
@@ -26,6 +34,7 @@ type Order struct {
 	TotalAmount       decimal.Decimal `db:"total_amount"`
 	PaymentMethodID   int64           `db:"payment_method_id"`
 	Status            string          `db:"status"`
+	PaymentChannel    string          `db:"payment_channel"`
 	PaymentDeadline   time.Time       `db:"payment_deadline"`
 	PaidAt            *time.Time      `db:"paid_at"`
 	ConfirmedAt       *time.Time      `db:"confirmed_at"`

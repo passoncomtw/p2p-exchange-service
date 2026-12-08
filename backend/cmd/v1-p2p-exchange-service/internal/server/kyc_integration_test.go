@@ -203,7 +203,7 @@ func newKYCHarness(t *testing.T, keyEnabled bool) *kycHarness {
 	}
 	authz := middleware.NewBackendAuthz(backend_auth_service.New(cfg, backenduserrepo.New(conn), nil))
 	for _, r := range wrapBackendRoutes(backendRoutes(handlers.NewBackendHandler(nil, nil, nil, kycSvc), nil, nil,
-		handlers.NewBackendKYCHandler(kycSvc)), authz) {
+		handlers.NewBackendKYCHandler(kycSvc), nil), authz) {
 		if r.Path != "/backend/dashboard" && !strings.HasPrefix(r.Path, "/backend/kyc") {
 			continue
 		}

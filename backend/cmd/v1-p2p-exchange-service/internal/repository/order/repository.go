@@ -10,7 +10,7 @@ import (
 
 const orderSelectCols = `id, order_no, listing_id, listing_type, seller_id, buyer_id, crypto_currency, fiat_currency,
   crypto_amount, price, fiat_amount, platform_fee_base, platform_fee_amount, payment_fee_base, payment_fee_amount,
-  total_fee, total_amount, payment_method_id, status, payment_deadline, paid_at, confirmed_at, completed_at,
+  total_fee, total_amount, payment_method_id, status, payment_channel, payment_deadline, paid_at, confirmed_at, completed_at,
   cancelled_at, cancel_reason, created_at, updated_at`
 
 // ActiveStatusesSQL 為訂單的非終態，SQL 片段與 p2p-listing 規格「進行中訂單」的定義一致。
@@ -19,8 +19,8 @@ const ActiveStatusesSQL = `('matched', 'paid', 'releasing')`
 const (
 	insertOrderQuery = `INSERT INTO orders (order_no, listing_id, listing_type, seller_id, buyer_id, crypto_currency, fiat_currency,
 		  crypto_amount, price, fiat_amount, platform_fee_base, platform_fee_amount, payment_fee_base, payment_fee_amount,
-		  total_fee, total_amount, payment_method_id, status, payment_deadline, created_at, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, NOW(), NOW())
+		  total_fee, total_amount, payment_method_id, status, payment_deadline, payment_channel, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, NOW(), NOW())
 		 RETURNING id`
 
 	// hasActiveOrdersByListingQuery 刻意不加任何鎖子句（FOR UPDATE / FOR SHARE）：
@@ -54,6 +54,8 @@ type OrderRepository interface {
 	// CountCancelledByTakerTodayInTx 在交易內計算 userID 身為吃單者、且由本人取消或付款逾時的訂單在台北時間今日的筆數。
 	CountCancelledByTakerTodayInTx(ctx context.Context, session sqlx.Session, userID int64) (int64, error)
 	FindByID(ctx context.Context, id int64) (*entity.Order, error)
+	// FindByIDForUpdateInTx 在交易內以 FOR UPDATE 讀取並鎖定訂單列；查無資料時回傳 sqlx.ErrNotFound。
+	FindByIDForUpdateInTx(ctx context.Context, session sqlx.Session, id int64) (*entity.Order, error)
 	FindExpired(ctx context.Context) ([]*entity.Order, error)
 	List(ctx context.Context, userID int64, role, status string, limit, offset int64) ([]*entity.Order, error)
 	BackendList(ctx context.Context, status string, limit, offset int64) ([]*entity.Order, error)
@@ -89,8 +91,16 @@ func insertOrderArgs(o *entity.Order) []interface{} {
 	return []interface{}{
 		o.OrderNo, o.ListingID, o.ListingType, o.SellerID, o.BuyerID, o.CryptoCurrency, o.FiatCurrency,
 		o.CryptoAmount, o.Price, o.FiatAmount, o.PlatformFeeBase, o.PlatformFeeAmount, o.PaymentFeeBase, o.PaymentFeeAmount,
-		o.TotalFee, o.TotalAmount, o.PaymentMethodID, o.Status, o.PaymentDeadline,
+		o.TotalFee, o.TotalAmount, o.PaymentMethodID, o.Status, o.PaymentDeadline, paymentChannelOrDefault(o.PaymentChannel),
 	}
+}
+
+// paymentChannelOrDefault 未指定付款管道的訂單一律為 manual。
+func paymentChannelOrDefault(channel string) string {
+	if channel == "" {
+		return entity.PaymentChannelManual
+	}
+	return channel
 }
 
 func (r *orderRepository) HasActiveOrdersByListingInTx(ctx context.Context, session sqlx.Session, listingID int64) (bool, error) {
@@ -115,6 +125,18 @@ func (r *orderRepository) FindByID(ctx context.Context, id int64) (*entity.Order
 	var o entity.Order
 	err := r.db.QueryRowCtx(ctx, &o,
 		`SELECT `+orderSelectCols+` FROM orders WHERE id = $1`,
+		id,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &o, nil
+}
+
+func (r *orderRepository) FindByIDForUpdateInTx(ctx context.Context, session sqlx.Session, id int64) (*entity.Order, error) {
+	var o entity.Order
+	err := session.QueryRowCtx(ctx, &o,
+		`SELECT `+orderSelectCols+` FROM orders WHERE id = $1 FOR UPDATE`,
 		id,
 	)
 	if err != nil {

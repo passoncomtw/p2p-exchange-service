@@ -154,7 +154,7 @@ func newRateHarness(t *testing.T) *rateHarness {
 	})
 	backendJWT := handler.Authorize(testBackendSecret, unauthorized)
 	h.routes = map[string]http.Handler{}
-	for _, r := range wrapBackendRoutes(backendRoutes(handlers.NewBackendHandler(nil, nil, settings, nil), nil, nil, nil), authz) {
+	for _, r := range wrapBackendRoutes(backendRoutes(handlers.NewBackendHandler(nil, nil, settings, nil), nil, nil, nil, nil), authz) {
 		if r.Path == "/backend/settings" {
 			h.routes[r.Method] = backendJWT(r.Handler)
 		}

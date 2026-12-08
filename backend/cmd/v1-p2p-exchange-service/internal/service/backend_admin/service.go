@@ -184,6 +184,7 @@ func toOrderItem(o *entity.Order) app_interface.OrderItem {
 		TotalAmount:       o.TotalAmount,
 		PaymentMethodID:   o.PaymentMethodID,
 		Status:            o.Status,
+		PaymentChannel:    o.PaymentChannel,
 		PaymentDeadline:   o.PaymentDeadline.Format(time.RFC3339),
 		CancelReason:      o.CancelReason,
 		CreatedAt:         o.CreatedAt.Format(time.RFC3339),

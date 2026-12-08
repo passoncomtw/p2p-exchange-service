@@ -3,6 +3,7 @@ package config
 import (
 	"flag"
 	"fmt"
+	"strings"
 
 	"github.com/zeromicro/go-zero/core/conf"
 	"github.com/zeromicro/go-zero/rest"
@@ -38,11 +39,26 @@ type ECPayConf struct {
 	BaseURL       string `json:",default=https://payment-stage.ecpay.com.tw"`
 	ReturnURL     string `json:",optional,env=ECPAY_RETURN_URL"`
 	ClientBackURL string `json:",optional,env=ECPAY_CLIENT_BACK_URL"`
+	// PublicBaseURL 本 API 對外的 https 基底網址（例如 https://api.example.com），
+	// 用來組出購買訂單付款的綠界回調網址；未設定時新建訂單不走綠界付款。
+	PublicBaseURL string `json:",optional,env=ECPAY_PUBLIC_BASE_URL"`
+	// AllowSimulatedPaid 是否接受綠界後台「模擬付款」的通知（SimulatePaid=1），預設不接受。
+	AllowSimulatedPaid bool `json:",optional,env=ECPAY_ALLOW_SIMULATED_PAID"`
 }
 
 // IsEnabled 回傳 ECPay 功能是否已設定（MerchantID、HashKey、HashIV 皆必填）
 func (c ECPayConf) IsEnabled() bool {
 	return c.MerchantID != "" && c.HashKey != "" && c.HashIV != ""
+}
+
+// OrderPaymentEnabled 回傳新建的購買訂單是否走綠界付款（ECPay 已設定且 PublicBaseURL 非空）。
+func (c ECPayConf) OrderPaymentEnabled() bool {
+	return c.IsEnabled() && c.PublicBaseURL != ""
+}
+
+// PublicURL 以 PublicBaseURL 組出對外網址（path 以 / 開頭）。
+func (c ECPayConf) PublicURL(path string) string {
+	return strings.TrimRight(c.PublicBaseURL, "/") + path
 }
 
 type Config struct {

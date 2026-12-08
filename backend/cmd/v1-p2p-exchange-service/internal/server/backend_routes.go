@@ -20,12 +20,14 @@ type backendRoute struct {
 }
 
 // backendRoutes 列出全部受保護的後台路由（/backend/auth/login 為公開路由，不在此列）。
-func backendRoutes(b *handlers.BackendHandler, a *handlers.BackendAccountHandler, m *handlers.BackendMerchantHandler, k *handlers.BackendKYCHandler) []backendRoute {
+func backendRoutes(b *handlers.BackendHandler, a *handlers.BackendAccountHandler, m *handlers.BackendMerchantHandler, k *handlers.BackendKYCHandler, pa *handlers.BackendPaymentAnomalyHandler) []backendRoute {
 	return []backendRoute{
 		{http.MethodGet, "/backend/dashboard", perm.Require(perm.ModuleDashboard, perm.LevelView), b.Dashboard},
 		{http.MethodGet, "/backend/listings", perm.Require(perm.ModuleListings, perm.LevelView), b.ListListings},
 		{http.MethodPost, "/backend/listings/:id/force-cancel", perm.Require(perm.ModuleListingForceCancel, perm.LevelFull), b.ForceCancelListing},
 		{http.MethodGet, "/backend/orders", perm.Require(perm.ModuleOrders, perm.LevelView), b.ListOrders},
+		// 付款異常（逾期付款、金額不符）：權限同訂單查詢。
+		{http.MethodGet, "/backend/payment-anomalies", perm.Require(perm.ModuleOrders, perm.LevelView), pa.List},
 		{http.MethodGet, "/backend/members", perm.Require(perm.ModuleMembers, perm.LevelView), b.ListMembers},
 		{http.MethodPost, "/backend/members/:id/deposit", perm.Require(perm.ModuleManualDeposit, perm.LevelFull), b.Deposit},
 		{http.MethodPost, "/backend/members/:id/suspend", perm.Require(perm.ModuleMembers, perm.LevelFull), b.SuspendMemberOrdering},

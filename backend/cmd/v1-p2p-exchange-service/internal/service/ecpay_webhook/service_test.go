@@ -11,6 +11,7 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	fiatdepositrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/fiat_deposit"
+	paymentanomalyrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_anomaly"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	"p2p-exchange/pkg/ecpay"
 )
@@ -21,9 +22,10 @@ const (
 	testHashKey    = "5294y06JbISpM5x9"
 	testHashIV     = "v77hoKGq4kWxNNIS"
 
-	testTradeNo = "P000123456789012"
-	testUserID  = int64(1001)
-	testAmount  = "1000"
+	testTradeNo        = "P000123456789012"
+	testGatewayTradeNo = "2608211500123456"
+	testUserID         = int64(1001)
+	testAmount         = "1000"
 )
 
 // fakeConn 只實作 TransactCtx（直接執行 fn），其餘方法沿用內嵌的 nil 介面：
@@ -109,6 +111,56 @@ func (w *fakeWalletRepo) DepositWithLedgerTypeInTx(_ context.Context, _ sqlx.Ses
 	return nil
 }
 
+// fakeQuerier 模擬綠界查詢訂單：預設回已付款、金額 testAmount、交易編號與 signedNotify 相同。
+type fakeQuerier struct {
+	mu    sync.Mutex
+	info  *ecpay.TradeInfo
+	err   error
+	calls int
+}
+
+func (q *fakeQuerier) QueryTradeInfo(_ context.Context, merchantTradeNo string) (*ecpay.TradeInfo, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.calls++
+	if q.err != nil {
+		return nil, q.err
+	}
+	info := *q.info
+	info.MerchantTradeNo = merchantTradeNo
+	return &info, nil
+}
+
+func paidQuerier() *fakeQuerier {
+	return &fakeQuerier{info: &ecpay.TradeInfo{
+		MerchantID:  testMerchantID,
+		TradeNo:     testGatewayTradeNo,
+		TradeAmt:    1000,
+		TradeStatus: ecpay.TradeStatusPaid,
+		PaymentType: "Credit_CreditCard",
+	}}
+}
+
+// fakeAnomalyRepo 記錄寫入的付款異常（同 key 只記一筆，模擬 ON CONFLICT DO NOTHING）。
+type fakeAnomalyRepo struct {
+	paymentanomalyrepo.PaymentAnomalyRepository
+	mu   sync.Mutex
+	rows map[string]entity.PaymentAnomaly
+}
+
+func (r *fakeAnomalyRepo) Create(_ context.Context, _ sqlx.Session, a *entity.PaymentAnomaly) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.rows == nil {
+		r.rows = map[string]entity.PaymentAnomaly{}
+	}
+	key := a.MerchantTradeNo + "|" + a.Type + "|" + a.GatewayTradeNo
+	if _, ok := r.rows[key]; !ok {
+		r.rows[key] = *a
+	}
+	return nil
+}
+
 func testDeposit() *entity.FiatDeposit {
 	return &entity.FiatDeposit{
 		ID:              7,
@@ -121,9 +173,13 @@ func testDeposit() *entity.FiatDeposit {
 }
 
 func newTestService(cfg config.ECPayConf, repo *fakeDepositRepo, wallet *fakeWalletRepo) *ecpayWebhookService {
+	return newTestServiceWith(cfg, repo, wallet, paidQuerier(), &fakeAnomalyRepo{})
+}
+
+func newTestServiceWith(cfg config.ECPayConf, repo *fakeDepositRepo, wallet *fakeWalletRepo, q *fakeQuerier, anomalies *fakeAnomalyRepo) *ecpayWebhookService {
 	full := &config.Config{}
 	full.ECPay = cfg
-	return &ecpayWebhookService{cfg: full, db: fakeConn{}, repo: repo, walletRepo: wallet}
+	return &ecpayWebhookService{cfg: full, db: fakeConn{}, repo: repo, walletRepo: wallet, querier: q, anomalyRepo: anomalies, now: time.Now}
 }
 
 func enabledConf() config.ECPayConf {
@@ -145,7 +201,7 @@ func signedNotify(rtnCode string) map[string]string {
 		"SimulatePaid":         "0",
 		"TradeAmt":             testAmount,
 		"TradeDate":            "2026/08/21 15:00:00",
-		"TradeNo":              "2608211500123456",
+		"TradeNo":              testGatewayTradeNo,
 	}
 	params["CheckMacValue"] = ecpay.CheckMacValue(params, testHashKey, testHashIV)
 	return params
@@ -170,12 +226,9 @@ func TestHandleNotifySignedVectorCreditsOnce(t *testing.T) {
 	}
 }
 
-// TestHandleNotifyCreditsDBAmountNotNotifiedAmount 是金額竄改的迴歸測試。
-//
-// 情境：通知帶的 TradeAmt 與我方記錄不一致（簽章仍合法，例如商店端設定被誤改、
-// 或攻擊者取得金鑰前後的資料不一致）。入帳金額必須以 DB 記錄為準，
-// 一旦改用通知帶進來的 TradeAmt，金額就成了外部可控輸入。
-func TestHandleNotifyCreditsDBAmountNotNotifiedAmount(t *testing.T) {
+// TestHandleNotifyIgnoresNotifiedAmount 通知帶的 TradeAmt 不參與入帳：綠界查詢金額與記錄相同時，
+// 即使通知的 TradeAmt 不同，仍以 DB 記錄金額入帳一次。
+func TestHandleNotifyIgnoresNotifiedAmount(t *testing.T) {
 	repo := &fakeDepositRepo{deposit: testDeposit(), statusDB: "pending"}
 	wallet := &fakeWalletRepo{}
 	svc := newTestService(enabledConf(), repo, wallet)
@@ -190,6 +243,118 @@ func TestHandleNotifyCreditsDBAmountNotNotifiedAmount(t *testing.T) {
 	}
 	if len(wallet.creditAmounts) != 1 || wallet.creditAmounts[0] != testAmount {
 		t.Fatalf("expected credit of DB amount %q, got %v", testAmount, wallet.creditAmounts)
+	}
+}
+
+// TestHandleNotifyAmountMismatchRecordsAnomaly 綠界查詢確認的金額與入金記錄不同：不入帳、狀態不變，
+// 記一筆 order_id 為空的金額不符異常並回 1|OK；重送不重複記錄。
+func TestHandleNotifyAmountMismatchRecordsAnomaly(t *testing.T) {
+	repo := &fakeDepositRepo{deposit: testDeposit(), statusDB: "pending"}
+	wallet := &fakeWalletRepo{}
+	q := paidQuerier()
+	q.info.TradeAmt = 999
+	anomalies := &fakeAnomalyRepo{}
+	svc := newTestServiceWith(enabledConf(), repo, wallet, q, anomalies)
+
+	for i := 0; i < 2; i++ {
+		ok, msg := svc.HandleNotify(context.Background(), signedNotify("1"))
+		if !ok || msg != "OK" {
+			t.Fatalf("expected (true, OK), got (%v, %q)", ok, msg)
+		}
+	}
+	if wallet.creditCalls != 0 || repo.confirmCalls != 0 || repo.statusDB != "pending" {
+		t.Fatalf("mismatch must not credit: credit=%d confirm=%d status=%s", wallet.creditCalls, repo.confirmCalls, repo.statusDB)
+	}
+	if len(anomalies.rows) != 1 {
+		t.Fatalf("anomalies = %v", anomalies.rows)
+	}
+	for _, a := range anomalies.rows {
+		if a.OrderID != nil || a.Type != entity.PaymentAnomalyAmountMismatch || a.Amount != 999 ||
+			a.MerchantTradeNo != testTradeNo || a.GatewayTradeNo != testGatewayTradeNo {
+			t.Fatalf("anomaly = %+v", a)
+		}
+	}
+}
+
+// TestHandleNotifyRequiresGatewayConfirmation 查詢失敗或查詢結果不能確認付款時回 0|，不入帳。
+func TestHandleNotifyRequiresGatewayConfirmation(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(q *fakeQuerier)
+	}{
+		{name: "查詢失敗", mutate: func(q *fakeQuerier) { q.err = context.DeadlineExceeded }},
+		{name: "尚未付款", mutate: func(q *fakeQuerier) { q.info.TradeStatus = "0" }},
+		{name: "交易失敗", mutate: func(q *fakeQuerier) { q.info.TradeStatus = "10200095" }},
+		{name: "商店代號不符", mutate: func(q *fakeQuerier) { q.info.MerchantID = "3002607" }},
+		{name: "綠界交易編號不符", mutate: func(q *fakeQuerier) { q.info.TradeNo = "2608211500999999" }},
+		{name: "缺綠界交易編號", mutate: func(q *fakeQuerier) { q.info.TradeNo = "" }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &fakeDepositRepo{deposit: testDeposit(), statusDB: "pending"}
+			wallet := &fakeWalletRepo{}
+			q := paidQuerier()
+			tt.mutate(q)
+			svc := newTestServiceWith(enabledConf(), repo, wallet, q, &fakeAnomalyRepo{})
+
+			ok, msg := svc.HandleNotify(context.Background(), signedNotify("1"))
+			if ok || msg != "payment not confirmed" {
+				t.Fatalf("expected (false, payment not confirmed), got (%v, %q)", ok, msg)
+			}
+			if wallet.creditCalls != 0 || repo.confirmCalls != 0 {
+				t.Fatalf("unconfirmed payment credited: credit=%d confirm=%d", wallet.creditCalls, repo.confirmCalls)
+			}
+		})
+	}
+}
+
+// TestHandleNotifyMerchantMismatch 簽章正確但 MerchantID 不是本服務：不查詢、不入帳。
+func TestHandleNotifyMerchantMismatch(t *testing.T) {
+	repo := &fakeDepositRepo{deposit: testDeposit(), statusDB: "pending"}
+	wallet := &fakeWalletRepo{}
+	q := paidQuerier()
+	svc := newTestServiceWith(enabledConf(), repo, wallet, q, &fakeAnomalyRepo{})
+
+	params := signedNotify("1")
+	params["MerchantID"] = "3002607"
+	params["CheckMacValue"] = ecpay.CheckMacValue(params, testHashKey, testHashIV)
+
+	ok, msg := svc.HandleNotify(context.Background(), params)
+	if ok || msg != "merchant mismatch" {
+		t.Fatalf("expected (false, merchant mismatch), got (%v, %q)", ok, msg)
+	}
+	if q.calls != 0 || wallet.creditCalls != 0 {
+		t.Fatalf("queries=%d credit=%d", q.calls, wallet.creditCalls)
+	}
+}
+
+// TestHandleNotifySimulatedPayment 模擬付款（SimulatePaid=1）：設定未開放時不查詢、不入帳並回 1|OK；
+// 開放時與一般付款相同，仍須綠界查詢確認。
+func TestHandleNotifySimulatedPayment(t *testing.T) {
+	simulated := signedNotify("1")
+	simulated["SimulatePaid"] = "1"
+	simulated["CheckMacValue"] = ecpay.CheckMacValue(simulated, testHashKey, testHashIV)
+
+	repo := &fakeDepositRepo{deposit: testDeposit(), statusDB: "pending"}
+	wallet := &fakeWalletRepo{}
+	q := paidQuerier()
+	svc := newTestServiceWith(enabledConf(), repo, wallet, q, &fakeAnomalyRepo{})
+	ok, msg := svc.HandleNotify(context.Background(), simulated)
+	if !ok || msg != "OK" || q.calls != 0 || wallet.creditCalls != 0 || repo.statusDB != "pending" {
+		t.Fatalf("flag off: ok=%v msg=%q queries=%d credit=%d status=%s", ok, msg, q.calls, wallet.creditCalls, repo.statusDB)
+	}
+
+	conf := enabledConf()
+	conf.AllowSimulatedPaid = true
+	q = paidQuerier()
+	q.info.TradeStatus = "0"
+	svc = newTestServiceWith(conf, repo, wallet, q, &fakeAnomalyRepo{})
+	if ok, _ := svc.HandleNotify(context.Background(), simulated); ok || q.calls != 1 || wallet.creditCalls != 0 {
+		t.Fatalf("flag on, unconfirmed: ok=%v queries=%d credit=%d", ok, q.calls, wallet.creditCalls)
+	}
+	q.info.TradeStatus = ecpay.TradeStatusPaid
+	if ok, _ := svc.HandleNotify(context.Background(), simulated); !ok || wallet.creditCalls != 1 {
+		t.Fatalf("flag on, confirmed: ok=%v credit=%d", ok, wallet.creditCalls)
 	}
 }
 

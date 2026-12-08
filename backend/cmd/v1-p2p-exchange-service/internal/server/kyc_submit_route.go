@@ -79,15 +79,22 @@ func requireAppJWTWithoutDump(secret string, next http.HandlerFunc) http.Handler
 
 // recoverWithoutDump panic 時只記錄堆疊（不含請求內容）並回 500。
 func recoverWithoutDump(next http.Handler) http.Handler {
+	return recoverWithoutRequestDump("[kyc] submit handler panic", next, func(w http.ResponseWriter, r *http.Request) {
+		httpx.WriteJsonCtx(r.Context(), w, http.StatusInternalServerError,
+			response.Fail(http.StatusInternalServerError, "internal server error"))
+	})
+}
+
+// recoverWithoutRequestDump panic 時只記錄 message 與堆疊（不含請求內容與 panic 值），再以 fail 回應。
+func recoverWithoutRequestDump(message string, next http.Handler, fail http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if p := recover(); p != nil {
 				if p == http.ErrAbortHandler {
 					panic(p)
 				}
-				logx.WithContext(r.Context()).Errorf("[kyc] submit handler panic\n%s", debug.Stack())
-				httpx.WriteJsonCtx(r.Context(), w, http.StatusInternalServerError,
-					response.Fail(http.StatusInternalServerError, "internal server error"))
+				logx.WithContext(r.Context()).Errorf("%s\n%s", message, debug.Stack())
+				fail(w, r)
 			}
 		}()
 		next.ServeHTTP(w, r)

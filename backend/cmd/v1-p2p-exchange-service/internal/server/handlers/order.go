@@ -107,7 +107,7 @@ func (h *OrderHandler) Get(w http.ResponseWriter, r *http.Request) {
 // Pay 標記已付款。
 //
 //	@Summary		標記已付款
-//	@Description	訂單必須為 matched 狀態，成功後轉為 paid。
+//	@Description	訂單必須為 matched 狀態，成功後轉為 paid。綠界付款的訂單（paymentChannel=ecpay）不可手動標記，回 400。
 //	@Tags			app-orders
 //	@Security		ApiKeyAuth
 //	@Produce		json
@@ -165,7 +165,7 @@ func (h *OrderHandler) Confirm(w http.ResponseWriter, r *http.Request) {
 // Cancel 取消訂單。
 //
 //	@Summary		取消訂單
-//	@Description	僅 matched 狀態可取消。
+//	@Description	僅 matched 狀態可取消。綠界付款的訂單（paymentChannel=ecpay）只有買方可取消，賣方回 400。
 //	@Tags			app-orders
 //	@Security		ApiKeyAuth
 //	@Accept			json
