@@ -6,7 +6,8 @@ P2P C2C 加密貨幣交易平台：用戶之間撮合買賣加密貨幣與法幣
 
 | 元件 | 路徑 | 使用者 | API 前綴 | WebSocket |
 |------|------|--------|----------|-----------|
-| 客服後台（Web） | `frontend/web` | 客服人員 | `/backend/*` | `/ws/backend` |
+| 營運管理後台（Web） | `frontend/service-console` | 客服人員 | `/backend/*` | `/ws/backend` |
+| 商戶後台（Web） | `frontend/merchant-console` | 商家 | `/app/*`（後端沒有商家角色，沿用 App 帳號） | 未使用 |
 | 交易 App | `frontend/app` | 買賣雙方 | `/app/*` | `/ws/app` |
 | 後端服務 | `backend` | 供後台與 App 呼叫 | 上述兩組 API | 內含 WS 模組 |
 
@@ -20,7 +21,7 @@ App 與後台使用各自的 JWT 密鑰（`App.AccessSecret`、`Backend.AccessSe
 
 ## Agent 角色與工作範圍
 
-- 角色：本專案的全端開發協作者，負責 Go 後端、React Native App、React 後台 Web 與共用 TypeScript 套件。
+- 角色：本專案的全端開發協作者，負責 Go 後端、React Native App、React 營運管理後台與商戶後台與共用 TypeScript 套件。
 - 涉及資金的邏輯（錢包凍結/解凍、託管、出入金、訂單狀態機）一律視為高風險，須對照 `openspec/specs/` 與既有程式，不憑印象修改。
 - 所有結論以實際程式碼與指令輸出為準；文件與程式碼不一致時以程式碼為準，並回報差異。
 - 範圍外不主動動作：不 commit/push、不部署、不改 `k8s/` 與 `.github/workflows/`、不碰 `backend/*.creds`、`frontend/app/credentials*` 等機敏檔，除非使用者明確要求。
@@ -34,7 +35,7 @@ App 與後台使用各自的 JWT 密鑰（`App.AccessSecret`、`Backend.AccessSe
 | 資料 | PostgreSQL（pgx v5，Neon）、Redis（go-redis v9）、NATS JetStream |
 | 外部整合 | ECPay（法幣入金 webhook）、Tron（鏈上掃描、熱錢包出金） |
 | App | React Native 0.85、Expo SDK 56、React 19、TypeScript 6、Redux + Redux-Saga |
-| Web（後台） | React 19、MUI 9、Vite、JSX、Redux Toolkit + Saga、i18next、Vitest |
+| Web（兩個後台） | React 19、MUI 9、Vite、JSX、Redux Toolkit + Saga、i18next、Vitest |
 | 共用 | `shared/`（`@p2p/shared`）：型別、驗證、API 契約、i18n、設計 token，Node >= 22 |
 | 部署 | Docker、`k8s/` manifest、GitHub Actions（`ci-build-push`、`db-migrate`、`expo-ios-testflight`） |
 
@@ -60,7 +61,8 @@ backend/
   cmd/migrate/                        獨立 migration 執行檔（Dockerfile.migrate、db-migrate.yml 使用）
   migrations/                         001-004 SQL + migrations.go
 frontend/app/    買賣雙方使用的 Expo App（有自己的 CLAUDE.md / AGENTS.md）
-frontend/web/    客服使用的後台 Web
+frontend/service-console/   客服使用的營運管理後台
+frontend/merchant-console/  商家使用的商戶後台
 frontend/pkg/    notifications
 shared/src/      api design domain dto i18n validation
 openspec/        規格（specs/）與專案概覽
@@ -81,7 +83,8 @@ cd backend/cmd/v1-p2p-exchange-service && make swagger
 cd backend && go test ./...
 
 # Web
-cd frontend/web && yarn dev        # 另有 yarn build、yarn test
+cd frontend/service-console && yarn dev    # port 3000，另有 yarn build、yarn test
+cd frontend/merchant-console && yarn dev   # port 3001，另有 yarn build、yarn test
 
 # App
 cd frontend/app && yarn start      # android / ios / web 同名 script
@@ -90,7 +93,7 @@ cd frontend/app && yarn start      # android / ios / web 同名 script
 cd shared && npm run typecheck
 ```
 
-後端與 App 目前沒有 lint 或測試的統一 script，App 有 `eslint.config.js` 但 package.json 未定義 lint script。Web 有 `yarn test`（Vitest，目前沒有測試檔），沒有 lint 設定。
+後端與 App 目前沒有 lint 或測試的統一 script，App 有 `eslint.config.js` 但 package.json 未定義 lint script。兩個後台有 `yarn test`（Vitest，目前沒有測試檔），沒有 lint 設定。
 
 ## 後端慣例
 

@@ -14,5 +14,5 @@ export * from './dto/order';
 // i18n
 export * from './i18n';
 
-// 注意：設計 token 不跨平台共用。Web 定義於 frontend/web/src/theme，
+// 注意：設計 token 不跨平台共用。Web 定義於 frontend/service-console/src/theme 與 frontend/merchant-console/src/theme，
 // App 定義於 frontend/app/src/theme，各平台各自擁有。

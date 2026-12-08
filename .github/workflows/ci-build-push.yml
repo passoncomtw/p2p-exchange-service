@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - 'backend/**'
-      - 'frontend/web/**'
+      - 'frontend/service-console/**'
   workflow_dispatch:
 
 permissions:
@@ -23,8 +23,8 @@ jobs:
             dockerfile: ./backend/Dockerfile
             gitops_path: services/p2p-exchange/backend
           - name: web
-            context: ./frontend/web
-            dockerfile: ./frontend/web/Dockerfile
+            context: ./frontend/service-console
+            dockerfile: ./frontend/service-console/Dockerfile
             gitops_path: services/p2p-exchange/web
 
     outputs:
@@ -86,7 +86,14 @@ jobs:
           git commit -m "deploy(${{ matrix.name }}): update image to ${TAG}
 
           Triggered by: ${{ github.repository }}@${{ github.sha }}"
-          git push
+
+          # matrix 工作會同時推送 gitops，被拒時 rebase 後重試
+          for attempt in 1 2 3 4 5; do
+            git push && exit 0
+            git pull --rebase
+          done
+          echo "gitops 推送重試 ${attempt} 次仍失敗" >&2
+          exit 1
 
       - name: Output image tag
         run: |
