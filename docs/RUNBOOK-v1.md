@@ -195,5 +195,6 @@ curl -s -X POST $B/backend/members/<memberId>/deposit -H "$J" -H "Authorization:
 - `db-migrate.yml` 手動觸發時,以 `backend/Dockerfile.migrate` 建置 `cmd/migrate`,並在 K8s 以 Job 執行(讀取 Secret `p2p-exchange-db` 的 `DATABASE_URL`)。已套用的檔案記錄在 `schema_migrations`,重複執行會略過。
 - `002_seeds.sql` 的預設帳號與密碼為刻意保留,migrate 會與其他檔案一起套用,包含正式環境。
 - 後端與 Web 映像由 `ci-build-push.yml` 建置並更新 gitops image tag。
+- 營運後台 `https://p2p-service-console.passon.tw`（映像 `web`）、商戶後台 `https://p2p-merchant-console.passon.tw`（映像 `merchant-console`）。
 - 部署僅手動觸發，合併到 main 不會自動部署：有新 migration 時先執行 `gh workflow run db-migrate.yml --ref main`，再執行 `gh workflow run ci-build-push.yml --ref main`。
 - iOS 發版由 `expo-ios-testflight.yml` 觸發,流程見根目錄 `README.md`。
