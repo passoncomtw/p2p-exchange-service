@@ -12,3 +12,4 @@ export {
 } from './store';
 export * from './listing';
 export * from './order';
+export * from './exchangeRate';

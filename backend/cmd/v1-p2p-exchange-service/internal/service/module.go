@@ -8,6 +8,7 @@ import (
 	cryptodeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_deposit"
 	cryptowithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_withdraw"
 	ecpaywebhook_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/ecpay_webhook"
+	exchangerate_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/exchange_rate"
 	fiatdeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/fiat_deposit"
 	fiatwithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/fiat_withdraw"
 	listing_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/listing"
@@ -37,6 +38,7 @@ var Module = fx.Module("service",
 	fx.Provide(order_service.New),
 	fx.Provide(wallet_service.New),
 	fx.Provide(systemsetting_service.New),
+	fx.Provide(exchangerate_service.New),
 	fx.Provide(fiatdeposit_service.New),
 	fx.Provide(fiatwithdraw_service.New),
 	fx.Provide(cryptodeposit_service.New),
@@ -55,6 +57,11 @@ var Module = fx.Module("service",
 	)),
 	fx.Provide(fx.Annotate(
 		cryptowithdraw_service.NewTronWithdrawRunner,
+		fx.As(new(schedule.Runner)),
+		fx.ResultTags(`group:"schedule_runner"`),
+	)),
+	fx.Provide(fx.Annotate(
+		exchangerate_service.NewSyncRunner,
 		fx.As(new(schedule.Runner)),
 		fx.ResultTags(`group:"schedule_runner"`),
 	)),

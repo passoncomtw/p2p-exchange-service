@@ -1,4 +1,4 @@
-// 後端尚無 API 的功能（實名檢查、匯率、信用卡充值、綠界付款資訊）一律由此層提供示意資料。
+// 後端尚無 API 的功能（實名檢查、信用卡充值、綠界付款資訊）一律由此層提供示意資料。
 // 後端完成後只需改寫本檔。這裡的任何操作都不會異動實際餘額或訂單。
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -19,12 +19,6 @@ export interface Topup {
   rate: string;
   status: TopupStatus;
   createdAt: string;
-}
-
-export interface Rate {
-  rate: string;
-  source: string;
-  updatedAt: string;
 }
 
 export type PayMethod = 'atm' | 'card';
@@ -79,12 +73,6 @@ export const demoApi = {
 
   // 示意：實付金額與訂單金額相同
   getSettlement: (orderAmount: number) => ({ paidAmount: orderAmount, tradeNo: '[綠界交易編號]' }),
-
-  getRate: async (): Promise<Rate> => {
-    const hour = new Date();
-    hour.setMinutes(0, 0, 0);
-    return { rate: '32.50', source: '幣安', updatedAt: hour.toISOString() };
-  },
 
   createTopup: async (userId: number, twd: string, usdt: string, rate: string): Promise<Topup> => {
     const topup: Topup = {

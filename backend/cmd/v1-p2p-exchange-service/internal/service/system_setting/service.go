@@ -2,6 +2,7 @@
 //
 // 設定存於 system_settings 單列；修改為整份取代，與變更紀錄（操作人、修改前後的值）在同一交易內寫入。
 // 下單交易直接以 repository 在交易內讀取設定，不經過本服務。
+// 回應另附匯率同步狀態（唯讀）；rateSource 只能是 pkg/exchangerate 定義的來源。
 package systemsetting_service
 
 import (
@@ -16,8 +17,10 @@ import (
 	backend_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/backend"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
+	exchangerate_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/exchange_rate"
 	apierrors "p2p-exchange/internal/errors"
 	"p2p-exchange/internal/money"
+	"p2p-exchange/pkg/exchangerate"
 )
 
 // 設定值範圍；與 migrations/011_system_settings.sql 的 CHECK 約束一致。
@@ -44,12 +47,13 @@ type SystemSettingService interface {
 }
 
 type systemSettingService struct {
-	db   sqlx.SqlConn
-	repo systemsettingrepo.SystemSettingRepository
+	db    sqlx.SqlConn
+	repo  systemsettingrepo.SystemSettingRepository
+	rates exchangerate_service.ExchangeRateService
 }
 
-func New(db sqlx.SqlConn, repo systemsettingrepo.SystemSettingRepository) SystemSettingService {
-	return &systemSettingService{db: db, repo: repo}
+func New(db sqlx.SqlConn, repo systemsettingrepo.SystemSettingRepository, rates exchangerate_service.ExchangeRateService) SystemSettingService {
+	return &systemSettingService{db: db, repo: repo, rates: rates}
 }
 
 func (s *systemSettingService) Get(ctx context.Context) (*backend_interface.SystemSettingsResponse, error) {
@@ -58,7 +62,12 @@ func (s *systemSettingService) Get(ctx context.Context) (*backend_interface.Syst
 		logx.WithContext(ctx).Errorf("[system-settings] get failed: %v", err)
 		return nil, apierrors.ErrInternal
 	}
-	return toResponse(settings), nil
+	status, err := s.rates.Status(ctx, s.db)
+	if err != nil {
+		logx.WithContext(ctx).Errorf("[system-settings] read exchange rate status failed: %v", err)
+		return nil, apierrors.ErrInternal
+	}
+	return toResponse(settings, status), nil
 }
 
 func (s *systemSettingService) Update(ctx context.Context, operatorID int64, req backend_interface.UpdateSystemSettingsRequest) (*backend_interface.SystemSettingsResponse, error) {
@@ -71,6 +80,7 @@ func (s *systemSettingService) Update(ctx context.Context, operatorID int64, req
 	}
 
 	var updated *entity.SystemSettings
+	var status *backend_interface.ExchangeRateStatus
 	err := s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		before, err := s.repo.GetForUpdateInTx(ctx, session)
 		if err != nil {
@@ -83,14 +93,19 @@ func (s *systemSettingService) Update(ctx context.Context, operatorID int64, req
 		if err != nil {
 			return err
 		}
-		return s.repo.AppendChangeInTx(ctx, session, operatorID, before, updated)
+		if err := s.repo.AppendChangeInTx(ctx, session, operatorID, before, updated); err != nil {
+			return err
+		}
+		// 在同一交易內讀取，可用性依剛修改的來源判斷。
+		status, err = s.rates.Status(ctx, session)
+		return err
 	})
 	if err != nil {
 		logx.WithContext(ctx).Errorf("[system-settings] update by operator=%d failed: %v", operatorID, err)
 		return nil, apierrors.ErrInternal
 	}
-	logx.WithContext(ctx).Infof("[system-settings] updated by operator=%d", operatorID)
-	return toResponse(updated), nil
+	logx.WithContext(ctx).Infof("[system-settings] updated by operator=%d rateSource=%s", operatorID, updated.RateSource)
+	return toResponse(updated, status), nil
 }
 
 // Validate 檢查整份設定的範圍；回傳的錯誤為 400，訊息指出第一個不合規定的欄位。
@@ -116,7 +131,13 @@ func Validate(s *entity.SystemSettings) error {
 	if err := requireNonNegativeAmount("withdrawAutoApproveThreshold", s.WithdrawAutoApproveThreshold); err != nil {
 		return err
 	}
-	return requireFiatRange("cardDepositMinFiat", "cardDepositMaxFiat", s.CardDepositMinFiat, s.CardDepositMaxFiat)
+	if err := requireFiatRange("cardDepositMinFiat", "cardDepositMaxFiat", s.CardDepositMinFiat, s.CardDepositMaxFiat); err != nil {
+		return err
+	}
+	if !exchangerate.IsValidSource(s.RateSource) {
+		return invalidField("rateSource", fmt.Sprintf("須為 %s 或 %s", exchangerate.SourceBinanceCurrency, exchangerate.SourceBinanceFiatPrice))
+	}
+	return nil
 }
 
 func requireIntRange(field string, v, lo, hi int64) error {
@@ -177,10 +198,11 @@ func fromRequest(req backend_interface.UpdateSystemSettingsRequest) *entity.Syst
 		WithdrawAutoApproveThreshold: req.WithdrawAutoApproveThreshold.Decimal,
 		CardDepositMinFiat:           req.CardDepositMinFiat.Decimal,
 		CardDepositMaxFiat:           req.CardDepositMaxFiat.Decimal,
+		RateSource:                   req.RateSource,
 	}
 }
 
-func toResponse(s *entity.SystemSettings) *backend_interface.SystemSettingsResponse {
+func toResponse(s *entity.SystemSettings, status *backend_interface.ExchangeRateStatus) *backend_interface.SystemSettingsResponse {
 	return &backend_interface.SystemSettingsResponse{
 		PaymentTimeLimitMinutes:      s.PaymentTimeLimitMinutes,
 		ReleaseTimeoutMinutes:        s.ReleaseTimeoutMinutes,
@@ -192,7 +214,9 @@ func toResponse(s *entity.SystemSettings) *backend_interface.SystemSettingsRespo
 		WithdrawAutoApproveThreshold: money.Amount{Decimal: s.WithdrawAutoApproveThreshold},
 		CardDepositMinFiat:           money.Amount{Decimal: s.CardDepositMinFiat},
 		CardDepositMaxFiat:           money.Amount{Decimal: s.CardDepositMaxFiat},
+		RateSource:                   s.RateSource,
 		UpdatedBy:                    s.UpdatedBy,
 		UpdatedAt:                    s.UpdatedAt.UTC().Format(time.RFC3339),
+		ExchangeRateStatus:           *status,
 	}
 }

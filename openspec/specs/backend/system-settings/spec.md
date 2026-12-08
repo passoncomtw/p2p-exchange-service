@@ -16,11 +16,13 @@
 | `withdrawAutoApproveThreshold` | `withdraw_auto_approve_threshold` | 小額提幣自動通過門檻（USDT） | 0-100000000 | 100 |
 | `cardDepositMinFiat` | `card_deposit_min_fiat` | 信用卡充值下限（TWD） | >= 1 | 100 |
 | `cardDepositMaxFiat` | `card_deposit_max_fiat` | 信用卡充值上限（TWD） | >= 下限且 <= 100000000 | 50000 |
+| `rateSource` | `rate_source` | 使用中的匯率來源，見 [`backend/exchange-rate`](../exchange-rate/spec.md) | `binance_currency` 或 `binance_fiat_price` | `binance_fiat_price` |
 
 金額為十進位字串、小數最多 4 位。預設值為示意值。
 
 本版套用於下單的項目：付款時限、單筆上下限、進行中訂單上限、每日取消上限。
 放行逾時、提幣手續費與自動通過門檻、信用卡充值上下限目前只儲存與顯示，由對應功能另行套用。
+匯率來源決定 `GET /app/exchange-rate` 與匯率服務回傳的匯率，切換後立即生效。
 
 ## 不變式
 
@@ -40,14 +42,14 @@
 
 | Method | Path | 說明 |
 |--------|------|------|
-| GET | `/backend/settings` | 回傳全部設定與 `updatedBy`（未修改過為 null）、`updatedAt`（RFC 3339） |
-| PUT | `/backend/settings` | body 為全部設定欄位；成功回傳更新後的設定；400 缺欄或超出範圍 |
+| GET | `/backend/settings` | 回傳全部設定與 `updatedBy`（未修改過為 null）、`updatedAt`（RFC 3339），另附唯讀的匯率同步狀態 `rateAvailable`、`exchangeRates` |
+| PUT | `/backend/settings` | body 為全部設定欄位（含 `rateSource`）；成功回傳更新後的設定與匯率同步狀態；400 缺欄、超出範圍或來源不在列舉內 |
 
 ## 相關檔案
 
 | 層級 | 路徑 |
 |------|------|
-| Migration | `backend/migrations/011_system_settings.sql` |
+| Migration | `backend/migrations/011_system_settings.sql`、`016_exchange_rates.sql`（`rate_source`） |
 | Repository | `backend/cmd/v1-p2p-exchange-service/internal/repository/system_setting` |
 | 後台服務 | `backend/cmd/v1-p2p-exchange-service/internal/service/system_setting` |
 | 下單套用 | `backend/cmd/v1-p2p-exchange-service/internal/service/order/service.go` |

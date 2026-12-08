@@ -31,7 +31,7 @@ func (s *stubSettingService) Update(_ context.Context, operatorID int64, req bac
 
 const fullSettingsBody = `{"paymentTimeLimitMinutes":20,"releaseTimeoutMinutes":15,"orderMinFiat":"500","orderMaxFiat":"500000",
 	"maxActiveOrders":1,"maxDailyCancellations":3,"withdrawFee":"1","withdrawAutoApproveThreshold":"100",
-	"cardDepositMinFiat":"100","cardDepositMaxFiat":"50000"`
+	"cardDepositMinFiat":"100","cardDepositMaxFiat":"50000","rateSource":"binance_fiat_price"`
 
 func putSettings(h *BackendHandler, body string, admin *middleware.CurrentAdmin) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPut, "/backend/settings", strings.NewReader(body))
@@ -68,7 +68,7 @@ func TestUpdateSystemSettingsRequiresEveryField(t *testing.T) {
 	fields := []string{
 		`"paymentTimeLimitMinutes":20,`, `"releaseTimeoutMinutes":15,`, `"orderMinFiat":"500",`, `"orderMaxFiat":"500000",`,
 		`"maxActiveOrders":1,`, `"maxDailyCancellations":3,`, `"withdrawFee":"1",`, `"withdrawAutoApproveThreshold":"100",`,
-		`"cardDepositMinFiat":"100",`,
+		`"cardDepositMinFiat":"100",`, `"cardDepositMaxFiat":"50000",`,
 	}
 	admin := middleware.CurrentAdmin{User: &entity.BackendUser{ID: 7, Role: "super"}}
 	for _, field := range fields {
@@ -85,7 +85,7 @@ func TestUpdateSystemSettingsRequiresEveryField(t *testing.T) {
 	t.Run("last field", func(t *testing.T) {
 		svc := &stubSettingService{}
 		h := NewBackendHandler(nil, nil, svc)
-		body := strings.Replace(fullSettingsBody, `,"cardDepositMaxFiat":"50000"`, "", 1) + `}`
+		body := strings.Replace(fullSettingsBody, `,"rateSource":"binance_fiat_price"`, "", 1) + `}`
 		if rec := putSettings(h, body, &admin); rec.Code != http.StatusBadRequest || svc.calls != 0 {
 			t.Fatalf("expected 400 without calling service, got %d calls=%d", rec.Code, svc.calls)
 		}
@@ -111,5 +111,27 @@ func TestUpdateSystemSettingsWithoutAdminIs401(t *testing.T) {
 	h := NewBackendHandler(nil, nil, svc)
 	if rec := putSettings(h, fullSettingsBody+`}`, nil); rec.Code != http.StatusUnauthorized || svc.calls != 0 {
 		t.Fatalf("expected 401 without calling service, got %d calls=%d", rec.Code, svc.calls)
+	}
+}
+
+// TestUpdateSystemSettingsRejectsUnknownRateSource rateSource 只接受列舉值，其餘回 400 且不呼叫 service。
+func TestUpdateSystemSettingsRejectsUnknownRateSource(t *testing.T) {
+	admin := middleware.CurrentAdmin{User: &entity.BackendUser{ID: 7, Role: "super"}}
+	for _, bad := range []string{
+		`"rateSource":"https://evil.example/price"`, `"rateSource":""`, `"rateSource":"BINANCE_CURRENCY"`,
+		`"rateSource":null`, `"rateSource":1`,
+	} {
+		svc := &stubSettingService{}
+		h := NewBackendHandler(nil, nil, svc)
+		body := strings.Replace(fullSettingsBody, `"rateSource":"binance_fiat_price"`, bad, 1) + `}`
+		if rec := putSettings(h, body, &admin); rec.Code != http.StatusBadRequest || svc.calls != 0 {
+			t.Fatalf("%s: expected 400 without calling service, got %d calls=%d", bad, rec.Code, svc.calls)
+		}
+	}
+	svc := &stubSettingService{}
+	h := NewBackendHandler(nil, nil, svc)
+	body := strings.Replace(fullSettingsBody, `"rateSource":"binance_fiat_price"`, `"rateSource":"binance_currency"`, 1) + `}`
+	if rec := putSettings(h, body, &admin); rec.Code != http.StatusOK || svc.gotRequest.RateSource != "binance_currency" {
+		t.Fatalf("expected binance_currency to be accepted, got %d %+v", rec.Code, svc.gotRequest)
 	}
 }

@@ -23,6 +23,9 @@ export const SETTINGS_RULES = {
   cardDepositMaxFiat: { kind: 'amount', min: 1, max: 100000000, atLeast: 'cardDepositMinFiat' },
 }
 
+// 匯率來源：與後端 pkg/exchangerate.Sources 一致
+export const RATE_SOURCES = ['binance_currency', 'binance_fiat_price']
+
 const INTEGER_PATTERN = /^\d+$/
 // 金額：非負十進位，小數最多 4 位
 const AMOUNT_PATTERN = /^\d+(\.\d{1,4})?$/
@@ -30,6 +33,7 @@ const AMOUNT_PATTERN = /^\d+(\.\d{1,4})?$/
 // 回傳 { 欄位: { rule, min, max } }，沒有錯誤時為空物件；rule 為 required | integer | amount | range | atLeast
 export const validateSettings = (values) => {
   const errors = {}
+  if (!RATE_SOURCES.includes(values.rateSource)) errors.rateSource = { rule: 'required' }
   Object.entries(SETTINGS_RULES).forEach(([field, rule]) => {
     const raw = String(values[field] ?? '').trim()
     if (raw === '') {
@@ -53,12 +57,14 @@ export const validateSettings = (values) => {
   return errors
 }
 
-// 送出前轉為 API 格式：次數與分鐘為整數，金額維持十進位字串
-export const toSettingsPayload = (values) =>
-  Object.fromEntries(Object.entries(SETTINGS_RULES).map(([field, rule]) => {
+// 送出前轉為 API 格式：次數與分鐘為整數，金額維持十進位字串，匯率來源原樣送出
+export const toSettingsPayload = (values) => ({
+  ...Object.fromEntries(Object.entries(SETTINGS_RULES).map(([field, rule]) => {
     const raw = String(values[field]).trim()
     return [field, rule.kind === 'integer' ? Number(raw) : raw]
-  }))
+  })),
+  rateSource: values.rateSource,
+})
 
 // 商家開通：與後端 service/merchant_admin 的規則一致（後端仍會再驗證）
 export const MERCHANT_FIELD_MAX_LENGTH = { name: 100, legalEntity: 100, contactName: 50 }

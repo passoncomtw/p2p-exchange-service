@@ -24,6 +24,7 @@ type Params struct {
 	ProfileHandler        *handlers.ProfileHandler
 	PaymentMethodHandler  *handlers.PaymentMethodHandler
 	WalletHandler         *handlers.WalletHandler
+	ExchangeRateHandler   *handlers.ExchangeRateHandler
 	FiatDepositHandler    *handlers.FiatDepositHandler
 	FiatWithdrawHandler   *handlers.FiatWithdrawHandler
 	CryptoDepositHandler  *handlers.CryptoDepositHandler
@@ -121,6 +122,11 @@ func NewServer(p Params) *rest.Server {
 				Method:  http.MethodGet,
 				Path:    "/app/wallets/:currency/ledgers",
 				Handler: p.WalletHandler.ListLedgers,
+			},
+			{
+				Method:  http.MethodGet,
+				Path:    "/app/exchange-rate",
+				Handler: p.ExchangeRateHandler.Get,
 			},
 			{
 				Method:  http.MethodPost,

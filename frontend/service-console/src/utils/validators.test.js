@@ -29,6 +29,7 @@ describe('validateSettings', () => {
     withdrawAutoApproveThreshold: '100',
     cardDepositMinFiat: '100',
     cardDepositMaxFiat: '50000',
+    rateSource: 'binance_fiat_price',
   }
 
   it('建議值與邊界通過', () => {
@@ -57,11 +58,18 @@ describe('validateSettings', () => {
     expect(validateSettings({ ...valid, cardDepositMaxFiat: '99' }).cardDepositMaxFiat.rule).toBe('atLeast')
   })
 
+  it('匯率來源只接受列舉值', () => {
+    expect(validateSettings({ ...valid, rateSource: 'binance_currency' })).toEqual({})
+    expect(validateSettings({ ...valid, rateSource: '' }).rateSource.rule).toBe('required')
+    expect(validateSettings({ ...valid, rateSource: 'https://example.com' }).rateSource.rule).toBe('required')
+  })
+
   it('送出時次數與分鐘轉為整數、金額維持字串', () => {
     expect(toSettingsPayload({ ...valid, paymentTimeLimitMinutes: ' 20 ' })).toMatchObject({
       paymentTimeLimitMinutes: 20,
       maxActiveOrders: 1,
       orderMinFiat: '500',
+      rateSource: 'binance_fiat_price',
     })
   })
 })

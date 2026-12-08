@@ -397,7 +397,26 @@ export default {
     retry: '重新載入',
     lastUpdated: '最後修改：{{time}}',
     appliesToNewOrders: '修改後只套用於之後建立的訂單，進行中訂單的付款期限不變。單筆上下限以 TWD 計，只適用 TWD 掛單。',
-    rateSync: '匯率來源：幣安（每小時同步）・最後同步：—・同步狀態：—',
+    rateSource: {
+      binance_currency: '幣安 TWD/USD 匯率（以 1 USDT = 1 USD 換算）',
+      binance_fiat_price: '幣安 USDT 法幣購買報價',
+    },
+    rate: {
+      title: '匯率同步（每小時自幣安同步）',
+      inUse: '使用中',
+      success: '成功',
+      failed: '失敗',
+      rateValue: '1 USDT = {{rate}} TWD',
+      available: '使用中來源的匯率可用。',
+      unavailable: '使用中來源超過 180 分鐘沒有成功同步，匯率暫停使用。',
+      column: {
+        source: '來源',
+        lastSyncAt: '最後同步',
+        result: '同步結果',
+        lastSuccessRate: '最後成功匯率',
+        lastSuccessAt: '最後成功時間',
+      },
+    },
     error: {
       required: '請填寫此欄位',
       integer: '請輸入整數',
@@ -416,6 +435,7 @@ export default {
       withdrawAutoApproveThreshold: '小額下發自動通過門檻（USDT）',
       cardDepositMinFiat: '信用卡充值單筆下限（TWD）',
       cardDepositMaxFiat: '信用卡充值單筆上限（TWD）',
+      rateSource: '使用中的匯率來源',
     },
   },
 

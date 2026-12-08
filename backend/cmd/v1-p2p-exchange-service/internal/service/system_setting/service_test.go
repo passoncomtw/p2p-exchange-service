@@ -11,6 +11,7 @@ import (
 	backend_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/backend"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
+	exchangerate_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/exchange_rate"
 	apierrors "p2p-exchange/internal/errors"
 	"p2p-exchange/internal/money"
 )
@@ -32,6 +33,7 @@ func validRequest() backend_interface.UpdateSystemSettingsRequest {
 		WithdrawAutoApproveThreshold: amt("100"),
 		CardDepositMinFiat:           amt("100"),
 		CardDepositMaxFiat:           amt("50000"),
+		RateSource:                   "binance_fiat_price",
 	}
 }
 
@@ -56,6 +58,7 @@ func TestValidateAcceptsBoundaries(t *testing.T) {
 		"card min equals max": func(r *backend_interface.UpdateSystemSettingsRequest) {
 			r.CardDepositMinFiat, r.CardDepositMaxFiat = amt("100"), amt("100")
 		},
+		"rate source currency": func(r *backend_interface.UpdateSystemSettingsRequest) { r.RateSource = "binance_currency" },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -95,6 +98,11 @@ func TestValidateRejectsOutOfRange(t *testing.T) {
 		"card min 0":          func(r *backend_interface.UpdateSystemSettingsRequest) { r.CardDepositMinFiat = amt("0") },
 		"card max below min":  func(r *backend_interface.UpdateSystemSettingsRequest) { r.CardDepositMaxFiat = amt("99") },
 		"card max 5 decimals": func(r *backend_interface.UpdateSystemSettingsRequest) { r.CardDepositMaxFiat = amt("50000.00001") },
+		"rate source empty":   func(r *backend_interface.UpdateSystemSettingsRequest) { r.RateSource = "" },
+		"rate source url": func(r *backend_interface.UpdateSystemSettingsRequest) {
+			r.RateSource = "https://evil.example/price"
+		},
+		"rate source case": func(r *backend_interface.UpdateSystemSettingsRequest) { r.RateSource = "BINANCE_FIAT_PRICE" },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -144,6 +152,17 @@ func (r *recordingRepo) AppendChangeInTx(_ context.Context, _ sqlx.Session, oper
 	return nil
 }
 
+// stubRates 回傳固定的匯率狀態，記錄被呼叫的次數。
+type stubRates struct {
+	exchangerate_service.ExchangeRateService
+	calls int
+}
+
+func (s *stubRates) Status(context.Context, sqlx.Session) (*backend_interface.ExchangeRateStatus, error) {
+	s.calls++
+	return &backend_interface.ExchangeRateStatus{RateAvailable: true}, nil
+}
+
 type txConn struct {
 	sqlx.SqlConn
 	txs int
@@ -157,7 +176,7 @@ func (c *txConn) TransactCtx(ctx context.Context, fn func(context.Context, sqlx.
 func TestUpdateRejectsInvalidBeforeTransaction(t *testing.T) {
 	repo := &recordingRepo{}
 	conn := &txConn{}
-	svc := New(conn, repo)
+	svc := New(conn, repo, &stubRates{})
 	req := validRequest()
 	req.PaymentTimeLimitMinutes = 61
 
@@ -174,7 +193,7 @@ func TestUpdateRejectsInvalidBeforeTransaction(t *testing.T) {
 func TestUpdateRequiresOperator(t *testing.T) {
 	repo := &recordingRepo{}
 	conn := &txConn{}
-	_, err := New(conn, repo).Update(context.Background(), 0, validRequest())
+	_, err := New(conn, repo, &stubRates{}).Update(context.Background(), 0, validRequest())
 	var appErr *apierrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != 401 {
 		t.Fatalf("expected 401, got %v", err)
@@ -187,9 +206,15 @@ func TestUpdateRequiresOperator(t *testing.T) {
 func TestUpdateWritesSettingsAndChangeLogInOneTransaction(t *testing.T) {
 	repo := &recordingRepo{}
 	conn := &txConn{}
-	resp, err := New(conn, repo).Update(context.Background(), 7, validRequest())
+	rates := &stubRates{}
+	req := validRequest()
+	req.RateSource = "binance_currency"
+	resp, err := New(conn, repo, rates).Update(context.Background(), 7, req)
 	if err != nil {
 		t.Fatalf("update: %v", err)
+	}
+	if resp.RateSource != "binance_currency" || repo.current.RateSource != "binance_currency" || !resp.RateAvailable || rates.calls != 1 {
+		t.Fatalf("rate source and status must be saved and returned: %+v (status calls=%d)", resp, rates.calls)
 	}
 	if conn.txs != 1 || repo.updates != 1 || repo.changes != 1 || repo.operatorID != 7 {
 		t.Fatalf("txs=%d updates=%d changes=%d operator=%d", conn.txs, repo.updates, repo.changes, repo.operatorID)

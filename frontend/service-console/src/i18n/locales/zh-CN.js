@@ -397,7 +397,26 @@ export default {
     retry: '重新加载',
     lastUpdated: '最后修改：{{time}}',
     appliesToNewOrders: '修改后只适用于之后创建的订单，进行中订单的付款期限不变。单笔上下限以 TWD 计，只适用 TWD 挂单。',
-    rateSync: '汇率来源：币安（每小时同步）・最后同步：—・同步状态：—',
+    rateSource: {
+      binance_currency: '币安 TWD/USD 汇率（以 1 USDT = 1 USD 换算）',
+      binance_fiat_price: '币安 USDT 法币购买报价',
+    },
+    rate: {
+      title: '汇率同步（每小时从币安同步）',
+      inUse: '使用中',
+      success: '成功',
+      failed: '失败',
+      rateValue: '1 USDT = {{rate}} TWD',
+      available: '使用中来源的汇率可用。',
+      unavailable: '使用中来源超过 180 分钟没有成功同步，汇率暂停使用。',
+      column: {
+        source: '来源',
+        lastSyncAt: '最后同步',
+        result: '同步结果',
+        lastSuccessRate: '最后成功汇率',
+        lastSuccessAt: '最后成功时间',
+      },
+    },
     error: {
       required: '请填写此字段',
       integer: '请输入整数',
@@ -416,6 +435,7 @@ export default {
       withdrawAutoApproveThreshold: '小额下发自动通过门槛（USDT）',
       cardDepositMinFiat: '信用卡充值单笔下限（TWD）',
       cardDepositMaxFiat: '信用卡充值单笔上限（TWD）',
+      rateSource: '使用中的汇率来源',
     },
   },
 

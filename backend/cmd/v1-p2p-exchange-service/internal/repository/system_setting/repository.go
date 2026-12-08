@@ -25,7 +25,7 @@ type SystemSettingRepository interface {
 const (
 	settingsColumns = `payment_time_limit_minutes, release_timeout_minutes, order_min_fiat, order_max_fiat,
 		max_active_orders, max_daily_cancellations, withdraw_fee, withdraw_auto_approve_threshold,
-		card_deposit_min_fiat, card_deposit_max_fiat, updated_by, updated_at`
+		card_deposit_min_fiat, card_deposit_max_fiat, rate_source, updated_by, updated_at`
 
 	getQuery          = `SELECT ` + settingsColumns + ` FROM system_settings WHERE id = 1`
 	getForUpdateQuery = getQuery + ` FOR UPDATE`
@@ -33,7 +33,7 @@ const (
 	updateQuery = `UPDATE system_settings SET
 		payment_time_limit_minutes = $1, release_timeout_minutes = $2, order_min_fiat = $3, order_max_fiat = $4,
 		max_active_orders = $5, max_daily_cancellations = $6, withdraw_fee = $7, withdraw_auto_approve_threshold = $8,
-		card_deposit_min_fiat = $9, card_deposit_max_fiat = $10, updated_by = $11, updated_at = NOW()
+		card_deposit_min_fiat = $9, card_deposit_max_fiat = $10, rate_source = $11, updated_by = $12, updated_at = NOW()
 		WHERE id = 1`
 
 	appendChangeQuery = `INSERT INTO system_setting_changes (operator_id, old_values, new_values) VALUES ($1, $2::jsonb, $3::jsonb)`
@@ -75,7 +75,7 @@ func (r *systemSettingRepository) UpdateInTx(ctx context.Context, session sqlx.S
 	result, err := session.ExecCtx(ctx, updateQuery,
 		s.PaymentTimeLimitMinutes, s.ReleaseTimeoutMinutes, s.OrderMinFiat, s.OrderMaxFiat,
 		s.MaxActiveOrders, s.MaxDailyCancellations, s.WithdrawFee, s.WithdrawAutoApproveThreshold,
-		s.CardDepositMinFiat, s.CardDepositMaxFiat, operatorID,
+		s.CardDepositMinFiat, s.CardDepositMaxFiat, s.RateSource, operatorID,
 	)
 	if err != nil {
 		return err

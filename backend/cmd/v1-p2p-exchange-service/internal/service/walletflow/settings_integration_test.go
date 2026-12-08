@@ -13,7 +13,9 @@ import (
 	app_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/app"
 	backend_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/backend"
 	cryptowithdrawrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_withdraw"
+	exchangeraterepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/exchange_rate"
 	cryptowithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_withdraw"
+	exchangerate_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/exchange_rate"
 	systemsetting_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/system_setting"
 	apierrors "p2p-exchange/internal/errors"
 )
@@ -21,7 +23,8 @@ import (
 const validTronAddress = "TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7"
 
 func (h *harness) settingService() systemsetting_service.SystemSettingService {
-	return systemsetting_service.New(h.conn, h.settings)
+	rates := exchangerate_service.NewWithProviders(h.conn, exchangeraterepo.New(h.conn), nil)
+	return systemsetting_service.New(h.conn, h.settings, rates)
 }
 
 // permissiveRequest 與 resetPermissiveSettings 相同的寬鬆值，各情境只改需要的欄位。
@@ -37,6 +40,7 @@ func permissiveRequest() backend_interface.UpdateSystemSettingsRequest {
 		WithdrawAutoApproveThreshold: amt("100"),
 		CardDepositMinFiat:           amt("100"),
 		CardDepositMaxFiat:           amt("50000"),
+		RateSource:                   "binance_fiat_price",
 	}
 }
 

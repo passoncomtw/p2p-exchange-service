@@ -163,6 +163,55 @@
                 }
             }
         },
+        "/app/exchange-rate": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "回傳使用中來源最近一次成功同步的匯率（1 USDT 可換多少 TWD）與同步時間；每小時自幣安同步。\n使用中來源超過 180 分鐘沒有成功同步時 available 為 false，且不回傳 rate 與 updatedAt。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "app-exchange-rate"
+                ],
+                "summary": "查詢 USDT／新台幣匯率",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.ExchangeRateResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
         "/app/listings": {
             "get": {
                 "security": [
@@ -5904,6 +5953,34 @@
                 }
             }
         },
+        "app_interface.ExchangeRateResponse": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "rate": {
+                    "description": "1 USDT 可換多少 TWD，十進位字串",
+                    "type": "string",
+                    "example": "32.5"
+                },
+                "source": {
+                    "description": "使用中的匯率來源",
+                    "type": "string",
+                    "enum": [
+                        "binance_currency",
+                        "binance_fiat_price"
+                    ],
+                    "example": "binance_fiat_price"
+                },
+                "updatedAt": {
+                    "description": "該匯率的同步時間（RFC 3339）",
+                    "type": "string",
+                    "example": "2026-12-09T03:00:00Z"
+                }
+            }
+        },
         "app_interface.FiatDepositItem": {
             "type": "object",
             "properties": {
@@ -6944,6 +7021,49 @@
                 }
             }
         },
+        "backend_interface.ExchangeRateSourceStatus": {
+            "type": "object",
+            "properties": {
+                "lastError": {
+                    "description": "最近一次同步失敗的摘要，成功時為 null",
+                    "type": "string",
+                    "example": "http_status: 503"
+                },
+                "lastSuccessAt": {
+                    "description": "最近一次成功的時間",
+                    "type": "string",
+                    "example": "2026-12-09T03:00:00Z"
+                },
+                "lastSuccessRate": {
+                    "description": "最近一次成功的匯率（1 USDT 可換多少 TWD）",
+                    "type": "string",
+                    "example": "32.5"
+                },
+                "lastSuccessRawRate": {
+                    "description": "最近一次成功的端點原始值",
+                    "type": "string",
+                    "example": "32.97"
+                },
+                "lastSyncAt": {
+                    "description": "最近一次同步時間",
+                    "type": "string",
+                    "example": "2026-12-09T03:00:00Z"
+                },
+                "lastSyncSuccess": {
+                    "description": "最近一次同步是否成功",
+                    "type": "boolean",
+                    "example": true
+                },
+                "source": {
+                    "type": "string",
+                    "enum": [
+                        "binance_currency",
+                        "binance_fiat_price"
+                    ],
+                    "example": "binance_fiat_price"
+                }
+            }
+        },
         "backend_interface.FiatWithdrawalItem": {
             "type": "object",
             "properties": {
@@ -7374,6 +7494,12 @@
                     "type": "string",
                     "example": "100"
                 },
+                "exchangeRates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/backend_interface.ExchangeRateSourceStatus"
+                    }
+                },
                 "maxActiveOrders": {
                     "type": "integer",
                     "example": 1
@@ -7393,6 +7519,18 @@
                 "paymentTimeLimitMinutes": {
                     "type": "integer",
                     "example": 15
+                },
+                "rateAvailable": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "rateSource": {
+                    "type": "string",
+                    "enum": [
+                        "binance_currency",
+                        "binance_fiat_price"
+                    ],
+                    "example": "binance_fiat_price"
                 },
                 "releaseTimeoutMinutes": {
                     "type": "integer",
@@ -7527,6 +7665,15 @@
                     "description": "付款時限（分鐘），5-60",
                     "type": "integer",
                     "example": 15
+                },
+                "rateSource": {
+                    "description": "使用中的匯率來源",
+                    "type": "string",
+                    "enum": [
+                        "binance_currency",
+                        "binance_fiat_price"
+                    ],
+                    "example": "binance_fiat_price"
                 },
                 "releaseTimeoutMinutes": {
                     "description": "放行逾時（分鐘），5-60",
