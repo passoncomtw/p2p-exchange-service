@@ -138,12 +138,15 @@ type BackendListFiatWithdrawalsResponse struct {
 }
 
 // BackendListingItem 營運掛單列表的單筆：掛單欄位加上擁有者名稱（商家為商戶名稱，否則為使用者帳號）、
-// 擁有者的商家 ID（非商家為 0）與進行中訂單（matched、paid）保留的數量。
+// 擁有者的商家 ID（非商家為 0）、matched 與 paid 訂單保留的數量、completed 訂單的成交數量
+// 與進行中訂單（matched、paid、releasing）筆數。
 type BackendListingItem struct {
 	app_interface.ListingItem
-	OwnerName      string          `json:"ownerName" example:"範例商行"`
-	MerchantID     int64           `json:"merchantId" example:"1"`
-	ReservedAmount decimal.Decimal `json:"reservedAmount" swaggertype:"string" example:"30"`
+	OwnerName        string          `json:"ownerName" example:"範例商行"`
+	MerchantID       int64           `json:"merchantId" example:"1"`
+	ReservedAmount   decimal.Decimal `json:"reservedAmount" swaggertype:"string" example:"30"`
+	FilledAmount     decimal.Decimal `json:"filledAmount" swaggertype:"string" example:"20"`
+	ActiveOrderCount int64           `json:"activeOrderCount" example:"2"`
 }
 
 // BackendListListingsResponse 營運掛單列表；total 為相同篩選條件下的總筆數。

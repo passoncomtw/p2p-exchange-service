@@ -6699,6 +6699,10 @@
         "backend_interface.BackendListingItem": {
             "type": "object",
             "properties": {
+                "activeOrderCount": {
+                    "type": "integer",
+                    "example": 2
+                },
                 "createdAt": {
                     "type": "string",
                     "example": "2026-11-21T04:30:00Z"
@@ -6710,6 +6714,10 @@
                 "fiatCurrency": {
                     "type": "string",
                     "example": "TWD"
+                },
+                "filledAmount": {
+                    "type": "string",
+                    "example": "20"
                 },
                 "id": {
                     "type": "integer",

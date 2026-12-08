@@ -13,8 +13,8 @@ const orderSelectCols = `id, order_no, listing_id, listing_type, seller_id, buye
   total_fee, total_amount, payment_method_id, status, payment_deadline, paid_at, confirmed_at, completed_at,
   cancelled_at, cancel_reason, created_at, updated_at`
 
-// activeOrderStatusesSQL 為訂單的非終態，SQL 片段與 p2p-listing 規格「進行中訂單」的定義一致。
-const activeOrderStatusesSQL = `('matched', 'paid', 'releasing')`
+// ActiveStatusesSQL 為訂單的非終態，SQL 片段與 p2p-listing 規格「進行中訂單」的定義一致。
+const ActiveStatusesSQL = `('matched', 'paid', 'releasing')`
 
 const (
 	insertOrderQuery = `INSERT INTO orders (order_no, listing_id, listing_type, seller_id, buyer_id, crypto_currency, fiat_currency,
@@ -26,12 +26,12 @@ const (
 	// hasActiveOrdersByListingQuery 刻意不加任何鎖子句（FOR UPDATE / FOR SHARE）：
 	// 呼叫端已持有掛單列的 FOR UPDATE 鎖，建單與釋放都先鎖同一列，
 	// 在 READ COMMITTED 下這個一般 SELECT 能看到所有已提交的訂單，不會漏掉並發建立的訂單。
-	hasActiveOrdersByListingQuery = `SELECT EXISTS (SELECT 1 FROM orders WHERE listing_id = $1 AND status IN ` + activeOrderStatusesSQL + `)`
+	hasActiveOrdersByListingQuery = `SELECT EXISTS (SELECT 1 FROM orders WHERE listing_id = $1 AND status IN ` + ActiveStatusesSQL + `)`
 
 	// takerOfOrderSQL 「$1 為該訂單的吃單者」：吃 sell 掛單者為買方，吃 buy 掛單者為賣方。身為掛單方的訂單不符合。
 	takerOfOrderSQL = `((listing_type = 'sell' AND buyer_id = $1) OR (listing_type = 'buy' AND seller_id = $1))`
 
-	countActiveAsTakerQuery = `SELECT COUNT(*) FROM orders WHERE ` + takerOfOrderSQL + ` AND status IN ` + activeOrderStatusesSQL
+	countActiveAsTakerQuery = `SELECT COUNT(*) FROM orders WHERE ` + takerOfOrderSQL + ` AND status IN ` + ActiveStatusesSQL
 
 	// countCancelledByTakerTodayQuery 本人為吃單者、且由本人取消的訂單在台北時間今日的筆數。
 	// 付款逾時（timeout）與對方取消不計。
@@ -46,7 +46,7 @@ type OrderRepository interface {
 	// 讓「凍結 + 寫入訂單 + 扣減剩餘量 + 託管紀錄 + 狀態日誌」是同一個原子交易。
 	CreateInTx(ctx context.Context, session sqlx.Session, o *entity.Order) (int64, error)
 	// HasActiveOrdersByListingInTx 在交易內查詢該掛單是否仍有非終態訂單
-	// （matched、paid、releasing、disputed）。必須在取得掛單列的 FOR UPDATE 鎖之後呼叫。
+	// （matched、paid、releasing）。必須在取得掛單列的 FOR UPDATE 鎖之後呼叫。
 	HasActiveOrdersByListingInTx(ctx context.Context, session sqlx.Session, listingID int64) (bool, error)
 	// CountActiveAsTakerInTx 在交易內計算 userID 身為吃單者的進行中訂單（matched、paid、releasing）筆數。
 	// 必須在取得吃單者使用者列的鎖之後呼叫，才不會漏算並發建立的訂單。

@@ -9,6 +9,7 @@ import (
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
+	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
 )
 
 // ErrRestoreOutOfRange 還原後的剩餘量會超過總量（或掛單不存在），呼叫端必須回滾整筆交易。
@@ -203,11 +204,16 @@ func (r *listingRepository) BackendList(ctx context.Context, listType, status st
 	query := `SELECT ` + prefixedListingCols("l") + `,
 		COALESCE(m.name, u.username) AS owner_name,
 		COALESCE(m.id, 0) AS merchant_id,
-		(SELECT COALESCE(SUM(o.crypto_amount), 0) FROM orders o
-		  WHERE o.listing_id = l.id AND o.status IN ('matched', 'paid')) AS reserved_amount
+		s.reserved_amount, s.filled_amount, s.active_order_count
 		FROM listings l
 		JOIN app_users u ON u.id = l.user_id
 		LEFT JOIN merchants m ON m.app_user_id = l.user_id
+		CROSS JOIN LATERAL (
+			SELECT COALESCE(SUM(crypto_amount) FILTER (WHERE status IN ('matched', 'paid')), 0) AS reserved_amount,
+			       COALESCE(SUM(crypto_amount) FILTER (WHERE status = 'completed'), 0) AS filled_amount,
+			       COUNT(*) FILTER (WHERE status IN ` + orderrepo.ActiveStatusesSQL + `) AS active_order_count
+			FROM orders WHERE listing_id = l.id
+		) s
 		` + backendFilter + `
 		ORDER BY l.created_at DESC, l.id DESC
 		LIMIT $3 OFFSET $4`

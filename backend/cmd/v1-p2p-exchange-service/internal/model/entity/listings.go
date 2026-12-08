@@ -53,12 +53,15 @@ type MarketListing struct {
 }
 
 // BackendListing 營運掛單管理列表：掛單加上擁有者名稱（商家為商戶名稱，否則為使用者帳號）、
-// 擁有者的商家 ID（非商家為 0）與進行中訂單（matched、paid）保留的數量。
+// 擁有者的商家 ID（非商家為 0）、matched 與 paid 訂單保留的數量、completed 訂單的成交數量
+// 與進行中訂單（matched、paid、releasing）筆數。
 type BackendListing struct {
 	Listing
-	OwnerName      string          `db:"owner_name"`
-	MerchantID     int64           `db:"merchant_id"`
-	ReservedAmount decimal.Decimal `db:"reserved_amount"`
+	OwnerName        string          `db:"owner_name"`
+	MerchantID       int64           `db:"merchant_id"`
+	ReservedAmount   decimal.Decimal `db:"reserved_amount"`
+	FilledAmount     decimal.Decimal `db:"filled_amount"`
+	ActiveOrderCount int64           `db:"active_order_count"`
 }
 
 // ListingActionForceCancel 營運強制下架。

@@ -26,7 +26,7 @@ import (
 var errListingNotCancellable = apierrors.New(http.StatusBadRequest, "only active or paused listings can be cancelled")
 
 type BackendAdminService interface {
-	// ListListings 營運掛單列表：狀態篩選、分頁與總筆數，附擁有者名稱與進行中訂單保留的數量。
+	// ListListings 營運掛單列表：狀態篩選、分頁與總筆數，附擁有者名稱、保留數量、成交數量與進行中訂單數。
 	ListListings(ctx context.Context, req backend_interface.BackendListListingsRequest) (*backend_interface.BackendListListingsResponse, error)
 	// ForceCancelListing 營運強制下架 active / paused 掛單，與操作紀錄同一交易寫入。
 	// operatorID 必須由 handler 從授權中介層取得；絕不可來自 request body。
@@ -100,10 +100,12 @@ func (s *backendAdminService) ListListings(ctx context.Context, req backend_inte
 	items := make([]backend_interface.BackendListingItem, 0, len(rows))
 	for _, l := range rows {
 		items = append(items, backend_interface.BackendListingItem{
-			ListingItem:    listing_service.ToListingItem(&l.Listing),
-			OwnerName:      l.OwnerName,
-			MerchantID:     l.MerchantID,
-			ReservedAmount: l.ReservedAmount,
+			ListingItem:      listing_service.ToListingItem(&l.Listing),
+			OwnerName:        l.OwnerName,
+			MerchantID:       l.MerchantID,
+			ReservedAmount:   l.ReservedAmount,
+			FilledAmount:     l.FilledAmount,
+			ActiveOrderCount: l.ActiveOrderCount,
 		})
 	}
 	return &backend_interface.BackendListListingsResponse{List: items, Total: total}, nil

@@ -136,7 +136,7 @@ export default {
 
   listing: {
     takeDown: '強制下架',
-    takeDownHint: '強制下架會立即解除剩餘可購數量的鎖定回商家可用餘額；保留中的數量待訂單結束後處理。僅超級管理員可操作。已下架掛單的成交數量不顯示。',
+    takeDownHint: '強制下架會立即解除剩餘可購數量的鎖定回商家可用餘額；保留中的數量待訂單結束後處理。僅超級管理員可操作。',
     notMerchant: '非商家帳號',
     summary: '共 {{total}} 筆，第 {{page}} 頁',
     confirm: { title: '強制下架掛單 #{{id}}', body: '確定下架「{{owner}}」的掛單？剩餘可購 {{amount}} USDT 立即解除鎖定，下架後無法恢復。', done: '掛單 #{{id}} 已下架' },
@@ -146,6 +146,7 @@ export default {
       price: '單價',
       total: '總量（USDT）',
       quota: '已成交 / 保留中 / 剩餘（USDT）',
+      activeOrders: '進行中訂單',
       status: '狀態',
     },
     status: { active: '上架中', paused: '已暫停', completed: '已完成', cancelled: '已下架' },

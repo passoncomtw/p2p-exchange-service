@@ -14,6 +14,7 @@ import (
 
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
 	app_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/app"
+	backend_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/backend"
 	listingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/listing"
 	merchantrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/merchant"
 	listing_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/listing"
@@ -511,4 +512,60 @@ func TestForceCancelListing(t *testing.T) {
 	}
 	h.requireBalance(t, "after order cancel", seller, "200", "0")
 	h.requireConsistent(t, "after order cancel", seller, buyer)
+}
+
+// TestBackendListingsOrderStats 營運掛單列表：filledAmount 只加總 completed 訂單，activeOrderCount 只計
+// matched、paid、releasing；已下架掛單照常回報，沒有訂單的掛單兩者皆為 0。
+func TestBackendListingsOrderStats(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	seller, buyer := h.newUser(t, "200"), h.newUser(t, "0")
+	id := h.createSellListing(t, seller, "100")
+	untouched := h.createSellListing(t, seller, "100")
+
+	for _, amount := range []string{"10", "5"} {
+		o := h.placeOrder(t, buyer, id, amount)
+		h.mustPay(t, buyer, o)
+		if err := h.orderSvc.Confirm(ctx, seller.id, o.id); err != nil {
+			t.Fatalf("confirm: %v", err)
+		}
+	}
+	if err := h.cancelOrder(buyer.id, h.placeOrder(t, buyer, id, "7")); err != nil {
+		t.Fatalf("cancel order: %v", err)
+	}
+	h.expireAndProcess(t, h.placeOrder(t, buyer, id, "8"))
+	h.placeOrder(t, buyer, id, "11")
+	h.mustPay(t, buyer, h.placeOrder(t, buyer, id, "12"))
+	releasing := h.placeOrder(t, buyer, id, "13")
+
+	requireStats := func(label, status string, listingID int64, filled, reserved string, active int64) {
+		t.Helper()
+		resp, err := h.adminService().ListListings(ctx, backend_interface.BackendListListingsRequest{Status: status, Limit: 200})
+		if err != nil {
+			t.Fatalf("%s: list: %v", label, err)
+		}
+		for _, item := range resp.List {
+			if item.ID != listingID {
+				continue
+			}
+			if !item.FilledAmount.Equal(decimal.RequireFromString(filled)) ||
+				!item.ReservedAmount.Equal(decimal.RequireFromString(reserved)) || item.ActiveOrderCount != active {
+				t.Fatalf("%s: filled/reserved/active = %s/%s/%d, want %s/%s/%d",
+					label, item.FilledAmount, item.ReservedAmount, item.ActiveOrderCount, filled, reserved, active)
+			}
+			return
+		}
+		t.Fatalf("%s: listing %d not returned", label, listingID)
+	}
+
+	// releasing 是放行交易內的中間態，服務流程無法停在此狀態，直接改資料列。
+	h.exec(t, `UPDATE orders SET status = 'releasing' WHERE id = $1`, releasing.id)
+	requireStats("active listing", "active", id, "15", "23", 3)
+	requireStats("listing without orders", "active", untouched, "0", "0", 0)
+	h.exec(t, `UPDATE orders SET status = 'matched' WHERE id = $1`, releasing.id)
+
+	if err := h.adminService().ForceCancelListing(ctx, h.newOperator(t), id); err != nil {
+		t.Fatalf("force cancel: %v", err)
+	}
+	requireStats("cancelled listing", "cancelled", id, "15", "36", 3)
 }

@@ -68,6 +68,7 @@ const ListingListScreen = () => {
         return `${formatUsdt(sold)} / ${formatUsdt(reserved)} / ${formatUsdt(remaining)}`
       },
     },
+    { key: 'activeOrders', label: t('listing.column.activeOrders'), align: 'right', mono: true, render: (l) => l.activeOrderCount },
     {
       key: 'status',
       label: t('listing.column.status'),
