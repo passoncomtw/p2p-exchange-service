@@ -71,6 +71,7 @@ const ListingListScreen = () => {
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState(null)
   const [cancelling, setCancelling] = useState(null)
+  const { busy, submit } = useSubmit()
 
   const rows = listings.data ?? []
   const countOf = (status) => rows.filter((l) => status === 'all' || l.status === status).length
@@ -78,7 +79,18 @@ const ListingListScreen = () => {
 
   const refresh = () => {
     setCreating(false)
+    setEditing(null)
     setCancelling(null)
+    listings.reload()
+  }
+
+  // 成功或失敗都重新讀取：失敗多半是狀態已在別處變更
+  const toggle = async (listing) => {
+    const active = listing.status === 'active'
+    await submit(
+      () => (active ? listingsApi.pause(listing.id) : listingsApi.resume(listing.id)),
+      t(active ? 'listing.paused' : 'listing.resumed'),
+    )
     listings.reload()
   }
 
@@ -104,7 +116,7 @@ const ListingListScreen = () => {
       render: (l) => OPEN_STATUSES.includes(l.status) && (
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
           <Button variant="outlined" color="inherit" sx={rowButtonSx} onClick={() => setEditing(l)}>{t('listing.edit.action')}</Button>
-          <Button variant="outlined" color="inherit" sx={rowButtonSx} disabled title={t('listing.pauseUnavailable')}>
+          <Button variant="outlined" color="inherit" sx={rowButtonSx} disabled={busy} onClick={() => toggle(l)}>
             {l.status === 'active' ? t('listing.pause') : t('listing.resume')}
           </Button>
           <Button variant="outlined" color="error" sx={{ ...rowButtonSx, borderColor: tokens.dangerBorder }} onClick={() => setCancelling(l)}>
@@ -147,7 +159,7 @@ const ListingListScreen = () => {
         {t('listing.footnote')}
       </Typography>
       {creating && <CreateListingDrawer onClose={() => setCreating(false)} onDone={refresh} />}
-      {editing && <EditListingDialog listing={editing} onClose={() => setEditing(null)} />}
+      {editing && <EditListingDialog listing={editing} onClose={refresh} onDone={refresh} />}
       {cancelling && (
         <CancelDialog listing={cancelling} onClose={() => setCancelling(null)} onDone={refresh} />
       )}

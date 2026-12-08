@@ -5,20 +5,22 @@ import type {
   CreateListingParams,
   ListListingsParams,
   ListListingsResponse,
+  MarketListingItem,
 } from '@/interfaces/listing';
 import { toAmountString } from '@/utils/decimal';
 
 export const listingsApi = {
-  list: async (params?: ListListingsParams): Promise<ListingItem[]> => {
-    const response = await httpClientWithAuth.getWithToken<ApiResponse<ListListingsResponse>>(
+  // 後端只回可成交的賣單
+  list: async (params?: ListListingsParams): Promise<MarketListingItem[]> => {
+    const response = await httpClientWithAuth.getWithToken<ApiResponse<ListListingsResponse<MarketListingItem>>>(
       '/app/listings',
       { params }
     );
     return response.data.data.list;
   },
 
-  getById: async (id: number): Promise<ListingItem> => {
-    const response = await httpClientWithAuth.getWithToken<ApiResponse<ListingItem>>(
+  getById: async (id: number): Promise<MarketListingItem> => {
+    const response = await httpClientWithAuth.getWithToken<ApiResponse<MarketListingItem>>(
       `/app/listings/${id}`
     );
     return response.data.data;

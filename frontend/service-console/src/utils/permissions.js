@@ -12,3 +12,6 @@ export const levelOf = (role, module) => LEVELS_BY_MODULE[module]?.[role] ?? LEV
 export const canView = (role, module) => levelOf(role, module) !== LEVEL.none
 
 export const canOperate = (role, module) => levelOf(role, module) === LEVEL.full
+
+// 強制下架為後端獨立權限（listing_force_cancel），只給超級管理員，權限對照表不列
+export const canForceCancelListing = (role) => role === 'super'

@@ -1,6 +1,6 @@
 import { parseAmount, toUnits } from './money'
 
-// 設計稿規定的單筆最低下限；後端未檢查
+// 需求規定的單筆最低下限；系統設定另訂的上下限由後端檢查並回傳原因
 const MIN_ORDER_FLOOR = toUnits('500')
 
 // 回傳 i18n key，無錯誤時回傳空字串

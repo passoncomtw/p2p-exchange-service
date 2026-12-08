@@ -136,13 +136,16 @@ export default {
 
   listing: {
     takeDown: '强制下架',
-    takeDownHint: '强制下架会解除锁定剩余可购数量回商家可用余额；保留中的数量待订单结束后处理。后端尚未提供此操作。',
+    takeDownHint: '强制下架会立即解除剩余可购数量的锁定回商家可用余额；保留中的数量待订单结束后处理。仅超级管理员可操作。已下架挂单的成交数量不显示。',
+    notMerchant: '非商家账号',
+    summary: '共 {{total}} 笔，第 {{page}} 页',
+    confirm: { title: '强制下架挂单 #{{id}}', body: '确定下架「{{owner}}」的挂单？剩余可购 {{amount}} USDT 立即解除锁定，下架后无法恢复。', done: '挂单 #{{id}} 已下架' },
     column: {
       id: '挂单编号',
       merchant: '商家',
       price: '单价',
+      total: '总量（USDT）',
       quota: '已成交 / 保留中 / 剩余（USDT）',
-      activeOrders: '进行中订单',
       status: '状态',
     },
     status: { active: '上架中', paused: '已暂停', completed: '已完成', cancelled: '已下架' },

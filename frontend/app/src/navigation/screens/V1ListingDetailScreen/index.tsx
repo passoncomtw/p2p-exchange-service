@@ -102,6 +102,8 @@ export default function V1ListingDetailScreen() {
       }
     >
       <Card style={styles.card}>
+        <Row label="商家" value={listing.merchantName} />
+        <Row label="商家成交" value={`${listing.completedOrders} 筆`} />
         <Row
           label="單價"
           mono
@@ -115,7 +117,6 @@ export default function V1ListingDetailScreen() {
         <Row label="剩餘可購" value={`${formatUsdt(listing.remainingAmount)} USDT`} mono />
         <Row label="單筆限額" value={`NT$ ${formatTwd(min)} – ${formatTwd(max)}`} mono />
         <Row label="付款方式" value="綠界 ATM 虛擬帳號／信用卡" />
-        <Row label="付款時限" value={`${listing.paymentTimeLimit} 分鐘`} />
       </Card>
 
       <Card style={styles.card}>
@@ -182,8 +183,8 @@ export default function V1ListingDetailScreen() {
       </View>
 
       <Text style={styles.note}>
-        下單後，此數量會從掛單中為你保留 {listing.paymentTimeLimit}{' '}
-        分鐘；逾時未付款訂單將自動取消並退回掛單。當日取消（含逾時）達 3 次將暫停下單。
+        下單後，此數量會從掛單中為你保留；逾付款時限未付款，訂單將自動取消並退回掛單。當日取消（含逾時）達 3
+        次將暫停下單。
       </Text>
     </Screen>
   );

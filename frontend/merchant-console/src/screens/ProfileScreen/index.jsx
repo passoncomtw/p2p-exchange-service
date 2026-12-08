@@ -84,6 +84,9 @@ const PaymentMethods = () => {
   const { t } = useTranslation()
   const methods = useRequest(useCallback(() => paymentMethodsApi.list(), []))
   const [adding, setAdding] = useState(false)
+  // 商家只能有一個啟用中的收款帳戶（列表只回啟用中的）
+  const canAdd = methods.data?.length === 0
+  const close = () => { setAdding(false); methods.reload() }
   const columns = [
     { key: 'bankName', label: t('profile.paymentMethod.bankName') },
     { key: 'accountName', label: t('profile.paymentMethod.accountName') },
@@ -93,10 +96,10 @@ const PaymentMethods = () => {
     <Section>
       <Row>
         <Heading>{t('profile.paymentMethod.title')}</Heading>
-        <SecondaryButton sx={{ px: '22px' }} onClick={() => setAdding(true)}>{t('profile.paymentMethod.add')}</SecondaryButton>
+        {canAdd && <SecondaryButton sx={{ px: '22px' }} onClick={() => setAdding(true)}>{t('profile.paymentMethod.add')}</SecondaryButton>}
       </Row>
       <DataTable columns={columns} rows={methods.data} loading={methods.loading && !methods.data} error={methods.error} emptyText={t('profile.paymentMethod.empty')} />
-      {adding && <PaymentMethodDialog onClose={() => setAdding(false)} onDone={() => { setAdding(false); methods.reload() }} />}
+      {adding && <PaymentMethodDialog onClose={close} onDone={close} />}
     </Section>
   )
 }
