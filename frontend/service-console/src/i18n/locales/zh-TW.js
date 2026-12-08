@@ -323,7 +323,7 @@ export default {
   },
 
   me: {
-    mockNotice: '除帳號名稱外，本頁為示意資料；修改密碼不會送到後端，登入密碼不會改變。',
+    mockNotice: '帳號與角色取自後端；姓名、二次驗證、登入紀錄尚無資料來源，修改密碼不會送到後端，登入密碼不會改變。',
     recentLogins: '最近登入紀錄',
     password: {
       title: '修改密碼',
