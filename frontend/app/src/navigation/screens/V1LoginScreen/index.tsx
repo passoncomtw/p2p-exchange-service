@@ -20,7 +20,7 @@ export default function V1LoginScreen() {
   const handleLogin = () => {
     if (!account.trim()) return setError('請輸入 09 開頭的 10 碼手機號碼');
     if (!password) return setError('請輸入密碼');
-    // 後端以 username 識別，非手機格式的既有帳號原樣送出
+    // 手機格式送正規化號碼（後端比對手機號碼），其他既有帳號名原樣送出（後端比對帳號名）
     dispatch(loginRequest({ account: normalizePhone(account) ?? account.trim(), password }));
   };
 

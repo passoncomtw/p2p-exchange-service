@@ -7,7 +7,8 @@ import { resetOrders } from '../slices/ordersSlice';
 import logger from '@pkg/logger';
 import { handleSagaError } from '@pkg/utils/sagaHelpers';
 import { authApi } from '@/apis';
-import type { LoginCredentials, RegisterCredentials, LoginData, RegisterData } from '@/interfaces/store';
+import type { LoginCredentials, RegisterCredentials, LoginData } from '@/interfaces/store';
+import { maskPhone } from '@/utils/format';
 
 /**
  * Action Types for Saga
@@ -31,10 +32,11 @@ function* loginSaga(action: PayloadAction<LoginCredentials>) {
     // 使用 httpClient 呼叫登入 API
     const data: LoginData = yield call(authApi.login, action.payload);
 
+      // 帳號名可能是手機號碼，log 一律遮罩
       logger.info('登入成功', {
         userId: data.user.id,
-        userName: data.user.name,
-        account: data.user.account,
+        userName: maskPhone(data.user.name),
+        account: maskPhone(data.user.account),
       bankCardsCount: data.user.bankCards?.length || 0,
       });
 
@@ -56,7 +58,7 @@ function* loginSaga(action: PayloadAction<LoginCredentials>) {
     if (data.user.bankCards && data.user.bankCards.length > 0) {
       logger.info('🔄 登入成功 - 同步銀行卡資料到 store', {
         userId: data.user.id,
-        userName: data.user.name,
+        userName: maskPhone(data.user.name),
         count: data.user.bankCards.length,
         cardIds: data.user.bankCards.map(c => c.id),
         cards: data.user.bankCards.map(c => ({
@@ -71,7 +73,7 @@ function* loginSaga(action: PayloadAction<LoginCredentials>) {
       // 如果沒有銀行卡，清空 store
       logger.info('🔄 登入成功 - 清空銀行卡資料（無銀行卡）', {
         userId: data.user.id,
-        userName: data.user.name,
+        userName: maskPhone(data.user.name),
       });
       yield put(fetchBankCardsSuccess([]));
     }
@@ -92,12 +94,11 @@ function* registerSaga(action: PayloadAction<RegisterCredentials>) {
 
   try {
     // 使用 httpClient 呼叫註冊 API
-    const data: RegisterData = yield call(authApi.register, action.payload);
+    const data: LoginData = yield call(authApi.register, action.payload);
 
       logger.info('註冊成功', {
-        userId: data.id,
-        userName: data.name,
-        account: data.account,
+        userId: data.user.id,
+        account: maskPhone(data.user.account),
       });
 
       // 清除 loading 狀態並標記註冊成功

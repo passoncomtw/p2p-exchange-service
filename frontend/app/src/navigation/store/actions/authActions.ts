@@ -1,19 +1,12 @@
 import { AUTH_SAGA_ACTIONS } from "../sagas/authSagas";
+import type { RegisterCredentials } from "@/interfaces/store";
 
 export interface LoginRequest {
   account: string;
   password: string;
 }
 
-export interface RegisterRequest {
-  nickname: string;
-  account: string;
-  email: string;
-  password: string;
-  transactionPassword: string;
-  referralCode?: string;
-  notificationToken?: string;
-}
+export type RegisterRequest = RegisterCredentials;
 
 export interface LoginSuccess {
   id: string;

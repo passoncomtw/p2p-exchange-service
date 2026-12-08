@@ -2,19 +2,32 @@ package userrepo
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 )
 
+const uniqueViolationCode = "23505"
+
+// ErrPhoneTaken 手機號碼已被註冊（phone 或作為 username 的同一號碼違反唯一約束）。
+var ErrPhoneTaken = errors.New("userrepo: phone already registered")
+
 type UserRepository interface {
+	// FindByUsername 依帳號名精確比對；查無資料時回傳 sqlx.ErrNotFound。
 	FindByUsername(ctx context.Context, username string) (*entity.AppUser, error)
+	// FindByPhone 依正規化後的手機號碼（09 開頭 10 碼）精確比對 phone 欄位；查無資料時回傳 sqlx.ErrNotFound。
+	FindByPhone(ctx context.Context, phone string) (*entity.AppUser, error)
 	GetPushToken(ctx context.Context, userID int64) (string, error)
-	// Create 建立 App 使用者並回傳完整資料。
+	// Transact 以單一 DB 交易執行 fn。
+	Transact(ctx context.Context, fn func(ctx context.Context, session sqlx.Session) error) error
+	// CreateWithPhoneInTx 在交易內以手機號碼建立 App 使用者：username 與 phone 皆為呼叫端已正規化的號碼。
 	// passwordHash 必須是呼叫端已雜湊過的密碼，本方法不做任何雜湊或明文處理。
-	// username 的唯一性由 app_users.username 的 UNIQUE 約束保證。
-	Create(ctx context.Context, username, passwordHash string) (*entity.AppUser, error)
+	// 號碼已存在（含並發註冊）時回傳 ErrPhoneTaken。
+	CreateWithPhoneInTx(ctx context.Context, session sqlx.Session, phone, passwordHash string, termsAgreedAt time.Time) (*entity.AppUser, error)
 	// UpdatePushToken 更新使用者的 Expo 推播 token。
 	UpdatePushToken(ctx context.Context, userID int64, token string) error
 	// FindByID 依主鍵查詢使用者；查無資料時回傳 sqlx.ErrNotFound。
@@ -51,7 +64,7 @@ func (r *userRepository) GetPushToken(ctx context.Context, userID int64) (string
 }
 
 // userColumns 使用者查詢的共用欄位清單。
-const userColumns = `id, username, password_hash, email, expo_push_token, created_at, updated_at,
+const userColumns = `id, username, password_hash, email, phone, terms_agreed_at, expo_push_token, created_at, updated_at,
 	order_suspended_at, order_suspend_reason, order_suspended_by`
 
 // keywordFilter 關鍵字過濾條件：keyword 為空字串時不過濾。
@@ -114,14 +127,23 @@ func (r *userRepository) Count(ctx context.Context, keyword string) (int64, erro
 	return count, err
 }
 
-func (r *userRepository) Create(ctx context.Context, username, passwordHash string) (*entity.AppUser, error) {
+func (r *userRepository) Transact(ctx context.Context, fn func(ctx context.Context, session sqlx.Session) error) error {
+	return r.db.TransactCtx(ctx, fn)
+}
+
+func (r *userRepository) CreateWithPhoneInTx(ctx context.Context, session sqlx.Session, phone, passwordHash string, termsAgreedAt time.Time) (*entity.AppUser, error) {
 	var user entity.AppUser
-	err := r.db.QueryRowCtx(ctx, &user,
-		`INSERT INTO app_users (username, password_hash)
-		 VALUES ($1, $2)
+	err := session.QueryRowCtx(ctx, &user,
+		`INSERT INTO app_users (username, phone, password_hash, terms_agreed_at)
+		 VALUES ($1, $1, $2, $3)
 		 RETURNING `+userColumns,
-		username, passwordHash,
+		phone, passwordHash, termsAgreedAt,
 	)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == uniqueViolationCode &&
+		(pgErr.ConstraintName == "app_users_phone_key" || pgErr.ConstraintName == "app_users_username_key") {
+		return nil, ErrPhoneTaken
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -134,6 +156,18 @@ func (r *userRepository) UpdatePushToken(ctx context.Context, userID int64, toke
 		token, userID,
 	)
 	return err
+}
+
+func (r *userRepository) FindByPhone(ctx context.Context, phone string) (*entity.AppUser, error) {
+	var user entity.AppUser
+	err := r.db.QueryRowCtx(ctx, &user,
+		`SELECT `+userColumns+` FROM app_users WHERE phone = $1`,
+		phone,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &user, nil
 }
 
 func (r *userRepository) FindByUsername(ctx context.Context, username string) (*entity.AppUser, error) {

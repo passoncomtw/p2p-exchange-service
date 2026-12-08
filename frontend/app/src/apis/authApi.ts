@@ -3,7 +3,6 @@ import type {
   LoginCredentials,
   RegisterCredentials,
   LoginData,
-  RegisterData,
   ApiResponse,
 } from '@/interfaces/store';
 
@@ -11,7 +10,7 @@ export const authApi = {
   /**
    * 登入
    * POST /app/auth/login
-   * Request:  { username, password }
+   * Request:  { username, password }（username 為手機號碼或既有帳號名，後端以手機格式判斷比對方式）
    * Response: { access_token, expireIn, user: { id, account, name } }
    */
   login: async (credentials: LoginCredentials): Promise<LoginData> => {
@@ -23,13 +22,17 @@ export const authApi = {
   },
 
   /**
-   * 註冊（後端尚未實作，暫保留介面）
+   * 手機號碼註冊
+   * POST /app/auth/register
+   * Request:  { phone, password, agreedTerms }
+   * Response: 與登入相同（user.account 為正規化後的號碼）
+   * 錯誤：400 格式或密碼不符、未同意條款；409 號碼已註冊
    */
-  register: async (credentials: RegisterCredentials): Promise<RegisterData> => {
-    const response = await httpClient.post<ApiResponse<RegisterData>>('/app/auth/register', {
-      username: credentials.account,
+  register: async (credentials: RegisterCredentials): Promise<LoginData> => {
+    const response = await httpClient.post<ApiResponse<LoginData>>('/app/auth/register', {
+      phone: credentials.phone,
       password: credentials.password,
-      email: credentials.email,
+      agreedTerms: credentials.agreedTerms,
     });
     return response.data.data;
   },

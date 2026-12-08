@@ -84,16 +84,13 @@ export interface LoginCredentials {
 }
 
 /**
- * 註冊憑證
+ * 手機號碼註冊（POST /app/auth/register）
+ * 帳號名由後端設為正規化後的號碼，不由 App 指定。
  */
 export interface RegisterCredentials {
-  nickname: string;
-  account: string;
-  email: string;
+  phone: string;
   password: string;
-  transactionPassword: string;
-  referralCode?: string;
-  notificationToken?: string;
+  agreedTerms: boolean;
 }
 
 /**
@@ -103,20 +100,6 @@ export interface LoginData {
   access_token: string;
   expireIn: number;
   user: User;
-}
-
-/**
- * 註冊響應數據
- */
-export interface RegisterData {
-  id: number;
-  type: number;
-  account: string;
-  name: string;
-  email: string;
-  createAt: string;
-  referralCode: string;
-  wallet: UserWallet;
 }
 
 /**

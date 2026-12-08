@@ -20,7 +20,9 @@ func NewLoginHandler(authSvc auth_service.AuthService) *LoginHandler {
 // Handle 處理 App 使用者登入。
 //
 //	@Summary		App 使用者登入
-//	@Description	以帳號密碼登入，成功回傳 JWT 與使用者資訊。
+//	@Description	以手機號碼或既有帳號名與密碼登入，成功回傳 JWT 與使用者資訊。
+//	@Description	username 符合台灣手機格式時只比對手機號碼，否則只比對帳號名。
+//	@Description	同一識別碼與來源 IP 連續失敗 5 次後鎖定 15 分鐘（回 429）。
 //	@Tags			app-auth
 //	@Accept			json
 //	@Produce		json
@@ -28,6 +30,8 @@ func NewLoginHandler(authSvc auth_service.AuthService) *LoginHandler {
 //	@Success		200		{object}	response.Body{data=app_interface.AppLoginResponse}
 //	@Failure		400		{object}	response.ErrorBody	"請求格式錯誤"
 //	@Failure		401		{object}	response.ErrorBody	"帳號或密碼錯誤"
+//	@Failure		429		{object}	response.ErrorBody	"登入失敗次數過多"
+//	@Failure		500		{object}	response.ErrorBody	"內部錯誤"
 //	@Router			/app/auth/login [post]
 func (h *LoginHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	var req app_interface.LoginRequest
@@ -39,9 +43,11 @@ func (h *LoginHandler) Handle(w http.ResponseWriter, r *http.Request) {
 	out, err := h.authSvc.Login(r.Context(), auth_service.LoginInput{
 		Username: req.Username,
 		Password: req.Password,
+		IP:       remoteIP(r),
 	})
 	if err != nil {
-		httpx.WriteJsonCtx(r.Context(), w, http.StatusUnauthorized, response.Fail(http.StatusUnauthorized, err.Error()))
+		code := appErrCode(err)
+		httpx.WriteJsonCtx(r.Context(), w, code, response.Fail(code, err.Error()))
 		return
 	}
 

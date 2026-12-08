@@ -7,7 +7,6 @@ export {
   type LoginCredentials,
   type RegisterCredentials,
   type LoginData,
-  type RegisterData,
   type ApiResponse,
   type User as FullUser,
 } from './store';

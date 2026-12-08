@@ -31,7 +31,7 @@
         },
         "/app/auth/login": {
             "post": {
-                "description": "以帳號密碼登入，成功回傳 JWT 與使用者資訊。",
+                "description": "以手機號碼或既有帳號名與密碼登入，成功回傳 JWT 與使用者資訊。\nusername 符合台灣手機格式時只比對手機號碼，否則只比對帳號名。\n同一識別碼與來源 IP 連續失敗 5 次後鎖定 15 分鐘（回 429）。",
                 "consumes": [
                     "application/json"
                 ],
@@ -83,13 +83,25 @@
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
+                    },
+                    "429": {
+                        "description": "登入失敗次數過多",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
                     }
                 }
             }
         },
         "/app/auth/register": {
             "post": {
-                "description": "成功等同登入，回傳與登入相同的結構。",
+                "description": "以台灣手機號碼與密碼註冊，帳號名由伺服器設為正規化後的號碼（09 開頭 10 碼）。\n密碼至少 8 字元、含英文字母與數字、不超過 72 bytes；agreedTerms 必須為 true。\n手機號碼未經簡訊驗證。成功等同登入，回傳與登入相同的結構。",
                 "consumes": [
                     "application/json"
                 ],
@@ -99,7 +111,7 @@
                 "tags": [
                     "app-auth"
                 ],
-                "summary": "App 使用者註冊",
+                "summary": "App 手機號碼註冊",
                 "parameters": [
                     {
                         "description": "請求內容",
@@ -137,7 +149,7 @@
                         }
                     },
                     "409": {
-                        "description": "帳號已存在",
+                        "description": "手機號碼已註冊",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -5880,7 +5892,7 @@
                     "example": "a12345678"
                 },
                 "username": {
-                    "description": "App 登入帳號；後台登入請用 admin001",
+                    "description": "手機號碼（例如 0912345678）或既有帳號名（例如種子帳號 testdemo001）",
                     "type": "string",
                     "example": "testdemo001"
                 }
@@ -6064,15 +6076,20 @@
         "app_interface.RegisterRequest": {
             "type": "object",
             "properties": {
-                "password": {
-                    "description": "至少 8 字元",
-                    "type": "string",
-                    "example": "a12345678"
+                "agreedTerms": {
+                    "description": "必須為 true（同意服務條款與隱私權政策）",
+                    "type": "boolean",
+                    "example": true
                 },
-                "username": {
-                    "description": "3~50 字元",
+                "password": {
+                    "description": "至少 8 字元，含英文字母與數字，不超過 72 bytes",
                     "type": "string",
-                    "example": "newuser001"
+                    "example": "abc12345"
+                },
+                "phone": {
+                    "description": "台灣手機號碼：09xxxxxxxx、+886 9xxxxxxxx，可含空白與連字號",
+                    "type": "string",
+                    "example": "0912345678"
                 }
             }
         },

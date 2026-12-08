@@ -105,7 +105,7 @@ func newHarness(t *testing.T, settings config.MerchantSettings) *harness {
 		repo:    repo,
 		admin:   newAdminService(conn, settings, repo),
 		auth:    merchant_auth_service.NewWithClock(settings, repo, c.Now),
-		appAuth: auth_service.New(appCfg, userrepo.New(conn), walletrepo.New(conn, nil), repo),
+		appAuth: auth_service.New(appCfg, userrepo.New(conn), walletrepo.New(conn, nil), repo, nil),
 		clock:   c,
 		actorID: actorID,
 	}
