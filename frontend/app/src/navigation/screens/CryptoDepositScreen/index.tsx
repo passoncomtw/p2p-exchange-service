@@ -4,9 +4,11 @@ import { useNavigation } from '@react-navigation/native';
 import QRCode from 'react-native-qrcode-svg';
 import { demoApi } from '@/apis/demo/demoApi';
 import { exchangeRateApi } from '@/apis/exchangeRateApi';
+import { kycApi } from '@/apis/kycApi';
 import { walletApi } from '@/apis/walletApi';
 import CurrencySelect from '@/components/CurrencySelect';
 import { Bullets, Button, Card, ErrorText, Field, Hint, Loading, Num, Row, Screen, Segmented } from '@/components/kit';
+import { isKycApproved } from '@/constants/kyc';
 import { useFocusData } from '@/hooks/useFocusData';
 import KycScreen from '@/navigation/screens/KycScreen';
 import { useAppSelector } from '@/navigation/store/hooks';
@@ -27,9 +29,9 @@ export default function CryptoDepositScreen() {
   const [tab, setTab] = React.useState<Tab>('chain');
   const [amount, setAmount] = React.useState('');
 
-  const kycLoader = React.useCallback(() => demoApi.getKyc(userId), [userId]);
+  const kycLoader = React.useCallback(() => kycApi.getStatus(), []);
   const { data: kyc, loading } = useFocusData(kycLoader);
-  const passed = kyc?.status === 'passed';
+  const passed = isKycApproved(kyc?.status);
 
   // 匯率取自後端；讀取失敗或不可用時不能建立信用卡充值訂單，不影響鏈上充值
   const rateLoader = React.useCallback(() => exchangeRateApi.get(), []);

@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { useDispatch } from 'react-redux'
 import { Link } from 'react-router'
 import { Alert, Box, Button, Paper, Skeleton, Typography } from '@mui/material'
-import { dashboardApi } from 'src/apis/mock/dashboard'
+import { dashboardApi } from 'src/apis/dashboard'
+import { dashboardApi as mockDashboardApi } from 'src/apis/mock/dashboard'
 import { useRequest } from 'src/hooks/useRequest'
 import { pushNotification } from 'src/slices/notificationSlice'
 import { DataTable } from 'src/components/DataTable'
@@ -14,7 +15,7 @@ import { LEVEL } from 'src/utils/permissions'
 import { OrderDrawer } from 'src/components/OrderDrawer'
 import { StatusChip } from 'src/components/StatusChip'
 import { ORDER_STATUS_TONE } from 'src/constants/status'
-import { formatTwd, formatUsdt } from 'src/utils/format'
+import { formatTwd, formatUsdt, EMPTY } from 'src/utils/format'
 import { tokens, fontFamily } from 'src/theme/tokens'
 
 const KpiCard = ({ label, value, note, alert }) => (
@@ -34,7 +35,9 @@ const SectionTitle = ({ children }) => (
 const DashboardScreen = () => {
   const { t } = useTranslation()
   const dispatch = useDispatch()
-  const { data, loading, error, reload } = useRequest(dashboardApi.summary)
+  const { data, loading, error, reload } = useRequest(mockDashboardApi.summary)
+  // 待審核實名數取自後端，其餘仍為示意資料
+  const summary = useRequest(dashboardApi.summary)
   const [openOrderNo, setOpenOrderNo] = useState(null)
   const canOperate = usePermission('dashboard') === LEVEL.full
   const canOpenWallet = usePermission('wallet') !== LEVEL.none
@@ -49,11 +52,11 @@ const DashboardScreen = () => {
     { id: 'inProgress', value: data.inProgressCount },
     { id: 'abnormal', value: abnormalOrders.length, alert: abnormalOrders.length > 0 },
     { id: 'pendingWithdrawals', value: pendingWithdrawals.length },
-    { id: 'pendingKyc', value: data.pendingKycCount },
+    { id: 'pendingKyc', value: summary.data?.pendingKycCount ?? EMPTY },
   ]
 
   const notifyMerchant = async (orderNo) => {
-    await dashboardApi.notifyMerchant(orderNo)
+    await mockDashboardApi.notifyMerchant(orderNo)
     dispatch(pushNotification({ type: 'success', message: t('dashboard.notified') }))
     reload()
   }
@@ -67,7 +70,7 @@ const DashboardScreen = () => {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      <MockNotice />
+      <MockNotice messageKey="dashboard.partialMockNotice" />
       <ViewOnlyNotice module="dashboard" />
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '14px' }}>
         {kpis.map(({ id, value, alert }) => (

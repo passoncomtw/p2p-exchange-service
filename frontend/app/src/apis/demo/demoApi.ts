@@ -1,13 +1,6 @@
-// 後端尚無 API 的功能（實名檢查、信用卡充值、綠界付款資訊）一律由此層提供示意資料。
+// 後端尚無 API 的功能（信用卡充值、綠界付款資訊）一律由此層提供示意資料。
 // 後端完成後只需改寫本檔。這裡的任何操作都不會異動實際餘額或訂單。
 import AsyncStorage from '@react-native-async-storage/async-storage';
-
-export type KycStatus = 'none' | 'review' | 'passed' | 'rejected';
-
-export interface Kyc {
-  status: KycStatus;
-  rejectReason?: string;
-}
 
 export type TopupStatus = 'pending' | 'confirming' | 'paid' | 'failed';
 
@@ -38,32 +31,10 @@ export const demoMerchant = (userId: number) => ({
   deals: '[筆數]',
 });
 
-const kycKey = (userId: number) => `demo:kyc:${userId}`;
 const payMethodKey = (orderId: number) => `demo:paymethod:${orderId}`;
 let topups: Topup[] = [];
 
-async function saveKyc(userId: number, kyc: Kyc): Promise<Kyc> {
-  await AsyncStorage.setItem(kycKey(userId), JSON.stringify(kyc));
-  return kyc;
-}
-
 export const demoApi = {
-  getKyc: async (userId: number): Promise<Kyc> => {
-    const stored = await AsyncStorage.getItem(kycKey(userId));
-    return stored ? (JSON.parse(stored) as Kyc) : { status: 'none' };
-  },
-
-  // 示意流程不保存姓名、證號與照片
-  submitKyc: (userId: number) => saveKyc(userId, { status: 'review' }),
-
-  reviewKyc: (userId: number, approved: boolean) =>
-    saveKyc(
-      userId,
-      approved ? { status: 'passed' } : { status: 'rejected', rejectReason: '[駁回原因]' },
-    ),
-
-  resetKyc: (userId: number) => saveKyc(userId, { status: 'none' }),
-
   // 訂單 API 沒有綠界付款方式欄位
   setPayMethod: (orderId: number, method: PayMethod) =>
     AsyncStorage.setItem(payMethodKey(orderId), method),

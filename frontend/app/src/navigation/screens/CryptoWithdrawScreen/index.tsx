@@ -1,10 +1,11 @@
 import * as React from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { demoApi } from '@/apis/demo/demoApi';
+import { kycApi } from '@/apis/kycApi';
 import { walletApi } from '@/apis/walletApi';
 import CurrencySelect from '@/components/CurrencySelect';
 import { Button, Card, ErrorText, Field, Hint, InlineButton, Loading, Row, Screen } from '@/components/kit';
+import { isKycApproved } from '@/constants/kyc';
 import { useFocusData } from '@/hooks/useFocusData';
 import KycScreen from '@/navigation/screens/KycScreen';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
@@ -20,7 +21,6 @@ const AMOUNT_RE = /^\d+(\.\d{1,6})?$/;
 export default function CryptoWithdrawScreen() {
   const dispatch = useAppDispatch();
   const navigation = useNavigation();
-  const userId = useAppSelector((s) => s.auth.user?.id) ?? 0;
   const wallet = useAppSelector((s) => s.wallet.wallets.find((w) => w.currency === 'USDT'));
   const available = wallet?.availableBalance ?? '0';
 
@@ -30,12 +30,12 @@ export default function CryptoWithdrawScreen() {
 
   const loader = React.useCallback(async () => {
     dispatch(fetchWalletsRequest());
-    return demoApi.getKyc(userId);
-  }, [dispatch, userId]);
+    return kycApi.getStatus();
+  }, [dispatch]);
   const { data: kyc, loading } = useFocusData(loader);
 
   if (!kyc) return <Screen title="提幣">{loading ? <Loading /> : <Hint>無法載入</Hint>}</Screen>;
-  if (kyc.status !== 'passed') return <KycScreen note="完成實名檢查後才能提幣" />;
+  if (!isKycApproved(kyc.status)) return <KycScreen note="完成實名檢查後才能提幣" />;
 
   const error = (() => {
     if (address !== '' && !TRON_ADDRESS_RE.test(address)) {

@@ -2,12 +2,14 @@ import * as React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { demoApi, PayMethod } from '@/apis/demo/demoApi';
+import { kycApi } from '@/apis/kycApi';
 import { listingsApi } from '@/apis/listingsApi';
 import { p2pOrdersApi } from '@/apis/p2pOrdersApi';
 import { Button, Card, ErrorText, Field, Hint, InlineButton, Loading, Num, Row, Screen } from '@/components/kit';
+import { isKycApproved } from '@/constants/kyc';
 import { ACTIVE_ORDER_STATUSES } from '@/constants/orderStatus';
 import { useFocusData } from '@/hooks/useFocusData';
-import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
+import { useAppDispatch } from '@/navigation/store/hooks';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
 import { formatTwd, formatUsdt, maxOrderTwd, orderUsdtAmount, twdToUsdt } from '@/utils/decimal';
@@ -23,16 +25,15 @@ export default function V1ListingDetailScreen() {
   const dispatch = useAppDispatch();
   const navigation = useNavigation<any>();
   const listingId: number = useRoute<any>().params?.id;
-  const userId = useAppSelector((s) => s.auth.user?.id) ?? 0;
 
   const loader = React.useCallback(async () => {
     const [listing, orders, kyc] = await Promise.all([
       listingsApi.getById(listingId),
       p2pOrdersApi.list({ role: 'buyer', limit: 100 }),
-      demoApi.getKyc(userId),
+      kycApi.getStatus(),
     ]);
     return { listing, orders, kyc };
-  }, [listingId, userId]);
+  }, [listingId]);
   const { data, loading } = useFocusData(loader);
 
   const [amount, setAmount] = React.useState('');
@@ -47,7 +48,7 @@ export default function V1ListingDetailScreen() {
   const min = Number(listing.minOrderFiat);
   const max = maxOrderTwd(listing.remainingAmount, listing.price, listing.maxOrderFiat);
   const twd = amount.replace(/,/g, '');
-  const kycPassed = kyc.status === 'passed';
+  const kycPassed = isKycApproved(kyc.status);
 
   const today = new Date().toDateString();
   const cancelsToday = orders.filter(

@@ -43,12 +43,6 @@ export const db = {
     { id: 'D6', time: '10/16 10:12', owner: '金穗兌換（商家）', method: 'chain', usdt: 20000, txHash: '3f9c…a21e', status: 'done' },
     { id: 'D7', time: '10/15 16:30', owner: '晨光資產（商家）', method: 'chain', usdt: 60000, txHash: '8b07…5cd4', status: 'done' },
   ],
-  kycs: [
-    { uid: 'U****8821', phone: '0912***678', name: '[測試姓名 A]', idNo: 'A1*****789', time: '10/17 13:20', status: 'review', reason: '' },
-    { uid: 'U****5530', phone: '0933***102', name: '[測試姓名 B]', idNo: 'B2*****456', time: '10/17 12:48', status: 'review', reason: '' },
-    { uid: 'U****0912', phone: '0922***315', name: '[測試姓名 C]', idNo: 'C1*****222', time: '10/16 19:05', status: 'passed', reason: '' },
-    { uid: 'U****6610', phone: '0987***540', name: '[測試姓名 D]', idNo: 'D2*****901', time: '10/16 15:30', status: 'rejected', reason: '證件照片不清楚' },
-  ],
   orderStats: { turnoverTwd: 97550, completedCount: 2, inProgressCount: 4 },
   abnormalOrders: [
     {

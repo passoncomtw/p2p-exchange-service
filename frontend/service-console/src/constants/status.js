@@ -35,6 +35,6 @@ export const MERCHANT_STATUS_TONE = { active: 'success', pending: 'warning', sus
 export const CHAIN_DEPOSIT_STATUS_TONE = { pending: 'warning', confirmed: 'success', failed: 'danger' }
 export const CHAIN_WITHDRAWAL_STATUS_TONE = { pending: 'warning', broadcasting: 'info', confirmed: 'success', failed: 'danger' }
 
-export const KYC_STATUS_TONE = { review: 'warning', passed: 'success', rejected: 'danger' }
+export const KYC_STATUS_TONE = { pending: 'warning', approved: 'success', rejected: 'danger' }
 
 export const ADMIN_ROLE_TONE = { super: 'info', cs: 'warning', finance: 'success' }

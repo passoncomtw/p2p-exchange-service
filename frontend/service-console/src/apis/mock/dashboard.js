@@ -6,7 +6,6 @@ export const dashboardApi = {
     ...db.orderStats,
     abnormalOrders: db.abnormalOrders,
     pendingWithdrawals: db.withdrawals.filter((w) => w.status === 'review'),
-    pendingKycCount: db.kycs.filter((k) => k.status === 'review').length,
   }),
   notifyMerchant: (orderNo) => {
     const order = db.abnormalOrders.find((o) => o.orderNo === orderNo)
