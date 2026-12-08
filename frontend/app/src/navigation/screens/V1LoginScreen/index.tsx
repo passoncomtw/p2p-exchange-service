@@ -1,154 +1,106 @@
 import * as React from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useTranslation } from 'react-i18next';
-import * as tokens from '@/theme';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
+import { Button, ErrorText, Field, Screen } from '@/components/kit';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { loginRequest } from '@/navigation/store/actions/authActions';
+import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
+import { normalizePhone } from '@/utils/format';
 
-const { colors } = tokens;
-
-// 依 design 的手機登入畫面;串接既有 auth saga(POST /app/auth/login)。
 export default function V1LoginScreen() {
-  const { t } = useTranslation();
+  const navigation = useNavigation<any>();
   const dispatch = useAppDispatch();
-  const { loading } = useAppSelector((s) => s.auth);
-
+  const insets = useSafeAreaInsets();
+  const loading = useAppSelector((s) => s.auth.loading);
   const [account, setAccount] = React.useState('');
   const [password, setPassword] = React.useState('');
-  const [accountErr, setAccountErr] = React.useState('');
-  const [passwordErr, setPasswordErr] = React.useState('');
+  const [error, setError] = React.useState('');
 
   const handleLogin = () => {
-    let ok = true;
-    if (!account.trim()) {
-      setAccountErr(t('order.login.accountRequired'));
-      ok = false;
-    }
-    if (!password.trim()) {
-      setPasswordErr(t('order.login.passwordRequired'));
-      ok = false;
-    }
-    if (!ok) return;
-    dispatch(loginRequest({ account: account.trim(), password }));
+    if (!account.trim()) return setError('請輸入 09 開頭的 10 碼手機號碼');
+    if (!password) return setError('請輸入密碼');
+    // 後端以 username 識別，非手機格式的既有帳號原樣送出
+    dispatch(loginRequest({ account: normalizePhone(account) ?? account.trim(), password }));
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-          <View style={styles.logo}>
-            <Text style={styles.logoText}>P</Text>
-          </View>
-          <Text style={styles.brand}>{t('order.login.brand')}</Text>
-          <Text style={styles.subtitle}>{t('order.login.subtitle')}</Text>
-
-          <Text style={styles.label}>
-            {t('order.login.account')} <Text style={styles.req}>*</Text>
-          </Text>
-          <TextInput
-            style={[styles.input, accountErr && styles.inputError]}
-            value={account}
-            onChangeText={(v) => {
-              setAccount(v);
-              setAccountErr('');
-            }}
-            placeholder={t('order.login.accountPlaceholder')}
-            placeholderTextColor={colors.textPlaceholder}
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-          {accountErr ? <Text style={styles.fieldErr}>{accountErr}</Text> : null}
-
-          <View style={{ height: 16 }} />
-          <Text style={styles.label}>
-            {t('order.login.password')} <Text style={styles.req}>*</Text>
-          </Text>
-          <TextInput
-            style={[styles.input, passwordErr && styles.inputError]}
-            value={password}
-            onChangeText={(v) => {
-              setPassword(v);
-              setPasswordErr('');
-            }}
-            placeholder={t('order.login.passwordPlaceholder')}
-            placeholderTextColor={colors.textPlaceholder}
-            secureTextEntry
-          />
-          {passwordErr ? <Text style={styles.fieldErr}>{passwordErr}</Text> : null}
-
-          <TouchableOpacity
-            style={[styles.submit, loading && styles.submitDisabled]}
-            onPress={handleLogin}
-            disabled={loading}
-            accessibilityRole="button"
-          >
-            {loading ? <ActivityIndicator size="small" color="#1F2327" style={{ marginRight: 8 }} /> : null}
-            <Text style={styles.submitText}>
-              {loading ? t('order.login.submitting') : t('order.login.submit')}
-            </Text>
-          </TouchableOpacity>
-
-          <Text style={styles.demo}>{t('order.login.demoHint')}</Text>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+    <Screen
+      style={styles.screen}
+      contentStyle={{ ...styles.content, paddingTop: Math.max(72, insets.top + spacing.xxl) }}
+    >
+      <View style={styles.header}>
+        <View style={styles.logo} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Text style={styles.logoText}>T⇄U</Text>
+        </View>
+        <Text style={styles.title} accessibilityRole="header">登入</Text>
+        <Text style={textStyles.subtitle}>用手機號碼登入，以新台幣購買 USDT</Text>
+      </View>
+      <View style={styles.form}>
+        {/* 保留預設鍵盤：非手機格式的既有帳號仍需能輸入 */}
+        <Field
+          label="手機號碼"
+          prefix="+886"
+          mono
+          value={account}
+          onChangeText={(v) => {
+            setAccount(v);
+            setError('');
+          }}
+          placeholder="0912345678"
+          textContentType="username"
+        />
+        <Field
+          label="密碼"
+          value={password}
+          onChangeText={(v) => {
+            setPassword(v);
+            setError('');
+          }}
+          secureTextEntry
+          textContentType="password"
+        />
+        <ErrorText>{error}</ErrorText>
+        <Button label="登入" onPress={handleLogin} loading={loading} textStyle={styles.submitText} />
+      </View>
+      <View style={styles.register}>
+        <Text style={styles.registerHint}>還沒有帳號？</Text>
+        <TouchableOpacity
+          style={styles.registerButton}
+          onPress={() => navigation.navigate('Register')}
+          accessibilityRole="button"
+        >
+          <Text style={styles.registerLink}>用手機號碼註冊</Text>
+        </TouchableOpacity>
+      </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bgCard },
-  flex: { flex: 1 },
-  container: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 30, paddingVertical: 40 },
+  screen: { backgroundColor: colors.bgCard },
+  content: { flexGrow: 1, paddingHorizontal: 24, paddingBottom: 32, gap: 28 },
+  header: { gap: spacing.sm },
   logo: {
-    width: 56,
-    height: 56,
-    borderRadius: 15,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 18,
-  },
-  logoText: { fontSize: 26, fontWeight: '700', color: '#1F2327' },
-  brand: { fontSize: 22, fontWeight: '700', color: colors.textPrimary, marginBottom: 6 },
-  subtitle: { fontSize: 13, color: colors.textTertiary, marginBottom: 28 },
-  label: { fontSize: 12, color: colors.textSecondary, marginBottom: 6 },
-  req: { color: colors.danger },
-  input: {
-    height: 44,
-    borderWidth: 1,
-    borderColor: colors.borderInput,
-    borderRadius: 4,
-    paddingHorizontal: 12,
-    fontSize: 14,
-    color: colors.textPrimary,
-    backgroundColor: colors.bgCard,
-  },
-  inputError: { borderColor: colors.danger },
-  fieldErr: { fontSize: 11, color: colors.danger, marginTop: 5 },
-  submit: {
-    marginTop: 22,
+    width: 48,
     height: 48,
-    borderRadius: 4,
-    backgroundColor: colors.primary,
-    flexDirection: 'row',
+    borderRadius: radius.lg,
+    backgroundColor: colors.bgDark,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  submitDisabled: { backgroundColor: colors.primaryDisabled },
-  submitText: { fontSize: 16, fontWeight: '600', color: '#1F2327' },
-  demo: { marginTop: 18, fontSize: 11, color: '#BDBDBD', lineHeight: 18 },
+  logoText: { fontFamily: fonts.monoBold, fontSize: fontSize.lg, color: colors.textInverse },
+  title: { fontFamily: fonts.bold, fontSize: fontSize.numLg, color: colors.textPrimary },
+  form: { gap: spacing.xxl },
+  submitText: { fontSize: fontSize.xl },
+  register: {
+    marginTop: 'auto',
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+  },
+  registerHint: { ...textStyles.body, color: colors.textStrong },
+  registerButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm },
+  registerLink: { fontFamily: fonts.medium, fontSize: fontSize.md, color: colors.primary },
 });

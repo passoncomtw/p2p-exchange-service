@@ -1,160 +1,108 @@
 import * as React from 'react';
-import {
-  View,
-  Text,
-  FlatList,
-  TouchableOpacity,
-  StyleSheet,
-  ScrollView,
-  RefreshControl,
-} from 'react-native';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { useTranslation } from 'react-i18next';
-import * as tokens from '@/theme';
+import { StyleSheet, Text, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import { demoMerchant } from '@/apis/demo/demoApi';
 import { listingsApi } from '@/apis/listingsApi';
+import { Button, Card, Heading, Hint, Loading, Num, Screen } from '@/components/kit';
+import { useFocusData } from '@/hooks/useFocusData';
 import { useAppSelector } from '@/navigation/store/hooks';
-import SkeletonList from '@/components/SkeletonList';
-import type { ListingItem } from '@/interfaces/listing';
-
-const { colors } = tokens;
-const formatDateTime = (iso: string) => new Date(iso).toLocaleString();
+import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
+import { formatTwd, formatUsdt, maxOrderTwd } from '@/utils/decimal';
 
 export default function V1TradeMarketScreen() {
-  const { t } = useTranslation();
   const navigation = useNavigation<any>();
-  const currentUserId = useAppSelector((s) => s.auth.user?.id);
-  const [listings, setListings] = React.useState<ListingItem[]>([]);
-  const [loading, setLoading] = React.useState(true);
-  const [refreshing, setRefreshing] = React.useState(false);
-  const [error, setError] = React.useState(false);
+  const userId = useAppSelector((s) => s.auth.user?.id);
 
-  const load = React.useCallback(async (isRefresh = false) => {
-    if (isRefresh) setRefreshing(true);
-    else setLoading(true);
-    setError(false);
-    try {
-      const all = await listingsApi.list({ status: 'active' });
-      setListings(all.filter((l) => l.userId !== currentUserId));
-    } catch {
-      setError(true);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [currentUserId]);
-
-  useFocusEffect(
-    React.useCallback(() => {
-      load();
-    }, [load]),
-  );
-
-  const Title = () => <Text style={styles.title}>{t('order.pageTitle.trade')}</Text>;
-
-  if (loading) {
-    return (
-      <ScrollView style={styles.screen} contentContainerStyle={styles.pad}>
-        <Title />
-        <SkeletonList />
-      </ScrollView>
+  // 本版只提供向商家購買（賣單），且僅列出仍可下單的掛單
+  const loader = React.useCallback(async () => {
+    const list = await listingsApi.list({ type: 'sell', status: 'active', limit: 100 });
+    return list.filter(
+      (l) =>
+        l.userId !== userId &&
+        maxOrderTwd(l.remainingAmount, l.price, l.maxOrderFiat) >= Number(l.minOrderFiat),
     );
-  }
-
-  if (error) {
-    return (
-      <ScrollView style={styles.screen} contentContainerStyle={styles.pad}>
-        <Title />
-        <View style={styles.centerBox}>
-          <Text style={styles.errorMark}>!</Text>
-          <Text style={styles.errorTitle}>{t('order.message.errorTitle')}</Text>
-          <Text style={styles.errorBody}>{t('order.message.loadFailed')}</Text>
-          <TouchableOpacity style={styles.outlineBtn} onPress={() => load()} accessibilityRole="button">
-            <Text style={styles.outlineBtnText}>{t('order.action.retry')}</Text>
-          </TouchableOpacity>
-        </View>
-      </ScrollView>
-    );
-  }
-
-  if (listings.length === 0) {
-    return (
-      <ScrollView style={styles.screen} contentContainerStyle={styles.pad}>
-        <Title />
-        <View style={styles.centerBox}>
-          <View style={styles.emptyIcon}><Text style={styles.emptyIconText}>~</Text></View>
-          <Text style={styles.emptyText}>{t('order.message.emptyTrade')}</Text>
-        </View>
-      </ScrollView>
-    );
-  }
-
-  const renderItem = ({ item }: { item: ListingItem }) => {
-    const tColor = tokens.typeColor(item.type);
-    const fiatTotal = item.price * item.remainingAmount;
-    return (
-      <TouchableOpacity
-        style={styles.card}
-        onPress={() => navigation.navigate('ListingDetail', { id: item.id })}
-        accessibilityRole="button"
-      >
-        <View style={styles.cardHeader}>
-          <View style={[styles.typeTag, { backgroundColor: tColor }]}>
-            <Text style={styles.typeTagText}>{t(`order.type.${item.type}`)}</Text>
-          </View>
-          <Text style={styles.cryptoLabel}>{item.cryptoCurrency}/{item.fiatCurrency}</Text>
-        </View>
-        <Row label={t('order.field.price')} value={`${item.price.toLocaleString()} ${item.fiatCurrency}`} />
-        <Row label={t('order.field.remainingAmount')} value={`${item.remainingAmount} ${item.cryptoCurrency}`} />
-        <Row label={t('order.field.fiatTotal')} value={`${fiatTotal.toLocaleString()} ${item.fiatCurrency}`} amber />
-        <Row label={t('order.field.createdAt')} value={formatDateTime(item.createdAt)} muted />
-      </TouchableOpacity>
-    );
-  };
+  }, [userId]);
+  const { data, loading, reload } = useFocusData(loader);
 
   return (
-    <FlatList
-      style={styles.screen}
-      data={listings}
-      keyExtractor={(l) => String(l.id)}
-      renderItem={renderItem}
-      ListHeaderComponent={<Title />}
-      contentContainerStyle={styles.pad}
-      ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={colors.primary} />}
-    />
-  );
-}
-
-function Row({ label, value, amber, muted }: { label: string; value: string; amber?: boolean; muted?: boolean }) {
-  return (
-    <View style={styles.row}>
-      <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={[styles.rowValue, amber && styles.rowAmber, muted && styles.rowMuted]}>{value}</Text>
-    </View>
+    <Screen refreshing={loading && !!data} onRefresh={reload} contentStyle={styles.content}>
+      <Heading title="購買 USDT" subtitle="以新台幣向商家購買，交易不收手續費" />
+      {loading && !data ? <Loading /> : null}
+      {data?.length === 0 ? <Hint style={styles.empty}>目前沒有可購買的掛單</Hint> : null}
+      {data?.map((listing) => {
+        const merchant = demoMerchant(listing.userId);
+        return (
+          <Card key={listing.id} style={styles.card}>
+            <View style={styles.between}>
+              <View style={styles.merchant}>
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarText}>{merchant.initial}</Text>
+                </View>
+                <View style={styles.stack}>
+                  <Text style={textStyles.itemTitle}>{merchant.name}</Text>
+                  <Text style={textStyles.caption}>成交 {merchant.deals} 筆</Text>
+                </View>
+              </View>
+              <Num style={styles.id}>AD-{listing.id}</Num>
+            </View>
+            <View style={styles.priceRow}>
+              <View style={styles.stack}>
+                <Text style={textStyles.caption}>單價 TWD / USDT</Text>
+                <Num style={styles.price}>{Number(listing.price).toFixed(2)}</Num>
+              </View>
+              <Button
+                label="購買"
+                onPress={() => navigation.navigate('ListingDetail', { id: listing.id })}
+                style={styles.buy}
+              />
+            </View>
+            <View style={styles.meta}>
+              <View style={styles.metaItem}>
+                <Text style={textStyles.caption}>剩餘可購</Text>
+                <Num style={styles.metaValue}>{formatUsdt(listing.remainingAmount)} USDT</Num>
+              </View>
+              <View style={styles.metaItem}>
+                <Text style={textStyles.caption}>單筆限額</Text>
+                <Num style={styles.metaValue}>
+                  NT$ {formatTwd(listing.minOrderFiat)} –{' '}
+                  {formatTwd(maxOrderTwd(listing.remainingAmount, listing.price, listing.maxOrderFiat))}
+                </Num>
+              </View>
+            </View>
+          </Card>
+        );
+      })}
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bgContent },
-  pad: { padding: 16 },
-  title: { fontSize: 16, fontWeight: '600', color: colors.textPrimary, marginBottom: 14 },
-  centerBox: { alignItems: 'center', paddingVertical: 56, paddingHorizontal: 20 },
-  errorMark: { fontSize: 32, color: colors.danger, marginBottom: 8, fontWeight: '700' },
-  errorTitle: { fontSize: 14, color: colors.textPrimary, fontWeight: '500', marginBottom: 4 },
-  errorBody: { fontSize: 12, color: colors.textTertiary, marginBottom: 16, textAlign: 'center' },
-  outlineBtn: { height: 36, paddingHorizontal: 20, borderWidth: 1, borderColor: colors.borderInput, borderRadius: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bgCard },
-  outlineBtnText: { fontSize: 14, fontWeight: '500', color: colors.textPrimary },
-  emptyIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#EFEFF2', alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
-  emptyIconText: { fontSize: 24, color: '#BDBDBD' },
-  emptyText: { fontSize: 14, color: colors.textSecondary, marginBottom: 16 },
-  card: { backgroundColor: colors.bgCard, borderRadius: 8, borderWidth: 1, borderColor: colors.borderCard, padding: 14 },
-  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-  typeTag: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 4 },
-  typeTagText: { fontSize: 12, fontWeight: '600', color: '#fff' },
-  cryptoLabel: { fontSize: 12, color: colors.textTertiary, fontWeight: '500' },
-  row: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 3 },
-  rowLabel: { fontSize: 12, color: colors.textSecondary },
-  rowValue: { fontSize: 12, color: colors.textPrimary, fontWeight: '500' },
-  rowAmber: { color: colors.amberText, fontWeight: '700' },
-  rowMuted: { color: colors.textTertiary, fontWeight: '400' },
+  content: { paddingTop: spacing.tabScreenTop },
+  empty: { textAlign: 'center', marginTop: 40 },
+  card: { gap: spacing.xl },
+  between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  merchant: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  stack: { gap: spacing.xxs },
+  avatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { color: colors.primary, fontFamily: fonts.bold, fontSize: fontSize.lg },
+  id: { fontSize: fontSize.xs, color: colors.textSecondary },
+  priceRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', gap: spacing.lg },
+  price: { fontFamily: fonts.monoBold, fontSize: fontSize.numLg, lineHeight: 29 },
+  buy: { minHeight: 44, paddingHorizontal: 22, borderRadius: radius.md },
+  meta: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    paddingTop: spacing.lg,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderSoft,
+  },
+  metaItem: { flex: 1, gap: spacing.xxs },
+  metaValue: { fontSize: fontSize.sm },
 });

@@ -1,15 +1,15 @@
 export interface WalletItem {
   currency: string;
-  available_balance: string;
-  frozen_balance: string;
+  availableBalance: string;
+  frozenBalance: string;
 }
 
 export interface WalletLedgerItem {
   type: string;
   amount: string;
-  balance_after: string;
-  ref_order_no: string | null;
-  created_at: string;
+  balanceAfter: string;
+  refOrderNo: string | null;
+  createdAt: string;
 }
 
 export interface ListWalletsResponse {
@@ -32,11 +32,11 @@ export interface CryptoDepositInfo {
   memo: string;
   network: string;
   currency: string;
-  contract_address: string;
+  contractAddress: string;
 }
 
 export interface CryptoWithdrawRequest {
-  to_address: string;
+  toAddress: string;
   amount: string;
 }
 

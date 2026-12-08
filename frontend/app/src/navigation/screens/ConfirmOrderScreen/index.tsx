@@ -144,7 +144,7 @@ export default function ConfirmOrderScreen() {
     logger.info('ConfirmOrderScreen - 準備建立訂單', {
       type,
       listingId,
-      cryptoAmount: amountNum,
+      cryptoAmount: String(amountNum),
       isBuy,
     });
 
@@ -159,7 +159,7 @@ export default function ConfirmOrderScreen() {
             dispatch(createOrderRequest({
               data: {
                 listingId,
-                cryptoAmount: amountNum,
+                cryptoAmount: String(amountNum),
               },
               onSuccess: handleCreateOrderSuccess,
               onError: handleCreateOrderError,

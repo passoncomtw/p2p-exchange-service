@@ -13,6 +13,8 @@
     "reset-project": "node ./src/scripts/reset-project.js"
   },
   "dependencies": {
+    "@expo-google-fonts/ibm-plex-mono": "^0.4.2",
+    "@expo-google-fonts/noto-sans-tc": "^0.4.4",
     "@expo/metro-runtime": "~56.0.17",
     "@expo/vector-icons": "^15.0.2",
     "@frontend-pkg/notifications": "link:../pkg/notifications",

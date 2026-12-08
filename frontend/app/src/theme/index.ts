@@ -222,76 +222,133 @@ export const commonStyles = {
   },
 };
 
-// ── v1 訂單畫面色票（App 專用，不與 Web 共用） ──────────────────────────────
-// 值與 Web 維持一致以保留視覺,但由各平台各自擁有。
+// ── v1 設計 token（依核准設計稿 Main.dc.html，App 專用） ─────────────────
 export const colors = {
-  primary: '#FFC107',
-  primaryDisabled: '#FFE082',
-  primaryDeep: '#FF8F00',
+  primary: '#1C46C8',
+  primaryDisabled: '#A9B4D6',
+  primarySoft: '#E8EDFB',
 
-  bgContent: '#F5F5F7',
+  bgContent: '#F4F5F2',
   bgCard: '#FFFFFF',
+  bgMuted: '#EEF0EC',
+  bgSubtle: '#FBFBF9',
+  bgDark: '#15191E',
+  segmentTrack: '#E6E8E3',
+  segmentTrackAlt: '#E8EAE5',
 
-  textPrimary: '#333333',
-  textSecondary: '#666666',
-  textTertiary: '#999999',
-  textPlaceholder: '#BFBFBF',
+  textPrimary: '#15191E',
+  textStrong: '#4A525C',
+  textSecondary: '#5B636D',
+  textPlaceholder: '#9AA1A9',
+  textOnDark: '#B9C0C9',
+  textInverse: '#FFFFFF',
 
-  borderInput: '#D9D9D9',
-  borderCard: '#EBEBEB',
+  borderInput: '#C9CDC6',
+  borderCard: '#E2E4E0',
+  borderSoft: '#EEF0EC',
+  borderStrong: '#D5D9D2',
+  borderDashed: '#9AA1A9',
+  borderOnDark: '#2E353E',
+  borderButtonOnDark: '#4A525C',
 
-  danger: '#F44336',
+  success: '#0B6B3E',
+  successSoft: '#E3F3EA',
+  warning: '#8A4200',
+  warningStrong: '#7A3A00',
+  warningDeep: '#4A2600',
+  warningSoft: '#FDF0E1',
+  warningBorder: '#F0D3B0',
+  danger: '#B42318',
+  dangerStrong: '#8F1D14',
+  dangerSoft: '#FBE9E7',
 
-  statusOpen: '#FF9800',
-  statusCompleted: '#4CAF50',
-  statusCancelled: '#9E9E9E',
-
-  typeBuy: '#4CAF50',
-  typeSell: '#F44336',
-
-  // 總額高亮(琥珀)
-  amberBg: '#FFFDF5',
-  amberBorder: '#FFE082',
-  amberText: '#FF8F00',
-
-  // 錯誤提示框
-  errorBg: '#FDECEA',
-  errorBorder: '#F5C6C2',
-  errorText: '#C62828',
+  // 原型 / Demo 模擬操作
+  demo: '#4B2E99',
+  demoSoft: '#F4F0FC',
+  demoBorder: '#8A6BD1',
 } as const;
 
-// P2P 訂單狀態色
-export const orderStatusColors = {
-  matched: '#FF9800',
-  paid: '#2196F3',
-  releasing: '#2196F3',
-  completed: '#4CAF50',
-  cancelled: '#9E9E9E',
-  timeout: '#9E9E9E',
+export type Tone = 'warning' | 'info' | 'success' | 'muted' | 'danger';
+
+export const toneColors: Record<Tone, { bg: string; fg: string }> = {
+  warning: { bg: colors.warningSoft, fg: colors.warning },
+  info: { bg: colors.primarySoft, fg: colors.primary },
+  success: { bg: colors.successSoft, fg: colors.success },
+  muted: { bg: colors.bgMuted, fg: colors.textStrong },
+  danger: { bg: colors.dangerSoft, fg: colors.danger },
+};
+
+export const spacing = {
+  xxs: 2,
+  xs: 4,
+  sm: 8,
+  md: 10,
+  lg: 12,
+  xl: 14,
+  xxl: 16,
+  xxxl: 20,
+  footerBottom: 24,
+  tabScreenTop: 28,
 } as const;
 
-// 掛單狀態色
-export const listingStatusColors = {
-  active: '#FF9800',
-  paused: '#9E9E9E',
-  completed: '#4CAF50',
-  cancelled: '#9E9E9E',
+export const radius = { chip: 6, sm: 8, md: 10, lg: 12, xl: 14, xxl: 16 } as const;
+
+export const fontSize = {
+  caption: 11,
+  xs: 12,
+  sm: 13,
+  md: 14,
+  lg: 15,
+  xl: 16,
+  title: 17,
+  num: 18,
+  heading: 20,
+  price: 22,
+  display: 24,
+  numLg: 26,
+  numXl: 28,
+  numXxl: 30,
+  numHero: 32,
+  numPay: 34,
 } as const;
 
-// 依訂單狀態取得對應色票（App）— 支援 v1 掛單和 P2P 訂單
-export function statusColor(status: string): string {
-  const map: Record<string, string> = {
-    ...orderStatusColors,
-    ...listingStatusColors,
-    open: colors.statusOpen,
-  };
-  return map[status] ?? colors.statusCancelled;
-}
+/** 字型檔，由 App 啟動時載入 */
+export const fontAssets = {
+  NotoSansTC_400Regular: require('@expo-google-fonts/noto-sans-tc/400Regular/NotoSansTC_400Regular.ttf'),
+  NotoSansTC_500Medium: require('@expo-google-fonts/noto-sans-tc/500Medium/NotoSansTC_500Medium.ttf'),
+  NotoSansTC_700Bold: require('@expo-google-fonts/noto-sans-tc/700Bold/NotoSansTC_700Bold.ttf'),
+  IBMPlexMono_500Medium: require('@expo-google-fonts/ibm-plex-mono/500Medium/IBMPlexMono_500Medium.ttf'),
+  IBMPlexMono_600SemiBold: require('@expo-google-fonts/ibm-plex-mono/600SemiBold/IBMPlexMono_600SemiBold.ttf'),
+};
 
-// 依訂單類型取得對應色票（App）
-export function typeColor(type: 'buy' | 'sell'): string {
-  return type === 'buy' ? colors.typeBuy : colors.typeSell;
-}
+// 自訂字型以 fontFamily 區分字重，不可再搭配 fontWeight
+export const fonts = {
+  regular: 'NotoSansTC_400Regular',
+  medium: 'NotoSansTC_500Medium',
+  bold: 'NotoSansTC_700Bold',
+  mono: 'IBMPlexMono_500Medium',
+  monoBold: 'IBMPlexMono_600SemiBold',
+} as const;
+
+const sans = (size: number, color: string = colors.textPrimary) =>
+  ({ fontFamily: fonts.regular, fontSize: size, color }) as const;
+
+export const textStyles = {
+  screenTitle: { fontFamily: fonts.bold, fontSize: fontSize.display, color: colors.textPrimary },
+  topTitle: { fontFamily: fonts.medium, fontSize: fontSize.title, color: colors.textPrimary },
+  resultTitle: { fontFamily: fonts.bold, fontSize: fontSize.heading, color: colors.textPrimary },
+  label: { fontFamily: fonts.medium, fontSize: fontSize.md, color: colors.textPrimary },
+  itemTitle: { fontFamily: fonts.medium, fontSize: fontSize.lg, color: colors.textPrimary },
+  body: sans(fontSize.md),
+  bodyLg: sans(fontSize.lg),
+  subtitle: sans(fontSize.md, colors.textSecondary),
+  small: sans(fontSize.sm),
+  hint: sans(fontSize.sm, colors.textSecondary),
+  caption: sans(fontSize.xs, colors.textSecondary),
+  error: sans(fontSize.sm, colors.danger),
+  num: { fontFamily: fonts.mono, color: colors.textPrimary, fontVariant: ['tabular-nums' as const] },
+  numBold: { fontFamily: fonts.monoBold, color: colors.textPrimary, fontVariant: ['tabular-nums' as const] },
+};
 
 export default theme;
 

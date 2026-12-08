@@ -12,6 +12,7 @@ import {
 } from '@mui/material'
 import { ContentCopy as CopyIcon, CheckCircle as CheckIcon } from '@mui/icons-material'
 import server from 'src/apis'
+import { tokens } from 'src/theme/tokens'
 
 const BALANCE_DIFF_THRESHOLD = 0.1 // 10%
 
@@ -26,15 +27,15 @@ const InfoRow = ({ label, value, copyable }) => {
   }
 
   return (
-    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', py: '10px', borderBottom: '1px solid #F5F5F5' }}>
-      <Typography sx={{ fontSize: '13px', color: '#888', minWidth: 160 }}>{label}</Typography>
+    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', py: '10px', borderBottom: `1px solid ${tokens.bgSubtle}` }}>
+      <Typography sx={{ fontSize: '13px', color: tokens.textMuted, minWidth: 160 }}>{label}</Typography>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: '4px', flex: 1, justifyContent: 'flex-end' }}>
-        <Typography sx={{ fontSize: '13px', color: '#333', fontWeight: 500, textAlign: 'right', wordBreak: 'break-all' }}>
+        <Typography sx={{ fontSize: '13px', color: tokens.textPrimary, fontWeight: 500, textAlign: 'right', wordBreak: 'break-all' }}>
           {value ?? '-'}
         </Typography>
         {copyable && value && (
           <Tooltip title={copied ? '已複製' : '複製'}>
-            <IconButton size="small" onClick={handleCopy} sx={{ color: copied ? '#2E7D32' : '#999', p: '2px' }}>
+            <IconButton size="small" onClick={handleCopy} sx={{ color: copied ? tokens.success : tokens.textDisabled, p: '2px' }}>
               {copied ? <CheckIcon sx={{ fontSize: 14 }} /> : <CopyIcon sx={{ fontSize: 14 }} />}
             </IconButton>
           </Tooltip>
@@ -49,8 +50,8 @@ const StatusChip = ({ enabled }) => (
     label={enabled ? '啟用' : '未啟用'}
     size="small"
     sx={{
-      bgcolor: enabled ? '#E8F5E9' : '#F5F5F5',
-      color: enabled ? '#2E7D32' : '#999',
+      bgcolor: enabled ? tokens.successBg : tokens.bgSubtle,
+      color: enabled ? tokens.success : tokens.textDisabled,
       fontWeight: 600,
       fontSize: '12px',
     }}
@@ -58,7 +59,7 @@ const StatusChip = ({ enabled }) => (
 )
 
 const SectionTitle = ({ children }) => (
-  <Typography sx={{ fontSize: '12px', fontWeight: 600, color: '#999', mb: '8px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+  <Typography sx={{ fontSize: '12px', fontWeight: 600, color: tokens.textDisabled, mb: '8px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
     {children}
   </Typography>
 )
@@ -92,7 +93,7 @@ const PlatformWalletScreen = () => {
   if (loading) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: 200 }}>
-        <CircularProgress size={28} sx={{ color: '#FFC107' }} />
+        <CircularProgress size={28} sx={{ color: tokens.primary }} />
       </Box>
     )
   }
@@ -108,9 +109,6 @@ const PlatformWalletScreen = () => {
 
   return (
     <Box>
-      <Typography sx={{ fontSize: '16px', fontWeight: 600, color: '#333', mb: '16px' }}>
-        平台錢包設定（唯讀）
-      </Typography>
 
       {showDiffWarning && (
         <Alert severity="warning" sx={{ mb: '16px', fontSize: '13px' }}>
@@ -119,7 +117,7 @@ const PlatformWalletScreen = () => {
       )}
 
       {/* USDT / Tron 區塊 */}
-      <Paper sx={{ p: '20px', mb: '16px', boxShadow: 'none', border: '1px solid #EBEBEB' }}>
+      <Paper sx={{ p: '20px', mb: '16px', boxShadow: 'none', border: `1px solid ${tokens.borderDefault}` }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', mb: '16px' }}>
           <SectionTitle>USDT / Tron TRC-20</SectionTitle>
           <StatusChip enabled={tron?.enabled} />
@@ -138,19 +136,19 @@ const PlatformWalletScreen = () => {
 
         {tron && (
           <Box sx={{ mt: '10px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Typography sx={{ fontSize: '12px', color: '#888' }}>餘額差距</Typography>
-            <Typography sx={{ fontSize: '13px', fontWeight: 600, color: showDiffWarning ? '#C62828' : '#2E7D32' }}>
+            <Typography sx={{ fontSize: '12px', color: tokens.textMuted }}>餘額差距</Typography>
+            <Typography sx={{ fontSize: '13px', fontWeight: 600, color: showDiffWarning ? tokens.danger : tokens.success }}>
               {diffPct !== null ? `${(diffPct * 100).toFixed(2)}%` : '-'}
             </Typography>
             {!showDiffWarning && diffPct !== null && (
-              <Chip label="正常" size="small" sx={{ bgcolor: '#E8F5E9', color: '#2E7D32', fontSize: '11px', height: '20px' }} />
+              <Chip label="正常" size="small" sx={{ bgcolor: tokens.successBg, color: tokens.success, fontSize: '11px', height: '20px' }} />
             )}
           </Box>
         )}
       </Paper>
 
       {/* ECPay 區塊 */}
-      <Paper sx={{ p: '20px', mb: '16px', boxShadow: 'none', border: '1px solid #EBEBEB' }}>
+      <Paper sx={{ p: '20px', mb: '16px', boxShadow: 'none', border: `1px solid ${tokens.borderDefault}` }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', mb: '16px' }}>
           <SectionTitle>TWD / ECPay</SectionTitle>
           <StatusChip enabled={ecpay?.enabled} />
@@ -159,14 +157,14 @@ const PlatformWalletScreen = () => {
         <InfoRow label="商店代號" value={ecpay?.merchantId} />
         <InfoRow label="API 網址" value={ecpay?.baseUrl} />
 
-        <Box sx={{ mt: '12px', p: '12px', bgcolor: '#FAFAFA', borderRadius: '4px', border: '1px solid #EBEBEB' }}>
-          <Typography sx={{ fontSize: '12px', color: '#888', lineHeight: 1.7 }}>
+        <Box sx={{ mt: '12px', p: '12px', bgcolor: tokens.bgSubtle, borderRadius: '4px', border: `1px solid ${tokens.borderDefault}` }}>
+          <Typography sx={{ fontSize: '12px', color: tokens.textMuted, lineHeight: 1.7 }}>
             法幣錢包由平台銀行帳號管理，v0.3.0 不提供鏈上查詢。虛擬餘額總計請查閱後台會員列表。
           </Typography>
         </Box>
       </Paper>
 
-      <Typography sx={{ fontSize: '12px', color: '#CCC', textAlign: 'right', mt: '8px' }}>
+      <Typography sx={{ fontSize: '12px', color: tokens.textDisabled, textAlign: 'right', mt: '8px' }}>
         本頁面為唯讀，v0.3.0 不提供編輯功能。
       </Typography>
     </Box>

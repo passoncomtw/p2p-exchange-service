@@ -1,456 +1,219 @@
-import React, { useEffect, useCallback, useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  Pressable,
-  TouchableOpacity,
-  RefreshControl,
-  ActivityIndicator,
-} from 'react-native';
-import { useDispatch } from 'react-redux';
+import * as React from 'react';
+import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { useAppSelector } from '@/navigation/store/hooks';
-import { fetchWalletsRequest, fetchLedgersRequest } from '@/navigation/store/actions/walletActions';
-import { setSelectedCurrency } from '@/navigation/store/slices/walletSlice';
-import { colors } from '@/theme';
-import type { WalletLedgerItem } from '@/interfaces/wallet';
-
-const LEDGER_TYPE_LABEL: Record<string, string> = {
-  freeze: '凍結',
-  unfreeze: '解凍',
-  deposit: '充值',
-  transfer_in: '轉入',
-  transfer_out: '轉出',
-  fee_deduct: '手續費',
-  crypto_deposit: '虛擬幣入帳',
-  crypto_withdraw: '虛擬幣提領',
-  fiat_deposit: '法幣入金',
-  fiat_withdraw: '法幣出金',
-};
-
-const LEDGER_POSITIVE_TYPES = new Set(['unfreeze', 'deposit', 'transfer_in', 'crypto_deposit', 'fiat_deposit']);
-
-function formatBalance(val: string): string {
-  const num = parseFloat(val);
-  if (isNaN(num)) return '0.00';
-  return num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
-}
-
-function formatAmount(val: string): string {
-  const num = parseFloat(val);
-  if (isNaN(num)) return '0';
-  const prefix = num >= 0 ? '+' : '';
-  return `${prefix}${num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 })}`;
-}
-
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function LedgerRow({ item }: { item: WalletLedgerItem }) {
-  const label = LEDGER_TYPE_LABEL[item.type] ?? item.type;
-  const isPositive = LEDGER_POSITIVE_TYPES.has(item.type);
-  const amountColor = isPositive ? colors.statusCompleted : colors.danger;
-
-  return (
-    <View style={styles.ledgerRow}>
-      <View style={styles.ledgerLeft}>
-        <View style={styles.ledgerTypeRow}>
-          <View style={[styles.ledgerDot, { backgroundColor: amountColor }]} />
-          <Text style={styles.ledgerType}>{label}</Text>
-        </View>
-        {item.ref_order_no ? (
-          <Text style={styles.ledgerOrderNo} numberOfLines={1}>{item.ref_order_no}</Text>
-        ) : null}
-        <Text style={styles.ledgerDate}>{formatDate(item.created_at)}</Text>
-      </View>
-      <View style={styles.ledgerRight}>
-        <Text style={[styles.ledgerAmount, { color: amountColor }]}>
-          {formatAmount(item.amount)}
-        </Text>
-        <Text style={styles.ledgerBalance}>餘額 {formatBalance(item.balance_after)}</Text>
-      </View>
-    </View>
-  );
-}
+import { demoApi } from '@/apis/demo/demoApi';
+import { listingsApi } from '@/apis/listingsApi';
+import { walletApi } from '@/apis/walletApi';
+import CurrencySelect from '@/components/CurrencySelect';
+import { Button, Card, Chip, Hint, Num, Screen } from '@/components/kit';
+import { buildFundRecords } from '@/constants/walletRecords';
+import { useFocusData } from '@/hooks/useFocusData';
+import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
+import { fetchLedgersRequest, fetchWalletsRequest } from '@/navigation/store/actions/walletActions';
+import { pushNotification } from '@/navigation/store/slices/notificationSlice';
+import type { ListingItem } from '@/interfaces/listing';
+import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
+import { formatUsdt, sum } from '@/utils/decimal';
+import { formatShortTime } from '@/utils/format';
 
 export default function WalletScreen() {
-  const dispatch = useDispatch();
+  const dispatch = useAppDispatch();
   const navigation = useNavigation<any>();
-  const [balanceVisible, setBalanceVisible] = useState(true);
+  const userId = useAppSelector((s) => s.auth.user?.id) ?? 0;
+  const { wallets, walletsLoading, ledgers } = useAppSelector((s) => s.wallet);
+  const wallet = wallets.find((w) => w.currency === 'USDT');
 
-  const { wallets, walletsLoading, ledgers, ledgersLoading, selectedCurrency } = useAppSelector(
-    (state) => state.wallet
-  );
-
-  const currentWallet = wallets.find((w) => w.currency === selectedCurrency) ?? null;
-
-  const load = useCallback(() => {
+  const loader = React.useCallback(async () => {
     dispatch(fetchWalletsRequest());
-    dispatch(fetchLedgersRequest({ currency: selectedCurrency, limit: 30 }));
-  }, [dispatch, selectedCurrency]);
+    dispatch(fetchLedgersRequest({ currency: 'USDT', limit: 30 }));
+    const [withdrawals, listings, topups] = await Promise.all([
+      walletApi.listCryptoWithdrawals(30, 0),
+      listingsApi.mine({ limit: 100 }),
+      demoApi.listTopups(userId),
+    ]);
+    // 本版不提供掛單管理；既有賣單仍鎖定著額度，保留取消入口讓使用者取回
+    const openListings = listings.filter(
+      (l) => l.type === 'sell' && (l.status === 'active' || l.status === 'paused'),
+    );
+    return { withdrawals: withdrawals.list, openListings, topups };
+  }, [dispatch, userId]);
+  const { data, reload } = useFocusData(loader);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  const withdrawals = data?.withdrawals ?? [];
+  const topups = data?.topups ?? [];
+  const openTopups = topups.filter((t) => t.status === 'pending' || t.status === 'confirming');
+  const withdrawing = sum(
+    withdrawals.filter((w) => w.status === 'pending' || w.status === 'broadcasting').map((w) => w.amount),
+  );
+  const records = buildFundRecords(ledgers, withdrawals, topups);
 
-  const handleCurrencySelect = (currency: string) => {
-    dispatch(setSelectedCurrency(currency));
-    dispatch(fetchLedgersRequest({ currency, limit: 30 }));
+  const cancelListing = (listing: ListingItem) => {
+    Alert.alert('', '確定要取消掛單？剩餘數量會退回可用餘額。', [
+      { text: '返回', style: 'cancel' },
+      {
+        text: '取消掛單',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await listingsApi.cancel(listing.id);
+            dispatch(pushNotification({ type: 'success', message: '掛單已取消' }));
+          } catch (e: any) {
+            const message = e?.response?.data?.message || '取消失敗，請稍後再試';
+            dispatch(pushNotification({ type: 'error', message }));
+          }
+          reload();
+        },
+      },
+    ]);
   };
 
-  const displayBalance = (val: string) => (balanceVisible ? formatBalance(val) : '••••••');
-
   return (
-    <View style={styles.container}>
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl refreshing={walletsLoading} onRefresh={load} tintColor={colors.primary} />
-        }
-      >
-        {/* 餘額卡片 */}
-        <View style={styles.balanceCard}>
-          {/* 幣種切換（多幣種才顯示） */}
-          {wallets.length > 1 && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.currencyTabsRow}>
-              {wallets.map((w) => (
-                <Pressable
-                  key={w.currency}
-                  style={[styles.currencyTab, w.currency === selectedCurrency && styles.currencyTabActive]}
-                  onPress={() => handleCurrencySelect(w.currency)}
-                >
-                  <Text style={[styles.currencyTabText, w.currency === selectedCurrency && styles.currencyTabTextActive]}>
-                    {w.currency}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          )}
-
-          {/* 幣種標題列 */}
-          <View style={styles.cardHeader}>
-            <View style={styles.coinBadge}>
-              <Text style={styles.coinBadgeText}>{selectedCurrency}</Text>
-            </View>
-            <Pressable onPress={() => setBalanceVisible((v) => !v)} style={styles.eyeButton} accessibilityRole="button">
-              <Text style={styles.eyeIcon}>{balanceVisible ? '●' : '○'}</Text>
-            </Pressable>
+    <Screen refreshing={walletsLoading} onRefresh={reload} contentStyle={styles.content}>
+      <CurrencySelect style={styles.titleRow} left={<Text style={textStyles.screenTitle}>錢包</Text>} />
+      <View style={styles.balance}>
+        <View style={styles.available}>
+          <Text style={styles.onDark}>可用 USDT</Text>
+          <Num style={styles.availableValue}>{wallet ? formatUsdt(wallet.availableBalance) : '—'}</Num>
+        </View>
+        <View style={styles.locked}>
+          <View style={styles.between}>
+            <Text style={styles.onDark}>鎖定 USDT</Text>
+            <Num style={styles.lockedValue}>{wallet ? formatUsdt(wallet.frozenBalance) : '—'}</Num>
           </View>
-
-          {/* 主要餘額 */}
-          <View style={styles.mainBalanceBlock}>
-            <Text style={styles.mainBalanceLabel}>可用餘額</Text>
-            <Text style={styles.mainBalanceAmount}>
-              {currentWallet ? displayBalance(currentWallet.available_balance) : '0.00'}
-            </Text>
+          <View style={[styles.between, styles.sub]}>
+            <Text style={styles.subText}>提幣審核中</Text>
+            <Num style={styles.subValue}>{data ? formatUsdt(withdrawing) : '—'}</Num>
           </View>
-
-          {/* 分隔線 */}
-          <View style={styles.divider} />
-
-          {/* 餘額明細 */}
-          <View style={styles.balanceDetails}>
-            <View style={styles.balanceDetailItem}>
-              <Text style={styles.balanceDetailLabel}>可用餘額</Text>
-              <Text style={styles.balanceDetailValue}>
-                {currentWallet ? displayBalance(currentWallet.available_balance) : '0.00'}
-              </Text>
-            </View>
-            <View style={styles.balanceDetailDivider} />
-            <View style={styles.balanceDetailItem}>
-              <Text style={styles.balanceDetailLabel}>凍結餘額</Text>
-              <Text style={[styles.balanceDetailValue, styles.frozenValue]}>
-                {currentWallet ? displayBalance(currentWallet.frozen_balance) : '0.00'}
-              </Text>
-            </View>
+          <View style={[styles.between, styles.sub]}>
+            <Text style={styles.subText}>充值待入帳</Text>
+            <Num style={styles.subValue}>{formatUsdt(sum(openTopups.map((t) => t.usdt)))}</Num>
           </View>
         </View>
-
-        {/* USDT 操作按鈕 */}
-        {selectedCurrency === 'USDT' && (
-          <View style={styles.actionRow}>
-            <TouchableOpacity
-              style={styles.actionBtn}
-              onPress={() => navigation.navigate('CryptoDeposit')}
-              accessibilityRole="button"
-            >
-              <Text style={styles.actionBtnText}>充值</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.actionBtn, styles.actionBtnSecondary]}
-              onPress={() => navigation.navigate('CryptoWithdraw')}
-              accessibilityRole="button"
-            >
-              <Text style={[styles.actionBtnText, styles.actionBtnTextSecondary]}>提領</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {/* TWD 操作按鈕 */}
-        {selectedCurrency === 'TWD' && (
-          <View style={styles.actionRow}>
-            <TouchableOpacity
-              style={styles.actionBtn}
-              onPress={() => navigation.navigate('FiatDeposit')}
-              accessibilityRole="button"
-            >
-              <Text style={styles.actionBtnText}>入金</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.actionBtn, styles.actionBtnSecondary]}
-              onPress={() => navigation.navigate('FiatWithdraw')}
-              accessibilityRole="button"
-            >
-              <Text style={[styles.actionBtnText, styles.actionBtnTextSecondary]}>提領</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {/* 交易記錄 */}
-        <View style={styles.ledgerCard}>
-          <Text style={styles.sectionTitle}>交易記錄</Text>
-
-          {ledgersLoading ? (
-            <ActivityIndicator style={styles.loader} color={colors.primary} />
-          ) : ledgers.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <Text style={styles.emptyText}>暫無記錄</Text>
-            </View>
-          ) : (
-            ledgers.map((item, idx) => <LedgerRow key={idx} item={item} />)
-          )}
+        <View style={styles.actions}>
+          <Button
+            label="充值"
+            onPress={() => navigation.navigate('CryptoDeposit')}
+            style={[styles.action, styles.deposit]}
+            textStyle={styles.depositText}
+          />
+          <Button
+            label="提幣"
+            onPress={() => navigation.navigate('CryptoWithdraw')}
+            style={[styles.action, styles.withdraw]}
+          />
         </View>
-      </ScrollView>
-    </View>
+      </View>
+
+      {openTopups.length > 0 ? (
+        <TouchableOpacity
+          style={styles.openTopup}
+          onPress={() => navigation.navigate('Topup', { id: openTopups[0].id })}
+          accessibilityRole="button"
+        >
+          <Text style={styles.openTopupText}>有 {openTopups.length} 筆信用卡充值尚未入帳，點此查看</Text>
+        </TouchableOpacity>
+      ) : null}
+
+      <Text style={styles.sectionTitle}>資金紀錄</Text>
+      {records.length === 0 ? <Hint style={styles.empty}>尚無紀錄</Hint> : null}
+      {records.map((record) => (
+        <View key={record.key} style={styles.record}>
+          <View style={styles.recordText}>
+            <Text style={textStyles.body}>{record.title}</Text>
+            <Num style={styles.time}>{formatShortTime(record.time)}</Num>
+          </View>
+          <View style={styles.right}>
+            <Num
+              style={[
+                styles.amount,
+                record.kind === 'in' && (record.status.tone === 'success' ? styles.amountIn : styles.amountPending),
+              ]}
+            >
+              {record.amount}
+            </Num>
+            <Chip {...record.status} style={styles.chip} />
+          </View>
+        </View>
+      ))}
+
+      {data?.openListings.length ? (
+        <Card>
+          <Text style={textStyles.label}>仍在鎖定中的掛單</Text>
+          {data.openListings.map((listing) => (
+            <View key={listing.id} style={styles.listing}>
+              <View style={styles.recordText}>
+                <Text style={textStyles.body}>AD-{listing.id}</Text>
+                <Hint>剩餘 {formatUsdt(listing.remainingAmount)} USDT</Hint>
+              </View>
+              <TouchableOpacity onPress={() => cancelListing(listing)} accessibilityRole="button" style={styles.cancel}>
+                <Text style={styles.cancelText}>取消掛單</Text>
+              </TouchableOpacity>
+            </View>
+          ))}
+        </Card>
+      ) : null}
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.bgContent,
-  },
-
-  // ── 餘額卡片 ──────────────────────────────────────────────────────────────
-  balanceCard: {
-    backgroundColor: colors.bgCard,
-    marginHorizontal: 16,
-    marginTop: 16,
-    borderRadius: 12,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: colors.borderCard,
-  },
-  currencyTabsRow: {
-    marginBottom: 16,
-  },
-  currencyTab: {
-    paddingHorizontal: 14,
-    paddingVertical: 5,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.borderCard,
-    marginRight: 8,
-    backgroundColor: colors.bgContent,
-  },
-  currencyTabActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  currencyTabText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
-  },
-  currencyTabTextActive: {
-    color: '#1F2327',
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  coinBadge: {
-    backgroundColor: colors.primary,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 6,
-  },
-  coinBadgeText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#1F2327',
-  },
-  eyeButton: {
-    marginLeft: 'auto',
-    padding: 4,
-  },
-  eyeIcon: {
-    fontSize: 16,
-    color: colors.textTertiary,
-  },
-  mainBalanceBlock: {
-    marginBottom: 20,
-  },
-  mainBalanceLabel: {
-    fontSize: 12,
-    color: colors.textTertiary,
-    marginBottom: 6,
-  },
-  mainBalanceAmount: {
-    fontSize: 36,
-    fontWeight: '700',
-    color: colors.amberText,
-    letterSpacing: 0.5,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: colors.borderCard,
-    marginBottom: 16,
-  },
-  balanceDetails: {
-    flexDirection: 'row',
-  },
-  balanceDetailItem: {
-    flex: 1,
-  },
-  balanceDetailDivider: {
-    width: 1,
-    backgroundColor: colors.borderCard,
-    marginHorizontal: 16,
-  },
-  balanceDetailLabel: {
-    fontSize: 12,
-    color: colors.textTertiary,
-    marginBottom: 4,
-  },
-  balanceDetailValue: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: colors.textPrimary,
-  },
-  frozenValue: {
-    color: colors.textSecondary,
-  },
-
-  // ── 操作按鈕 ──────────────────────────────────────────────────────────────
-  actionRow: {
-    flexDirection: 'row',
-    marginHorizontal: 16,
-    marginTop: 12,
-    gap: 10,
-  },
-  actionBtn: {
-    flex: 1,
-    height: 44,
-    borderRadius: 8,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
+  content: { paddingTop: spacing.tabScreenTop },
+  titleRow: { marginHorizontal: spacing.xs, marginBottom: spacing.xs },
+  balance: { backgroundColor: colors.bgDark, borderRadius: radius.xxl, padding: spacing.xxxl, gap: spacing.xl },
+  available: { gap: spacing.xs },
+  onDark: { fontFamily: fonts.regular, fontSize: fontSize.sm, color: colors.textOnDark },
+  availableValue: { fontFamily: fonts.monoBold, fontSize: fontSize.numHero, color: colors.textInverse },
+  locked: { gap: 6, paddingTop: spacing.lg, borderTopWidth: 1, borderTopColor: colors.borderOnDark },
+  between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  lockedValue: { fontSize: fontSize.sm, color: colors.textInverse },
+  sub: { paddingLeft: spacing.lg },
+  subText: { fontFamily: fonts.regular, fontSize: fontSize.xs, color: colors.textOnDark },
+  subValue: { fontSize: fontSize.xs, color: colors.textOnDark },
+  actions: { flexDirection: 'row', gap: spacing.md },
+  action: { flex: 1, minHeight: 46, borderRadius: radius.md },
+  deposit: { backgroundColor: colors.bgCard },
+  depositText: { color: colors.textPrimary },
+  withdraw: { backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.borderButtonOnDark },
+  openTopup: {
+    minHeight: 52,
     justifyContent: 'center',
-  },
-  actionBtnSecondary: {
-    backgroundColor: 'transparent',
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.xxl,
+    borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.primary,
+    borderColor: colors.warningBorder,
+    backgroundColor: colors.warningSoft,
   },
-  actionBtnText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#1F2327',
-  },
-  actionBtnTextSecondary: {
-    color: colors.primaryDeep,
-  },
-
-  // ── 交易記錄 ──────────────────────────────────────────────────────────────
-  ledgerCard: {
-    backgroundColor: colors.bgCard,
-    marginHorizontal: 16,
-    marginTop: 12,
-    marginBottom: 24,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.borderCard,
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 8,
-  },
-  sectionTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.textPrimary,
-    marginBottom: 4,
-  },
-  loader: {
-    marginVertical: 32,
-  },
-  emptyBox: {
-    alignItems: 'center',
-    paddingVertical: 32,
-  },
-  emptyText: {
-    fontSize: 14,
-    color: colors.textTertiary,
-  },
-  ledgerRow: {
+  openTopupText: { ...textStyles.small, color: colors.warningStrong },
+  sectionTitle: { ...textStyles.itemTitle, marginTop: spacing.sm, marginHorizontal: spacing.xs },
+  empty: { marginHorizontal: spacing.xs },
+  record: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    paddingVertical: 12,
-    borderTopWidth: 1,
-    borderTopColor: colors.borderCard,
+    alignItems: 'center',
+    gap: spacing.lg,
+    paddingVertical: spacing.xl,
+    paddingHorizontal: spacing.xxl,
+    backgroundColor: colors.bgCard,
+    borderWidth: 1,
+    borderColor: colors.borderCard,
+    borderRadius: radius.lg,
   },
-  ledgerLeft: {
-    flex: 1,
-    marginRight: 12,
-  },
-  ledgerTypeRow: {
+  recordText: { flex: 1, gap: spacing.xs },
+  time: { fontSize: fontSize.xs, color: colors.textSecondary },
+  right: { alignItems: 'flex-end', gap: spacing.xs },
+  amount: { fontFamily: fonts.monoBold, fontSize: fontSize.lg },
+  amountIn: { color: colors.success },
+  amountPending: { color: colors.textSecondary },
+  chip: { alignSelf: 'flex-end' },
+  listing: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 3,
+    gap: spacing.lg,
+    paddingTop: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderSoft,
   },
-  ledgerDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    marginRight: 6,
-  },
-  ledgerType: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.textPrimary,
-  },
-  ledgerOrderNo: {
-    fontSize: 11,
-    color: colors.textTertiary,
-    marginBottom: 2,
-    marginLeft: 12,
-  },
-  ledgerDate: {
-    fontSize: 11,
-    color: colors.textTertiary,
-    marginLeft: 12,
-  },
-  ledgerRight: {
-    alignItems: 'flex-end',
-  },
-  ledgerAmount: {
-    fontSize: 15,
-    fontWeight: '700',
-    marginBottom: 2,
-  },
-  ledgerBalance: {
-    fontSize: 11,
-    color: colors.textTertiary,
-  },
-
-  // ── 共用 ──────────────────────────────────────────────────────────────────
-  statusCompleted: {
-    color: colors.statusCompleted,
-  },
+  cancel: { minHeight: 44, justifyContent: 'center' },
+  cancelText: { ...textStyles.body, color: colors.danger },
 });

@@ -8,7 +8,15 @@ const LoginScreen = Loadable(lazy(() => import('src/screens/LoginScreen')))
 const DashboardScreen = Loadable(lazy(() => import('src/screens/DashboardScreen')))
 const MemberListScreen = Loadable(lazy(() => import('src/screens/MemberListScreen')))
 const OrderListScreen = Loadable(lazy(() => import('src/screens/OrderListScreen')))
-const FiatWithdrawalListScreen = Loadable(lazy(() => import('src/screens/FiatWithdrawalListScreen')))
+const ListingListScreen = Loadable(lazy(() => import('src/screens/ListingListScreen')))
+const WalletScreen = Loadable(lazy(() => import('src/screens/WalletScreen')))
+const MerchantListScreen = Loadable(lazy(() => import('src/screens/MerchantListScreen')))
+const MerchantNewScreen = Loadable(lazy(() => import('src/screens/MerchantNewScreen')))
+const KycScreen = Loadable(lazy(() => import('src/screens/KycScreen')))
+const LedgerScreen = Loadable(lazy(() => import('src/screens/LedgerScreen')))
+const AdminListScreen = Loadable(lazy(() => import('src/screens/AdminListScreen')))
+const SettingsScreen = Loadable(lazy(() => import('src/screens/SettingsScreen')))
+const MeScreen = Loadable(lazy(() => import('src/screens/MeScreen')))
 const PlatformWalletScreen = Loadable(lazy(() => import('src/screens/PlatformWalletScreen')))
 
 export default function AppRoutes() {
@@ -31,7 +39,15 @@ export default function AppRoutes() {
         { index: true, element: <DashboardScreen /> },
         { path: 'members', element: <MemberListScreen /> },
         { path: 'orders', element: <OrderListScreen /> },
-        { path: 'fiat-withdrawals', element: <FiatWithdrawalListScreen /> },
+        { path: 'listings', element: <ListingListScreen /> },
+        { path: 'wallet', element: <WalletScreen /> },
+        { path: 'merchants', element: <MerchantListScreen /> },
+        { path: 'merchants/new', element: <MerchantNewScreen /> },
+        { path: 'kyc', element: <KycScreen /> },
+        { path: 'ledger', element: <LedgerScreen /> },
+        { path: 'admins', element: <AdminListScreen /> },
+        { path: 'settings', element: <SettingsScreen /> },
+        { path: 'me', element: <MeScreen /> },
         { path: 'platform-wallet', element: <PlatformWalletScreen /> },
       ],
     },
