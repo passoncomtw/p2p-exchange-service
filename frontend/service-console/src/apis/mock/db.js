@@ -57,13 +57,6 @@ export const db = {
     { uid: 'U****0912', phone: '0922***315', name: '[測試姓名 C]', idNo: 'C1*****222', time: '10/16 19:05', status: 'passed', reason: '' },
     { uid: 'U****6610', phone: '0987***540', name: '[測試姓名 D]', idNo: 'D2*****901', time: '10/16 15:30', status: 'rejected', reason: '證件照片不清楚' },
   ],
-  admins: [
-    { account: 'admin', name: '[系統管理員]', role: 'super', twoFactor: true, lastLogin: '10/17 09:02', active: true, self: true },
-    { account: 'cs01@example.com', name: '[客服 A]', role: 'cs', twoFactor: true, lastLogin: '10/17 13:40', active: true },
-    { account: 'cs02@example.com', name: '[客服 B]', role: 'cs', twoFactor: false, lastLogin: '10/16 22:15', active: true },
-    { account: 'fin01@example.com', name: '[財務 A]', role: 'finance', twoFactor: true, lastLogin: '10/17 10:05', active: true },
-    { account: 'cs03@example.com', name: '[離職客服]', role: 'cs', twoFactor: true, lastLogin: '09/30 18:20', active: false },
-  ],
   settings: {
     paymentMinutes: '15',
     releaseAlertMinutes: '15',

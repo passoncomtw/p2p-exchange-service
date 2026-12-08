@@ -1,20 +1,21 @@
+// module 對應 src/screens/AdminListScreen/roles.js 的權限模組；null 表示任何管理員皆可進入
 export const NAV_ITEMS = [
-  { id: 'dashboard', path: '/' },
-  { id: 'orders', path: '/orders' },
-  { id: 'listings', path: '/listings' },
-  { id: 'wallet', path: '/wallet' },
-  { id: 'merchants', path: '/merchants' },
-  { id: 'members', path: '/members' },
-  { id: 'kyc', path: '/kyc' },
-  { id: 'ledger', path: '/ledger' },
-  { id: 'admins', path: '/admins' },
-  { id: 'settings', path: '/settings' },
-  { id: 'platformWallet', path: '/platform-wallet' },
+  { id: 'dashboard', path: '/', module: 'dashboard' },
+  { id: 'orders', path: '/orders', module: 'orders' },
+  { id: 'listings', path: '/listings', module: 'listings' },
+  { id: 'wallet', path: '/wallet', module: 'wallet' },
+  { id: 'merchants', path: '/merchants', module: 'merchants' },
+  { id: 'members', path: '/members', module: 'members' },
+  { id: 'kyc', path: '/kyc', module: 'kyc' },
+  { id: 'ledger', path: '/ledger', module: 'ledger' },
+  { id: 'admins', path: '/admins', module: 'admins' },
+  { id: 'settings', path: '/settings', module: 'settings' },
+  { id: 'platformWallet', path: '/platform-wallet', module: 'wallet' },
 ]
 
 // 不在側邊欄、但需要頁面標題的路由
 export const PAGES = [
   ...NAV_ITEMS,
-  { id: 'merchantNew', path: '/merchants/new' },
-  { id: 'me', path: '/me' },
+  { id: 'merchantNew', path: '/merchants/new', module: 'merchants' },
+  { id: 'me', path: '/me', module: null },
 ]

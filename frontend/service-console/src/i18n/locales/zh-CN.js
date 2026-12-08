@@ -9,8 +9,9 @@ export default {
     submit: '登录',
     usernameRequired: '请输入账号',
     passwordRequired: '请输入密码',
-    note: '系统默认管理员账号为 admin。首次登录强制修改默认密码尚未开放（示意）。',
+    note: '首次登录或密码被重置后，须先修改密码才能使用后台。',
     sessionExpired: '登录超时，请重新登录',
+    profileFailed: '无法获取账号资料，请重新登录',
   },
 
   sidebar: {
@@ -69,6 +70,9 @@ export default {
     currencyClosed: '{{currency}}（未开放）',
     mockNotice: '本页为示意数据，操作不会发送到后端，刷新即还原。',
     actionUnavailable: '后端尚未提供此操作。',
+    forbidden: '没有执行此操作的权限',
+    noPermissionPage: '您的角色没有此页面的权限',
+    viewOnly: '此角色仅可查看',
   },
 
   dashboard: {
@@ -270,20 +274,35 @@ export default {
 
   admin: {
     create: '新增管理员',
-    submit: '新增并发送',
-    createHint: '系统发送初始密码到账号 Email，首次登录须修改密码并绑定二次验证。',
+    submit: '新增',
+    createHint: '创建后显示一组临时密码（只显示一次），请以安全渠道交给对方；对方首次登录须修改密码。',
     permissions: '角色权限',
     page: '页面',
-    bound: '已绑定',
-    unbound: '未绑定',
     active: '启用中',
     inactive: '已停用',
     enable: '启用',
     disable: '停用',
     resetPassword: '重置密码',
-    resetSent: '已发送重置邮件',
-    form: { account: '账号（Email）' },
-    column: { account: '账号', name: '姓名', role: '角色', twoFactor: '二次验证', lastLogin: '最后登录', status: '状态' },
+    mustChangePassword: '待改密码',
+    changeRole: '变更 {{username}} 的角色',
+    roleChanged: '已变更 {{username}} 的角色，对方须重新登录',
+    disabledNotice: '已停用 {{username}}',
+    enabledNotice: '已启用 {{username}}',
+    confirm: {
+      resetPassword: { title: '重置密码', body: '将为 {{username}} 生成新的临时密码，原密码与登录状态立即失效。' },
+      disable: { title: '停用账号', body: '停用后 {{username}} 无法登录，已登录的连接立即失效。' },
+      enable: { title: '启用账号', body: '启用后 {{username}} 可再次登录。' },
+    },
+    temporaryPassword: {
+      title: '临时密码',
+      account: '账号：{{username}}',
+      once: '临时密码只显示这一次，关闭后无法再查看。对方登录后须立即修改密码。',
+      copy: '复制',
+      copied: '已复制',
+      done: '我已记下',
+    },
+    form: { usernameRule: '3 至 50 个英数字或 . _ @ -' },
+    column: { account: '账号', name: '姓名', role: '角色', lastLogin: '最后登录', status: '状态' },
     role: { super: '超级管理员', cs: '客服', finance: '财务' },
     roleDescription: { super: '全部功能，含管理员与系统设置', cs: '订单、用户、实名审核', finance: '充值与下发审核、账务流水' },
     level: { full: '可操作', view: '仅查看', none: '—' },
@@ -299,7 +318,7 @@ export default {
       admins: '管理员账号',
       settings: '系统设置',
     },
-    error: { emailInvalid: '请输入有效的 Email', accountTaken: '此账号已存在', nameRequired: '请输入姓名' },
+    error: { usernameInvalid: '账号需为 3 至 50 个英数字或 . _ @ -', nameRequired: '请输入姓名', nameTooLong: '姓名不可超过 100 个字符' },
   },
 
   settings: {
@@ -323,19 +342,26 @@ export default {
   },
 
   me: {
-    mockNotice: '账号与角色取自后端；姓名、二次验证、登录记录尚无数据来源，修改密码不会发送到后端，登录密码不会改变。',
     recentLogins: '最近登录记录',
+    loginSuccess: '成功',
+    loginFailed: '失败',
     password: {
       title: '修改密码',
       current: '当前密码',
       next: '新密码',
       confirm: '再次输入新密码',
-      rule: '至少 10 位，含大小写英文与数字',
+      rule: '至少 8 个字符、不超过 72 bytes，不可与当前密码或系统默认密码相同',
       submit: '更新密码',
       currentRequired: '请输入当前密码',
-      weak: '新密码至少 10 位，需含大小写英文与数字',
+      tooShort: '新密码至少 8 个字符',
+      tooLong: '新密码不可超过 72 bytes',
+      unchanged: '新密码不可与当前密码相同',
       mismatch: '两次输入的新密码不一致',
-      updated: '密码已更新（模拟，未发送到后端）',
+      updated: '密码已更新，其他设备的登录状态已失效',
     },
+  },
+  changePassword: {
+    title: '请修改密码',
+    description: '这是首次登录或密码已被重置，修改密码后才能使用后台。',
   },
 }

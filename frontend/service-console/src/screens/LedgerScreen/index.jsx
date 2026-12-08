@@ -6,6 +6,7 @@ import { CurrencySelect } from 'src/components/CurrencySelect'
 import { DataTable } from 'src/components/DataTable'
 import { FilterTabs } from 'src/components/FilterTabs'
 import { MockNotice } from 'src/components/MockNotice'
+import { ViewOnlyNotice } from 'src/components/ViewOnlyNotice'
 import { PageStack } from 'src/components/PageStack'
 import { Pager } from 'src/components/Pager'
 import { formatSignedUsdt } from 'src/utils/format'
@@ -35,6 +36,7 @@ const LedgerScreen = () => {
   return (
     <PageStack>
       <MockNotice />
+      <ViewOnlyNotice module="ledger" />
       <CurrencySelect />
       <FilterTabs
         label={t('ledger.column.type')}

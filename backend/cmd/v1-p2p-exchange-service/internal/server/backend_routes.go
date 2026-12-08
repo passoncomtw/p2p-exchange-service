@@ -1,0 +1,53 @@
+package server
+
+import (
+	"net/http"
+
+	"github.com/zeromicro/go-zero/rest"
+	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/handlers"
+	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/middleware"
+	perm "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_permission"
+)
+
+// backendRoute 需要 Backend JWT 的後台路由與其權限要求。
+// 權限對照 frontend/service-console/src/screens/AdminListScreen/roles.js：
+// 查詢需 view 以上、寫入需 full；手動入金為獨立權限（只給超級管理員）。
+type backendRoute struct {
+	Method      string
+	Path        string
+	Requirement perm.Requirement
+	Handler     http.HandlerFunc
+}
+
+// backendRoutes 列出全部受保護的後台路由（/backend/auth/login 為公開路由，不在此列）。
+func backendRoutes(b *handlers.BackendHandler, a *handlers.BackendAccountHandler) []backendRoute {
+	return []backendRoute{
+		{http.MethodGet, "/backend/dashboard", perm.Require(perm.ModuleDashboard, perm.LevelView), b.Dashboard},
+		{http.MethodGet, "/backend/listings", perm.Require(perm.ModuleListings, perm.LevelView), b.ListListings},
+		{http.MethodGet, "/backend/orders", perm.Require(perm.ModuleOrders, perm.LevelView), b.ListOrders},
+		{http.MethodGet, "/backend/members", perm.Require(perm.ModuleMembers, perm.LevelView), b.ListMembers},
+		{http.MethodPost, "/backend/members/:id/deposit", perm.Require(perm.ModuleManualDeposit, perm.LevelFull), b.Deposit},
+		{http.MethodGet, "/backend/platform/wallet-info", perm.Require(perm.ModuleWallet, perm.LevelView), b.PlatformWalletInfo},
+		{http.MethodGet, "/backend/fiat-withdrawals", perm.Require(perm.ModuleWallet, perm.LevelView), b.ListFiatWithdrawals},
+		{http.MethodPut, "/backend/fiat-withdrawals/:id/review", perm.Require(perm.ModuleWallet, perm.LevelFull), b.ReviewFiatWithdrawal},
+		{http.MethodGet, "/backend/me", perm.RequireSelf(), a.Me},
+		{http.MethodPut, "/backend/me/password", perm.RequireSelf(), a.ChangePassword},
+		{http.MethodGet, "/backend/admins", perm.Require(perm.ModuleAdmins, perm.LevelView), a.ListAdmins},
+		{http.MethodPost, "/backend/admins", perm.Require(perm.ModuleAdmins, perm.LevelFull), a.CreateAdmin},
+		{http.MethodPut, "/backend/admins/:id", perm.Require(perm.ModuleAdmins, perm.LevelFull), a.UpdateAdmin},
+		{http.MethodPost, "/backend/admins/:id/reset-password", perm.Require(perm.ModuleAdmins, perm.LevelFull), a.ResetAdminPassword},
+	}
+}
+
+// wrapBackendRoutes 為每條路由套上授權中介層，轉成 go-zero 路由。
+func wrapBackendRoutes(routes []backendRoute, authz *middleware.BackendAuthz) []rest.Route {
+	out := make([]rest.Route, 0, len(routes))
+	for _, r := range routes {
+		out = append(out, rest.Route{
+			Method:  r.Method,
+			Path:    r.Path,
+			Handler: authz.Require(r.Requirement, r.Handler),
+		})
+	}
+	return out
+}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/handlers"
+	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/middleware"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/swagger"
 	"p2p-exchange/internal/response"
 
@@ -32,6 +33,8 @@ type Params struct {
 	ECPayWebhookHandler   *handlers.ECPayWebhookHandler
 	HealthzHandler        *handlers.HealthzHandler
 	BackendHandler        *handlers.BackendHandler
+	BackendAccountHandler *handlers.BackendAccountHandler
+	BackendAuthz          *middleware.BackendAuthz
 	WSHandler             *handlers.WSHandler
 	LC                    fx.Lifecycle
 }
@@ -221,49 +224,9 @@ func NewServer(p Params) *rest.Server {
 	})
 
 	// backend admin routes (JWT: Backend.AccessSecret)
+	// 每條路由都必須宣告權限，由 BackendAuthz 以 DB 現況授權；未宣告者一律 403。
 	server.AddRoutes(
-		[]rest.Route{
-			{
-				Method:  http.MethodGet,
-				Path:    "/backend/dashboard",
-				Handler: p.BackendHandler.Dashboard,
-			},
-			{
-				Method:  http.MethodGet,
-				Path:    "/backend/listings",
-				Handler: p.BackendHandler.ListListings,
-			},
-			{
-				Method:  http.MethodGet,
-				Path:    "/backend/orders",
-				Handler: p.BackendHandler.ListOrders,
-			},
-			{
-				Method:  http.MethodGet,
-				Path:    "/backend/members",
-				Handler: p.BackendHandler.ListMembers,
-			},
-			{
-				Method:  http.MethodPost,
-				Path:    "/backend/members/:id/deposit",
-				Handler: p.BackendHandler.Deposit,
-			},
-			{
-				Method:  http.MethodGet,
-				Path:    "/backend/platform/wallet-info",
-				Handler: p.BackendHandler.PlatformWalletInfo,
-			},
-			{
-				Method:  http.MethodGet,
-				Path:    "/backend/fiat-withdrawals",
-				Handler: p.BackendHandler.ListFiatWithdrawals,
-			},
-			{
-				Method:  http.MethodPut,
-				Path:    "/backend/fiat-withdrawals/:id/review",
-				Handler: p.BackendHandler.ReviewFiatWithdrawal,
-			},
-		},
+		wrapBackendRoutes(backendRoutes(p.BackendHandler, p.BackendAccountHandler), p.BackendAuthz),
 		rest.WithJwt(p.Config.Backend.AccessSecret),
 	)
 

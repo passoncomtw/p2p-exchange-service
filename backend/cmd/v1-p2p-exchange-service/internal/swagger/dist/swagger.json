@@ -548,9 +548,7 @@
                             "releasing",
                             "completed",
                             "cancelled",
-                            "timeout",
-                            "disputed",
-                            "refunded"
+                            "timeout"
                         ],
                         "type": "string",
                         "example": "matched",
@@ -811,77 +809,6 @@
                         "name": "id",
                         "in": "path",
                         "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.Body"
-                        }
-                    },
-                    "400": {
-                        "description": "請求格式錯誤或驗證失敗",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    },
-                    "404": {
-                        "description": "訂單不存在",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    },
-                    "409": {
-                        "description": "訂單狀態已變更",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    },
-                    "500": {
-                        "description": "內部錯誤",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    }
-                }
-            }
-        },
-        "/app/orders/{id}/dispute": {
-            "put": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
-                "description": "僅 paid 狀態可申訴，成功後轉為 disputed。",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "app-orders"
-                ],
-                "summary": "提出申訴",
-                "parameters": [
-                    {
-                        "type": "integer",
-                        "example": 1,
-                        "description": "訂單 ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "description": "請求內容",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/app_interface.DisputeOrderRequest"
-                        }
                     }
                 ],
                 "responses": {
@@ -1861,9 +1788,315 @@
                 }
             }
         },
+        "/backend/admins": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "僅超級管理員。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-admins"
+                ],
+                "summary": "管理員列表",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/backend_interface.ListAdminsResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "僅超級管理員。伺服器產生臨時密碼並只在此回應出現一次；新帳號首次登入須改密碼。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-admins"
+                ],
+                "summary": "新增管理員",
+                "parameters": [
+                    {
+                        "description": "請求內容",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/backend_interface.CreateAdminRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/backend_interface.TemporaryPasswordResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤或驗證失敗",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "帳號已存在",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/backend/admins/{id}": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "僅超級管理員。role 與 status 至少擇一；不可停用自己或變更自己的角色；至少保留一位啟用中的超級管理員。\n變更後該帳號既有 token 立即失效。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-admins"
+                ],
+                "summary": "變更管理員角色或狀態",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 2,
+                        "description": "管理員 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "請求內容",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/backend_interface.UpdateAdminRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/backend_interface.AdminItem"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤或驗證失敗",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "管理員不存在",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "至少需保留一位啟用中的超級管理員",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/backend/admins/{id}/reset-password": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "僅超級管理員，不可重設自己。產生臨時密碼並只在此回應出現一次；該帳號既有 token 立即失效，下次登入須改密碼。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-admins"
+                ],
+                "summary": "重設管理員密碼",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 2,
+                        "description": "管理員 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/backend_interface.TemporaryPasswordResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "不可重設自己的密碼",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "管理員不存在",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
         "/backend/auth/login": {
             "post": {
-                "description": "預設帳號 admin001。",
+                "description": "預設帳號 admin001。停用帳號無法登入；同一帳號與來源 IP 連續失敗 5 次鎖定 15 分鐘。\nmustChangePassword 為 true 時須先呼叫 PUT /backend/me/password，其餘後台 API 回 403（code 40301）。",
                 "consumes": [
                     "application/json"
                 ],
@@ -1911,7 +2144,13 @@
                         }
                     },
                     "401": {
-                        "description": "帳號或密碼錯誤",
+                        "description": "帳號或密碼錯誤、帳號已停用",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "429": {
+                        "description": "登入失敗次數過多",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -1932,6 +2171,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
+                "description": "回傳目前登入的管理員帳號與角色（取自 DB）。",
                 "produces": [
                     "application/json"
                 ],
@@ -1958,8 +2198,14 @@
                             ]
                         }
                     },
-                    "400": {
-                        "description": "請求格式錯誤或驗證失敗",
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -2041,6 +2287,18 @@
                             "$ref": "#/definitions/response.ErrorBody"
                         }
                     },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
                     "500": {
                         "description": "內部錯誤",
                         "schema": {
@@ -2096,6 +2354,18 @@
                     },
                     "400": {
                         "description": "請求格式錯誤或驗證失敗",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -2198,6 +2468,136 @@
                             "$ref": "#/definitions/response.ErrorBody"
                         }
                     },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/backend/me": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "須改密碼的帳號也可呼叫。最近登入紀錄只回傳自己的。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-me"
+                ],
+                "summary": "目前登入的管理員",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/backend_interface.MeResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/backend/me/password": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "驗證目前密碼；新密碼 8 字元以上、不超過 72 bytes，不得與目前密碼或系統預設密碼相同。\n成功後舊 token 立即失效，請改用回應中的新 token。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-me"
+                ],
+                "summary": "修改自己的密碼",
+                "parameters": [
+                    {
+                        "description": "請求內容",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/backend_interface.ChangePasswordRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/backend_interface.ChangePasswordResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "目前密碼錯誤或新密碼不符合規則",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
                     "500": {
                         "description": "內部錯誤",
                         "schema": {
@@ -2264,6 +2664,18 @@
                     },
                     "400": {
                         "description": "請求格式錯誤或驗證失敗",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -2339,6 +2751,18 @@
                             "$ref": "#/definitions/response.ErrorBody"
                         }
                     },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
                     "404": {
                         "description": "會員不存在",
                         "schema": {
@@ -2390,12 +2814,10 @@
                             "releasing",
                             "completed",
                             "cancelled",
-                            "timeout",
-                            "disputed",
-                            "refunded"
+                            "timeout"
                         ],
                         "type": "string",
-                        "example": "disputed",
+                        "example": "matched",
                         "name": "status",
                         "in": "query"
                     }
@@ -2425,73 +2847,14 @@
                             "$ref": "#/definitions/response.ErrorBody"
                         }
                     },
-                    "500": {
-                        "description": "內部錯誤",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    }
-                }
-            }
-        },
-        "/backend/orders/{id}/resolve": {
-            "put": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
-                "description": "僅 disputed 狀態可處理。action=complete 放行給買方；action=refund 退回賣方並將訂單轉為 refunded。",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "backend-admin"
-                ],
-                "summary": "後台處理爭議訂單",
-                "parameters": [
-                    {
-                        "type": "integer",
-                        "example": 1,
-                        "description": "訂單 ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "description": "請求內容",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/backend_interface.ResolveOrderRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.Body"
-                        }
-                    },
-                    "400": {
-                        "description": "請求格式錯誤或驗證失敗",
+                    "401": {
+                        "description": "未登入或登入已失效",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
                     },
-                    "404": {
-                        "description": "訂單不存在",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    },
-                    "409": {
-                        "description": "訂單狀態已變更",
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -2540,6 +2903,18 @@
                     },
                     "400": {
                         "description": "請求格式錯誤或驗證失敗",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -2681,7 +3056,7 @@
         },
         "/ws/backend": {
             "get": {
-                "description": "以 query 的 token 驗證（Backend JWT），驗證成功後升級為 WebSocket。",
+                "description": "以 query 的 token 驗證（Backend JWT），並以 DB 現況檢查帳號：須存在、啟用中、token 未被撤銷、不須改密碼。\n連線期間每個 ping 週期重查一次，帳號被停用、變更角色、改密碼或重設密碼後即關閉連線。",
                 "tags": [
                     "websocket"
                 ],
@@ -2704,6 +3079,12 @@
                     },
                     "401": {
                         "description": "unauthorized",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "須先修改密碼",
                         "schema": {
                             "type": "string"
                         }
@@ -2857,55 +3238,7 @@
             }
         },
         "app_interface.CreateListingRequest": {
-            "type": "object",
-            "properties": {
-                "cryptoCurrency": {
-                    "type": "string",
-                    "example": "USDT"
-                },
-                "fiatCurrency": {
-                    "type": "string",
-                    "example": "TWD"
-                },
-                "maxOrderFiat": {
-                    "description": "不可小於 minOrderFiat",
-                    "type": "number",
-                    "example": 10000
-                },
-                "minOrderFiat": {
-                    "description": "不可為負",
-                    "type": "number",
-                    "example": 100
-                },
-                "paymentMethodId": {
-                    "type": "integer",
-                    "example": 1
-                },
-                "paymentTimeLimit": {
-                    "description": "付款時限（分鐘），必須大於 0",
-                    "type": "integer",
-                    "example": 15
-                },
-                "price": {
-                    "description": "必須大於 0",
-                    "type": "number",
-                    "example": 32.5
-                },
-                "totalAmount": {
-                    "description": "必須大於 0",
-                    "type": "number",
-                    "example": 500
-                },
-                "type": {
-                    "description": "buy / sell；sell 必須帶 paymentMethodId，且會凍結 totalAmount",
-                    "type": "string",
-                    "enum": [
-                        "buy",
-                        "sell"
-                    ],
-                    "example": "sell"
-                }
-            }
+            "type": "object"
         },
         "app_interface.CreateListingResponse": {
             "type": "object",
@@ -2917,18 +3250,7 @@
             }
         },
         "app_interface.CreateOrderRequest": {
-            "type": "object",
-            "properties": {
-                "cryptoAmount": {
-                    "description": "必須為正數，最多 18 位小數；換算法幣須落在掛單 minOrderFiat ~ maxOrderFiat",
-                    "type": "number",
-                    "example": 100
-                },
-                "listingId": {
-                    "type": "integer",
-                    "example": 1
-                }
-            }
+            "type": "object"
         },
         "app_interface.CreateOrderResponse": {
             "type": "object",
@@ -3092,16 +3414,6 @@
                 }
             }
         },
-        "app_interface.DisputeOrderRequest": {
-            "type": "object",
-            "properties": {
-                "reason": {
-                    "description": "僅 paid 狀態可申訴",
-                    "type": "string",
-                    "example": "賣方已付款但買方未放行"
-                }
-            }
-        },
         "app_interface.FiatDepositItem": {
             "type": "object",
             "properties": {
@@ -3152,8 +3464,8 @@
             "properties": {
                 "amount": {
                     "description": "整數 TWD，範圍 100 ~ 50000",
-                    "type": "integer",
-                    "example": 1000
+                    "type": "string",
+                    "example": "1000"
                 }
             }
         },
@@ -3509,7 +3821,7 @@
                     "example": 1
                 },
                 "status": {
-                    "description": "matched / paid / releasing / completed / cancelled / timeout / disputed / refunded",
+                    "description": "matched / paid / releasing / completed / cancelled / timeout",
                     "type": "string",
                     "enum": [
                         "matched",
@@ -3517,9 +3829,7 @@
                         "releasing",
                         "completed",
                         "cancelled",
-                        "timeout",
-                        "disputed",
-                        "refunded"
+                        "timeout"
                     ],
                     "example": "matched"
                 },
@@ -3660,6 +3970,52 @@
                 }
             }
         },
+        "backend_interface.AdminItem": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string",
+                    "example": "2026-12-08T08:00:00Z"
+                },
+                "id": {
+                    "type": "integer",
+                    "example": 2
+                },
+                "lastLoginAt": {
+                    "type": "string",
+                    "example": "2026-12-08T09:02:00Z"
+                },
+                "mustChangePassword": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "name": {
+                    "type": "string",
+                    "example": "客服一號"
+                },
+                "role": {
+                    "type": "string",
+                    "enum": [
+                        "super",
+                        "cs",
+                        "finance"
+                    ],
+                    "example": "cs"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "active",
+                        "disabled"
+                    ],
+                    "example": "active"
+                },
+                "username": {
+                    "type": "string",
+                    "example": "cs001"
+                }
+            }
+        },
         "backend_interface.BackendDepositRequest": {
             "type": "object",
             "properties": {
@@ -3741,12 +4097,67 @@
                 }
             }
         },
+        "backend_interface.ChangePasswordRequest": {
+            "type": "object",
+            "properties": {
+                "currentPassword": {
+                    "type": "string",
+                    "example": "old-password"
+                },
+                "newPassword": {
+                    "description": "8 字元以上、不超過 72 bytes",
+                    "type": "string",
+                    "example": "new-password-2026"
+                }
+            }
+        },
+        "backend_interface.ChangePasswordResponse": {
+            "type": "object",
+            "properties": {
+                "expiresIn": {
+                    "type": "integer",
+                    "example": 86400
+                },
+                "token": {
+                    "type": "string",
+                    "example": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjEsImV4cCI6MTc5NTI0MjYwMH0.abc123"
+                }
+            }
+        },
+        "backend_interface.CreateAdminRequest": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "example": "客服一號"
+                },
+                "role": {
+                    "type": "string",
+                    "enum": [
+                        "super",
+                        "cs",
+                        "finance"
+                    ],
+                    "example": "cs"
+                },
+                "username": {
+                    "description": "3 至 50 個英數字或 . _ @ -",
+                    "type": "string",
+                    "example": "cs001"
+                }
+            }
+        },
         "backend_interface.DashboardResponse": {
             "type": "object",
             "properties": {
                 "role": {
                     "type": "string",
-                    "example": "admin"
+                    "enum": [
+                        "super",
+                        "cs",
+                        "finance"
+                    ],
+                    "example": "super"
                 },
                 "username": {
                     "type": "string",
@@ -3828,6 +4239,38 @@
                 }
             }
         },
+        "backend_interface.ListAdminsResponse": {
+            "type": "object",
+            "properties": {
+                "list": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/backend_interface.AdminItem"
+                    }
+                }
+            }
+        },
+        "backend_interface.LoginRecord": {
+            "type": "object",
+            "properties": {
+                "ip": {
+                    "type": "string",
+                    "example": "192.0.2.10"
+                },
+                "success": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "time": {
+                    "type": "string",
+                    "example": "2026-12-08T09:02:00Z"
+                },
+                "userAgent": {
+                    "type": "string",
+                    "example": "Mozilla/5.0"
+                }
+            }
+        },
         "backend_interface.LoginRequest": {
             "type": "object",
             "properties": {
@@ -3849,9 +4292,50 @@
                     "type": "integer",
                     "example": 86400
                 },
+                "mustChangePassword": {
+                    "description": "MustChangePassword 為 true 時，除「目前管理員」與「修改密碼」外的後台 API 皆回 403（code 40301）。",
+                    "type": "boolean",
+                    "example": false
+                },
                 "token": {
                     "type": "string",
                     "example": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjEsImV4cCI6MTc5NTI0MjYwMH0.abc123"
+                }
+            }
+        },
+        "backend_interface.MeResponse": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "mustChangePassword": {
+                    "type": "boolean",
+                    "example": false
+                },
+                "name": {
+                    "type": "string",
+                    "example": "王小明"
+                },
+                "recentLogins": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/backend_interface.LoginRecord"
+                    }
+                },
+                "role": {
+                    "type": "string",
+                    "enum": [
+                        "super",
+                        "cs",
+                        "finance"
+                    ],
+                    "example": "super"
+                },
+                "username": {
+                    "type": "string",
+                    "example": "admin001"
                 }
             }
         },
@@ -3891,21 +4375,20 @@
                 }
             }
         },
-        "backend_interface.ResolveOrderRequest": {
+        "backend_interface.TemporaryPasswordResponse": {
             "type": "object",
             "properties": {
-                "action": {
-                    "description": "complete（放行給買方）/ refund（退回賣方，狀態轉 refunded）；僅 disputed 狀態可處理",
-                    "type": "string",
-                    "enum": [
-                        "complete",
-                        "refund"
-                    ],
-                    "example": "complete"
+                "id": {
+                    "type": "integer",
+                    "example": 2
                 },
-                "reason": {
+                "temporaryPassword": {
                     "type": "string",
-                    "example": "經查證買方已付款，放行給買方"
+                    "example": "Xk7mPq2rTz9wNb4c"
+                },
+                "username": {
+                    "type": "string",
+                    "example": "cs001"
                 }
             }
         },
@@ -3941,6 +4424,28 @@
                 "usdtContractAddress": {
                     "type": "string",
                     "example": "TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj"
+                }
+            }
+        },
+        "backend_interface.UpdateAdminRequest": {
+            "type": "object",
+            "properties": {
+                "role": {
+                    "type": "string",
+                    "enum": [
+                        "super",
+                        "cs",
+                        "finance"
+                    ],
+                    "example": "finance"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "active",
+                        "disabled"
+                    ],
+                    "example": "disabled"
                 }
             }
         },

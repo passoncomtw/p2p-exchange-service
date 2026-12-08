@@ -35,3 +35,21 @@ func TestSensitiveFieldsRequireEnv(t *testing.T) {
 		t.Errorf("Database.DSN = %q, want the env-injected value", c2.Database.DSN)
 	}
 }
+
+// TestAppAndBackendSecretsMustDiffer App 與後台 JWT 密鑰相同時啟動失敗，
+// 否則 App token 可通過後台路由的簽章驗證。
+func TestAppAndBackendSecretsMustDiffer(t *testing.T) {
+	var c Config
+	c.App.AccessSecret = "same-secret"
+	c.Backend.AccessSecret = "same-secret"
+	c.Database.DSN = "postgresql://test:test@localhost/test"
+	c.Redis.Addr = "localhost:6379"
+	if err := c.Validate(); err == nil {
+		t.Fatal("expected Validate to fail when App and Backend secrets are identical")
+	}
+
+	c.Backend.AccessSecret = "another-secret"
+	if err := c.Validate(); err != nil {
+		t.Fatalf("expected Validate to pass with distinct secrets, got %v", err)
+	}
+}

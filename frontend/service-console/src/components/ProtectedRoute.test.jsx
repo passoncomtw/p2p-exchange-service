@@ -21,7 +21,7 @@ const LocationRecorder = ({ visited }) => {
 const renderAt = (path, auth) => {
   const store = configureStore({
     reducer: { auth: authReducer, notification: notificationReducer },
-    preloadedState: { auth: { username: null, error: null, ...auth } },
+    preloadedState: { auth: { username: null, error: null, role: 'super', mustChangePassword: false, ...auth } },
   })
   const visited = []
   render(

@@ -1,5 +1,5 @@
 import { AxiosError } from 'axios'
-import server, { setUnauthorizedHandler } from 'src/apis/index'
+import server, { PASSWORD_CHANGE_REQUIRED_CODE, setForbiddenHandler, setUnauthorizedHandler } from 'src/apis/index'
 import { requestTracker } from 'src/apis/requestTracker'
 
 const LOGIN_PATH = '/backend/auth/login'
@@ -120,6 +120,47 @@ describe('apis/index 401 攔截', () => {
     server.defaults.adapter = (config) => Promise.resolve({ status: 200, data: {}, headers: {}, config })
 
     await expect(server.get(ORDERS_PATH)).resolves.toMatchObject({ status: 200 })
+    expect(handler).not.toHaveBeenCalled()
+  })
+})
+
+describe('apis/index 403 攔截', () => {
+  const originalAdapter = server.defaults.adapter
+  let handler
+
+  const rejectForbidden = (code) => (config) =>
+    Promise.reject(new AxiosError('status 403', 'ERR_BAD_REQUEST', config, null, { status: 403, config, data: { code }, headers: {} }))
+
+  beforeEach(() => {
+    localStorage.setItem('token', 'valid-token')
+    handler = vi.fn()
+    setForbiddenHandler(handler)
+  })
+
+  afterEach(() => {
+    server.defaults.adapter = originalAdapter
+    setForbiddenHandler(null)
+    localStorage.clear()
+  })
+
+  it('code 40301 標示為須改密碼', async () => {
+    server.defaults.adapter = rejectForbidden(PASSWORD_CHANGE_REQUIRED_CODE)
+
+    await expect(server.get(ORDERS_PATH)).rejects.toMatchObject({ response: { status: 403 } })
+    expect(handler).toHaveBeenCalledWith({ passwordChangeRequired: true })
+  })
+
+  it('其他 403 視為無權限', async () => {
+    server.defaults.adapter = rejectForbidden(403)
+
+    await expect(server.get(ORDERS_PATH)).rejects.toMatchObject({ response: { status: 403 } })
+    expect(handler).toHaveBeenCalledWith({ passwordChangeRequired: false })
+  })
+
+  it.each([400, 401, 500])('狀態碼 %i 不呼叫 403 handler', async (status) => {
+    server.defaults.adapter = rejectWithStatus(status)
+
+    await expect(server.get(ORDERS_PATH)).rejects.toMatchObject({ response: { status } })
     expect(handler).not.toHaveBeenCalled()
   })
 })

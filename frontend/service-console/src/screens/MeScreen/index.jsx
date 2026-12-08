@@ -1,37 +1,53 @@
+import { useEffect } from 'react'
+import { useDispatch } from 'react-redux'
 import { useTranslation } from 'react-i18next'
-import { Box, Skeleton } from '@mui/material'
-import { meApi as accountApi } from 'src/apis/me'
-import { meApi } from 'src/apis/mock/me'
+import { Alert, Box, Skeleton } from '@mui/material'
+import { meApi } from 'src/apis/me'
 import { useRequest } from 'src/hooks/useRequest'
 import { InfoGrid } from 'src/components/InfoGrid'
-import { MockNotice } from 'src/components/MockNotice'
 import { PageStack } from 'src/components/PageStack'
 import { SectionCard } from 'src/components/SectionCard'
 import { StatusChip } from 'src/components/StatusChip'
 import { ADMIN_ROLE_TONE } from 'src/constants/status'
+import { profileLoaded } from 'src/slices/authSlice'
 import { tokens, fontFamily } from 'src/theme/tokens'
-import { EMPTY } from 'src/utils/format'
+import { EMPTY, formatDateTime } from 'src/utils/format'
 import { PasswordForm } from './PasswordForm'
+
+const LoginRow = ({ login }) => {
+  const { t } = useTranslation()
+  return (
+    <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '12px', py: '8px', borderBottom: `1px solid ${tokens.bgSubtle}`, fontSize: 14 }}>
+      <Box component="span" sx={{ fontFamily: fontFamily.mono }}>{formatDateTime(login.time)}</Box>
+      <StatusChip tone={login.success ? 'success' : 'danger'} label={t(login.success ? 'me.loginSuccess' : 'me.loginFailed')} />
+      <Box component="span" sx={{ color: tokens.textSecondary, minWidth: 0, wordBreak: 'break-all' }}>
+        {[login.ip, login.userAgent].filter(Boolean).join(' · ') || EMPTY}
+      </Box>
+    </Box>
+  )
+}
 
 const MeScreen = () => {
   const { t } = useTranslation()
-  const account = useRequest(accountApi.account)
-  const { data } = useRequest(meApi.profile)
-  const { username, role } = account.data ?? {}
+  const dispatch = useDispatch()
+  const { data, error } = useRequest(meApi.profile)
 
-  if (!data || account.loading) return <Skeleton variant="rounded" height={160} />
+  // 同步最新角色到全域狀態，選單與權限隨之更新
+  useEffect(() => {
+    if (data) dispatch(profileLoaded(data))
+  }, [data, dispatch])
+
+  if (error) return <Alert severity="error">{t('common.loadFailed')}</Alert>
+  if (!data) return <Skeleton variant="rounded" height={160} />
 
   return (
     <PageStack>
-      <MockNotice messageKey="me.mockNotice" />
       <SectionCard>
         <InfoGrid
           items={[
-            { label: t('admin.column.account'), value: username ?? EMPTY },
-            { label: t('admin.column.name'), value: EMPTY },
-            // 後端角色值尚未對應畫面的角色分類時，原樣顯示
-            { label: t('admin.column.role'), value: role ? <StatusChip tone={ADMIN_ROLE_TONE[role] ?? 'neutral'} label={t(`admin.role.${role}`, role)} /> : EMPTY },
-            { label: t('admin.column.twoFactor'), value: EMPTY },
+            { label: t('admin.column.account'), value: data.username },
+            { label: t('admin.column.name'), value: data.name || EMPTY },
+            { label: t('admin.column.role'), value: <StatusChip tone={ADMIN_ROLE_TONE[data.role] ?? 'neutral'} label={t(`admin.role.${data.role}`, data.role)} /> },
           ]}
         />
       </SectionCard>
@@ -39,12 +55,8 @@ const MeScreen = () => {
         <PasswordForm />
       </SectionCard>
       <SectionCard title={t('me.recentLogins')}>
-        {data.logins.map((login) => (
-          <Box key={login.time} sx={{ display: 'flex', justifyContent: 'space-between', gap: '12px', py: '8px', borderBottom: `1px solid ${tokens.bgSubtle}`, fontSize: 14 }}>
-            <Box component="span" sx={{ fontFamily: fontFamily.mono }}>{login.time}</Box>
-            <Box component="span" sx={{ color: tokens.textSecondary }}>{login.device}</Box>
-          </Box>
-        ))}
+        {data.recentLogins.length === 0 && <Box sx={{ color: tokens.textMuted, fontSize: 14 }}>{t('common.empty')}</Box>}
+        {data.recentLogins.map((login, index) => <LoginRow key={`${login.time}-${index}`} login={login} />)}
       </SectionCard>
     </PageStack>
   )

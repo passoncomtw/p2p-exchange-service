@@ -9,8 +9,9 @@ export default {
     submit: '登入',
     usernameRequired: '請輸入帳號',
     passwordRequired: '請輸入密碼',
-    note: '系統預設管理員帳號為 admin。首次登入強制修改預設密碼尚未開放（示意）。',
+    note: '首次登入或密碼被重設後，須先修改密碼才能使用後台。',
     sessionExpired: '登入逾時，請重新登入',
+    profileFailed: '無法取得帳號資料，請重新登入',
   },
 
   sidebar: {
@@ -69,6 +70,9 @@ export default {
     currencyClosed: '{{currency}}（未開放）',
     mockNotice: '本頁為示意資料，操作不會送到後端，重新整理即還原。',
     actionUnavailable: '後端尚未提供此操作。',
+    forbidden: '沒有執行此操作的權限',
+    noPermissionPage: '您的角色沒有此頁面的權限',
+    viewOnly: '此角色僅可檢視',
   },
 
   dashboard: {
@@ -270,20 +274,35 @@ export default {
 
   admin: {
     create: '新增管理員',
-    submit: '新增並寄送',
-    createHint: '系統寄送初始密碼到帳號 Email，首次登入須修改密碼並綁定二次驗證。',
+    submit: '新增',
+    createHint: '建立後顯示一組臨時密碼（只顯示一次），請以安全管道交給對方；對方首次登入須修改密碼。',
     permissions: '角色權限',
     page: '頁面',
-    bound: '已綁定',
-    unbound: '未綁定',
     active: '啟用中',
     inactive: '已停用',
     enable: '啟用',
     disable: '停用',
     resetPassword: '重設密碼',
-    resetSent: '已寄送重設信',
-    form: { account: '帳號（Email）' },
-    column: { account: '帳號', name: '姓名', role: '角色', twoFactor: '二次驗證', lastLogin: '最後登入', status: '狀態' },
+    mustChangePassword: '待改密碼',
+    changeRole: '變更 {{username}} 的角色',
+    roleChanged: '已變更 {{username}} 的角色，對方須重新登入',
+    disabledNotice: '已停用 {{username}}',
+    enabledNotice: '已啟用 {{username}}',
+    confirm: {
+      resetPassword: { title: '重設密碼', body: '將為 {{username}} 產生新的臨時密碼，原密碼與登入狀態立即失效。' },
+      disable: { title: '停用帳號', body: '停用後 {{username}} 無法登入，已登入的連線立即失效。' },
+      enable: { title: '啟用帳號', body: '啟用後 {{username}} 可再次登入。' },
+    },
+    temporaryPassword: {
+      title: '臨時密碼',
+      account: '帳號：{{username}}',
+      once: '臨時密碼只顯示這一次，關閉後無法再查看。對方登入後須立即修改密碼。',
+      copy: '複製',
+      copied: '已複製',
+      done: '我已記下',
+    },
+    form: { usernameRule: '3 至 50 個英數字或 . _ @ -' },
+    column: { account: '帳號', name: '姓名', role: '角色', lastLogin: '最後登入', status: '狀態' },
     role: { super: '超級管理員', cs: '客服', finance: '財務' },
     roleDescription: { super: '全部功能，含管理員與系統設定', cs: '訂單、使用者、實名審核', finance: '充值與下發審核、帳務流水' },
     level: { full: '可操作', view: '僅檢視', none: '—' },
@@ -299,7 +318,7 @@ export default {
       admins: '管理員帳號',
       settings: '系統設定',
     },
-    error: { emailInvalid: '請輸入有效的 Email', accountTaken: '此帳號已存在', nameRequired: '請輸入姓名' },
+    error: { usernameInvalid: '帳號需為 3 至 50 個英數字或 . _ @ -', nameRequired: '請輸入姓名', nameTooLong: '姓名不可超過 100 個字元' },
   },
 
   settings: {
@@ -323,19 +342,26 @@ export default {
   },
 
   me: {
-    mockNotice: '帳號與角色取自後端；姓名、二次驗證、登入紀錄尚無資料來源，修改密碼不會送到後端，登入密碼不會改變。',
     recentLogins: '最近登入紀錄',
+    loginSuccess: '成功',
+    loginFailed: '失敗',
     password: {
       title: '修改密碼',
       current: '目前密碼',
       next: '新密碼',
       confirm: '再次輸入新密碼',
-      rule: '至少 10 碼，含大小寫英文與數字',
+      rule: '至少 8 個字元、不超過 72 bytes，不可與目前密碼或系統預設密碼相同',
       submit: '更新密碼',
       currentRequired: '請輸入目前密碼',
-      weak: '新密碼至少 10 碼，需含大小寫英文與數字',
+      tooShort: '新密碼至少 8 個字元',
+      tooLong: '新密碼不可超過 72 bytes',
+      unchanged: '新密碼不可與目前密碼相同',
       mismatch: '兩次輸入的新密碼不一致',
-      updated: '密碼已更新（模擬，未送到後端）',
+      updated: '密碼已更新，其他裝置的登入狀態已失效',
     },
+  },
+  changePassword: {
+    title: '請修改密碼',
+    description: '這是首次登入或密碼已被重設，修改密碼後才能使用後台。',
   },
 }

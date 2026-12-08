@@ -2,8 +2,8 @@ import { configureStore, combineReducers } from '@reduxjs/toolkit'
 import createSagaMiddleware from 'redux-saga'
 import { persistStore, persistReducer, FLUSH, REHYDRATE, PAUSE, PERSIST, PURGE, REGISTER } from 'redux-persist'
 import i18n from 'src/i18n'
-import { setUnauthorizedHandler } from 'src/apis/index'
-import authReducer, { signOut } from 'src/slices/authSlice'
+import { setForbiddenHandler, setUnauthorizedHandler } from 'src/apis/index'
+import authReducer, { passwordChangeRequired, signOut } from 'src/slices/authSlice'
 import notificationReducer, { pushNotification } from 'src/slices/notificationSlice'
 import rootSaga from 'src/sagas/rootSaga'
 import storage from 'src/store/storage'
@@ -43,6 +43,18 @@ const handleUnauthorized = () => {
 }
 
 setUnauthorizedHandler(handleUnauthorized)
+
+// 403：須改密碼時切換到改密碼頁（由 ProtectedRoute 導頁），其餘顯示無權限
+const handleForbidden = ({ passwordChangeRequired: mustChange }) => {
+  if (!store.getState().auth.isAuth) return
+  if (mustChange) {
+    store.dispatch(passwordChangeRequired())
+    return
+  }
+  store.dispatch(pushNotification({ type: 'warning', message: i18n.t('common.forbidden') }))
+}
+
+setForbiddenHandler(handleForbidden)
 
 export const persistor = persistStore(store)
 export default store

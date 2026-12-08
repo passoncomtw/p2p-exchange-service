@@ -8,6 +8,9 @@ import { useRequest } from 'src/hooks/useRequest'
 import { pushNotification } from 'src/slices/notificationSlice'
 import { DataTable } from 'src/components/DataTable'
 import { MockNotice } from 'src/components/MockNotice'
+import { ViewOnlyNotice } from 'src/components/ViewOnlyNotice'
+import { usePermission } from 'src/hooks/usePermission'
+import { LEVEL } from 'src/utils/permissions'
 import { OrderDrawer } from 'src/components/OrderDrawer'
 import { StatusChip } from 'src/components/StatusChip'
 import { ORDER_STATUS_TONE } from 'src/constants/status'
@@ -33,6 +36,8 @@ const DashboardScreen = () => {
   const dispatch = useDispatch()
   const { data, loading, error, reload } = useRequest(dashboardApi.summary)
   const [openOrderNo, setOpenOrderNo] = useState(null)
+  const canOperate = usePermission('dashboard') === LEVEL.full
+  const canOpenWallet = usePermission('wallet') !== LEVEL.none
 
   if (error) return <Alert severity="error">{t('common.loadFailed')}</Alert>
   if (!data) return <Skeleton variant="rounded" height={160} />
@@ -63,6 +68,7 @@ const DashboardScreen = () => {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       <MockNotice />
+      <ViewOnlyNotice module="dashboard" />
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '14px' }}>
         {kpis.map(({ id, value, alert }) => (
           <KpiCard key={id} label={t(`dashboard.kpi.${id}.label`)} note={t(`dashboard.kpi.${id}.note`)} value={value} alert={alert} />
@@ -82,7 +88,9 @@ const DashboardScreen = () => {
               <span>{order.merchant} · {order.buyer}</span>
               <Box component="span" sx={{ fontWeight: 600 }}>NT$ {formatTwd(order.fiatAmount)}</Box>
             </Box>
-            <Button variant="outlined" color="inherit" onClick={() => setOpenOrderNo(order.orderNo)}>{t('dashboard.handle')}</Button>
+            {canOperate && (
+              <Button variant="outlined" color="inherit" onClick={() => setOpenOrderNo(order.orderNo)}>{t('dashboard.handle')}</Button>
+            )}
           </Paper>
         ))}
       </Box>
@@ -90,16 +98,18 @@ const DashboardScreen = () => {
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <SectionTitle>{t('dashboard.pendingWithdrawals')}</SectionTitle>
-          <Button component={Link} to="/wallet">{t('dashboard.goReview')}</Button>
+          {canOpenWallet && <Button component={Link} to="/wallet">{t('dashboard.goReview')}</Button>}
         </Box>
         <DataTable columns={withdrawalColumns} rows={pendingWithdrawals} loading={loading} />
       </Box>
 
-      <OrderDrawer order={abnormalOrders.find((o) => o.orderNo === openOrderNo)} onClose={() => setOpenOrderNo(null)}>
-        <Button variant="outlined" color="inherit" onClick={() => notifyMerchant(openOrderNo)}>
-          {t('order.action.notifyMerchant')}
-        </Button>
-      </OrderDrawer>
+      {canOperate && (
+        <OrderDrawer order={abnormalOrders.find((o) => o.orderNo === openOrderNo)} onClose={() => setOpenOrderNo(null)}>
+          <Button variant="outlined" color="inherit" onClick={() => notifyMerchant(openOrderNo)}>
+            {t('order.action.notifyMerchant')}
+          </Button>
+        </OrderDrawer>
+      )}
     </Box>
   )
 }

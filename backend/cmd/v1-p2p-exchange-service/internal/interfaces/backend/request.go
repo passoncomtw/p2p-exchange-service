@@ -49,3 +49,28 @@ type BackendReviewFiatWithdrawalRequest struct {
 	Action string `json:"action" example:"approve" enums:"approve,reject"` // approve | reject
 	Reason string `json:"reason,optional" example:"帳戶名稱與會員不符"`             // action 為 reject 時必填
 }
+
+// ChangePasswordRequest 修改自己的密碼。
+type ChangePasswordRequest struct {
+	CurrentPassword string `json:"currentPassword" example:"old-password"`
+	NewPassword     string `json:"newPassword" example:"new-password-2026"` // 8 字元以上、不超過 72 bytes
+}
+
+// CreateAdminRequest 新增管理員；初始密碼由伺服器產生並於回應中回傳一次。
+type CreateAdminRequest struct {
+	Username string `json:"username" example:"cs001"` // 3 至 50 個英數字或 . _ @ -
+	Name     string `json:"name" example:"客服一號"`
+	Role     string `json:"role" example:"cs" enums:"super,cs,finance"`
+}
+
+// UpdateAdminRequest 變更管理員角色或狀態；兩者至少擇一。不可停用或變更自己的角色。
+type UpdateAdminRequest struct {
+	ID     int64  `path:"id" swaggerignore:"true"`
+	Role   string `json:"role,optional" example:"finance" enums:"super,cs,finance"`
+	Status string `json:"status,optional" example:"disabled" enums:"active,disabled"`
+}
+
+// AdminIDRequest 只帶路徑參數 id 的請求。
+type AdminIDRequest struct {
+	ID int64 `path:"id" swaggerignore:"true"`
+}

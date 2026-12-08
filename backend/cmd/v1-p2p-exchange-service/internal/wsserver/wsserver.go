@@ -2,6 +2,7 @@ package wsserver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -11,6 +12,9 @@ import (
 	"go.uber.org/fx"
 
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
+	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/handlers"
+	backend_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_auth"
+	apierrors "p2p-exchange/internal/errors"
 	wsnotification "p2p-exchange/pkg/notification_module/ws_notification"
 )
 
@@ -41,7 +45,16 @@ func extractToken(r *http.Request) string {
 	return strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 }
 
-func New(c *config.Config, ws *wsnotification.Websocket, lc fx.Lifecycle) *http.Server {
+// wsErrorStatus 將授權錯誤轉成 HTTP 狀態碼。
+func wsErrorStatus(err error) int {
+	var appErr *apierrors.AppError
+	if errors.As(err, &appErr) {
+		return appErr.Code
+	}
+	return http.StatusInternalServerError
+}
+
+func New(c *config.Config, ws *wsnotification.Websocket, authSvc backend_auth_service.BackendAuthService, lc fx.Lifecycle) *http.Server {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/ws/app", func(w http.ResponseWriter, r *http.Request) {
@@ -50,16 +63,17 @@ func New(c *config.Config, ws *wsnotification.Websocket, lc fx.Lifecycle) *http.
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		ws.ServeWS(w, r, uid, "app")
+		ws.ServeWS(w, r, uid, "app", nil)
 	})
 
+	// 後台連線與 8888 的 /ws/backend 共用同一組檢查（簽章、帳號現況、不須改密碼）與連線期間重查。
 	mux.HandleFunc("/ws/backend", func(w http.ResponseWriter, r *http.Request) {
-		uid, ok := parseToken(extractToken(r), c.Backend.AccessSecret)
-		if !ok {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		session, err := authSvc.AuthorizeWebSocket(r.Context(), handlers.ExtractWSToken(r))
+		if err != nil {
+			http.Error(w, err.Error(), wsErrorStatus(err))
 			return
 		}
-		ws.ServeWS(w, r, uid, "backend")
+		ws.ServeWS(w, r, session.UID, "backend", handlers.BackendWSRevalidator(authSvc, session))
 	})
 
 	addr := fmt.Sprintf("%s:%d", c.WebSocket.Host, c.WebSocket.Port)

@@ -3,13 +3,21 @@ import { requestTracker } from 'src/apis/requestTracker'
 
 const REQUEST_TIMEOUT_MS = 30_000
 const HTTP_UNAUTHORIZED = 401
+const HTTP_FORBIDDEN = 403
 const LOGIN_PATH = '/backend/auth/login'
+// 後端以 403 + 此 code 表示帳號須先修改密碼
+export const PASSWORD_CHANGE_REQUIRED_CODE = 40301
 
 // 由 store 註冊，避免本模組 import store 造成循環依賴
 let unauthorizedHandler = null
+let forbiddenHandler = null
 
 export const setUnauthorizedHandler = (handler) => {
   unauthorizedHandler = handler
+}
+
+export const setForbiddenHandler = (handler) => {
+  forbiddenHandler = handler
 }
 
 const readToken = () => localStorage.getItem('token') || null
@@ -23,6 +31,17 @@ const shouldHandleUnauthorized = (error) => {
   if (!config || response?.status !== HTTP_UNAUTHORIZED) return false
   if (isLoginRequest(config.url)) return false
   return (config.sentToken ?? null) === readToken()
+}
+
+const isPasswordChangeRequired = (error) => error.response?.data?.code === PASSWORD_CHANGE_REQUIRED_CODE
+
+const runHandler = (handler, ...args) => {
+  try {
+    handler(...args)
+  } catch (handlerError) {
+    // handler 失敗不可吞掉原始錯誤，呼叫端仍需收到 reject
+    console.error(handlerError)
+  }
 }
 
 const server = axios.create({
@@ -52,12 +71,10 @@ server.interceptors.response.use(
   (error) => {
     requestTracker.finish(error.config?.requestId)
     if (unauthorizedHandler && shouldHandleUnauthorized(error)) {
-      try {
-        unauthorizedHandler(error)
-      } catch (handlerError) {
-        // handler 失敗不可吞掉原始錯誤，呼叫端仍需收到 reject
-        console.error(handlerError)
-      }
+      runHandler(unauthorizedHandler, error)
+    }
+    if (forbiddenHandler && error.response?.status === HTTP_FORBIDDEN) {
+      runHandler(forbiddenHandler, { passwordChangeRequired: isPasswordChangeRequired(error) })
     }
     return Promise.reject(error)
   },

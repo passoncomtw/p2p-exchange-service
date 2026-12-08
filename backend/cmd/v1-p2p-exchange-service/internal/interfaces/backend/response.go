@@ -3,11 +3,61 @@ package backend_interface
 type LoginResponse struct {
 	Token     string `json:"token" example:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjEsImV4cCI6MTc5NTI0MjYwMH0.abc123"`
 	ExpiresIn int64  `json:"expiresIn" example:"86400"`
+	// MustChangePassword 為 true 時，除「目前管理員」與「修改密碼」外的後台 API 皆回 403（code 40301）。
+	MustChangePassword bool `json:"mustChangePassword" example:"false"`
 }
 
+// DashboardResponse 目前登入的管理員；role 取自 DB。
 type DashboardResponse struct {
 	Username string `json:"username" example:"admin001"`
-	Role     string `json:"role" example:"admin"`
+	Role     string `json:"role" example:"super" enums:"super,cs,finance"`
+}
+
+// LoginRecord 單筆登入紀錄。IP 為連線來源位址，經由代理時可能是代理位址。
+type LoginRecord struct {
+	Time      string `json:"time" example:"2026-12-08T09:02:00Z"`
+	Success   bool   `json:"success" example:"true"`
+	IP        string `json:"ip" example:"192.0.2.10"`
+	UserAgent string `json:"userAgent" example:"Mozilla/5.0"`
+}
+
+// MeResponse 目前登入的管理員資料與自己的最近登入紀錄。
+type MeResponse struct {
+	ID                 int64         `json:"id" example:"1"`
+	Username           string        `json:"username" example:"admin001"`
+	Name               string        `json:"name" example:"王小明"`
+	Role               string        `json:"role" example:"super" enums:"super,cs,finance"`
+	MustChangePassword bool          `json:"mustChangePassword" example:"false"`
+	RecentLogins       []LoginRecord `json:"recentLogins"`
+}
+
+// ChangePasswordResponse 改密碼成功後的新 token；舊 token 立即失效。
+type ChangePasswordResponse struct {
+	Token     string `json:"token" example:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjEsImV4cCI6MTc5NTI0MjYwMH0.abc123"`
+	ExpiresIn int64  `json:"expiresIn" example:"86400"`
+}
+
+// AdminItem 管理員列表單筆資料；LastLoginAt 為最近一次成功登入，從未登入為 null。
+type AdminItem struct {
+	ID                 int64   `json:"id" example:"2"`
+	Username           string  `json:"username" example:"cs001"`
+	Name               string  `json:"name" example:"客服一號"`
+	Role               string  `json:"role" example:"cs" enums:"super,cs,finance"`
+	Status             string  `json:"status" example:"active" enums:"active,disabled"`
+	MustChangePassword bool    `json:"mustChangePassword" example:"true"`
+	LastLoginAt        *string `json:"lastLoginAt" example:"2026-12-08T09:02:00Z"`
+	CreatedAt          string  `json:"createdAt" example:"2026-12-08T08:00:00Z"`
+}
+
+type ListAdminsResponse struct {
+	List []AdminItem `json:"list"`
+}
+
+// TemporaryPasswordResponse 新增或重設密碼後的臨時密碼，只在此回應出現一次，伺服器不保存明文。
+type TemporaryPasswordResponse struct {
+	ID                int64  `json:"id" example:"2"`
+	Username          string `json:"username" example:"cs001"`
+	TemporaryPassword string `json:"temporaryPassword" example:"Xk7mPq2rTz9wNb4c"`
 }
 
 // MemberItem 後台會員列表單筆資料（Email 為 NULL 時輸出空字串）。

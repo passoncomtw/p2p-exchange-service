@@ -96,6 +96,9 @@ func (c Config) Validate() error {
 		return fmt.Errorf("config: App.AccessSecret is empty — set APP_JWT_ACCESS_SECRET")
 	case c.Backend.AccessSecret == "":
 		return fmt.Errorf("config: Backend.AccessSecret is empty — set BACKEND_JWT_ACCESS_SECRET")
+	case c.App.AccessSecret == c.Backend.AccessSecret:
+		// 相同密鑰會讓 App token 通過後台的簽章驗證，兩者必須不同。
+		return fmt.Errorf("config: App.AccessSecret and Backend.AccessSecret must differ")
 	case c.Database.DSN == "":
 		return fmt.Errorf("config: Database.DSN is empty — set DATABASE_DSN")
 	case c.Redis.Addr == "":

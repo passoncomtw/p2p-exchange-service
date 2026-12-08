@@ -2,6 +2,7 @@ package server
 
 import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/handlers"
+	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/middleware"
 	pkgws "p2p-exchange/pkg/ws"
 
 	"github.com/zeromicro/go-zero/rest"
@@ -24,6 +25,8 @@ var Module = fx.Module("server",
 	fx.Provide(handlers.NewListingHandler),
 	fx.Provide(handlers.NewOrderHandler),
 	fx.Provide(handlers.NewBackendHandler),
+	fx.Provide(handlers.NewBackendAccountHandler),
+	fx.Provide(middleware.NewBackendAuthz),
 	fx.Provide(handlers.NewWSHandler),
 	fx.Provide(NewServer),
 	fx.Invoke(func(*rest.Server) {}),

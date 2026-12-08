@@ -2,6 +2,7 @@ package service
 
 import (
 	authservice "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/auth"
+	backend_account_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_account"
 	backend_admin_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_admin"
 	backend_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_auth"
 	cryptodeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_deposit"
@@ -23,6 +24,7 @@ var Module = fx.Module("service",
 	fx.Provide(authservice.New),
 	fx.Provide(backend_auth_service.New),
 	fx.Provide(backend_admin_service.New),
+	fx.Provide(backend_account_service.New),
 	fx.Provide(payment_service.New),
 	fx.Provide(listing_service.New),
 	fx.Provide(order_service.New),

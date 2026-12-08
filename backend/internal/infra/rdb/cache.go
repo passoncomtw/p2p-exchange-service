@@ -43,3 +43,14 @@ func (c *Client) GetOrSet(ctx context.Context, key string, ttl time.Duration, fn
 	_ = c.Set(ctx, key, val, ttl)
 	return val, nil
 }
+
+// IncrWithTTL 將 key 的計數加一並重設存活時間，回傳加一後的值。
+func (c *Client) IncrWithTTL(ctx context.Context, key string, ttl time.Duration) (int64, error) {
+	pipe := c.rdb.TxPipeline()
+	incr := pipe.Incr(ctx, key)
+	pipe.Expire(ctx, key, ttl)
+	if _, err := pipe.Exec(ctx); err != nil {
+		return 0, err
+	}
+	return incr.Val(), nil
+}

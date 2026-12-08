@@ -1,11 +1,12 @@
 package handlers
 
 import (
-	"encoding/json"
+	"net"
 	"net/http"
 
 	"github.com/zeromicro/go-zero/rest/httpx"
 	backend_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/backend"
+	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/middleware"
 	backend_admin_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_admin"
 	backend_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_auth"
 	"p2p-exchange/internal/response"
@@ -23,14 +24,16 @@ func NewBackendHandler(authSvc backend_auth_service.BackendAuthService, adminSvc
 // Login 後台管理員登入。
 //
 //	@Summary		後台管理員登入
-//	@Description	預設帳號 admin001。
+//	@Description	預設帳號 admin001。停用帳號無法登入；同一帳號與來源 IP 連續失敗 5 次鎖定 15 分鐘。
+//	@Description	mustChangePassword 為 true 時須先呼叫 PUT /backend/me/password，其餘後台 API 回 403（code 40301）。
 //	@Tags			backend-auth
 //	@Accept			json
 //	@Produce		json
 //	@Param			request	body	backend_interface.LoginRequest	true	"請求內容"
 //	@Success		200	{object}	response.Body{data=backend_interface.LoginResponse}
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
-//	@Failure		401	{object}	response.ErrorBody	"帳號或密碼錯誤"
+//	@Failure		401	{object}	response.ErrorBody	"帳號或密碼錯誤、帳號已停用"
+//	@Failure		429	{object}	response.ErrorBody	"登入失敗次數過多"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
 //	@Router			/backend/auth/login [post]
 func (h *BackendHandler) Login(w http.ResponseWriter, r *http.Request) {
@@ -40,35 +43,45 @@ func (h *BackendHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := h.authSvc.Login(r.Context(), backend_auth_service.LoginInput{
-		Username: req.Username,
-		Password: req.Password,
+		Username:     req.Username,
+		Password:     req.Password,
+		IP:           remoteIP(r),
+		ForwardedFor: r.Header.Get("X-Forwarded-For"),
+		UserAgent:    r.UserAgent(),
 	})
 	if err != nil {
-		httpx.WriteJsonCtx(r.Context(), w, http.StatusUnauthorized, response.Fail(http.StatusUnauthorized, err.Error()))
+		code := appErrCode(err)
+		httpx.WriteJsonCtx(r.Context(), w, code, response.Fail(code, err.Error()))
 		return
 	}
 	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(backend_interface.LoginResponse{
-		Token:     out.Token,
-		ExpiresIn: out.ExpiresIn,
+		Token:              out.Token,
+		ExpiresIn:          out.ExpiresIn,
+		MustChangePassword: out.MustChangePassword,
 	}))
 }
 
 // Dashboard 後台 Dashboard。
 //
 //	@Summary		後台 Dashboard
+//	@Description	回傳目前登入的管理員帳號與角色（取自 DB）。
 //	@Tags			backend-admin
 //	@Security		ApiKeyAuth
 //	@Produce		json
 //	@Success		200	{object}	response.Body{data=backend_interface.DashboardResponse}
-//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效"
+//	@Failure		403	{object}	response.ErrorBody	"無權限或須先修改密碼（code 40301）"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
 //	@Router			/backend/dashboard [get]
 func (h *BackendHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
-	username := ctxStringClaim(r, "username")
-	role := ctxStringClaim(r, "role")
+	admin, ok := middleware.AdminFromContext(r.Context())
+	if !ok {
+		httpx.WriteJsonCtx(r.Context(), w, http.StatusUnauthorized, response.Fail(http.StatusUnauthorized, "Unauthorized"))
+		return
+	}
 	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(backend_interface.DashboardResponse{
-		Username: username,
-		Role:     role,
+		Username: admin.User.Username,
+		Role:     admin.User.Role,
 	}))
 }
 
@@ -81,6 +94,8 @@ func (h *BackendHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 //	@Param			request	query	backend_interface.BackendListListingsRequest	false	"查詢條件"
 //	@Success		200	{object}	response.Body{data=app_interface.ListListingsResponse}
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效"
+//	@Failure		403	{object}	response.ErrorBody	"無權限或須先修改密碼（code 40301）"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
 //	@Router			/backend/listings [get]
 func (h *BackendHandler) ListListings(w http.ResponseWriter, r *http.Request) {
@@ -107,6 +122,8 @@ func (h *BackendHandler) ListListings(w http.ResponseWriter, r *http.Request) {
 //	@Param			request	query	backend_interface.BackendListOrdersRequest	false	"查詢條件"
 //	@Success		200	{object}	response.Body{data=app_interface.ListOrdersResponse}
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效"
+//	@Failure		403	{object}	response.ErrorBody	"無權限或須先修改密碼（code 40301）"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
 //	@Router			/backend/orders [get]
 func (h *BackendHandler) ListOrders(w http.ResponseWriter, r *http.Request) {
@@ -133,6 +150,8 @@ func (h *BackendHandler) ListOrders(w http.ResponseWriter, r *http.Request) {
 //	@Param			request	query	backend_interface.BackendListMembersRequest	false	"查詢條件"
 //	@Success		200	{object}	response.Body{data=backend_interface.BackendListMembersResponse}
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效"
+//	@Failure		403	{object}	response.ErrorBody	"無權限或須先修改密碼（code 40301）"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
 //	@Router			/backend/members [get]
 func (h *BackendHandler) ListMembers(w http.ResponseWriter, r *http.Request) {
@@ -162,6 +181,8 @@ func (h *BackendHandler) ListMembers(w http.ResponseWriter, r *http.Request) {
 //	@Param			request	body	backend_interface.BackendDepositRequest	true	"請求內容"
 //	@Success		200	{object}	response.Body{data=backend_interface.BackendDepositResponse}
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效"
+//	@Failure		403	{object}	response.ErrorBody	"無權限或須先修改密碼（code 40301）"
 //	@Failure		404	{object}	response.ErrorBody	"會員不存在"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
 //	@Router			/backend/members/{id}/deposit [post]
@@ -191,6 +212,8 @@ func (h *BackendHandler) Deposit(w http.ResponseWriter, r *http.Request) {
 //	@Produce		json
 //	@Success		200	{object}	response.Body{data=backend_interface.PlatformWalletInfoResponse}
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效"
+//	@Failure		403	{object}	response.ErrorBody	"無權限或須先修改密碼（code 40301）"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
 //	@Router			/backend/platform/wallet-info [get]
 func (h *BackendHandler) PlatformWalletInfo(w http.ResponseWriter, r *http.Request) {
@@ -213,6 +236,8 @@ func (h *BackendHandler) PlatformWalletInfo(w http.ResponseWriter, r *http.Reque
 //	@Param			request	query	backend_interface.BackendListFiatWithdrawalsRequest	false	"查詢條件"
 //	@Success		200	{object}	response.Body{data=backend_interface.BackendListFiatWithdrawalsResponse}
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效"
+//	@Failure		403	{object}	response.ErrorBody	"無權限或須先修改密碼（code 40301）"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
 //	@Router			/backend/fiat-withdrawals [get]
 func (h *BackendHandler) ListFiatWithdrawals(w http.ResponseWriter, r *http.Request) {
@@ -242,6 +267,8 @@ func (h *BackendHandler) ListFiatWithdrawals(w http.ResponseWriter, r *http.Requ
 //	@Param			request	body	backend_interface.BackendReviewFiatWithdrawalRequest	true	"請求內容"
 //	@Success		200	{object}	response.Body
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效"
+//	@Failure		403	{object}	response.ErrorBody	"無權限或須先修改密碼（code 40301）"
 //	@Failure		404	{object}	response.ErrorBody	"申請不存在"
 //	@Failure		409	{object}	response.ErrorBody	"此申請已審核完畢"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
@@ -263,14 +290,11 @@ func (h *BackendHandler) ReviewFiatWithdrawal(w http.ResponseWriter, r *http.Req
 	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(nil))
 }
 
-func ctxStringClaim(r *http.Request, key string) string {
-	v := r.Context().Value(key)
-	switch val := v.(type) {
-	case string:
-		return val
-	case json.Number:
-		return val.String()
-	default:
-		return ""
+// remoteIP 取連線來源位址（不採信 X-Forwarded-For，該標頭可由用戶端任意填寫）。
+func remoteIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
 	}
+	return host
 }
