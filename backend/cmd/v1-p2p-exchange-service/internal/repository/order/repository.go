@@ -139,7 +139,7 @@ func (r *orderRepository) List(ctx context.Context, userID int64, role, status s
 		argIdx++
 	default:
 		query += fmt.Sprintf(" AND (buyer_id = $%d OR seller_id = $%d)", argIdx, argIdx)
-		args = append(args, userID, userID)
+		args = append(args, userID)
 		argIdx++
 	}
 
