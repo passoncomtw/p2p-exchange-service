@@ -194,6 +194,7 @@ func newKYCHarness(t *testing.T, keyEnabled bool) *kycHarness {
 		{Method: http.MethodPost, Path: "/app/wallets/fiat/deposit", Handler: fiatDeposit.Create},
 		{Method: http.MethodPost, Path: "/app/wallets/fiat/withdraw", Handler: fiatWithdraw.Create},
 		{Method: http.MethodPost, Path: "/app/orders", Handler: orders.Create},
+		{Method: http.MethodGet, Path: "/app/orders/:id", Handler: orders.Get},
 	}
 	for _, r := range appRoutes {
 		if err := rt.Handle(r.Method, r.Path, appJWT(r.Handler)); err != nil {
@@ -367,7 +368,7 @@ func submitBody(name, id string, front, back []byte) string {
 // restricted 五個受限入口（吃單、充值地址、法幣充值、法幣提領、USDT 提領）。
 func restricted(listingID int64) []struct{ method, path, body string } {
 	return []struct{ method, path, body string }{
-		{http.MethodPost, "/app/orders", fmt.Sprintf(`{"listingId":%d,"cryptoAmount":"10"}`, listingID)},
+		{http.MethodPost, "/app/orders", fmt.Sprintf(`{"listingId":%d,"fiatAmount":"300"}`, listingID)},
 		{http.MethodGet, "/app/wallets/crypto/deposit-info", ""},
 		{http.MethodPost, "/app/wallets/fiat/deposit", `{"amount":"1000"}`},
 		{http.MethodPost, "/app/wallets/fiat/withdraw", `{"amount":"100","bankCode":"004","bankAccount":"123456789012","accountName":"測試"}`},

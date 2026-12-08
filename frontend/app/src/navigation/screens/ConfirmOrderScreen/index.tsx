@@ -159,7 +159,7 @@ export default function ConfirmOrderScreen() {
             dispatch(createOrderRequest({
               data: {
                 listingId,
-                cryptoAmount: amountNum,
+                fiatAmount: String(Math.floor(totalPrice)),
               },
               onSuccess: handleCreateOrderSuccess,
               onError: handleCreateOrderError,

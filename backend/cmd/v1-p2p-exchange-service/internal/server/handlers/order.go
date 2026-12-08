@@ -20,7 +20,8 @@ func NewOrderHandler(svc order_service.OrderService) *OrderHandler {
 // Create 建立訂單（接單）。
 //
 //	@Summary		建立訂單（接單）
-//	@Description	不可接自己的掛單；換算法幣金額須落在掛單的 minOrderFiat ~ maxOrderFiat。
+//	@Description	以新台幣金額（fiatAmount，正整數）下單，不收手續費；可得 USDT 依掛單單價換算並無條件捨去至 18 位小數。
+//	@Description	fiatAmount 須落在掛單與系統的單筆上下限內，換算數量不可超過掛單剩餘量；不可接自己的掛單。
 //	@Tags			app-orders
 //	@Security		ApiKeyAuth
 //	@Accept			json
@@ -77,12 +78,14 @@ func (h *OrderHandler) List(w http.ResponseWriter, r *http.Request) {
 // Get 查詢訂單詳情。
 //
 //	@Summary		查詢訂單詳情
+//	@Description	只能查詢本人為買方或賣方的訂單。
 //	@Tags			app-orders
 //	@Security		ApiKeyAuth
 //	@Produce		json
 //	@Param			id	path		int	true	"訂單 ID"	Example(1)
 //	@Success		200	{object}	response.Body{data=app_interface.OrderItem}
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
+//	@Failure		401	{object}	response.ErrorBody	"未登入"
 //	@Failure		404	{object}	response.ErrorBody	"訂單不存在"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
 //	@Router			/app/orders/{id} [get]
@@ -92,7 +95,7 @@ func (h *OrderHandler) Get(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJsonCtx(r.Context(), w, http.StatusBadRequest, response.Fail(http.StatusBadRequest, err.Error()))
 		return
 	}
-	resp, err := h.svc.Get(r.Context(), req.ID)
+	resp, err := h.svc.Get(r.Context(), ctxUID(r), req.ID)
 	if err != nil {
 		code := appErrCode(err)
 		httpx.WriteJsonCtx(r.Context(), w, code, response.Fail(code, err.Error()))

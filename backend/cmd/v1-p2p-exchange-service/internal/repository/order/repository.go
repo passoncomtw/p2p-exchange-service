@@ -33,10 +33,10 @@ const (
 
 	countActiveAsTakerQuery = `SELECT COUNT(*) FROM orders WHERE ` + takerOfOrderSQL + ` AND status IN ` + ActiveStatusesSQL
 
-	// countCancelledByTakerTodayQuery 本人為吃單者、且由本人取消的訂單在台北時間今日的筆數。
-	// 付款逾時（timeout）與對方取消不計。
+	// countCancelledByTakerTodayQuery 本人為吃單者的訂單中，台北時間今日由本人取消或付款逾時的筆數。
+	// 對方取消不計。逾時轉換與取消都寫入 cancelled_at，日期一律以 cancelled_at 的台北日期判斷。
 	countCancelledByTakerTodayQuery = `SELECT COUNT(*) FROM orders
-		WHERE cancelled_by_user_id = $1 AND status = 'cancelled' AND ` + takerOfOrderSQL + `
+		WHERE ((status = 'cancelled' AND cancelled_by_user_id = $1) OR status = 'timeout') AND ` + takerOfOrderSQL + `
 		  AND (cancelled_at AT TIME ZONE 'Asia/Taipei')::date = (NOW() AT TIME ZONE 'Asia/Taipei')::date`
 )
 
@@ -51,7 +51,7 @@ type OrderRepository interface {
 	// CountActiveAsTakerInTx 在交易內計算 userID 身為吃單者的進行中訂單（matched、paid、releasing）筆數。
 	// 必須在取得吃單者使用者列的鎖之後呼叫，才不會漏算並發建立的訂單。
 	CountActiveAsTakerInTx(ctx context.Context, session sqlx.Session, userID int64) (int64, error)
-	// CountCancelledByTakerTodayInTx 在交易內計算 userID 身為吃單者、且由本人取消的訂單在台北時間今日的筆數。
+	// CountCancelledByTakerTodayInTx 在交易內計算 userID 身為吃單者、且由本人取消或付款逾時的訂單在台北時間今日的筆數。
 	CountCancelledByTakerTodayInTx(ctx context.Context, session sqlx.Session, userID int64) (int64, error)
 	FindByID(ctx context.Context, id int64) (*entity.Order, error)
 	FindExpired(ctx context.Context) ([]*entity.Order, error)

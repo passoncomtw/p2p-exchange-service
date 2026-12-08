@@ -34,7 +34,7 @@
    - 付款期限 = 建立時間 + 付款時限，不取自掛單的 `paymentTimeLimit`。
    - 單筆上下限比較訂單的 `fiatAmount`，與掛單的上下限同時適用；只接受 TWD 掛單（建立掛單也只接受 TWD）。
    - 進行中訂單上限：只計吃單者本人為吃單者（吃 sell 掛單為買方、吃 buy 掛單為賣方）且狀態為 `matched`、`paid`、`releasing` 的訂單。
-   - 每日取消上限：只計吃單者本人為吃單者、`status = cancelled` 且 `cancelled_by_user_id` 為本人的訂單，日界為台北時間（`Asia/Taipei`）。付款逾時與對方取消不計。
+   - 每日取消上限：只計吃單者本人為吃單者的訂單中，`status = cancelled` 且 `cancelled_by_user_id` 為本人、或 `status = timeout` 者，以 `cancelled_at`（取消與逾時轉換都會寫入）的台北日期（`Asia/Taipei`）為準。對方取消不計。
 6. **取消人**：使用者取消訂單時，`orders.cancelled_by_user_id` 與狀態在同一條件式 UPDATE 寫入；付款逾時不寫。
 7. **並發**：吃單交易依 user id 升冪鎖定使用者列，吃單者為 `FOR NO KEY UPDATE`、掛單者為 `FOR SHARE`；筆數在鎖之後、寫入訂單之前查詢，同一吃單者並發下單不會超過上限。兩種鎖都不阻擋外鍵檢查，與提幣等寫入參照使用者的交易並發時不互相等待。
 

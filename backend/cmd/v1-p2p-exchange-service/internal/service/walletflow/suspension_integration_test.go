@@ -136,9 +136,9 @@ func TestSuspendedUserCannotTake(t *testing.T) {
 	before := h.snapshotOf(t, suspended)
 	sellerBefore, buyerBefore := h.snapshotOf(t, seller), h.snapshotOf(t, buyer)
 
-	_, err := h.orderSvc.Create(ctx, suspended.id, app_interface.CreateOrderRequest{ListingID: sellID, CryptoAmount: amt("10")})
+	_, err := h.orderSvc.Create(ctx, suspended.id, app_interface.CreateOrderRequest{ListingID: sellID, FiatAmount: amt("300")})
 	requireAppError(t, "take sell listing", err, 403, suspendedMessage)
-	_, err = h.orderSvc.Create(ctx, suspended.id, app_interface.CreateOrderRequest{ListingID: buyID, CryptoAmount: amt("10")})
+	_, err = h.orderSvc.Create(ctx, suspended.id, app_interface.CreateOrderRequest{ListingID: buyID, FiatAmount: amt("300")})
 	requireAppError(t, "take legacy buy listing", err, 400, "listing is not available")
 
 	h.requireUnchanged(t, "suspended user", suspended, before)
@@ -164,7 +164,7 @@ func TestTakingSuspendedOwnersListingRejected(t *testing.T) {
 	h.requireBalance(t, "seller after suspend", seller, "0", "100")
 
 	takerBefore, sellerBefore := h.snapshotOf(t, taker), h.snapshotOf(t, seller)
-	_, err := h.orderSvc.Create(ctx, taker.id, app_interface.CreateOrderRequest{ListingID: sellID, CryptoAmount: amt("10")})
+	_, err := h.orderSvc.Create(ctx, taker.id, app_interface.CreateOrderRequest{ListingID: sellID, FiatAmount: amt("300")})
 	requireAppError(t, "take listing of suspended owner", err, 400, ordersuspension.ErrListingUnavailable.Message)
 	if strings.Contains(err.Error(), suspendReason) {
 		t.Fatalf("message to other users must not reveal the reason: %q", err.Error())
@@ -185,10 +185,10 @@ func TestSuspendedUsersCanFinishExistingFlows(t *testing.T) {
 
 	seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 	listingID := h.createSellListing(t, seller, "100")
-	paid := h.placeOrder(t, buyer, listingID, "30")
-	cancelledByBuyer := h.placeOrder(t, buyer, listingID, "20")
-	cancelledBySeller := h.placeOrder(t, buyer, listingID, "15")
-	expired := h.placeOrder(t, buyer, listingID, "10")
+	paid := h.placeOrder(t, buyer, listingID, "900")
+	cancelledByBuyer := h.placeOrder(t, buyer, listingID, "600")
+	cancelledBySeller := h.placeOrder(t, buyer, listingID, "450")
+	expired := h.placeOrder(t, buyer, listingID, "300")
 
 	h.suspendDirect(t, operator, seller)
 	h.mustSuspend(t, admin, operator, buyer)
@@ -238,7 +238,7 @@ func TestResumeRestoresOrdering(t *testing.T) {
 	if _, err := time.Parse(time.RFC3339, *item.OrderSuspendedAt); err != nil {
 		t.Fatalf("orderSuspendedAt %q is not RFC 3339: %v", *item.OrderSuspendedAt, err)
 	}
-	_, err := h.orderSvc.Create(ctx, member.id, app_interface.CreateOrderRequest{ListingID: listingID, CryptoAmount: amt("10")})
+	_, err := h.orderSvc.Create(ctx, member.id, app_interface.CreateOrderRequest{ListingID: listingID, FiatAmount: amt("300")})
 	requireAppError(t, "take while suspended", err, 403, suspendedMessage)
 
 	if err := admin.ResumeMemberOrdering(ctx, operator, member.id); err != nil {
@@ -249,7 +249,7 @@ func TestResumeRestoresOrdering(t *testing.T) {
 		t.Fatalf("member list after resume = %+v", item)
 	}
 
-	h.placeOrder(t, member, listingID, "10")
+	h.placeOrder(t, member, listingID, "300")
 	ownID := h.createSellListing(t, member, "50")
 	h.requireListing(t, "listing taken after resume", listingID, "active", "90")
 	h.requireListing(t, "listing posted after resume", ownID, "active", "50")
@@ -381,7 +381,7 @@ func TestOrderWaitsForInFlightSuspend(t *testing.T) {
 
 	results := make(chan error, 2)
 	go func() {
-		_, err := h.orderSvc.Create(ctx, buyer.id, app_interface.CreateOrderRequest{ListingID: listingID, CryptoAmount: amt("10")})
+		_, err := h.orderSvc.Create(ctx, buyer.id, app_interface.CreateOrderRequest{ListingID: listingID, FiatAmount: amt("300")})
 		results <- err
 	}()
 	go func() {
@@ -444,7 +444,7 @@ func TestConcurrentSuspendAndOrder(t *testing.T) {
 			go func() {
 				defer wg.Done()
 				<-start
-				_, err := h.orderSvc.Create(ctx, member.id, app_interface.CreateOrderRequest{ListingID: listingID, CryptoAmount: amt("10")})
+				_, err := h.orderSvc.Create(ctx, member.id, app_interface.CreateOrderRequest{ListingID: listingID, FiatAmount: amt("300")})
 				if classify(err) {
 					placed.Add(1)
 				}
@@ -477,7 +477,7 @@ func TestConcurrentSuspendAndOrder(t *testing.T) {
 		h.requireConsistent(t, fmt.Sprintf("round %d", round), seller, member)
 
 		// 暫停已提交：之後的下單一律被拒。
-		_, err := h.orderSvc.Create(ctx, member.id, app_interface.CreateOrderRequest{ListingID: listingID, CryptoAmount: amt("10")})
+		_, err := h.orderSvc.Create(ctx, member.id, app_interface.CreateOrderRequest{ListingID: listingID, FiatAmount: amt("300")})
 		requireAppError(t, fmt.Sprintf("round %d after suspend", round), err, 403, suspendedMessage)
 	}
 }

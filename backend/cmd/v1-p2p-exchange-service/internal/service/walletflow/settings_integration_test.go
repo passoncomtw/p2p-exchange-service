@@ -59,8 +59,9 @@ func (h *harness) paymentMinutesOf(t *testing.T, o placedOrder) int64 {
 	return h.count(t, `SELECT ROUND(EXTRACT(EPOCH FROM payment_deadline - created_at) / 60)::bigint FROM orders WHERE id = $1`, o.id)
 }
 
-func (h *harness) tryOrder(taker user, listingID int64, amount string) error {
-	_, err := h.orderSvc.Create(context.Background(), taker.id, app_interface.CreateOrderRequest{ListingID: listingID, CryptoAmount: amt(amount)})
+// tryOrder 以新台幣金額 fiat 吃單，只回傳錯誤。
+func (h *harness) tryOrder(taker user, listingID int64, fiat string) error {
+	_, err := h.orderSvc.Create(context.Background(), taker.id, app_interface.CreateOrderRequest{ListingID: listingID, FiatAmount: amt(fiat)})
 	return err
 }
 
@@ -74,14 +75,14 @@ func TestSettingsApplyToNewOrdersOnly(t *testing.T) {
 	// 掛單的 paymentTimeLimit 為 15，與設定不同時以設定為準。
 	listingID := h.createSellListing(t, seller, "1000")
 	h.mustUpdateSettings(t, operator, func(r *backend_interface.UpdateSystemSettingsRequest) { r.PaymentTimeLimitMinutes = 30 })
-	first := h.placeOrder(t, buyer, listingID, "10")
+	first := h.placeOrder(t, buyer, listingID, "300")
 	if got := h.paymentMinutesOf(t, first); got != 30 {
 		t.Fatalf("first order payment minutes = %d, want 30", got)
 	}
 
 	changesBefore := h.count(t, `SELECT COUNT(*) FROM system_setting_changes WHERE operator_id = $1`, operator)
 	h.mustUpdateSettings(t, operator, func(r *backend_interface.UpdateSystemSettingsRequest) { r.PaymentTimeLimitMinutes = 45 })
-	second := h.placeOrder(t, buyer, listingID, "10")
+	second := h.placeOrder(t, buyer, listingID, "300")
 	if got := h.paymentMinutesOf(t, second); got != 45 {
 		t.Fatalf("second order payment minutes = %d, want 45", got)
 	}
@@ -125,14 +126,14 @@ func TestPlatformFiatLimits(t *testing.T) {
 	})
 
 	before := h.snapshotOf(t, buyer)
-	requireAppError(t, "300 TWD", h.tryOrder(buyer, listingID, "10"), 400, "order amount below platform minimum")
-	requireAppError(t, "601.5 TWD", h.tryOrder(buyer, listingID, "20.05"), 400, "order amount above platform maximum")
+	requireAppError(t, "499 TWD", h.tryOrder(buyer, listingID, "499"), 400, "order amount below platform minimum")
+	requireAppError(t, "601 TWD", h.tryOrder(buyer, listingID, "601"), 400, "order amount above platform maximum")
 	h.requireUnchanged(t, "rejected orders", buyer, before)
 
-	// 上下限邊界成立。
-	h.placeOrder(t, buyer, listingID, "20")
-	h.placeOrder(t, buyer, listingID, "16.67")
-	h.requireListing(t, "after boundary orders", listingID, "active", "963.33")
+	// 上下限邊界成立：600 TWD 為 20 USDT，500 TWD 為 16.666666666666666666 USDT（無條件捨去）。
+	h.placeOrder(t, buyer, listingID, "600")
+	h.placeOrder(t, buyer, listingID, "500")
+	h.requireListing(t, "after boundary orders", listingID, "active", "963.333333333333333334")
 }
 
 // TestNonTWDListingsRejected 建立掛單只接受 TWD；既有的非 TWD 掛單不可成交。
@@ -151,7 +152,7 @@ func TestNonTWDListingsRejected(t *testing.T) {
 	// 直接寫入的商家 USD 掛單（例如舊資料）：吃單被拒且沒有任何異動。
 	listingID := h.insertLegacyListing(t, seller, "sell", "USD", "100")
 	before = h.snapshotOf(t, buyer)
-	requireAppError(t, "take USD listing", h.tryOrder(buyer, listingID, "10"), 400, "listing fiat currency is not supported")
+	requireAppError(t, "take USD listing", h.tryOrder(buyer, listingID, "300"), 400, "listing fiat currency is not supported")
 	h.requireUnchanged(t, "rejected take", buyer, before)
 	h.requireListing(t, "USD listing", listingID, "active", "100")
 }
@@ -169,20 +170,20 @@ func TestActiveOrderLimit(t *testing.T) {
 
 	// taker 身為掛單方、他人吃單的進行中訂單不計入。
 	ownListing := h.createSellListing(t, taker, "100")
-	h.placeOrder(t, other, ownListing, "10")
+	h.placeOrder(t, other, ownListing, "300")
 
-	first := h.placeOrder(t, taker, sellListing, "10")
-	requireAppError(t, "second while matched", h.tryOrder(taker, sellListing, "10"), 400, fmt.Sprintf(activeLimitMessage, 1))
+	first := h.placeOrder(t, taker, sellListing, "300")
+	requireAppError(t, "second while matched", h.tryOrder(taker, sellListing, "300"), 400, fmt.Sprintf(activeLimitMessage, 1))
 	h.mustPay(t, taker, first)
-	requireAppError(t, "second while paid", h.tryOrder(taker, sellListing, "10"), 400, fmt.Sprintf(activeLimitMessage, 1))
+	requireAppError(t, "second while paid", h.tryOrder(taker, sellListing, "300"), 400, fmt.Sprintf(activeLimitMessage, 1))
 	if err := h.orderSvc.Confirm(context.Background(), seller.id, first.id); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
-	second := h.placeOrder(t, taker, sellListing, "10")
+	second := h.placeOrder(t, taker, sellListing, "300")
 	if err := h.cancelOrder(taker.id, second); err != nil {
 		t.Fatalf("cancel: %v", err)
 	}
-	h.placeOrder(t, taker, sellListing, "10")
+	h.placeOrder(t, taker, sellListing, "300")
 	h.requireConserved(t, "active limit", seller, taker, other)
 }
 
@@ -213,7 +214,7 @@ func TestActiveOrderLimitUnderConcurrency(t *testing.T) {
 			go func(listingID int64) {
 				defer wg.Done()
 				<-start
-				err := h.tryOrder(taker, listingID, "10")
+				err := h.tryOrder(taker, listingID, "300")
 				mu.Lock()
 				defer mu.Unlock()
 				if err == nil {
@@ -239,48 +240,48 @@ func TestActiveOrderLimitUnderConcurrency(t *testing.T) {
 	}
 }
 
-// TestDailyCancellationLimit 吃單者今日由本人取消、本人為吃單者的訂單達上限時拒絕；
-// 對方取消、付款逾時、身為掛單方時取消與台北時間昨日的取消都不計。
+// TestDailyCancellationLimit 吃單者今日由本人取消或付款逾時、本人為吃單者的訂單達上限時拒絕：
+// 兩次逾時加一次本人取消即達上限 3。對方取消、身為掛單方時的取消與逾時、台北時間昨日的取消與逾時都不計。
 func TestDailyCancellationLimit(t *testing.T) {
 	h := newHarness(t)
 	operator := h.newOperator(t)
-	h.mustUpdateSettings(t, operator, func(r *backend_interface.UpdateSystemSettingsRequest) { r.MaxDailyCancellations = 2 })
-	const message = "今日取消訂單已達 2 次，今日無法再下單"
+	h.mustUpdateSettings(t, operator, func(r *backend_interface.UpdateSystemSettingsRequest) { r.MaxDailyCancellations = 3 })
+	const message = "今日取消訂單已達 3 次，今日無法再下單"
 
 	seller, taker, other := h.newUser(t, "1000"), h.newUser(t, "1000"), h.newUser(t, "0")
 	listingID := h.createSellListing(t, seller, "1000")
 
-	// 不計入：對方（掛單者）取消、付款逾時、本人身為掛單方時取消。
-	byOwner := h.placeOrder(t, taker, listingID, "10")
+	// 不計入：對方（掛單者）取消、本人身為掛單方時取消與對方付款逾時。
+	byOwner := h.placeOrder(t, taker, listingID, "300")
 	if err := h.cancelOrder(seller.id, byOwner); err != nil {
 		t.Fatalf("owner cancel: %v", err)
 	}
-	expired := h.placeOrder(t, taker, listingID, "10")
-	h.expireAndProcess(t, expired)
 	ownListing := h.createSellListing(t, taker, "100")
-	asOwner := h.placeOrder(t, other, ownListing, "10")
+	asOwner := h.placeOrder(t, other, ownListing, "300")
 	if err := h.cancelOrder(taker.id, asOwner); err != nil {
 		t.Fatalf("cancel as owner: %v", err)
 	}
+	h.expireAndProcess(t, h.placeOrder(t, other, ownListing, "300"))
 
-	// 計入：本人為吃單者且本人取消，兩次後達上限。
-	for i := 0; i < 2; i++ {
-		o := h.placeOrder(t, taker, listingID, "10")
-		if err := h.cancelOrder(taker.id, o); err != nil {
-			t.Fatalf("cancel %d: %v", i, err)
-		}
+	// 計入：本人為吃單者的兩次付款逾時與一次本人取消。
+	firstExpired := h.placeOrder(t, taker, listingID, "300")
+	h.expireAndProcess(t, firstExpired)
+	h.expireAndProcess(t, h.placeOrder(t, taker, listingID, "300"))
+	// 兩次逾時仍低於上限，可再下單。
+	if err := h.cancelOrder(taker.id, h.placeOrder(t, taker, listingID, "300")); err != nil {
+		t.Fatalf("self cancel: %v", err)
 	}
-	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE cancelled_by_user_id = $1 AND status = 'cancelled'`, taker.id); n != 3 {
-		t.Fatalf("orders cancelled by taker = %d, want 3 (2 as taker, 1 as owner)", n)
+	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE buyer_id = $1 AND status = 'timeout'`, taker.id); n != 2 {
+		t.Fatalf("timeouts as taker = %d, want 2", n)
 	}
 	before := h.snapshotOf(t, taker)
-	requireAppError(t, "third take", h.tryOrder(taker, listingID, "10"), 400, message)
+	requireAppError(t, "take after two timeouts and one cancel", h.tryOrder(taker, listingID, "300"), 400, message)
 	h.requireUnchanged(t, "rejected take", taker, before)
 
-	// 把其中一筆的取消時間移到台北時間昨日：不再計入，可再下單。
+	// 把其中一筆逾時的轉換時間移到台北時間昨日：不再計入，可再下單。
 	h.exec(t, `UPDATE orders SET cancelled_at = date_trunc('day', NOW() AT TIME ZONE 'Asia/Taipei') AT TIME ZONE 'Asia/Taipei' - INTERVAL '1 second'
-		WHERE id = (SELECT MIN(id) FROM orders WHERE cancelled_by_user_id = $1 AND buyer_id = $1)`, taker.id)
-	h.placeOrder(t, taker, listingID, "10")
+		WHERE id = $1`, firstExpired.id)
+	h.placeOrder(t, taker, listingID, "300")
 	h.requireConserved(t, "daily cancellations", seller, taker, other)
 }
 
@@ -304,7 +305,7 @@ func TestWithdrawAndTakeListingDoNotDeadlock(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			orderErr = h.tryOrder(taker, listingID, "10")
+			orderErr = h.tryOrder(taker, listingID, "300")
 		}()
 		go func() {
 			defer wg.Done()

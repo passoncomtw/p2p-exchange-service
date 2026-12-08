@@ -23,6 +23,8 @@ const (
 	testBuyerID     int64 = 2002
 	testCryptoValue       = 10.0
 	testListingSize       = 100.0
+	// testFiatValue 以單價 32 買 testCryptoValue 的新台幣金額。
+	testFiatValue = "320"
 )
 
 type testDeps struct {
@@ -126,10 +128,11 @@ func takerOf(listingType string) int64 {
 	return testBuyerID
 }
 
-func (d *testDeps) create(uid int64, amount float64) (*app_interface.CreateOrderResponse, error) {
+// create 以新台幣金額（十進位字串）吃測試掛單。
+func (d *testDeps) create(uid int64, fiat string) (*app_interface.CreateOrderResponse, error) {
 	return d.svc.Create(context.Background(), uid, app_interface.CreateOrderRequest{
-		ListingID:    testListingID,
-		CryptoAmount: money.Amount{Decimal: toDecimal(amount)},
+		ListingID:  testListingID,
+		FiatAmount: money.Amount{Decimal: decimal.RequireFromString(fiat)},
 	})
 }
 
@@ -156,47 +159,94 @@ func assertRemaining(t *testing.T, d *testDeps, want float64) {
 	}
 }
 
-// TestCreateOrderRejectsInvalidCryptoAmount 迴歸測試：cryptoAmount 必須是大於零的數值。
-// 負數 cryptoAmount 會讓 `remaining_amount < cryptoAmount` 的檢查形同虛設，
-// 扣量反而增加掛單剩餘量。（NaN / Inf 在 API 字串解析階段已被 money.Amount 拒絕。）
-func TestCreateOrderRejectsInvalidCryptoAmount(t *testing.T) {
-	for _, amount := range []float64{-1, -0.000001, 0} {
+// TestCreateOrderRejectsInvalidFiatAmount 下單金額以新台幣元計，只接受正整數：
+// 零、負數與含小數的金額在碰觸資料庫前回 400。
+func TestCreateOrderRejectsInvalidFiatAmount(t *testing.T) {
+	for _, fiat := range []string{"-1", "-320", "0", "0.5", "320.5", "320.000000000000000001"} {
 		d := newSellDeps()
 
-		_, err := d.create(testBuyerID, amount)
-		if code := errCode(t, err); code != 400 {
-			t.Errorf("cryptoAmount=%v: expected 400, got %d (%v)", amount, code, err)
+		_, err := d.create(testBuyerID, fiat)
+		if code := errCode(t, err); code != 400 || err.Error() != "fiatAmount must be a positive whole number" {
+			t.Errorf("fiatAmount=%s: expected 400 invalid amount, got %d %q", fiat, code, err.Error())
 		}
 		if len(d.store.state.orders) != 0 || len(d.store.calls) != 0 {
-			t.Errorf("cryptoAmount=%v: must be rejected before touching the database, calls=%v", amount, d.store.calls)
+			t.Errorf("fiatAmount=%s: must be rejected before touching the database, calls=%v", fiat, d.store.calls)
 		}
+	}
+
+	// 小數部分為零的寫法視為整數。
+	d := newSellDeps()
+	if _, err := d.create(testBuyerID, "320.00"); err != nil {
+		t.Fatalf("fiatAmount=320.00: expected success, got %v", err)
 	}
 }
 
-// TestCreateOrderRejectsUnstorableCryptoAmount 迴歸測試（S8）：低於 1e-18，或以 18 位小數格式化後
-// 不再是原值的數量必須拒絕；否則訂單量、凍結量與釋放量會被各自捨入，甚至凍結 0 卻成立非 0 的訂單。
-func TestCreateOrderRejectsUnstorableCryptoAmount(t *testing.T) {
-	for _, amount := range []float64{1e-19, 5e-19, 1.5e-18} {
-		d := newSellDeps()
-		before := d.store.state.clone()
-
-		_, err := d.create(testBuyerID, amount)
-		if code := errCode(t, err); code != 400 {
-			t.Fatalf("cryptoAmount=%v: expected 400, got %d (%v)", amount, code, err)
-		}
-		if !reflect.DeepEqual(d.store.state, before) {
-			t.Fatalf("cryptoAmount=%v: state must not change", amount)
-		}
-		if d.store.hasCall("freeze") || d.store.hasCall("createOrder") {
-			t.Fatalf("cryptoAmount=%v: must be rejected before freeze/create, calls=%v", amount, d.store.calls)
-		}
+// TestCreateOrderConvertsFiatToCrypto 加密貨幣數量 = 法幣金額 / 單價，無條件捨去至 18 位小數（乘回單價不大於法幣金額）；
+// 訂單法幣金額為輸入值，各項手續費為 0（掛單設定的費率不套用），應付總額等於法幣金額；掛單剩餘量扣減換算後的數量。
+func TestCreateOrderConvertsFiatToCrypto(t *testing.T) {
+	cases := []struct{ name, price, fiat, crypto string }{
+		{"整除", "32", "320", "10"},
+		{"整除為小數", "32", "100", "3.125"},
+		{"除不盡捨去", "33", "100", "3.030303030303030303"},
+		{"除不盡捨去（單價含小數）", "32.45", "1000", "30.816640986132511556"},
 	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newSellDeps()
+			d.store.state.listing.Price = decimal.RequireFromString(tc.price)
+			d.store.state.listing.PlatformFeeBase = decimal.NewFromInt(10)
+			d.store.state.listing.PlatformFeeRate = decimal.RequireFromString("0.01")
+			d.store.state.listing.PaymentFeeBase = decimal.NewFromInt(5)
+			d.store.state.listing.PaymentFeeRate = decimal.RequireFromString("0.02")
 
-	for _, amount := range []float64{1e-18, 2.5e-17, 0.1, 0.3, 12.345678} {
-		d := newSellDeps()
-		if _, err := d.create(testBuyerID, amount); err != nil {
-			t.Fatalf("cryptoAmount=%v: expected success, got %v", amount, err)
-		}
+			resp, err := d.create(testBuyerID, tc.fiat)
+			if err != nil {
+				t.Fatalf("create: %v", err)
+			}
+			o := d.store.state.orders[resp.ID]
+			fiat, price, crypto := decimal.RequireFromString(tc.fiat), decimal.RequireFromString(tc.price), decimal.RequireFromString(tc.crypto)
+			if !o.CryptoAmount.Equal(crypto) {
+				t.Fatalf("crypto amount = %s, want %s", o.CryptoAmount, crypto)
+			}
+			if o.CryptoAmount.Mul(price).GreaterThan(fiat) {
+				t.Fatalf("crypto %s x price %s exceeds fiat %s", o.CryptoAmount, price, fiat)
+			}
+			if !o.FiatAmount.Equal(fiat) || !o.TotalAmount.Equal(fiat) || !o.Price.Equal(price) {
+				t.Fatalf("fiat/total/price = %s/%s/%s, want %s/%s/%s", o.FiatAmount, o.TotalAmount, o.Price, fiat, fiat, price)
+			}
+			for name, fee := range map[string]decimal.Decimal{
+				"platformFeeBase": o.PlatformFeeBase, "platformFeeAmount": o.PlatformFeeAmount,
+				"paymentFeeBase": o.PaymentFeeBase, "paymentFeeAmount": o.PaymentFeeAmount, "totalFee": o.TotalFee,
+			} {
+				if !fee.IsZero() {
+					t.Fatalf("%s = %s, want 0", name, fee)
+				}
+			}
+			if got, want := d.store.state.listing.RemainingAmount, decimal.NewFromInt(100).Sub(crypto); !got.Equal(want) {
+				t.Fatalf("listing remaining = %s, want %s", got, want)
+			}
+			if !d.store.state.escrows[0].Amount.Equal(crypto) {
+				t.Fatalf("escrow amount = %s, want %s", d.store.state.escrows[0].Amount, crypto)
+			}
+		})
+	}
+}
+
+// TestCreateOrderTailAmount 尾量：法幣金額換算後的數量超過剩餘量時回剩餘不足，不自動調整為剩餘量；
+// 不超過剩餘量的最大整數金額可成立。
+func TestCreateOrderTailAmount(t *testing.T) {
+	// 剩餘 9.99、單價 32：剩餘可成交額 319.68，四捨五入為 320，換算 10 超過剩餘量。
+	d := newSellDeps()
+	d.store.state.listing.RemainingAmount = decimal.RequireFromString("9.99")
+	before := d.store.state.clone()
+	_, err := d.create(testBuyerID, "320")
+	requireRejectedUnchanged(t, d, before, err, "insufficient remaining amount in listing")
+
+	if _, err := d.create(testBuyerID, "319"); err != nil {
+		t.Fatalf("319 TWD within remaining must be accepted: %v", err)
+	}
+	if got := d.store.state.listing.RemainingAmount; !got.Equal(decimal.RequireFromString("0.02125")) {
+		t.Fatalf("listing remaining = %s, want 0.02125 (9.99 - 319/32)", got)
 	}
 }
 
@@ -204,7 +254,7 @@ func TestCreateOrderRejectsUnstorableCryptoAmount(t *testing.T) {
 func TestCreateOrderRejectsOwnListing(t *testing.T) {
 	d := newSellDeps()
 
-	_, err := d.create(testSellerID, testCryptoValue)
+	_, err := d.create(testSellerID, testFiatValue)
 	if code := errCode(t, err); code != 400 {
 		t.Fatalf("expected 400, got %d (%v)", code, err)
 	}
@@ -238,7 +288,7 @@ func TestCreateOrderRevalidatesInsideLock(t *testing.T) {
 			tc.mutate(&d.store.state.listing)
 			before := d.store.state.clone()
 
-			_, err := d.create(testBuyerID, testCryptoValue)
+			_, err := d.create(testBuyerID, testFiatValue)
 			if code := errCode(t, err); code != 400 || err.Error() != tc.wantMsg {
 				t.Fatalf("expected 400 %q, got %d %q", tc.wantMsg, code, err.Error())
 			}
@@ -257,7 +307,7 @@ func TestCreateOrderRevalidatesInsideLock(t *testing.T) {
 func TestCreateOrderSellListingDoesNotFreeze(t *testing.T) {
 	d := newSellDeps()
 
-	resp, err := d.create(testBuyerID, testCryptoValue)
+	resp, err := d.create(testBuyerID, testFiatValue)
 	if err != nil {
 		t.Fatalf("expected success, got %v", err)
 	}
@@ -298,7 +348,7 @@ func TestCreateOrderRejectsBuyListing(t *testing.T) {
 	d := newBuyDeps()
 	before := d.store.state.clone()
 
-	_, err := d.create(testSellerID, testCryptoValue)
+	_, err := d.create(testSellerID, testFiatValue)
 	if code := errCode(t, err); code != 400 || err.Error() != "listing is not available" {
 		t.Fatalf("expected 400 listing is not available, got %d %q", code, err.Error())
 	}
@@ -319,7 +369,7 @@ func TestCreateOrderRejectsListingOfNonActiveMerchant(t *testing.T) {
 			d.store.ownerMerchantStatus = status
 			before := d.store.state.clone()
 
-			_, err := d.create(testBuyerID, testCryptoValue)
+			_, err := d.create(testBuyerID, testFiatValue)
 			if code := errCode(t, err); code != 400 || err.Error() != "listing is not available" {
 				t.Fatalf("expected 400 listing is not available, got %d %q", code, err.Error())
 			}
@@ -344,7 +394,7 @@ func TestCreateOrderRollsBackOnAnyStepFailure(t *testing.T) {
 			d.store.failStep = step
 			before := d.store.state.clone()
 
-			_, err := d.create(testBuyerID, testCryptoValue)
+			_, err := d.create(testBuyerID, testFiatValue)
 			if code := errCode(t, err); code != 500 || err.Error() != "internal server error" {
 				t.Fatalf("expected 500 internal server error, got %d %q", code, err.Error())
 			}
@@ -369,7 +419,7 @@ func TestCreateOrderDeductZeroRowsRollsBack(t *testing.T) {
 	d.store.forceDeductRows = &zero
 	before := d.store.state.clone()
 
-	_, err := d.create(testBuyerID, testCryptoValue)
+	_, err := d.create(testBuyerID, testFiatValue)
 	if code := errCode(t, err); code != 400 || err.Error() != "insufficient remaining amount in listing" {
 		t.Fatalf("expected 400 insufficient remaining, got %d %q", code, err.Error())
 	}
@@ -384,9 +434,37 @@ func TestCreateOrderDeductZeroRowsRollsBack(t *testing.T) {
 // TestCreateOrderNotFound 掛單不存在回 404。
 func TestCreateOrderNotFound(t *testing.T) {
 	d := newSellDeps()
-	_, err := d.svc.Create(context.Background(), testBuyerID, app_interface.CreateOrderRequest{ListingID: 999, CryptoAmount: money.Amount{Decimal: decimal.NewFromInt(1)}})
+	_, err := d.svc.Create(context.Background(), testBuyerID, app_interface.CreateOrderRequest{ListingID: 999, FiatAmount: money.Amount{Decimal: decimal.NewFromInt(320)}})
 	if code := errCode(t, err); code != 404 {
 		t.Fatalf("expected 404, got %d (%v)", code, err)
+	}
+}
+
+// TestGetOrderOnlyForParties 訂單詳情只回給該筆訂單的買方與賣方；第三人與訂單不存在回相同的 404，
+// 未帶使用者身分回 401。
+func TestGetOrderOnlyForParties(t *testing.T) {
+	ctx := context.Background()
+	d := newSellDeps()
+	seedOrder(d, "matched")
+
+	for _, uid := range []int64{testBuyerID, testSellerID} {
+		item, err := d.svc.Get(ctx, uid, testOrderID)
+		if err != nil {
+			t.Fatalf("party %d: %v", uid, err)
+		}
+		if item.ID != testOrderID || item.BuyerID != testBuyerID || item.SellerID != testSellerID {
+			t.Fatalf("party %d: unexpected order %+v", uid, item)
+		}
+	}
+
+	_, missingErr := d.svc.Get(ctx, testBuyerID, 999)
+	item, strangerErr := d.svc.Get(ctx, 3003, testOrderID)
+	if item != nil || errCode(t, strangerErr) != 404 || errCode(t, missingErr) != 404 || strangerErr.Error() != missingErr.Error() {
+		t.Fatalf("third party must get the same 404 as a missing order, got %v / %v", strangerErr, missingErr)
+	}
+
+	if item, err := d.svc.Get(ctx, 0, testOrderID); item != nil || errCode(t, err) != 401 {
+		t.Fatalf("missing uid must be rejected with 401, got %v", err)
 	}
 }
 
@@ -585,7 +663,7 @@ func TestAccountingPaths(t *testing.T) {
 				// buy 掛單已不可吃單，只剩本版之前成立的在途訂單：以建單後的狀態直接種入。
 				if listingType == "buy" {
 					seedLegacyBuyOrder(d)
-				} else if _, err := d.create(testBuyerID, testCryptoValue); err != nil {
+				} else if _, err := d.create(testBuyerID, testFiatValue); err != nil {
 					t.Fatalf("create: %v", err)
 				}
 				w := afterCreate[listingType]
@@ -614,7 +692,7 @@ func TestAccountingPaths(t *testing.T) {
 func TestRepeatedSellCancelThenListingCancelNeverNegative(t *testing.T) {
 	d := newSellDeps()
 	for i := 0; i < 3; i++ {
-		if _, err := d.create(testBuyerID, testCryptoValue); err != nil {
+		if _, err := d.create(testBuyerID, testFiatValue); err != nil {
 			t.Fatalf("round %d create: %v", i, err)
 		}
 		o := d.store.state.orders[d.store.state.nextOrderID-1]
@@ -818,7 +896,7 @@ func TestCreateOrderRejectsSuspendedUsers(t *testing.T) {
 				d.suspensions.suspended[tc.suspended] = "違規測試"
 				before := d.store.state.clone()
 
-				_, err := d.create(taker, testCryptoValue)
+				_, err := d.create(taker, testFiatValue)
 				if code := errCode(t, err); code != tc.wantCode || err.Error() != tc.wantMsg {
 					t.Fatalf("expected %d %q, got %d %q", tc.wantCode, tc.wantMsg, code, err.Error())
 				}
@@ -900,7 +978,7 @@ func TestCreateOrderRejectsUnverifiedTaker(t *testing.T) {
 	d.kyc.unverified[testBuyerID] = true
 	before := d.store.state.clone()
 
-	_, err := d.create(testBuyerID, testCryptoValue)
+	_, err := d.create(testBuyerID, testFiatValue)
 	if !errors.Is(err, kyc_service.ErrVerificationRequired) {
 		t.Fatalf("expected ErrVerificationRequired, got %v", err)
 	}
@@ -924,7 +1002,7 @@ func TestCreateOrderSuspensionCheckedBeforeKYC(t *testing.T) {
 	d.kyc.unverified[testBuyerID] = true
 	d.suspensions.suspended[testBuyerID] = "違規測試"
 
-	_, err := d.create(testBuyerID, testCryptoValue)
+	_, err := d.create(testBuyerID, testFiatValue)
 	if errors.Is(err, kyc_service.ErrVerificationRequired) || errCode(t, err) != 403 {
 		t.Fatalf("expected suspension 403, got %v", err)
 	}

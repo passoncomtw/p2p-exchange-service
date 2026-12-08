@@ -6,7 +6,6 @@ import type {
   ListOrdersResponse,
   CreateOrderParams,
 } from '@/interfaces/order';
-import { toAmountString } from '@/utils/decimal';
 
 const listByRole = async (params: ListOrdersParams): Promise<Order[]> => {
   const response = await httpClientWithAuth.getWithToken<ApiResponse<ListOrdersResponse>>(
@@ -37,7 +36,7 @@ export const p2pOrdersApi = {
   create: async (params: CreateOrderParams): Promise<{ id: number; orderNo: string }> => {
     const response = await httpClientWithAuth.postWithToken<ApiResponse<{ id: number; orderNo: string }>>(
       '/app/orders',
-      { ...params, cryptoAmount: toAmountString(params.cryptoAmount) }
+      { listingId: params.listingId, fiatAmount: params.fiatAmount }
     );
     return response.data.data;
   },

@@ -282,7 +282,7 @@ func (r *fakeOrderRepo) CountActiveAsTakerInTx(_ context.Context, session sqlx.S
 	return n, nil
 }
 
-// CountCancelledByTakerTodayInTx 假資料不區分日期：所有本人取消且本人為吃單者的訂單都視為今日。
+// CountCancelledByTakerTodayInTx 假資料不區分日期：本人為吃單者且由本人取消或付款逾時的訂單都視為今日。
 func (r *fakeOrderRepo) CountCancelledByTakerTodayInTx(_ context.Context, session sqlx.Session, userID int64) (int64, error) {
 	if err := r.store.requireTx(session); err != nil {
 		return 0, err
@@ -292,7 +292,8 @@ func (r *fakeOrderRepo) CountCancelledByTakerTodayInTx(_ context.Context, sessio
 	}
 	var n int64
 	for id, o := range r.store.state.orders {
-		if o.Status == "cancelled" && r.store.state.cancelledBy[id] == userID && isTaker(o, userID) {
+		selfCancelled := o.Status == "cancelled" && r.store.state.cancelledBy[id] == userID
+		if (selfCancelled || o.Status == "timeout") && isTaker(o, userID) {
 			n++
 		}
 	}

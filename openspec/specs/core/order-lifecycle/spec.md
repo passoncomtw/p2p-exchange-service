@@ -85,6 +85,12 @@ timeout  是 cancelled 的特殊形式，資產釋放邏輯相同
 - buy listing 副作用：Wallet.FreezeInTx、UPDATE listing.remainingAmount、INSERT escrow_records(lock)、INSERT order
 - 回傳：訂單詳情（含 paymentDeadline、對方銀行帳號）
 
+### 查詢訂單詳情
+`GET /app/orders/:id`
+
+- 只有該筆訂單的買方或賣方可查詢；其他使用者與訂單不存在回相同的 404，未登入回 401。
+- 客服經後台訂單路由（`/backend/orders`，依後台權限）查詢，不經此路由。
+
 ### 標記付款
 `PUT /app/orders/:id/pay`
 

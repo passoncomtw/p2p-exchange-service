@@ -121,7 +121,7 @@ func TestTakeRequiresTradableListing(t *testing.T) {
 	}
 	for name, id := range rejected {
 		before := h.snapshotOf(t, taker)
-		requireAppError(t, "take "+name, h.tryOrder(taker, id, "10"), 400, listingNotAvailable)
+		requireAppError(t, "take "+name, h.tryOrder(taker, id, "300"), 400, listingNotAvailable)
 		h.requireUnchanged(t, name, taker, before)
 		if l := h.listing(t, id); !decimal.RequireFromString(l.Remaining).Equal(decimal.NewFromInt(100)) {
 			t.Fatalf("%s: remaining changed to %s", name, l.Remaining)
@@ -149,7 +149,7 @@ func TestTakeRequiresTradableListing(t *testing.T) {
 	if err := h.listingSvc.Resume(ctx, merchant.id, paused, h.merchantGuard(merchant.id)); err != nil {
 		t.Fatalf("resume: %v", err)
 	}
-	o := h.placeOrder(t, taker, paused, "10")
+	o := h.placeOrder(t, taker, paused, "300")
 	h.mustPay(t, taker, o)
 	if err := h.orderSvc.Confirm(ctx, merchant.id, o.id); err != nil {
 		t.Fatalf("confirm: %v", err)
@@ -184,14 +184,14 @@ func TestPriceChangeKeepsExistingOrders(t *testing.T) {
 		return decimal.RequireFromString(p.Price), decimal.RequireFromString(p.Fiat)
 	}
 
-	first := h.placeOrder(t, buyer, id, "10")
+	first := h.placeOrder(t, buyer, id, "300")
 	if err := h.listingSvc.UpdateTerms(ctx, seller.id, id, terms("35"), h.merchantGuard(seller.id)); err != nil {
 		t.Fatalf("update terms: %v", err)
 	}
 	if price, fiat := priceOf(first); !price.Equal(decimal.NewFromInt(30)) || !fiat.Equal(decimal.NewFromInt(300)) {
 		t.Fatalf("existing order price/fiat = %s/%s, want 30/300", price, fiat)
 	}
-	second := h.placeOrder(t, buyer, id, "10")
+	second := h.placeOrder(t, buyer, id, "350")
 	if price, fiat := priceOf(second); !price.Equal(decimal.NewFromInt(35)) || !fiat.Equal(decimal.NewFromInt(350)) {
 		t.Fatalf("new order price/fiat = %s/%s, want 35/350", price, fiat)
 	}
@@ -225,7 +225,7 @@ func TestListingCancelRacesOrderRelease(t *testing.T) {
 			label := fmt.Sprintf("%s round %d", path, round)
 			seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 			id := h.createSellListing(t, seller, "100")
-			o := h.placeOrder(t, buyer, id, "30")
+			o := h.placeOrder(t, buyer, id, "900")
 			if path == "timeout" {
 				h.exec(t, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 minute' WHERE id = $1`, o.id)
 			}
@@ -277,8 +277,8 @@ func TestCancelListingWithActiveOrders(t *testing.T) {
 		t.Run(route, func(t *testing.T) {
 			seller, b1, b2 := h.newUser(t, "100"), h.newUser(t, "0"), h.newUser(t, "0")
 			id := h.createSellListing(t, seller, "100")
-			matched := h.placeOrder(t, b1, id, "30")
-			paid := h.placeOrder(t, b2, id, "20")
+			matched := h.placeOrder(t, b1, id, "900")
+			paid := h.placeOrder(t, b2, id, "600")
 			h.mustPay(t, b2, paid)
 
 			var err error
@@ -331,7 +331,7 @@ func TestConfirmCompletesDrainedListing(t *testing.T) {
 	ctx := context.Background()
 	seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 	id := h.createSellListing(t, seller, "100")
-	o1, o2 := h.placeOrder(t, buyer, id, "40"), h.placeOrder(t, buyer, id, "60")
+	o1, o2 := h.placeOrder(t, buyer, id, "1200"), h.placeOrder(t, buyer, id, "1800")
 	h.mustPay(t, buyer, o1)
 	h.mustPay(t, buyer, o2)
 
@@ -357,7 +357,7 @@ func TestCompletionRacesListingCancel(t *testing.T) {
 		label := fmt.Sprintf("round %d", round)
 		seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 		id := h.createSellListing(t, seller, "100")
-		o := h.placeOrder(t, buyer, id, "100")
+		o := h.placeOrder(t, buyer, id, "3000")
 		h.mustPay(t, buyer, o)
 
 		var confirmErr, cancelErr error
@@ -404,9 +404,9 @@ func TestMerchantSuspensionCancelsListingsRacingOrders(t *testing.T) {
 			id := h.createSellListing(t, seller, "100")
 			lo := listingOrders{
 				id:        id,
-				cancelled: h.placeOrder(t, canceller, id, "30"),
-				expired:   h.placeOrder(t, expirer, id, "20"),
-				paid:      h.placeOrder(t, payer, id, "10"),
+				cancelled: h.placeOrder(t, canceller, id, "900"),
+				expired:   h.placeOrder(t, expirer, id, "600"),
+				paid:      h.placeOrder(t, payer, id, "300"),
 			}
 			h.mustPay(t, payer, lo.paid)
 			h.exec(t, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 minute' WHERE id = $1`, lo.expired.id)
@@ -480,7 +480,7 @@ func TestForceCancelListing(t *testing.T) {
 	if err := h.listingSvc.Pause(ctx, seller.id, paused, h.merchantGuard(seller.id)); err != nil {
 		t.Fatal(err)
 	}
-	o := h.placeOrder(t, buyer, active, "30")
+	o := h.placeOrder(t, buyer, active, "900")
 
 	logsOf := func(id int64) int64 {
 		return h.count(t, `SELECT COUNT(*) FROM listing_operation_logs WHERE listing_id = $1`, id)
@@ -523,20 +523,20 @@ func TestBackendListingsOrderStats(t *testing.T) {
 	id := h.createSellListing(t, seller, "100")
 	untouched := h.createSellListing(t, seller, "100")
 
-	for _, amount := range []string{"10", "5"} {
-		o := h.placeOrder(t, buyer, id, amount)
+	for _, fiat := range []string{"300", "150"} {
+		o := h.placeOrder(t, buyer, id, fiat)
 		h.mustPay(t, buyer, o)
 		if err := h.orderSvc.Confirm(ctx, seller.id, o.id); err != nil {
 			t.Fatalf("confirm: %v", err)
 		}
 	}
-	if err := h.cancelOrder(buyer.id, h.placeOrder(t, buyer, id, "7")); err != nil {
+	if err := h.cancelOrder(buyer.id, h.placeOrder(t, buyer, id, "210")); err != nil {
 		t.Fatalf("cancel order: %v", err)
 	}
-	h.expireAndProcess(t, h.placeOrder(t, buyer, id, "8"))
-	h.placeOrder(t, buyer, id, "11")
-	h.mustPay(t, buyer, h.placeOrder(t, buyer, id, "12"))
-	releasing := h.placeOrder(t, buyer, id, "13")
+	h.expireAndProcess(t, h.placeOrder(t, buyer, id, "240"))
+	h.placeOrder(t, buyer, id, "330")
+	h.mustPay(t, buyer, h.placeOrder(t, buyer, id, "360"))
+	releasing := h.placeOrder(t, buyer, id, "390")
 
 	requireStats := func(label, status string, listingID int64, filled, reserved string, active int64) {
 		t.Helper()

@@ -48,10 +48,17 @@ var errFiatCurrencyNotSupported = apierrors.New(400, "listing fiat currency is n
 // errListingNotTradable 掛單不符合可成交條件（非 sell、非 active，或擁有者不是 active 商家）。
 var errListingNotTradable = apierrors.New(400, "listing is not available")
 
+// errInvalidFiatAmount 下單金額以新台幣元計，只接受正整數。
+var errInvalidFiatAmount = apierrors.New(400, "fiatAmount must be a positive whole number")
+
+// errFiatAmountTooSmall 下單金額依單價換算後的加密貨幣數量為 0。
+var errFiatAmountTooSmall = apierrors.New(400, "fiatAmount is too small for the listing price")
+
 type OrderService interface {
 	Create(ctx context.Context, uid int64, req app_interface.CreateOrderRequest) (*app_interface.CreateOrderResponse, error)
 	List(ctx context.Context, uid int64, req app_interface.ListOrdersRequest) (*app_interface.ListOrdersResponse, error)
-	Get(ctx context.Context, id int64) (*app_interface.OrderItem, error)
+	// Get 回傳訂單詳情；只有該筆訂單的買方或賣方可查詢，其他人一律視為訂單不存在。
+	Get(ctx context.Context, uid, id int64) (*app_interface.OrderItem, error)
 	Pay(ctx context.Context, uid, id int64) error
 	Confirm(ctx context.Context, uid, id int64) error
 	Cancel(ctx context.Context, uid int64, req app_interface.CancelOrderRequest) error
@@ -107,8 +114,8 @@ func New(p Params) OrderService {
 }
 
 func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.CreateOrderRequest) (*app_interface.CreateOrderResponse, error) {
-	if !req.CryptoAmount.IsPositive() {
-		return nil, apierrors.New(400, "cryptoAmount must be a positive finite number")
+	if !req.FiatAmount.IsPositive() || !req.FiatAmount.IsInteger() {
+		return nil, errInvalidFiatAmount
 	}
 
 	// 收款帳戶查詢走連線池而非交易 session，必須在交易外完成：交易已持有一條連線時再向連線池要第二條，
@@ -153,7 +160,7 @@ func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.
 			return err
 		}
 
-		order, err = buildOrder(uid, listing, req.CryptoAmount.Decimal, settings, takerPaymentMethods, takerPaymentErr)
+		order, err = buildOrder(uid, listing, req.FiatAmount.Decimal, settings, takerPaymentMethods, takerPaymentErr)
 		if err != nil {
 			return err
 		}
@@ -223,7 +230,7 @@ func (s *orderService) requireTradableInTx(ctx context.Context, session sqlx.Ses
 	return nil
 }
 
-// requireTakerWithinLimitsInTx 吃單者的進行中訂單與今日本人取消的訂單（皆只計本人為吃單者的訂單）不得達到系統上限。
+// requireTakerWithinLimitsInTx 吃單者的進行中訂單與今日本人取消或付款逾時的訂單（皆只計本人為吃單者的訂單）不得達到系統上限。
 // 必須在取得吃單者使用者列的鎖之後、寫入訂單之前呼叫。
 func (s *orderService) requireTakerWithinLimitsInTx(ctx context.Context, session sqlx.Session, uid int64, settings *entity.SystemSettings) error {
 	active, err := s.orderRepo.CountActiveAsTakerInTx(ctx, session, uid)
@@ -244,9 +251,12 @@ func (s *orderService) requireTakerWithinLimitsInTx(ctx context.Context, session
 }
 
 // buildOrder 以鎖內讀到的掛單與系統設定再驗證吃單條件並組出訂單（尚未寫入）。
+// 吃單者輸入法幣金額（新台幣元），加密貨幣數量依掛單單價以 money.FiatToCrypto 換算（無條件捨去，乘回單價不大於法幣金額）；
+// 換算量超過掛單剩餘量時拒絕，不自動調整金額。
 // 付款時限取自系統設定，不取自掛單；法幣金額須同時落在掛單與系統的單筆上下限內（系統上下限以 TWD 計）。
+// 本版不收手續費：訂單的各項手續費皆為 0，應付總額等於法幣金額。
 // takerPaymentMethods / takerPaymentErr 為交易外查到的吃單者收款帳戶，只在 buy 掛單未指定收款帳戶時使用。
-func buildOrder(uid int64, listing *entity.Listing, cryptoAmount decimal.Decimal, settings *entity.SystemSettings, takerPaymentMethods []*entity.PaymentMethod, takerPaymentErr error) (*entity.Order, error) {
+func buildOrder(uid int64, listing *entity.Listing, fiatAmount decimal.Decimal, settings *entity.SystemSettings, takerPaymentMethods []*entity.PaymentMethod, takerPaymentErr error) (*entity.Order, error) {
 	// 買賣方為同一人沒有合法的交易意義，且屬於單一帳號自行造幣的路徑，一律拒絕。
 	if listing.UserID == uid {
 		return nil, apierrors.New(400, "cannot take own listing")
@@ -254,17 +264,24 @@ func buildOrder(uid int64, listing *entity.Listing, cryptoAmount decimal.Decimal
 	if listing.Status != "active" {
 		return nil, apierrors.New(400, "listing is not active")
 	}
-	if listing.RemainingAmount.LessThan(cryptoAmount) {
-		return nil, errInsufficientRemaining
-	}
-	if !money.IsStorable(cryptoAmount) {
-		return nil, apierrors.New(400, "cryptoAmount must have at most 18 decimal places")
-	}
 	if listing.FiatCurrency != supportedFiatCurrency {
 		return nil, errFiatCurrencyNotSupported
 	}
 
-	fiatAmount := money.Round(cryptoAmount.Mul(listing.Price))
+	cryptoAmount, err := money.FiatToCrypto(fiatAmount, listing.Price)
+	if err != nil {
+		return nil, errListingNotTradable
+	}
+	if !cryptoAmount.IsPositive() {
+		return nil, errFiatAmountTooSmall
+	}
+	if listing.RemainingAmount.LessThan(cryptoAmount) {
+		return nil, errInsufficientRemaining
+	}
+	if !money.IsStorable(cryptoAmount) {
+		return nil, apierrors.New(400, "order amount out of range")
+	}
+
 	if fiatAmount.LessThan(listing.MinOrderFiat) {
 		return nil, apierrors.New(400, "order amount below minimum")
 	}
@@ -277,11 +294,6 @@ func buildOrder(uid int64, listing *entity.Listing, cryptoAmount decimal.Decimal
 	if fiatAmount.GreaterThan(settings.OrderMaxFiat) {
 		return nil, apierrors.New(400, "order amount above platform maximum")
 	}
-
-	platformFeeAmount := money.Round(fiatAmount.Mul(listing.PlatformFeeRate))
-	paymentFeeAmount := money.Round(fiatAmount.Mul(listing.PaymentFeeRate))
-	totalFee := listing.PlatformFeeBase.Add(platformFeeAmount).Add(listing.PaymentFeeBase).Add(paymentFeeAmount)
-	totalAmount := fiatAmount.Add(totalFee)
 
 	var buyerID, sellerID int64
 	if listing.Type == "sell" {
@@ -313,12 +325,12 @@ func buildOrder(uid int64, listing *entity.Listing, cryptoAmount decimal.Decimal
 		CryptoAmount:      cryptoAmount,
 		Price:             listing.Price,
 		FiatAmount:        fiatAmount,
-		PlatformFeeBase:   listing.PlatformFeeBase,
-		PlatformFeeAmount: platformFeeAmount,
-		PaymentFeeBase:    listing.PaymentFeeBase,
-		PaymentFeeAmount:  paymentFeeAmount,
-		TotalFee:          totalFee,
-		TotalAmount:       totalAmount,
+		PlatformFeeBase:   decimal.Zero,
+		PlatformFeeAmount: decimal.Zero,
+		PaymentFeeBase:    decimal.Zero,
+		PaymentFeeAmount:  decimal.Zero,
+		TotalFee:          decimal.Zero,
+		TotalAmount:       fiatAmount,
 		PaymentMethodID:   paymentMethodID,
 		Status:            "matched",
 		PaymentDeadline:   time.Now().Add(time.Duration(settings.PaymentTimeLimitMinutes) * time.Minute),
@@ -337,13 +349,20 @@ func (s *orderService) List(ctx context.Context, uid int64, req app_interface.Li
 	return &app_interface.ListOrdersResponse{List: list}, nil
 }
 
-func (s *orderService) Get(ctx context.Context, id int64) (*app_interface.OrderItem, error) {
+func (s *orderService) Get(ctx context.Context, uid, id int64) (*app_interface.OrderItem, error) {
+	if uid <= 0 {
+		return nil, apierrors.ErrUnauthorized
+	}
 	order, err := s.orderRepo.FindByID(ctx, id)
 	if err != nil {
 		if err == sqlx.ErrNotFound {
 			return nil, apierrors.ErrNotFound
 		}
 		return nil, apierrors.ErrInternal
+	}
+	// 非買賣雙方與訂單不存在回相同的錯誤，不透露訂單是否存在。
+	if order.BuyerID != uid && order.SellerID != uid {
+		return nil, apierrors.ErrNotFound
 	}
 	item := toOrderItem(order)
 	return &item, nil

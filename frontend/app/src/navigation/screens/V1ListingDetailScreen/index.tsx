@@ -12,7 +12,7 @@ import { useFocusData } from '@/hooks/useFocusData';
 import { useAppDispatch } from '@/navigation/store/hooks';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
-import { formatTwd, formatUsdt, maxOrderTwd, orderUsdtAmount, twdToUsdt } from '@/utils/decimal';
+import { formatTwd, formatUsdt, maxOrderTwd, minOrderTwd, twdToUsdt } from '@/utils/decimal';
 
 const DAILY_CANCEL_LIMIT = 3;
 
@@ -45,7 +45,7 @@ export default function V1ListingDetailScreen() {
   }
 
   const { listing, orders, kyc } = data;
-  const min = Number(listing.minOrderFiat);
+  const min = minOrderTwd(listing.minOrderFiat);
   const max = maxOrderTwd(listing.remainingAmount, listing.price, listing.maxOrderFiat);
   const twd = amount.replace(/,/g, '');
   const kycPassed = isKycApproved(kyc.status);
@@ -65,7 +65,7 @@ export default function V1ListingDetailScreen() {
     }
     if (cancelsToday >= DAILY_CANCEL_LIMIT) return '今日已取消 3 次，暫停下單至明日';
     if (twd === '') return '';
-    if (!/^\d+(\.\d{1,2})?$/.test(twd)) return '請輸入有效金額';
+    if (!/^\d+$/.test(twd) || Number(twd) <= 0) return '請輸入整數金額（新台幣元）';
     if (Number(twd) < min) return `低於單筆最低限額 NT$ ${formatTwd(min)}`;
     if (Number(twd) > max) return `超過可下單上限 NT$ ${formatTwd(max)}（受掛單剩餘數量限制）`;
     return '';
@@ -77,7 +77,7 @@ export default function V1ListingDetailScreen() {
     try {
       const result = await p2pOrdersApi.create({
         listingId: listing.id,
-        cryptoAmount: orderUsdtAmount(twd, listing.price, listing.minOrderFiat),
+        fiatAmount: BigInt(twd).toString(),
       });
       dispatch(pushNotification({ type: 'success', message: '訂單已建立' }));
       await demoApi.setPayMethod(result.id, method).catch(() => {});
@@ -125,7 +125,7 @@ export default function V1ListingDetailScreen() {
           label="支付金額"
           value={amount}
           onChangeText={setAmount}
-          keyboardType="decimal-pad"
+          keyboardType="number-pad"
           placeholder={`${formatTwd(min)} – ${formatTwd(max)}`}
           invalid={!!error}
           mono
@@ -148,6 +148,7 @@ export default function V1ListingDetailScreen() {
             <Text style={styles.kycButtonText}>前往實名檢查</Text>
           </TouchableOpacity>
         ) : null}
+        <Row label="手續費" value="NT$ 0" mono />
         <View style={styles.receive}>
           <Hint>將獲得</Hint>
           <Num style={styles.receiveValue}>

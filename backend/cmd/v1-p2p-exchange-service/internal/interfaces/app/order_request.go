@@ -3,8 +3,8 @@ package app_interface
 import "p2p-exchange/internal/money"
 
 type CreateOrderRequest struct {
-	ListingID    int64        `json:"listingId" example:"1"`
-	CryptoAmount money.Amount `json:"cryptoAmount" example:"100"` // 必須為正數，最多 18 位小數；換算法幣須落在掛單 minOrderFiat ~ maxOrderFiat
+	ListingID  int64        `json:"listingId" example:"1"`
+	FiatAmount money.Amount `json:"fiatAmount" swaggertype:"string" example:"3000"` // 新台幣元，必須為正整數，須落在掛單與系統的單筆上下限內；可得 USDT 依單價換算並無條件捨去
 }
 
 type GetOrderRequest struct {

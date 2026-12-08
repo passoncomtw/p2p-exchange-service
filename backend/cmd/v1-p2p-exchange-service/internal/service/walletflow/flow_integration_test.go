@@ -247,16 +247,27 @@ func (h *harness) insertLegacyListing(t *testing.T, owner user, listingType, fia
 type placedOrder struct {
 	id      int64
 	orderNo string
-	amount  string
+	// amount 為訂單成立的加密貨幣數量（由法幣金額依單價換算）。
+	amount string
 }
 
-func (h *harness) placeOrder(t *testing.T, buyer user, listingID int64, amount string) placedOrder {
+// placeOrder 以新台幣金額 fiat 吃單（測試掛單單價多為 30），回傳訂單與換算後的加密貨幣數量。
+func (h *harness) placeOrder(t *testing.T, buyer user, listingID int64, fiat string) placedOrder {
 	t.Helper()
-	resp, err := h.orderSvc.Create(context.Background(), buyer.id, app_interface.CreateOrderRequest{ListingID: listingID, CryptoAmount: amt(amount)})
+	resp, err := h.orderSvc.Create(context.Background(), buyer.id, app_interface.CreateOrderRequest{ListingID: listingID, FiatAmount: amt(fiat)})
 	if err != nil {
 		t.Fatalf("place order: %v", err)
 	}
-	return placedOrder{id: resp.ID, orderNo: resp.OrderNo, amount: amount}
+	return placedOrder{id: resp.ID, orderNo: resp.OrderNo, amount: h.orderCryptoAmount(t, resp.ID)}
+}
+
+func (h *harness) orderCryptoAmount(t *testing.T, id int64) string {
+	t.Helper()
+	var amount string
+	if err := h.conn.QueryRowCtx(context.Background(), &amount, `SELECT crypto_amount::text FROM orders WHERE id = $1`, id); err != nil {
+		t.Fatalf("read order %d: %v", id, err)
+	}
+	return decimal.RequireFromString(amount).String()
 }
 
 func (h *harness) mustPay(t *testing.T, buyer user, o placedOrder) {
@@ -510,7 +521,7 @@ func TestPlaceOrder(t *testing.T) {
 	seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 	listingID := h.createSellListing(t, seller, "100")
 
-	h.placeOrder(t, buyer, listingID, "30")
+	h.placeOrder(t, buyer, listingID, "900")
 
 	h.requireListing(t, "after order", listingID, "active", "70")
 	h.requireBalance(t, "seller after order", seller, "0", "100")
@@ -524,14 +535,14 @@ func TestCancelAndTimeoutActiveListing(t *testing.T) {
 	seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 	listingID := h.createSellListing(t, seller, "100")
 
-	cancelled := h.placeOrder(t, buyer, listingID, "30")
+	cancelled := h.placeOrder(t, buyer, listingID, "900")
 	if err := h.cancelOrder(buyer.id, cancelled); err != nil {
 		t.Fatalf("cancel: %v", err)
 	}
 	h.requireListing(t, "after cancel", listingID, "active", "100")
 	h.requireBalance(t, "seller after cancel", seller, "0", "100")
 
-	expired := h.placeOrder(t, buyer, listingID, "20")
+	expired := h.placeOrder(t, buyer, listingID, "600")
 	h.expireAndProcess(t, expired)
 	if got := h.orderStatus(t, expired.id); got != "timeout" {
 		t.Fatalf("expired order status = %s, want timeout", got)
@@ -551,7 +562,7 @@ func TestCancelOnCompletedListing(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 			listingID := h.createSellListing(t, seller, "100")
-			o := h.placeOrder(t, buyer, listingID, "100")
+			o := h.placeOrder(t, buyer, listingID, "3000")
 			h.requireListing(t, "before completing listing", listingID, "active", "0")
 			h.exec(t, `UPDATE listings SET status = 'completed' WHERE id = $1`, listingID)
 
@@ -576,7 +587,7 @@ func TestConfirmRelease(t *testing.T) {
 	h := newHarness(t)
 	seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 	listingID := h.createSellListing(t, seller, "100")
-	o := h.placeOrder(t, buyer, listingID, "30")
+	o := h.placeOrder(t, buyer, listingID, "900")
 	h.mustPay(t, buyer, o)
 
 	if err := h.orderSvc.Confirm(context.Background(), seller.id, o.id); err != nil {
@@ -597,7 +608,7 @@ func TestCancelListingNoOrders(t *testing.T) {
 	h := newHarness(t)
 	seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 	listingID := h.createSellListing(t, seller, "100")
-	o := h.placeOrder(t, buyer, listingID, "30")
+	o := h.placeOrder(t, buyer, listingID, "900")
 	h.mustPay(t, buyer, o)
 	if err := h.orderSvc.Confirm(context.Background(), seller.id, o.id); err != nil {
 		t.Fatalf("confirm: %v", err)
@@ -696,7 +707,7 @@ func TestInsufficientFrozenRollsBack(t *testing.T) {
 	t.Run("confirm", func(t *testing.T) {
 		seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 		listingID := h.createSellListing(t, seller, "100")
-		o := h.placeOrder(t, buyer, listingID, "30")
+		o := h.placeOrder(t, buyer, listingID, "900")
 		h.mustPay(t, buyer, o)
 		// 模擬資料不一致：賣方鎖定被其他流程移走，只剩 10（少於訂單的 30）。
 		h.exec(t, `UPDATE wallets SET frozen_balance = 10, available_balance = 90 WHERE user_id = $1 AND currency = $2`, seller.id, currency)
@@ -722,14 +733,14 @@ func TestRepeatConfirmAndCancel(t *testing.T) {
 	seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 	listingID := h.createSellListing(t, seller, "100")
 
-	confirmed := h.placeOrder(t, buyer, listingID, "30")
+	confirmed := h.placeOrder(t, buyer, listingID, "900")
 	h.mustPay(t, buyer, confirmed)
 	if err := h.orderSvc.Confirm(ctx, seller.id, confirmed.id); err != nil {
 		t.Fatalf("first confirm: %v", err)
 	}
 	requireAppError(t, "second confirm", h.orderSvc.Confirm(ctx, seller.id, confirmed.id), 400, "order is not in paid status")
 
-	cancelled := h.placeOrder(t, buyer, listingID, "20")
+	cancelled := h.placeOrder(t, buyer, listingID, "600")
 	if err := h.cancelOrder(buyer.id, cancelled); err != nil {
 		t.Fatalf("first cancel: %v", err)
 	}
@@ -772,7 +783,7 @@ func TestConcurrentOrderCancelConfirm(t *testing.T) {
 	}
 	listingID := h.createSellListing(t, seller, "100")
 
-	// 8 位買家同時各下 20：掛單 100 只能成立 5 筆，其餘以剩餘量不足拒絕。
+	// 8 位買家同時各下 600 TWD（20 USDT）：掛單 100 只能成立 5 筆，其餘以剩餘量不足拒絕。
 	type placed struct {
 		buyer user
 		order placedOrder
@@ -789,7 +800,7 @@ func TestConcurrentOrderCancelConfirm(t *testing.T) {
 		go func(b user) {
 			defer wg.Done()
 			<-start
-			resp, err := h.orderSvc.Create(ctx, b.id, app_interface.CreateOrderRequest{ListingID: listingID, CryptoAmount: amt("20")})
+			resp, err := h.orderSvc.Create(ctx, b.id, app_interface.CreateOrderRequest{ListingID: listingID, FiatAmount: amt("600")})
 			if err != nil {
 				var appErr *apierrors.AppError
 				if !errors.As(err, &appErr) || appErr.Code != 400 {
@@ -907,7 +918,7 @@ func TestLedgerRefs(t *testing.T) {
 
 	// 賣幣掛單：建立（freeze L）→ 成交（transfer 訂單）→ 下架（unfreeze L）。
 	sellID := h.createSellListing(t, seller, "100")
-	sold := h.placeOrder(t, buyer, sellID, "30")
+	sold := h.placeOrder(t, buyer, sellID, "900")
 	h.mustPay(t, buyer, sold)
 	if err := h.orderSvc.Confirm(ctx, seller.id, sold.id); err != nil {
 		t.Fatal(err)
@@ -918,7 +929,7 @@ func TestLedgerRefs(t *testing.T) {
 
 	// 已下架掛單的訂單取消（unfreeze 訂單）。
 	completedID := h.createSellListing(t, seller, "10")
-	onCompleted := h.placeOrder(t, buyer, completedID, "10")
+	onCompleted := h.placeOrder(t, buyer, completedID, "300")
 	h.exec(t, `UPDATE listings SET status = 'completed' WHERE id = $1`, completedID)
 	if err := h.cancelOrder(buyer.id, onCompleted); err != nil {
 		t.Fatal(err)
@@ -926,7 +937,7 @@ func TestLedgerRefs(t *testing.T) {
 
 	// 本版之前的買幣掛單：不可再吃單，吃單者不鎖定也沒有流水。
 	buyID := h.insertLegacyListing(t, buyer, "buy", "TWD", "40")
-	_, err := h.orderSvc.Create(ctx, taker.id, app_interface.CreateOrderRequest{ListingID: buyID, CryptoAmount: amt("15")})
+	_, err := h.orderSvc.Create(ctx, taker.id, app_interface.CreateOrderRequest{ListingID: buyID, FiatAmount: amt("450")})
 	requireAppError(t, "take legacy buy listing", err, 400, "listing is not available")
 
 	type entry struct{ typ, amount, ref string }
@@ -981,10 +992,10 @@ func TestBalanceConserved(t *testing.T) {
 	seller, b1, b2 := h.newUser(t, "500"), h.newUser(t, "7"), h.newUser(t, "0")
 
 	listingID := h.createSellListing(t, seller, "123.456789")
-	o1 := h.placeOrder(t, b1, listingID, "0.1")
-	o2 := h.placeOrder(t, b2, listingID, "0.3")
-	o3 := h.placeOrder(t, b1, listingID, "23.356789")
-	o4 := h.placeOrder(t, b2, listingID, "50")
+	o1 := h.placeOrder(t, b1, listingID, "3")
+	o2 := h.placeOrder(t, b2, listingID, "9")
+	o3 := h.placeOrder(t, b1, listingID, "700") // 700 / 30 = 23.333333333333333333（無條件捨去）
+	o4 := h.placeOrder(t, b2, listingID, "1500")
 	h.mustPay(t, b1, o1)
 	h.mustPay(t, b1, o3)
 	if err := h.orderSvc.Confirm(ctx, seller.id, o1.id); err != nil {
@@ -1001,8 +1012,8 @@ func TestBalanceConserved(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h.requireBalance(t, "seller", seller, "476.543211", "0")
-	h.requireBalance(t, "b1", b1, "30.456789", "0")
+	h.requireBalance(t, "seller", seller, "476.566666666666666667", "0")
+	h.requireBalance(t, "b1", b1, "30.433333333333333333", "0")
 	h.requireBalance(t, "b2", b2, "0", "0")
 	h.requireConsistent(t, "after mixed flow", seller, b1, b2)
 }

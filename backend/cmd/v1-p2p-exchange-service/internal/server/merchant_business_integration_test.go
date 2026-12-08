@@ -392,8 +392,9 @@ func bizAmt(s string) money.Amount {
 	return money.Amount{Decimal: decimal.RequireFromString(s)}
 }
 
-func (h *bizHarness) takeListing(uid, listingID int64, amount string) (*app_interface.CreateOrderResponse, error) {
-	return h.orderSvc.Create(context.Background(), uid, app_interface.CreateOrderRequest{ListingID: listingID, CryptoAmount: bizAmt(amount)})
+// takeListing 以新台幣金額 fiat 吃單（商家掛單單價 30）。
+func (h *bizHarness) takeListing(uid, listingID int64, fiat string) (*app_interface.CreateOrderResponse, error) {
+	return h.orderSvc.Create(context.Background(), uid, app_interface.CreateOrderRequest{ListingID: listingID, FiatAmount: bizAmt(fiat)})
 }
 
 type bizListing struct {
@@ -488,7 +489,7 @@ func TestMerchantBusinessIsolation(t *testing.T) {
 	h.requireBalance(t, "after listings", b.appUserID, "940", "60")
 
 	// App 使用者吃 A 的掛單並付款：B 看不到也無法放行，A 可以放行。
-	order, err := h.takeListing(buyer, listingA, "10")
+	order, err := h.takeListing(buyer, listingA, "300")
 	if err != nil {
 		t.Fatalf("take listing: %v", err)
 	}
@@ -535,7 +536,7 @@ func TestMerchantSuspensionCancelsListings(t *testing.T) {
 	listingID := h.createListing(t, m, "100")
 	pausedID := h.createListing(t, m, "50")
 	h.mustDo(t, http.MethodPut, fmt.Sprintf("/merchant/listings/%d/pause", pausedID), m.token, nil, nil)
-	matched, err := h.takeListing(buyer, listingID, "10")
+	matched, err := h.takeListing(buyer, listingID, "300")
 	if err != nil {
 		t.Fatalf("take listing: %v", err)
 	}
@@ -566,7 +567,7 @@ func TestMerchantSuspensionCancelsListings(t *testing.T) {
 		}
 	}
 
-	if _, err := h.takeListing(h.newAppUser(t), listingID, "10"); err == nil {
+	if _, err := h.takeListing(h.newAppUser(t), listingID, "300"); err == nil {
 		t.Fatal("app user took a cancelled listing")
 	} else if appErr := new(apierrors.AppError); !errors.As(err, &appErr) || appErr.Code != http.StatusBadRequest {
 		t.Fatalf("take cancelled listing: %v", err)
@@ -892,7 +893,7 @@ func TestMerchantListingLifecycleRoutes(t *testing.T) {
 	id := h.createListing(t, m, "100")
 	path := fmt.Sprintf("/merchant/listings/%d", id)
 
-	order, err := h.takeListing(buyer, id, "10")
+	order, err := h.takeListing(buyer, id, "300")
 	if err != nil {
 		t.Fatalf("take listing: %v", err)
 	}
@@ -908,7 +909,7 @@ func TestMerchantListingLifecycleRoutes(t *testing.T) {
 	h.expectStatus(t, "resume active listing", http.StatusBadRequest, http.MethodPut, path+"/resume", m.token, nil)
 
 	h.mustDo(t, http.MethodPut, path+"/pause", m.token, nil, nil)
-	if _, err := h.takeListing(h.newAppUser(t), id, "10"); err == nil {
+	if _, err := h.takeListing(h.newAppUser(t), id, "300"); err == nil {
 		t.Fatal("paused listing was taken")
 	}
 	h.requireBalance(t, "while paused", m.appUserID, "900", "100")

@@ -780,7 +780,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "不可接自己的掛單；換算法幣金額須落在掛單的 minOrderFiat ~ maxOrderFiat。",
+                "description": "以新台幣金額（fiatAmount，正整數）下單，不收手續費；可得 USDT 依掛單單價換算並無條件捨去至 18 位小數。\nfiatAmount 須落在掛單與系統的單筆上下限內，換算數量不可超過掛單剩餘量；不可接自己的掛單。",
                 "consumes": [
                     "application/json"
                 ],
@@ -855,6 +855,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
+                "description": "只能查詢本人為買方或賣方的訂單。",
                 "produces": [
                     "application/json"
                 ],
@@ -893,6 +894,12 @@
                     },
                     "400": {
                         "description": "請求格式錯誤或驗證失敗",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -6373,7 +6380,18 @@
             }
         },
         "app_interface.CreateOrderRequest": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+                "fiatAmount": {
+                    "description": "新台幣元，必須為正整數，須落在掛單與系統的單筆上下限內；可得 USDT 依單價換算並無條件捨去",
+                    "type": "string",
+                    "example": "3000"
+                },
+                "listingId": {
+                    "type": "integer",
+                    "example": 1
+                }
+            }
         },
         "app_interface.CreateOrderResponse": {
             "type": "object",

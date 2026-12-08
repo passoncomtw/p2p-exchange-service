@@ -50,7 +50,7 @@ func TestCreateOrderPaymentDeadlineFromSettings(t *testing.T) {
 			d.settings.settings.PaymentTimeLimitMinutes = 40
 
 			start := time.Now()
-			resp, err := d.create(takerOf(listingType), testCryptoValue)
+			resp, err := d.create(takerOf(listingType), testFiatValue)
 			if err != nil {
 				t.Fatalf("create: %v", err)
 			}
@@ -81,7 +81,7 @@ func TestCreateOrderEnforcesPlatformFiatLimits(t *testing.T) {
 				d.settings.settings.OrderMaxFiat = decimal.NewFromInt(tc.max)
 				before := d.store.state.clone()
 
-				_, err := d.create(takerOf(listingType), testCryptoValue)
+				_, err := d.create(takerOf(listingType), testFiatValue)
 				requireRejectedUnchanged(t, d, before, err, tc.wantMsg)
 			})
 		}
@@ -91,7 +91,7 @@ func TestCreateOrderEnforcesPlatformFiatLimits(t *testing.T) {
 	d := newSellDeps()
 	d.settings.settings.OrderMinFiat = decimal.NewFromInt(320)
 	d.settings.settings.OrderMaxFiat = decimal.NewFromInt(320)
-	if _, err := d.create(testBuyerID, testCryptoValue); err != nil {
+	if _, err := d.create(testBuyerID, testFiatValue); err != nil {
 		t.Fatalf("fiat amount equal to both limits must be accepted: %v", err)
 	}
 }
@@ -104,7 +104,7 @@ func TestCreateOrderRejectsNonTWDListing(t *testing.T) {
 			d.store.state.listing.FiatCurrency = "USD"
 			before := d.store.state.clone()
 
-			_, err := d.create(takerOf(listingType), testCryptoValue)
+			_, err := d.create(takerOf(listingType), testFiatValue)
 			requireRejectedUnchanged(t, d, before, err, "listing fiat currency is not supported")
 		})
 	}
@@ -124,7 +124,7 @@ func TestCreateOrderActiveOrderLimit(t *testing.T) {
 				addOrder(d, 50, "sell", other, taker, status)
 				before := d.store.state.clone()
 
-				_, err := d.create(taker, testCryptoValue)
+				_, err := d.create(taker, testFiatValue)
 				requireRejectedUnchanged(t, d, before, err, "進行中的訂單已達上限（1 筆），請先完成或取消後再下單")
 			})
 		}
@@ -139,15 +139,15 @@ func TestCreateOrderActiveOrderLimit(t *testing.T) {
 			addOrder(d, 52, "sell", other, taker, "completed")
 			addOrder(d, 53, "buy", taker, other, "timeout")
 
-			if _, err := d.create(taker, testCryptoValue); err != nil {
+			if _, err := d.create(taker, testFiatValue); err != nil {
 				t.Fatalf("owner-side and finished orders must not count: %v", err)
 			}
 		})
 	}
 }
 
-// TestCreateOrderDailyCancellationLimit 吃單者今日由本人取消、且本人為吃單者的訂單達上限時拒絕；
-// 對方取消、付款逾時與身為掛單方時取消的訂單不計。
+// TestCreateOrderDailyCancellationLimit 吃單者今日由本人取消或付款逾時、且本人為吃單者的訂單達上限時拒絕；
+// 對方取消與身為掛單方時取消、逾時的訂單不計。
 func TestCreateOrderDailyCancellationLimit(t *testing.T) {
 	const other int64 = 3003
 	for _, listingType := range []string{"sell"} { // buy 掛單已不可吃單（見 TestCreateOrderRejectsBuyListing）
@@ -161,8 +161,22 @@ func TestCreateOrderDailyCancellationLimit(t *testing.T) {
 			d.store.state.cancelledBy[51] = taker
 			before := d.store.state.clone()
 
-			_, err := d.create(taker, testCryptoValue)
+			_, err := d.create(taker, testFiatValue)
 			requireRejectedUnchanged(t, d, before, err, "今日取消訂單已達 2 次，今日無法再下單")
+		})
+
+		t.Run(listingType+"/two timeouts and one cancel reach the limit", func(t *testing.T) {
+			d := newDepsFor(listingType)
+			d.settings.settings.MaxDailyCancellations = 3
+			// 付款逾時（未寫取消人）兩筆，本人取消一筆。
+			addOrder(d, 50, "sell", other, taker, "timeout")
+			addOrder(d, 51, "sell", other, taker, "timeout")
+			addOrder(d, 52, "sell", other, taker, "cancelled")
+			d.store.state.cancelledBy[52] = taker
+			before := d.store.state.clone()
+
+			_, err := d.create(taker, testFiatValue)
+			requireRejectedUnchanged(t, d, before, err, "今日取消訂單已達 3 次，今日無法再下單")
 		})
 
 		t.Run(listingType+"/other cancellations not counted", func(t *testing.T) {
@@ -171,14 +185,14 @@ func TestCreateOrderDailyCancellationLimit(t *testing.T) {
 			// 對方取消。
 			addOrder(d, 50, "sell", other, taker, "cancelled")
 			d.store.state.cancelledBy[50] = other
-			// 付款逾時（未寫取消人）。
-			addOrder(d, 51, "sell", other, taker, "timeout")
 			// 本人身為掛單方時取消。
 			addOrder(d, 52, "sell", taker, other, "cancelled")
 			d.store.state.cancelledBy[52] = taker
+			// 本人身為掛單方時對方付款逾時。
+			addOrder(d, 53, "sell", taker, other, "timeout")
 
-			if _, err := d.create(taker, testCryptoValue); err != nil {
-				t.Fatalf("cancellations by others, timeouts and owner-side cancellations must not count: %v", err)
+			if _, err := d.create(taker, testFiatValue); err != nil {
+				t.Fatalf("cancellations by others and owner-side cancellations or timeouts must not count: %v", err)
 			}
 		})
 	}
@@ -191,7 +205,7 @@ func TestCreateOrderLocksTakerForSerialization(t *testing.T) {
 		t.Run(listingType, func(t *testing.T) {
 			d := newDepsFor(listingType)
 			taker := takerOf(listingType)
-			if _, err := d.create(taker, testCryptoValue); err != nil {
+			if _, err := d.create(taker, testFiatValue); err != nil {
 				t.Fatalf("create: %v", err)
 			}
 			if want := []int64{taker}; !reflect.DeepEqual(d.suspensions.takerLocks, want) {
@@ -228,7 +242,7 @@ func TestCancelRecordsCanceller(t *testing.T) {
 	}
 }
 
-// TestTimeoutDoesNotRecordCanceller 付款逾時不寫取消人，不計入每日取消上限。
+// TestTimeoutDoesNotRecordCanceller 付款逾時不寫取消人（每日取消上限以狀態 timeout 另行計入）。
 func TestTimeoutDoesNotRecordCanceller(t *testing.T) {
 	d := newSellDeps()
 	seedOrder(d, "matched")

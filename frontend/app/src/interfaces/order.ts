@@ -40,5 +40,6 @@ export interface ListOrdersResponse {
 
 export interface CreateOrderParams {
   listingId: number;
-  cryptoAmount: string | number;
+  /** 新台幣金額（元），正整數字串；可得 USDT 由後端依單價換算 */
+  fiatAmount: string;
 }
