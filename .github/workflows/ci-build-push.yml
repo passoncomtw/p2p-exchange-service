@@ -12,6 +12,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     strategy:
+      # 一個工作失敗時不取消其他工作，避免部署停在部分狀態
+      fail-fast: false
       matrix:
         include:
           - name: backend
@@ -22,6 +24,10 @@ jobs:
             context: ./frontend/service-console
             dockerfile: ./frontend/service-console/Dockerfile
             gitops_path: services/p2p-exchange/web
+          - name: merchant-console
+            context: ./frontend/merchant-console
+            dockerfile: ./frontend/merchant-console/Dockerfile
+            gitops_path: services/p2p-exchange/merchant-console
 
     outputs:
       sha: ${{ steps.vars.outputs.sha }}
