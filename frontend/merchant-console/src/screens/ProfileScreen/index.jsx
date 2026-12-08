@@ -10,6 +10,7 @@ import { StatusChip } from 'src/components/StatusChip'
 import { useRequest } from 'src/hooks/useRequest'
 import { tokens } from 'src/theme/tokens'
 import { walletApi } from 'src/apis/wallet'
+import { paymentMethodsApi } from 'src/apis/paymentMethods'
 import { DEPOSIT_STATUS_TONE, WITHDRAWAL_STATUS_TONE } from 'src/constants/status'
 import { profileApi } from 'src/apis/mock/profile'
 import { PrimaryButton, SecondaryButton, buttonSx } from 'src/components/Buttons'
@@ -21,6 +22,7 @@ import { EMPTY, formatFiat, formatUnits, sumUnits, toUnits } from 'src/utils/mon
 import { formatTime } from 'src/utils/records'
 import { monoSx, mutedSx } from 'src/theme/sx'
 import { DepositDialog } from './DepositDialog'
+import { PaymentMethodDialog } from './PaymentMethodDialog'
 import { WithdrawDialog } from './WithdrawDialog'
 
 const RECORD_STATUS_TONE = { deposit: DEPOSIT_STATUS_TONE, withdraw: WITHDRAWAL_STATUS_TONE }
@@ -54,16 +56,15 @@ const Section = ({ children }) => (
 
 const Heading = ({ children }) => <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600 }}>{children}</Typography>
 
-const MerchantInfo = ({ merchant }) => {
+// 商戶資料取自 GET /merchant/me（登入後由 ProtectedRoute 載入）
+const MerchantInfo = () => {
   const { t } = useTranslation()
-  const username = useSelector((state) => state.auth.username)
+  const { merchantId, name, email, totpBound } = useSelector((state) => state.auth)
   const items = [
-    [t('profile.info.name'), merchant?.name],
-    [t('profile.info.code'), merchant?.code],
-    [t('profile.info.username'), username],
-    [t('profile.info.entity'), merchant?.entity],
-    [t('profile.info.twoFactor'), merchant?.twoFactor],
-    [t('profile.info.since'), merchant?.since],
+    [t('profile.info.name'), name],
+    [t('profile.info.code'), merchantId],
+    [t('profile.info.username'), email],
+    [t('profile.info.twoFactor'), t(totpBound ? 'profile.info.twoFactorBound' : 'profile.info.twoFactorUnbound')],
   ]
   return (
     <SectionCard title={t('profile.info.title')}>
@@ -76,6 +77,27 @@ const MerchantInfo = ({ merchant }) => {
         ))}
       </Grid>
     </SectionCard>
+  )
+}
+
+const PaymentMethods = () => {
+  const { t } = useTranslation()
+  const methods = useRequest(useCallback(() => paymentMethodsApi.list(), []))
+  const [adding, setAdding] = useState(false)
+  const columns = [
+    { key: 'bankName', label: t('profile.paymentMethod.bankName') },
+    { key: 'accountName', label: t('profile.paymentMethod.accountName') },
+    { key: 'accountNumber', label: t('profile.paymentMethod.accountNumber'), mono: true },
+  ]
+  return (
+    <Section>
+      <Row>
+        <Heading>{t('profile.paymentMethod.title')}</Heading>
+        <SecondaryButton sx={{ px: '22px' }} onClick={() => setAdding(true)}>{t('profile.paymentMethod.add')}</SecondaryButton>
+      </Row>
+      <DataTable columns={columns} rows={methods.data} loading={methods.loading && !methods.data} error={methods.error} emptyText={t('profile.paymentMethod.empty')} />
+      {adding && <PaymentMethodDialog onClose={() => setAdding(false)} onDone={() => { setAdding(false); methods.reload() }} />}
+    </Section>
   )
 }
 
@@ -107,7 +129,6 @@ const Settlement = ({ data, loading }) => {
 
 const ProfileScreen = () => {
   const { t } = useTranslation()
-  const merchant = useRequest(useCallback(() => profileApi.merchant(), []))
   const settlement = useRequest(useCallback(() => profileApi.settlement(), []))
   const wallet = useRequest(useCallback(fetchWallet, []))
   const [dialog, setDialog] = useState(null)
@@ -146,8 +167,9 @@ const ProfileScreen = () => {
 
   return (
     <>
+      <MerchantInfo />
+      <PaymentMethods />
       <MockNotice messageKey="profile.mockNotice" />
-      <MerchantInfo merchant={merchant.data} />
       <Settlement data={settlement.data} loading={settlement.loading} />
       <Section>
         <Row>

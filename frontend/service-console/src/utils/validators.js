@@ -1,6 +1,5 @@
 export const isEmail = (value) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)
 export const isTaxId = (value) => /^\d{8}$/.test(value)
-export const isMobilePhone = (value) => /^09\d{8}$/.test(value)
 // 與後端 service/backend_account 的帳號規則一致
 export const isAdminUsername = (value) => /^[A-Za-z0-9._@-]{3,50}$/.test(value)
 // 暫停下單原因：去除前後空白後 1-100 字（與後端 service/backend_admin 一致）
@@ -60,3 +59,8 @@ export const toSettingsPayload = (values) =>
     const raw = String(values[field]).trim()
     return [field, rule.kind === 'integer' ? Number(raw) : raw]
   }))
+
+// 商家開通：與後端 service/merchant_admin 的規則一致（後端仍會再驗證）
+export const MERCHANT_FIELD_MAX_LENGTH = { name: 100, legalEntity: 100, contactName: 50 }
+const CONTACT_PHONE_MAX_LENGTH = 30
+export const isContactPhone = (value) => value.length <= CONTACT_PHONE_MAX_LENGTH && /^\+?[0-9][0-9 -]{5,29}$/.test(value)

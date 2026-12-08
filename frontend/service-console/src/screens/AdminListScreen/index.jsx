@@ -15,7 +15,7 @@ import { pushNotification } from 'src/slices/notificationSlice'
 import { formatDateTime } from 'src/utils/format'
 import { AdminFormDialog } from './AdminFormDialog'
 import { PermissionTable } from './PermissionTable'
-import { TemporaryPasswordDialog } from './TemporaryPasswordDialog'
+import { TemporaryPasswordDialog } from 'src/components/TemporaryPasswordDialog'
 import { ROLES } from './roles'
 
 const ACTIVE = 'active'

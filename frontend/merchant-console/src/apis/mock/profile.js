@@ -1,16 +1,7 @@
 import { respond } from 'src/apis/mock/client'
 
-// 後端沒有商戶資料與新台幣結算的 API
-export const MERCHANT_NAME = '金穗兌換'
-
+// 後端沒有新台幣結算的 API
 export const profileApi = {
-  merchant: () => respond({
-    name: MERCHANT_NAME,
-    code: '[商戶編號]',
-    entity: '[公司名稱或負責人]',
-    twoFactor: '尚未開放',
-    since: '[開通日期]',
-  }),
   settlement: () => respond({
     pending: '32450',
     settledThisMonth: '2421350',

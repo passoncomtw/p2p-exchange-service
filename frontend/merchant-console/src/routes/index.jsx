@@ -1,10 +1,11 @@
 import { lazy } from 'react'
 import { useRoutes, Navigate } from 'react-router'
 import Loadable from 'src/components/Loadable'
-import ProtectedRoute from 'src/components/ProtectedRoute'
+import ProtectedRoute, { SETUP_PATH } from 'src/components/ProtectedRoute'
 import MainLayout from 'src/layout/MainLayout'
 
 const LoginScreen = Loadable(lazy(() => import('src/screens/LoginScreen')))
+const SetupScreen = Loadable(lazy(() => import('src/screens/SetupScreen')))
 const OrderListScreen = Loadable(lazy(() => import('src/screens/OrderListScreen')))
 const ListingListScreen = Loadable(lazy(() => import('src/screens/ListingListScreen')))
 const LedgerScreen = Loadable(lazy(() => import('src/screens/LedgerScreen')))
@@ -18,7 +19,17 @@ export default function AppRoutes() {
       element: <LoginScreen />,
     },
 
-    // 需要登入的路由，套用 MainLayout
+    // 尚未完成首次設定（改密碼、綁定二次驗證）的商家只能進入此頁
+    {
+      path: SETUP_PATH,
+      element: (
+        <ProtectedRoute forSetup>
+          <SetupScreen />
+        </ProtectedRoute>
+      ),
+    },
+
+    // 需要登入且已完成設定的路由，套用 MainLayout
     {
       path: '/',
       element: (

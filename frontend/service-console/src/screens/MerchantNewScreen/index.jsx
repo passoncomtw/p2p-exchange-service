@@ -3,24 +3,31 @@ import { useTranslation } from 'react-i18next'
 import { useDispatch } from 'react-redux'
 import { Link, useNavigate } from 'react-router'
 import { Alert, Box, Button, TextField } from '@mui/material'
-import { merchantsApi } from 'src/apis/mock/merchants'
+import { merchantsApi } from 'src/apis/merchants'
+import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
 import { pushNotification } from 'src/slices/notificationSlice'
 import { FormGrid } from 'src/components/FormGrid'
-import { MockNotice } from 'src/components/MockNotice'
 import { PageStack } from 'src/components/PageStack'
 import { SectionCard } from 'src/components/SectionCard'
-import { isEmail, isMobilePhone, isTaxId } from 'src/utils/validators'
+import { TemporaryPasswordDialog } from 'src/components/TemporaryPasswordDialog'
+import { isContactPhone, isEmail, isTaxId, MERCHANT_FIELD_MAX_LENGTH } from 'src/utils/validators'
 
-const FIELDS = ['name', 'entity', 'taxId', 'contact', 'phone', 'email']
+const FIELDS = ['name', 'legalEntity', 'taxId', 'contactName', 'contactPhone', 'loginEmail']
 const EMPTY_FORM = Object.fromEntries(FIELDS.map((field) => [field, '']))
 
-const findFormError = ({ name, entity, taxId, contact, phone, email }) => {
-  if (!name) return 'nameRequired'
-  if (!entity) return 'entityRequired'
-  if (taxId && !isTaxId(taxId)) return 'taxIdInvalid'
-  if (!contact) return 'contactRequired'
-  if (!isMobilePhone(phone)) return 'phoneInvalid'
-  if (!isEmail(email)) return 'emailInvalid'
+const tooLong = (field, value) => [...value].length > MERCHANT_FIELD_MAX_LENGTH[field]
+
+// 規則與後端 service/merchant_admin 一致（後端仍會再驗證）；回傳 [i18n key, 參數]
+const findFormError = (values) => {
+  if (!values.name) return ['nameRequired']
+  if (tooLong('name', values.name)) return ['nameTooLong', { max: MERCHANT_FIELD_MAX_LENGTH.name }]
+  if (!values.legalEntity) return ['legalEntityRequired']
+  if (tooLong('legalEntity', values.legalEntity)) return ['legalEntityTooLong', { max: MERCHANT_FIELD_MAX_LENGTH.legalEntity }]
+  if (!isTaxId(values.taxId)) return ['taxIdInvalid']
+  if (!values.contactName) return ['contactNameRequired']
+  if (tooLong('contactName', values.contactName)) return ['contactNameTooLong', { max: MERCHANT_FIELD_MAX_LENGTH.contactName }]
+  if (!isContactPhone(values.contactPhone)) return ['contactPhoneInvalid']
+  if (!isEmail(values.loginEmail)) return ['loginEmailInvalid']
   return null
 }
 
@@ -29,29 +36,39 @@ const MerchantNewScreen = () => {
   const dispatch = useDispatch()
   const navigate = useNavigate()
   const [form, setForm] = useState(EMPTY_FORM)
-  const [errorKey, setErrorKey] = useState(null)
+  const [error, setError] = useState(null)
+  const [submitting, setSubmitting] = useState(false)
+  // 臨時密碼只存在這個元件的狀態，關閉對話框後離開本頁，不寫入 store 或任何儲存空間
+  const [issued, setIssued] = useState(null)
 
   const change = (field) => (event) => {
     setForm({ ...form, [field]: event.target.value })
-    setErrorKey(null)
+    setError(null)
   }
 
   const submit = async (event) => {
     event.preventDefault()
+    if (submitting) return
     const values = Object.fromEntries(FIELDS.map((field) => [field, form[field].trim()]))
-    const error = findFormError(values) ?? (await merchantsApi.isNameTaken(values.name) ? 'nameTaken' : null)
-    if (error) {
-      setErrorKey(error)
+    const formError = findFormError(values)
+    if (formError) {
+      setError(t(`merchant.error.${formError[0]}`, formError[1]))
       return
     }
-    await merchantsApi.create(values)
-    dispatch(pushNotification({ type: 'success', message: t('merchant.created') }))
-    navigate('/merchants')
+    setSubmitting(true)
+    try {
+      const result = await merchantsApi.create(values)
+      setIssued({ loginEmail: result.loginEmail, temporaryPassword: result.temporaryPassword })
+      dispatch(pushNotification({ type: 'success', message: t('merchant.created', { name: values.name }) }))
+    } catch (requestError) {
+      if (!isHandledGlobally(requestError)) setError(apiErrorMessage(requestError, t('common.loadFailed')))
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
     <PageStack>
-      <MockNotice />
       <SectionCard>
         <Box component="form" noValidate onSubmit={submit} sx={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
           <FormGrid minWidth={280}>
@@ -62,17 +79,25 @@ const MerchantNewScreen = () => {
                 placeholder={t(`merchant.placeholder.${field}`)}
                 value={form[field]}
                 onChange={change(field)}
+                disabled={Boolean(issued)}
               />
             ))}
           </FormGrid>
           <Alert severity="info" icon={false}>{t('merchant.createHint')}</Alert>
-          {errorKey && <Alert severity="error">{t(`merchant.error.${errorKey}`)}</Alert>}
+          {error && <Alert severity="error">{error}</Alert>}
           <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
             <Button variant="outlined" color="inherit" component={Link} to="/merchants">{t('common.cancel')}</Button>
-            <Button variant="contained" type="submit">{t('merchant.submit')}</Button>
+            <Button variant="contained" type="submit" disabled={submitting || Boolean(issued)}>{t('merchant.submit')}</Button>
           </Box>
         </Box>
       </SectionCard>
+      {issued && (
+        <TemporaryPasswordDialog
+          username={issued.loginEmail}
+          temporaryPassword={issued.temporaryPassword}
+          onClose={() => { setIssued(null); navigate('/merchants') }}
+        />
+      )}
     </PageStack>
   )
 }

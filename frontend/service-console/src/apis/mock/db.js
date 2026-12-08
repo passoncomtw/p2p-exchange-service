@@ -43,14 +43,6 @@ export const db = {
     { id: 'D6', time: '10/16 10:12', owner: '金穗兌換（商家）', method: 'chain', usdt: 20000, txHash: '3f9c…a21e', status: 'done' },
     { id: 'D7', time: '10/15 16:30', owner: '晨光資產（商家）', method: 'chain', usdt: 60000, txHash: '8b07…5cd4', status: 'done' },
   ],
-  merchants: [
-    { id: 1, name: '金穗兌換', email: 'merchant1@example.com', entity: '[公司名稱]', contact: '[聯絡人]', since: '09/01', status: 'ok', listings: 1, locked: 19420.5, activeOrders: 2 },
-    { id: 2, name: '海港數位', email: 'merchant2@example.com', entity: '[公司名稱]', contact: '[聯絡人]', since: '09/03', status: 'ok', listings: 1, locked: 11100, activeOrders: 1 },
-    { id: 3, name: '青松交易', email: 'merchant3@example.com', entity: '[負責人姓名]', contact: '[聯絡人]', since: '09/10', status: 'ok', listings: 1, locked: 4150, activeOrders: 0 },
-    { id: 4, name: '晨光資產', email: 'merchant4@example.com', entity: '[公司名稱]', contact: '[聯絡人]', since: '09/12', status: 'ok', listings: 1, locked: 30000, activeOrders: 0 },
-    { id: 5, name: '[新開通商家]', email: 'merchant5@example.com', entity: '[公司名稱]', contact: '[聯絡人]', since: '10/16', status: 'pending', listings: 0, locked: 0, activeOrders: 0 },
-    { id: 6, name: '[停權商家]', email: 'merchant6@example.com', entity: '[公司名稱]', contact: '[聯絡人]', since: '08/20', status: 'banned', listings: 0, locked: 0, activeOrders: 0 },
-  ],
   kycs: [
     { uid: 'U****8821', phone: '0912***678', name: '[測試姓名 A]', idNo: 'A1*****789', time: '10/17 13:20', status: 'review', reason: '' },
     { uid: 'U****5530', phone: '0933***102', name: '[測試姓名 B]', idNo: 'B2*****456', time: '10/17 12:48', status: 'review', reason: '' },

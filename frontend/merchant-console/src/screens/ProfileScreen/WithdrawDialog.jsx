@@ -3,13 +3,14 @@ import { Box, Button, Typography } from '@mui/material'
 import { useTranslation } from 'react-i18next'
 import { tokens } from 'src/theme/tokens'
 import { walletApi } from 'src/apis/wallet'
-import { useSubmit } from 'src/hooks/useSubmit'
+import { SUBMIT_RESULT, useSubmit } from 'src/hooks/useSubmit'
 import { PrimaryButton, SecondaryButton } from 'src/components/Buttons'
 import { ConfirmDialog } from 'src/components/ConfirmDialog'
 import { CurrencySelect } from 'src/components/CurrencySelect'
 import { Field } from 'src/components/Field'
 import { Modal, ModalActions } from 'src/components/Modal'
 import { formatUnits, parseAmount, toUnits, truncateUnits } from 'src/utils/money'
+import { isTotpCode } from 'src/utils/totp'
 
 const ADDRESS_PATTERN = /^T[1-9A-HJ-NP-Za-km-z]{33}$/
 const MIN_AMOUNT = toUnits('10')
@@ -33,13 +34,25 @@ export const WithdrawDialog = ({ available, onClose, onDone }) => {
   const [address, setAddress] = useState('')
   const [amount, setAmount] = useState('')
   const [confirming, setConfirming] = useState(false)
+  const [totpCode, setTotpCode] = useState('')
   const { busy, submit } = useSubmit()
   const error = withdrawError(address, amount, available)
   const valid = Boolean(address && amount && !error)
 
+  // 驗證碼錯誤、鎖定或餘額不足時後端明確拒絕且未建立申請：留在確認視窗重新輸入驗證碼；
+  // 成功或無法確認結果時關閉並重新整理紀錄，避免重複送出
   const withdraw = async () => {
-    await submit(() => walletApi.withdraw({ toAddress: address, amount }), t('profile.withdraw.done'))
-    onDone()
+    const result = await submit(() => walletApi.withdraw({ toAddress: address, amount, totpCode }), t('profile.withdraw.done'))
+    if (result === SUBMIT_RESULT.rejected) {
+      setTotpCode('')
+      return
+    }
+    if (result !== SUBMIT_RESULT.ignored) onDone()
+  }
+
+  const closeConfirm = () => {
+    setConfirming(false)
+    setTotpCode('')
   }
 
   return (
@@ -75,9 +88,19 @@ export const WithdrawDialog = ({ available, onClose, onDone }) => {
           warning={t('profile.withdraw.warning')}
           confirmLabel={t('profile.withdraw.confirm')}
           busy={busy}
+          confirmDisabled={!isTotpCode(totpCode)}
           onConfirm={withdraw}
-          onClose={() => setConfirming(false)}
-        />
+          onClose={closeConfirm}
+        >
+          <Field
+            id="mw-totp"
+            label={t('profile.withdraw.totpLabel')}
+            placeholder={t('profile.withdraw.totpPlaceholder')}
+            inputProps={{ inputMode: 'numeric', maxLength: 6, autoComplete: 'one-time-code' }}
+            value={totpCode}
+            onChange={(e) => setTotpCode(e.target.value.trim())}
+          />
+        </ConfirmDialog>
       )}
     </Modal>
   )

@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { Alert, Box, Typography } from '@mui/material'
+import { Alert, Box, MenuItem, Select, Typography } from '@mui/material'
 import { useTranslation } from 'react-i18next'
 import { DetailDrawer } from 'src/components/DetailDrawer'
 import { useRequest } from 'src/hooks/useRequest'
@@ -22,9 +22,11 @@ const fetchContext = async () => {
   const [wallets, paymentMethods] = await Promise.all([walletApi.wallets(), paymentMethodsApi.list()])
   return {
     available: toUnits(wallets.find((w) => w.currency === 'USDT')?.availableBalance),
-    account: paymentMethods.find((method) => method.isActive),
+    accounts: paymentMethods.filter((method) => method.isActive),
   }
 }
+
+const accountLabel = (account) => `${account.bankName} ${account.accountNumber}`
 
 // 回傳 i18n key，無錯誤時回傳空字串
 const quantityError = (form, available) => {
@@ -49,10 +51,12 @@ export const CreateListingDrawer = ({ onClose, onDone }) => {
   const context = useRequest(useCallback(fetchContext, []))
   const [form, setForm] = useState({ quantity: '', price: '32.45', min: '1000', max: '100000' })
   const [confirming, setConfirming] = useState(false)
+  const [accountId, setAccountId] = useState(null)
   const { busy, submit } = useSubmit()
 
   const available = context.data?.available ?? 0n
-  const account = context.data?.account
+  const accounts = context.data?.accounts ?? []
+  const account = accounts.find((item) => item.id === accountId) ?? accounts[0]
   const error = context.data ? quantityError(form, available) : ''
   const valid = Boolean(context.data && account && !error)
   const quantity = valid ? toUnits(form.quantity) : 0n
@@ -64,6 +68,7 @@ export const CreateListingDrawer = ({ onClose, onDone }) => {
     onChange: (event) => setForm({ ...form, [name]: event.target.value.trim() }),
   })
 
+  // 商家只能建立賣出掛單；收款方式須為本人啟用中的帳戶（後端會再驗證）
   const create = async () => {
     await submit(() => listingsApi.create({
       type: 'sell',
@@ -87,9 +92,19 @@ export const CreateListingDrawer = ({ onClose, onDone }) => {
         <Field id="f-min" label={t('listing.field.min')} {...bind('min')} />
         <Field id="f-max" label={t('listing.field.max')} {...bind('max')} />
       </Box>
-      <Note title={account ? t('listing.create.accountWith', { bank: account.bankName, number: account.accountNumber }) : t('listing.create.account')}>
-        {t('listing.create.accountNote')}
-      </Note>
+      {accounts.length > 1 ? (
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <Typography component="label" id="f-account-label" sx={{ fontSize: 14, fontWeight: 500 }}>{t('listing.create.account')}</Typography>
+          <Select size="small" labelId="f-account-label" value={account.id} onChange={(e) => setAccountId(e.target.value)} sx={{ height: 46, bgcolor: tokens.bgCard }}>
+            {accounts.map((item) => <MenuItem key={item.id} value={item.id}>{accountLabel(item)}</MenuItem>)}
+          </Select>
+          <Typography sx={{ fontSize: 12, lineHeight: 1.6, color: tokens.textMuted }}>{t('listing.create.accountNote')}</Typography>
+        </Box>
+      ) : (
+        <Note title={account ? t('listing.create.accountWith', { account: accountLabel(account) }) : t('listing.create.account')}>
+          {t('listing.create.accountNote')}
+        </Note>
+      )}
       <Box>
         <Typography sx={{ fontSize: 14, fontWeight: 500 }}>{t('listing.create.timeLimit')}</Typography>
         <Typography sx={{ fontSize: 15 }}>{t('listing.create.timeLimitValue', { minutes: PAYMENT_TIME_LIMIT_MINUTES })}</Typography>
@@ -117,6 +132,7 @@ export const CreateListingDrawer = ({ onClose, onDone }) => {
             [t('listing.create.lockAmount'), `${form.quantity} USDT`],
             [t('listing.create.price'), `NT$ ${form.price}`],
             [t('listing.create.limit'), `NT$ ${form.min} – ${form.max}`],
+            [t('listing.create.account'), accountLabel(account)],
           ]}
           warning={t('listing.create.warning')}
           confirmLabel={t('listing.create.confirm')}
