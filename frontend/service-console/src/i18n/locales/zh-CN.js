@@ -10,6 +10,7 @@ export default {
     usernameRequired: '请输入账号',
     passwordRequired: '请输入密码',
     note: '系统默认管理员账号为 admin。首次登录强制修改默认密码尚未开放（示意）。',
+    sessionExpired: '登录超时，请重新登录',
   },
 
   sidebar: {

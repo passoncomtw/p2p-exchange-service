@@ -10,6 +10,7 @@ export default {
     usernameRequired: '請輸入帳號',
     passwordRequired: '請輸入密碼',
     note: '系統預設管理員帳號為 admin。首次登入強制修改預設密碼尚未開放（示意）。',
+    sessionExpired: '登入逾時，請重新登入',
   },
 
   sidebar: {
