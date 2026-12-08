@@ -90,12 +90,12 @@ Swagger UI:`http://localhost:8888/swagger`。
 ## 4. 後台 Web
 
 ```bash
-cd frontend/web
+cd frontend/service-console
 yarn install
 yarn dev          # http://localhost:3000
 ```
 
-`frontend/web/.env` 已設 `VITE_API_URL=http://localhost:8888`;`.env.production` 指向 `https://p2p-exchange-api.passon.tw`。
+`frontend/service-console/.env` 已設 `VITE_API_URL=http://localhost:8888`;`.env.production` 指向 `https://p2p-exchange-api.passon.tw`。
 
 頁面路由:`/login`、`/`(Dashboard)、`/members`、`/orders`、`/fiat-withdrawals`、`/platform-wallet`。
 

@@ -304,7 +304,7 @@ yield put(pushNotification({ type: 'success', message: '掛單建立成功' }))
 dispatch(pushNotification({ type: 'error', message: t('order.message.submitFailed') }))
 ```
 
-### Web (`frontend/web`)
+### Web (`frontend/service-console`、`frontend/merchant-console`)
 
 | 元件 | 路徑 | 說明 |
 |------|------|------|

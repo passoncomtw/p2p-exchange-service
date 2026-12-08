@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - 'backend/**'
-      - 'frontend/web/**'
+      - 'frontend/service-console/**'
   workflow_dispatch:
 
 permissions:
@@ -23,8 +23,8 @@ jobs:
             dockerfile: ./backend/Dockerfile
             gitops_path: services/p2p-exchange/backend
           - name: web
-            context: ./frontend/web
-            dockerfile: ./frontend/web/Dockerfile
+            context: ./frontend/service-console
+            dockerfile: ./frontend/service-console/Dockerfile
             gitops_path: services/p2p-exchange/web
 
     outputs:
