@@ -25,12 +25,14 @@ const (
 	testSellerID  int64 = 1001
 	testBuyerID   int64 = 2002
 	testAmount          = "10"
+	testOrderNo         = "P2P20261208000001"
 )
 
 type movement struct {
 	op     string
 	userID int64
 	amount string
+	ref    string
 }
 
 // fakeListingRepo 刻意不實作 FindByID：釋放若改用不加鎖的讀取會直接 panic。
@@ -59,8 +61,8 @@ type fakeWalletRepo struct {
 	log *[]movement
 }
 
-func (r *fakeWalletRepo) UnfreezeInTx(_ context.Context, _ sqlx.Session, userID int64, _ string, amount decimal.Decimal) error {
-	*r.log = append(*r.log, movement{op: "unfreeze", userID: userID, amount: amount.String()})
+func (r *fakeWalletRepo) UnfreezeInTx(_ context.Context, _ sqlx.Session, userID int64, _ string, amount decimal.Decimal, refOrderNo string) error {
+	*r.log = append(*r.log, movement{op: "unfreeze", userID: userID, amount: amount.String(), ref: refOrderNo})
 	return nil
 }
 
@@ -71,6 +73,7 @@ type fakeSession struct {
 func orderFor(listingType string) *entity.Order {
 	return &entity.Order{
 		ID:             testOrderID,
+		OrderNo:        testOrderNo,
 		ListingID:      testListingID,
 		ListingType:    listingType,
 		SellerID:       testSellerID,
@@ -103,11 +106,11 @@ func TestReleaseInTxBranches(t *testing.T) {
 	}{
 		{
 			name: "buy listing unfreezes taker and restores remaining", listingType: "buy", listingStatus: "active",
-			want: []movement{{op: "lockListing"}, {op: "unfreeze", userID: testSellerID, amount: testAmount}, {op: "restoreListing", amount: testAmount}},
+			want: []movement{{op: "lockListing"}, {op: "unfreeze", userID: testSellerID, amount: testAmount, ref: testOrderNo}, {op: "restoreListing", amount: testAmount}},
 		},
 		{
 			name: "buy listing already cancelled still unfreezes taker", listingType: "buy", listingStatus: "cancelled",
-			want: []movement{{op: "lockListing"}, {op: "unfreeze", userID: testSellerID, amount: testAmount}, {op: "restoreListing", amount: testAmount}},
+			want: []movement{{op: "lockListing"}, {op: "unfreeze", userID: testSellerID, amount: testAmount, ref: testOrderNo}, {op: "restoreListing", amount: testAmount}},
 		},
 		{
 			name: "sell active listing only restores remaining", listingType: "sell", listingStatus: "active",
@@ -119,11 +122,11 @@ func TestReleaseInTxBranches(t *testing.T) {
 		},
 		{
 			name: "sell cancelled listing only unfreezes seller", listingType: "sell", listingStatus: "cancelled",
-			want: []movement{{op: "lockListing"}, {op: "unfreeze", userID: testSellerID, amount: testAmount}},
+			want: []movement{{op: "lockListing"}, {op: "unfreeze", userID: testSellerID, amount: testAmount, ref: testOrderNo}},
 		},
 		{
 			name: "sell completed listing only unfreezes seller", listingType: "sell", listingStatus: "completed",
-			want: []movement{{op: "lockListing"}, {op: "unfreeze", userID: testSellerID, amount: testAmount}},
+			want: []movement{{op: "lockListing"}, {op: "unfreeze", userID: testSellerID, amount: testAmount, ref: testOrderNo}},
 		},
 	}
 

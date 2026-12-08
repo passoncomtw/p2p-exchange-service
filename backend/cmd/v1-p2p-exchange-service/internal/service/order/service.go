@@ -110,8 +110,9 @@ func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.
 
 		// buy 掛單由吃單者（賣方）凍結 cryptoAmount；sell 掛單的額度已在掛單時凍結，這裡不再凍結。
 		// 金額字串格式與 UnfreezeInTx / TransferInTx 內部的固定 18 位小數一致，凍結與釋放才會是同一個數值。
+		// 這筆鎖定由訂單造成，流水的 ref_order_no 為訂單編號。
 		if listing.Type == "buy" {
-			if err := s.walletRepo.FreezeInTx(ctx, session, order.SellerID, order.CryptoCurrency, order.CryptoAmount.StringFixed(money.Scale)); err != nil {
+			if err := s.walletRepo.FreezeInTx(ctx, session, order.SellerID, order.CryptoCurrency, order.CryptoAmount.StringFixed(money.Scale), order.OrderNo); err != nil {
 				return err
 			}
 		}

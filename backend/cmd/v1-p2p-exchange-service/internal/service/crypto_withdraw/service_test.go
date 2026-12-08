@@ -39,7 +39,7 @@ type freezeSpyWallet struct {
 	err          error
 }
 
-func (w *freezeSpyWallet) FreezeInTx(_ context.Context, _ sqlx.Session, _ int64, _ string, amount string) error {
+func (w *freezeSpyWallet) FreezeInTx(_ context.Context, _ sqlx.Session, _ int64, _ string, amount string, _ string) error {
 	w.calls++
 	w.frozenAmount = amount
 	return w.err

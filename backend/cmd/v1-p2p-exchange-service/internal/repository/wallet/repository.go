@@ -30,14 +30,20 @@ type walletRow struct {
 	FrozenBalance    string `db:"frozen_balance"`
 }
 
+// 帳本來源（ref_order_no）的約定：鎖定額度的來源以「流水類型 + ref 前綴」分辨，不另設欄位。
+//   - 掛單造成的 freeze / unfreeze：ListingRef(listingID)，即 "L{listingID}"。
+//   - 訂單造成的 freeze / unfreeze / transfer_out / transfer_in：訂單編號 orderNo。
+//   - 提領造成的 freeze / unfreeze：空字串，寫入時存為 NULL（維持提領流水既有行為）。
 type WalletRepository interface {
-	Freeze(ctx context.Context, userID int64, currency string, amount decimal.Decimal) error
-	// FreezeInTx 與 Freeze 相同（可用餘額轉入鎖定額度並寫 type='freeze' 帳本），
-	// 但在呼叫端傳入的交易 session 內執行，讓「鎖定 + 建立單據」可以是同一個原子交易。
-	// 不自行取 Redis 鎖（比照 UnfreezeInTx / TransferInTx）：需要鎖時由呼叫端負責；
-	// 餘額檢查本身由 SELECT ... FOR UPDATE 的列鎖保證原子性。
-	FreezeInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, amount string) error
-	UnfreezeInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, amount decimal.Decimal) error
+	// FreezeInTx 把可用額度轉入鎖定額度並寫 type='freeze' 帳本（ref_order_no 為 refOrderNo），
+	// 在呼叫端傳入的交易 session 內執行，讓「鎖定 + 建立單據」是同一個原子交易。
+	// 不自行取 Redis 鎖：需要鎖時由呼叫端負責；餘額檢查由 SELECT ... FOR UPDATE 的列鎖保證原子性。
+	FreezeInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, amount string, refOrderNo string) error
+	// UnfreezeInTx 把鎖定額度退回可用額度並寫 type='unfreeze' 帳本（ref_order_no 為 refOrderNo）。
+	// 以條件式 UPDATE（frozen_balance >= amount）檢查，鎖定額度不足時回傳 400，呼叫端的整筆交易必須回滾。
+	UnfreezeInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, amount decimal.Decimal, refOrderNo string) error
+	// TransferInTx 自賣方鎖定額度扣除 amount 並轉入買方可用額度，兩筆帳本的 ref_order_no 皆為 orderNo。
+	// 先以條件式 UPDATE 扣賣方鎖定額度，成功後才入帳買方；不足時回傳 400，呼叫端的整筆交易必須回滾。
 	TransferInTx(ctx context.Context, session sqlx.Session, sellerID, buyerID int64, currency string, amount decimal.Decimal, orderNo string) error
 	AcquireLocks(ctx context.Context, userIDs []int64, currency string) (unlock func(), err error)
 
@@ -100,41 +106,22 @@ func walletLockKey(userID int64, currency string) string {
 	return fmt.Sprintf("lock:wallet:%d:%s", userID, currency)
 }
 
-func (r *walletRepository) Freeze(ctx context.Context, userID int64, currency string, amount decimal.Decimal) error {
-	// 比照 FreezeInTx：轉成字串後先驗證為正數，負數、零一律在取鎖與送出 SQL 之前拒絕；
-	// 超過 18 位小數的金額會被四捨五入而與呼叫端認知的數值不同，同樣拒絕。
-	if !money.IsStorable(amount) {
-		return apierrors.New(400, "invalid amount")
-	}
-	amountStr := amountString(amount)
-	if err := validateAmount(amountStr); err != nil {
-		return err
-	}
-
-	if r.rdb != nil {
-		unlock, err := r.rdb.AcquireLock(ctx, walletLockKey(userID, currency), walletLockTTL*1e9)
-		if err != nil {
-			return err
-		}
-		defer unlock()
-	}
-
-	return r.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
-		return freezeInTx(ctx, session, userID, currency, amountStr)
-	})
+// ListingRef 回傳掛單造成的鎖定與解除鎖定流水所使用的 ref_order_no。
+func ListingRef(listingID int64) string {
+	return fmt.Sprintf("L%d", listingID)
 }
 
-func (r *walletRepository) FreezeInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, amount string) error {
+func (r *walletRepository) FreezeInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, amount string, refOrderNo string) error {
 	if err := validateAmount(amount); err != nil {
 		return err
 	}
-	return freezeInTx(ctx, session, userID, currency, amount)
+	return freezeInTx(ctx, session, userID, currency, amount, refOrderNo)
 }
 
 // freezeInTx 在既有交易 session 內把可用餘額轉入凍結餘額，並寫入 type='freeze' 帳本。
 // 先以 SELECT ... FOR UPDATE 鎖住錢包列再檢查可用餘額，檢查與扣減之間不會有其他交易插入，
 // 因此不需要額外的分散式鎖也不會凍結超過可用餘額。
-func freezeInTx(ctx context.Context, session sqlx.Session, userID int64, currency, amount string) error {
+func freezeInTx(ctx context.Context, session sqlx.Session, userID int64, currency, amount, refOrderNo string) error {
 	w, err := lockWalletRow(ctx, session, userID, currency)
 	if err != nil {
 		return err
@@ -152,69 +139,60 @@ func freezeInTx(ctx context.Context, session sqlx.Session, userID int64, currenc
 		return apierrors.New(400, "insufficient balance")
 	}
 
+	// 條件式 UPDATE 再守一次：即使上面的檢查被改壞，可用額度不足時也不會異動任何列。
 	var newAvail string
-	if err := session.QueryRowCtx(ctx, &newAvail,
+	err = session.QueryRowCtx(ctx, &newAvail,
 		`UPDATE wallets SET available_balance = available_balance - $2, frozen_balance = frozen_balance + $2, updated_at = NOW()
-		 WHERE id = $1 RETURNING available_balance::text`,
+		 WHERE id = $1 AND available_balance >= $2 RETURNING available_balance::text`,
 		w.ID, amount,
-	); err != nil {
+	)
+	if err == sqlx.ErrNotFound {
+		return apierrors.New(400, "insufficient balance")
+	}
+	if err != nil {
 		return err
 	}
 
 	_, err = session.ExecCtx(ctx,
-		`INSERT INTO wallet_ledgers (wallet_id, type, amount, balance_after) VALUES ($1, 'freeze', -$2::numeric, $3)`,
-		w.ID, amount, newAvail,
+		`INSERT INTO wallet_ledgers (wallet_id, type, amount, balance_after, ref_order_no)
+		 VALUES ($1, 'freeze', -$2::numeric, $3, NULLIF($4, ''))`,
+		w.ID, amount, newAvail, refOrderNo,
 	)
 	return err
 }
 
-func (r *walletRepository) UnfreezeInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, amount decimal.Decimal) error {
-	amountStr := amountString(amount)
-
-	var w walletRow
-	if err := session.QueryRowCtx(ctx, &w,
-		`SELECT id, user_id, currency, available_balance::text, frozen_balance::text
-		 FROM wallets WHERE user_id = $1 AND currency = $2 FOR UPDATE`,
-		userID, currency,
-	); err != nil {
+func (r *walletRepository) UnfreezeInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, amount decimal.Decimal, refOrderNo string) error {
+	amountStr, err := storableAmountString(amount)
+	if err != nil {
 		return err
 	}
-
-	var newAvail string
-	if err := session.QueryRowCtx(ctx, &newAvail,
-		`UPDATE wallets SET frozen_balance = frozen_balance - $2, available_balance = available_balance + $2, updated_at = NOW()
-		 WHERE id = $1 RETURNING available_balance::text`,
-		w.ID, amountStr,
-	); err != nil {
-		return err
-	}
-
-	_, err := session.ExecCtx(ctx,
-		`INSERT INTO wallet_ledgers (wallet_id, type, amount, balance_after, ref_order_no) VALUES ($1, 'unfreeze', $2, $3, '')`,
-		w.ID, amountStr, newAvail,
-	)
-	return err
+	return unfreezeBalanceInTx(ctx, session, userID, currency, amountStr, refOrderNo)
 }
 
 func (r *walletRepository) TransferInTx(ctx context.Context, session sqlx.Session, sellerID, buyerID int64, currency string, amount decimal.Decimal, orderNo string) error {
-	amountStr := amountString(amount)
+	amountStr, err := storableAmountString(amount)
+	if err != nil {
+		return err
+	}
 	negAmountStr := "-" + amountStr
 
-	var seller walletRow
-	if err := session.QueryRowCtx(ctx, &seller,
-		`SELECT id, user_id, currency, available_balance::text, frozen_balance::text
-		 FROM wallets WHERE user_id = $1 AND currency = $2 FOR UPDATE`,
-		sellerID, currency,
-	); err != nil {
+	seller, err := lockWalletRow(ctx, session, sellerID, currency)
+	if err != nil {
 		return err
 	}
 
+	// 先扣賣方鎖定額度：條件式 UPDATE 沒有影響任何列代表鎖定額度不足，直接回錯誤，
+	// 買方不會被入帳，呼叫端的整筆交易回滾。
 	var sellerNewFrozen string
-	if err := session.QueryRowCtx(ctx, &sellerNewFrozen,
+	err = session.QueryRowCtx(ctx, &sellerNewFrozen,
 		`UPDATE wallets SET frozen_balance = frozen_balance - $2, updated_at = NOW()
-		 WHERE id = $1 RETURNING frozen_balance::text`,
+		 WHERE id = $1 AND frozen_balance >= $2 RETURNING frozen_balance::text`,
 		seller.ID, amountStr,
-	); err != nil {
+	)
+	if err == sqlx.ErrNotFound {
+		return errInsufficientFrozen
+	}
+	if err != nil {
 		return err
 	}
 
@@ -237,11 +215,27 @@ func (r *walletRepository) TransferInTx(ctx context.Context, session sqlx.Sessio
 		return err
 	}
 
-	_, err := session.ExecCtx(ctx,
+	_, err = session.ExecCtx(ctx,
 		`INSERT INTO wallet_ledgers (wallet_id, type, amount, balance_after, ref_order_no) VALUES ($1, 'transfer_in', $2, $3, $4)`,
 		buyer.ID, amountStr, buyer.AvailableBalance, orderNo,
 	)
 	return err
+}
+
+// errInsufficientFrozen 鎖定額度不足以解除鎖定或轉出。
+var errInsufficientFrozen = apierrors.New(400, "insufficient frozen balance")
+
+// storableAmountString 驗證 decimal 金額為正數且不超過 18 位小數，回傳固定 18 位小數的字串。
+// 超過 18 位小數的金額寫入時會被四捨五入，與呼叫端認知的數值不同，因此一律拒絕。
+func storableAmountString(amount decimal.Decimal) (string, error) {
+	if !money.IsStorable(amount) {
+		return "", apierrors.New(400, "invalid amount")
+	}
+	amountStr := amountString(amount)
+	if err := validateAmount(amountStr); err != nil {
+		return "", err
+	}
+	return amountStr, nil
 }
 
 // amountPattern 只接受十進位正數金額字串（不接受正負號與科學記號）。
@@ -487,7 +481,7 @@ func (r *walletRepository) UnfreezeBalance(ctx context.Context, userID int64, cu
 
 	return r.withWalletLock(ctx, userID, currency, func(ctx context.Context) error {
 		return r.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
-			return unfreezeBalanceInTx(ctx, session, userID, currency, amount)
+			return unfreezeBalanceInTx(ctx, session, userID, currency, amount, "")
 		})
 	})
 }
@@ -496,12 +490,13 @@ func (r *walletRepository) UnfreezeBalanceInTx(ctx context.Context, session sqlx
 	if err := validateAmount(amount); err != nil {
 		return err
 	}
-	return unfreezeBalanceInTx(ctx, session, userID, currency, amount)
+	return unfreezeBalanceInTx(ctx, session, userID, currency, amount, "")
 }
 
-// unfreezeBalanceInTx 在既有交易 session 內把凍結餘額退回可用餘額，並寫入 type='unfreeze' 帳本。
+// unfreezeBalanceInTx 在既有交易 session 內把凍結餘額退回可用餘額，並寫入 type='unfreeze' 帳本
+// （refOrderNo 為空字串時 ref_order_no 存為 NULL）。
 // 呼叫端必須先通過 validateAmount，避免負數金額讓 `frozen_balance >= $2` 的條件形同虛設。
-func unfreezeBalanceInTx(ctx context.Context, session sqlx.Session, userID int64, currency, amount string) error {
+func unfreezeBalanceInTx(ctx context.Context, session sqlx.Session, userID int64, currency, amount, refOrderNo string) error {
 	w, err := lockWalletRow(ctx, session, userID, currency)
 	if err != nil {
 		return err
@@ -521,7 +516,7 @@ func unfreezeBalanceInTx(ctx context.Context, session sqlx.Session, userID int64
 		return err
 	}
 	if affected == 0 {
-		return apierrors.New(400, "insufficient frozen balance")
+		return errInsufficientFrozen
 	}
 
 	var newAvail string
@@ -533,9 +528,9 @@ func unfreezeBalanceInTx(ctx context.Context, session sqlx.Session, userID int64
 	}
 
 	_, err = session.ExecCtx(ctx,
-		`INSERT INTO wallet_ledgers (wallet_id, type, amount, balance_after)
-		 VALUES ($1, 'unfreeze', $2, $3)`,
-		w.ID, amount, newAvail,
+		`INSERT INTO wallet_ledgers (wallet_id, type, amount, balance_after, ref_order_no)
+		 VALUES ($1, 'unfreeze', $2, $3, NULLIF($4, ''))`,
+		w.ID, amount, newAvail, refOrderNo,
 	)
 	return err
 }

@@ -14,7 +14,9 @@ const listingSelectCols = `id, user_id, type, crypto_currency, fiat_currency, to
   payment_time_limit, payment_method_id, status, created_at, updated_at`
 
 type ListingRepository interface {
-	Create(ctx context.Context, l *entity.Listing) (int64, error)
+	// CreateInTx 在呼叫端傳入的交易 session 內寫入掛單並回傳 id，
+	// 讓「建立掛單 + 鎖定掛單總量」是同一個原子交易。
+	CreateInTx(ctx context.Context, session sqlx.Session, l *entity.Listing) (int64, error)
 	FindByID(ctx context.Context, id int64) (*entity.Listing, error)
 	List(ctx context.Context, listType, status string, limit, offset int64) ([]*entity.Listing, error)
 	ListByUser(ctx context.Context, userID int64, listType, status string, limit, offset int64) ([]*entity.Listing, error)
@@ -48,9 +50,9 @@ func New(db sqlx.SqlConn) ListingRepository {
 	return &listingRepository{db: db}
 }
 
-func (r *listingRepository) Create(ctx context.Context, l *entity.Listing) (int64, error) {
+func (r *listingRepository) CreateInTx(ctx context.Context, session sqlx.Session, l *entity.Listing) (int64, error) {
 	var id int64
-	err := r.db.QueryRowCtx(ctx, &id,
+	err := session.QueryRowCtx(ctx, &id,
 		`INSERT INTO listings (user_id, type, crypto_currency, fiat_currency, total_amount, remaining_amount, price,
 		  min_order_fiat, max_order_fiat, platform_fee_base, platform_fee_rate, payment_fee_base, payment_fee_rate,
 		  payment_time_limit, payment_method_id, status, created_at, updated_at)

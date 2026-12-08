@@ -20,6 +20,8 @@ import (
 //   - sell 掛單且掛單已 cancelled/completed：掛單取消時只解凍了當時的 remainingAmount，
 //     這筆訂單的額度仍凍結在賣方錢包，因此只解凍賣方，不還原已結束掛單的剩餘量。
 //
+// 解凍流水的 ref_order_no 為訂單編號，可追溯到這筆訂單；鎖定額度不足時 UnfreezeInTx 回錯誤，整筆交易回滾。
+//
 // 呼叫合約：
 //  1. 必須在呼叫端的交易 session 內呼叫，與訂單狀態轉換同一筆交易提交或回滾。
 //  2. 只能在訂單的條件式狀態轉換（WHERE status = 預期狀態）影響 1 列之後呼叫；
@@ -42,7 +44,7 @@ func ReleaseInTx(
 
 	switch listing.Type {
 	case "buy":
-		if err := walletRepo.UnfreezeInTx(ctx, session, order.SellerID, order.CryptoCurrency, order.CryptoAmount); err != nil {
+		if err := walletRepo.UnfreezeInTx(ctx, session, order.SellerID, order.CryptoCurrency, order.CryptoAmount, order.OrderNo); err != nil {
 			return err
 		}
 		return listingRepo.RestoreAmountInTx(ctx, session, listing.ID, order.CryptoAmount)
@@ -52,7 +54,7 @@ func ReleaseInTx(
 		case "active", "paused":
 			return listingRepo.RestoreAmountInTx(ctx, session, listing.ID, order.CryptoAmount)
 		case "cancelled", "completed":
-			return walletRepo.UnfreezeInTx(ctx, session, order.SellerID, order.CryptoCurrency, order.CryptoAmount)
+			return walletRepo.UnfreezeInTx(ctx, session, order.SellerID, order.CryptoCurrency, order.CryptoAmount, order.OrderNo)
 		default:
 			return fmt.Errorf("listing %d has unknown status %q", listing.ID, listing.Status)
 		}

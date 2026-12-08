@@ -39,6 +39,7 @@ type cancelStore struct {
 	// forceCancelRows 不為 nil 時覆寫條件式取消的影響列數。
 	forceCancelRows *int64
 	unfreezeAmounts []string
+	unfreezeRefs    []string
 }
 
 type fakeTxConn struct {
@@ -111,8 +112,9 @@ type cancelWalletRepo struct {
 	store *cancelStore
 }
 
-func (r *cancelWalletRepo) UnfreezeInTx(_ context.Context, _ sqlx.Session, _ int64, _ string, amount decimal.Decimal) error {
+func (r *cancelWalletRepo) UnfreezeInTx(_ context.Context, _ sqlx.Session, _ int64, _ string, amount decimal.Decimal, refOrderNo string) error {
 	r.store.calls = append(r.store.calls, "unfreeze")
+	r.store.unfreezeRefs = append(r.store.unfreezeRefs, refOrderNo)
 	r.store.unfreezeAmounts = append(r.store.unfreezeAmounts, amount.String())
 	r.store.state.frozen = decimal.RequireFromString(r.store.state.frozen).Sub(amount).String()
 	r.store.state.available = decimal.RequireFromString(r.store.state.available).Add(amount).String()
@@ -189,6 +191,9 @@ func TestCancelListingWithoutActiveOrders(t *testing.T) {
 			}
 			if st.state != tc.wantState {
 				t.Fatalf("state = %+v, want %+v", st.state, tc.wantState)
+			}
+			if tc.listingType == "sell" && !reflect.DeepEqual(st.unfreezeRefs, []string{"L10"}) {
+				t.Fatalf("unfreeze refs = %v, want [L10]", st.unfreezeRefs)
 			}
 		})
 	}

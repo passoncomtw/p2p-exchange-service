@@ -13,7 +13,12 @@
 2. **金額正數**：`totalAmount > 0`，`price > 0`，`minOrderFiat <= maxOrderFiat`。
 3. **sell listing 須有收款帳號**：type=sell 的掛單者必須有至少一筆 paymentMethod 記錄。
 4. **sell listing 建立時鎖定全額**：type=sell 的掛單建立時，立即凍結掛單者錢包中等於 `totalAmount` 的加密貨幣。資產凍結與掛單建立在同一事務內完成，確保原子性。type=buy 掛單建立時不凍結任何資產（凍結發生在吃單時，由賣方吃單者提供）。
+   - 交易內先寫入掛單，再以 `FreezeInTx` 鎖定（鎖序：新掛單列 → 錢包列）；可用額度不足時掛單與鎖定一起回滾，不留下掛單或流水。
+   - Redis 錢包鎖 `lock:wallet:{uid}:{currency}` 在交易外取得（與下架相同）。
+   - 鎖定流水 `type=freeze`、`ref_order_no = "L{listingID}"`。
 5. **手續費參數**：platformFeeBase/Rate 與 paymentFeeBase/Rate 由平台設定填入，不由用戶自定義（目前均為 0）。
+6. **下架解除鎖定**：sell 掛單無進行中訂單時下架，剩餘可購（`remainingAmount`）的鎖定轉回可用，流水 `type=unfreeze`、`ref_order_no = "L{listingID}"`；
+   鎖定額度不足時回 400 `insufficient frozen balance` 且掛單維持原狀態。掛單鎖定數量恆等於「訂單保留中 + 剩餘可購」。
 
 ---
 
@@ -62,7 +67,7 @@
 
 回應：建立的 listing 詳情（含 id, status=active, remainingAmount=totalAmount）
 
-**sell listing 副作用**：TransactCtx 內 Wallet.FreezeInTx（凍結 totalAmount）+ INSERT listings
+**sell listing 副作用**：TransactCtx 內 INSERT listings + Wallet.FreezeInTx（凍結 totalAmount，ref `L{listingID}`）
 
 ---
 
@@ -71,6 +76,6 @@
 | 層級 | 路徑 |
 |------|------|
 | Handler | `backend/internal/handler/applistinghandler.go` |
-| Logic | `backend/internal/logic/applistinglogic.go: CreateListingLogic` |
+| Logic | `backend/cmd/v1-p2p-exchange-service/internal/service/listing/service.go: Create / Cancel` |
 | Model | `backend/internal/model/listing.go` |
 | 請求型別 | `backend/internal/types/types.go: CreateListingRequest` |

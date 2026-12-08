@@ -81,7 +81,7 @@ func (s *cryptoWithdrawService) RequestWithdraw(ctx context.Context, uid int64, 
 	if err := s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		// 先凍結再建單：凍結失敗（餘額不足）時整筆交易回滾，不會留下無資金擔保的提領申請；
 		// 建單失敗也會連同凍結一起回滾，不需要 legacy 那種 best-effort 的交易外補償解凍。
-		if err := s.walletRepo.FreezeInTx(ctx, session, uid, usdtCurrency, amount); err != nil {
+		if err := s.walletRepo.FreezeInTx(ctx, session, uid, usdtCurrency, amount, ""); err != nil {
 			return err
 		}
 

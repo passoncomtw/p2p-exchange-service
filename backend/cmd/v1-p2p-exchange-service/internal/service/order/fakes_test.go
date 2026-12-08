@@ -295,7 +295,8 @@ func (r *fakeListingRepo) RestoreAmountInTx(_ context.Context, session sqlx.Sess
 }
 
 // fakeWalletRepo 以 decimal 模擬錢包：FreezeInTx 檢查可用餘額；UnfreezeInTx / TransferInTx
-// 與真實實作相同不檢查凍結餘額，讓重複解凍會直接反映成負的凍結餘額。
+// 刻意不檢查凍結餘額（真實實作會以條件式 UPDATE 拒絕），讓訂單狀態守衛失效時
+// 重複解凍會直接反映成負的凍結餘額，證明單元測試靠的是訂單層守衛而非錢包層。
 type fakeWalletRepo struct {
 	walletrepo.WalletRepository
 	store *fakeStore
@@ -305,7 +306,7 @@ func (r *fakeWalletRepo) AcquireLocks(_ context.Context, _ []int64, _ string) (f
 	return func() {}, nil
 }
 
-func (r *fakeWalletRepo) FreezeInTx(_ context.Context, session sqlx.Session, userID int64, currency string, amount string) error {
+func (r *fakeWalletRepo) FreezeInTx(_ context.Context, session sqlx.Session, userID int64, currency string, amount string, _ string) error {
 	if err := r.store.requireTx(session); err != nil {
 		return err
 	}
@@ -331,7 +332,7 @@ func (r *fakeWalletRepo) FreezeInTx(_ context.Context, session sqlx.Session, use
 	return nil
 }
 
-func (r *fakeWalletRepo) UnfreezeInTx(_ context.Context, session sqlx.Session, userID int64, currency string, amount decimal.Decimal) error {
+func (r *fakeWalletRepo) UnfreezeInTx(_ context.Context, session sqlx.Session, userID int64, currency string, amount decimal.Decimal, _ string) error {
 	if err := r.store.requireTx(session); err != nil {
 		return err
 	}

@@ -2,6 +2,7 @@ package listing_service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	apierrors "p2p-exchange/internal/errors"
 	"p2p-exchange/internal/infra/rdb"
+	"p2p-exchange/internal/money"
 )
 
 type ListingService interface {
@@ -23,6 +25,9 @@ type ListingService interface {
 	Get(ctx context.Context, id int64) (*app_interface.ListingItem, error)
 	Cancel(ctx context.Context, uid, id int64) error
 }
+
+// walletLockTTL 建立與取消賣幣掛單時持有 Redis 錢包鎖 lock:wallet:{uid}:{currency} 的上限。
+const walletLockTTL = 10 * time.Second
 
 // errListingNotCancellable 掛單已是終態（cancelled / completed），不可再取消。
 var errListingNotCancellable = apierrors.New(400, "only active or paused listings can be cancelled")
@@ -47,11 +52,8 @@ func (s *listingService) Create(ctx context.Context, uid int64, req app_interfac
 	if req.Type == "sell" && req.PaymentMethodID == nil {
 		return nil, apierrors.New(400, "sell listing requires a payment method")
 	}
-
-	if req.Type == "sell" {
-		if err := s.walletRepo.Freeze(ctx, uid, req.CryptoCurrency, req.TotalAmount.Decimal); err != nil {
-			return nil, err
-		}
+	if !money.IsStorable(req.TotalAmount.Decimal) {
+		return nil, apierrors.New(400, "totalAmount must have at most 18 decimal places")
 	}
 
 	l := &entity.Listing{
@@ -73,9 +75,30 @@ func (s *listingService) Create(ctx context.Context, uid int64, req app_interfac
 		Status:           "active",
 	}
 
-	id, err := s.listingRepo.Create(ctx, l)
-	if err != nil {
-		return nil, apierrors.ErrInternal
+	// Redis 錢包鎖在交易外取得（與取消掛單相同的鎖），交易內的鎖序為「新掛單列 → 錢包列」。
+	if l.Type == "sell" && s.rdb != nil {
+		unlock, err := s.rdb.AcquireLock(ctx, walletLockKey(uid, l.CryptoCurrency), walletLockTTL)
+		if err != nil {
+			return nil, apierrors.ErrInternal
+		}
+		defer unlock()
+	}
+
+	// 賣幣掛單：建立掛單與鎖定掛單總量在同一筆交易內完成，可用額度不足時兩者一起回滾。
+	// 鎖定流水的 ref_order_no 為 "L{掛單 id}"，可追溯到這筆掛單。
+	var id int64
+	if err := s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
+		var err error
+		id, err = s.listingRepo.CreateInTx(ctx, session, l)
+		if err != nil {
+			return err
+		}
+		if l.Type != "sell" {
+			return nil
+		}
+		return s.walletRepo.FreezeInTx(ctx, session, uid, l.CryptoCurrency, l.TotalAmount.StringFixed(money.Scale), walletrepo.ListingRef(id))
+	}); err != nil {
+		return nil, toAppError(err)
 	}
 
 	return &app_interface.CreateListingResponse{ID: id}, nil
@@ -137,7 +160,7 @@ func (s *listingService) Cancel(ctx context.Context, uid, id int64) error {
 	}
 
 	if listing.Type == "sell" && s.rdb != nil {
-		unlock, err := s.rdb.AcquireLock(ctx, walletLockKey(uid, listing.CryptoCurrency), 10*time.Second)
+		unlock, err := s.rdb.AcquireLock(ctx, walletLockKey(uid, listing.CryptoCurrency), walletLockTTL)
 		if err != nil {
 			return apierrors.ErrInternal
 		}
@@ -146,7 +169,7 @@ func (s *listingService) Cancel(ctx context.Context, uid, id int64) error {
 
 	// 以掛單列的 FOR UPDATE 鎖與建單、訂單釋放序列化：鎖內讀到的狀態與 remaining 才是可解凍的額度，
 	// 鎖內查到的進行中訂單也不會漏掉並發建立的訂單（建單同樣先鎖這一列）。
-	return s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
+	err = s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		locked, err := s.listingRepo.FindByIDForUpdateInTx(ctx, session, id)
 		if err != nil {
 			if err == sqlx.ErrNotFound {
@@ -174,14 +197,28 @@ func (s *listingService) Cancel(ctx context.Context, uid, id int64) error {
 			return apierrors.New(409, "listing status changed")
 		}
 
+		// 剩餘可購的鎖定額度轉回可用；鎖定額度不足（例如沒有對應鎖定的掛單）時整筆回滾，掛單維持原狀態。
 		if locked.Type == "sell" && locked.RemainingAmount.IsPositive() {
-			if err := s.walletRepo.UnfreezeInTx(ctx, session, uid, locked.CryptoCurrency, locked.RemainingAmount); err != nil {
+			if err := s.walletRepo.UnfreezeInTx(ctx, session, uid, locked.CryptoCurrency, locked.RemainingAmount, walletrepo.ListingRef(id)); err != nil {
 				return err
 			}
 		}
 
 		return nil
 	})
+	if err != nil {
+		return toAppError(err)
+	}
+	return nil
+}
+
+// toAppError 保留交易中回傳的 AppError；其餘（資料庫等）錯誤一律轉為 500，不把內部訊息回給使用者。
+func toAppError(err error) error {
+	var appErr *apierrors.AppError
+	if errors.As(err, &appErr) {
+		return appErr
+	}
+	return apierrors.ErrInternal
 }
 
 // validateCreateListingRequest 驗證掛單的數值欄位，必須在凍結餘額之前執行：

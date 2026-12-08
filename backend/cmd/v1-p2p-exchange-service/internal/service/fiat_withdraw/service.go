@@ -92,7 +92,7 @@ func (s *fiatWithdrawService) RequestWithdraw(ctx context.Context, uid int64, am
 	var withdrawID int64
 	if err := s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		// 先凍結再建單：凍結失敗（餘額不足）時整筆交易回滾，不會留下無資金擔保的提領申請。
-		if err := s.walletRepo.FreezeInTx(ctx, session, uid, fiatCurrency, amountStr); err != nil {
+		if err := s.walletRepo.FreezeInTx(ctx, session, uid, fiatCurrency, amountStr, ""); err != nil {
 			return err
 		}
 

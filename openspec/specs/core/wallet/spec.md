@@ -8,12 +8,14 @@
 total_balance = available_balance + frozen_balance
 ```
 
+本版只有「可用額度」與「鎖定額度」兩類：`available_balance` 為可用，`frozen_balance` 為鎖定（沿用欄位名，不另設凍結額度）。
+
 ### 餘額操作類型
 
 | 操作 | available | frozen | 說明 |
 |------|-----------|--------|------|
-| Freeze（凍結） | - amount | + amount | 訂單建立，鎖定賣方資產 |
-| Unfreeze（解凍） | + amount | - amount | 訂單取消/退款，歸還資產 |
+| Freeze（鎖定） | - amount | + amount | 建立賣幣掛單（掛單總量）、吃買幣掛單（訂單數量）、提領申請 |
+| Unfreeze（解除鎖定） | + amount | - amount | 下架賣幣掛單（剩餘可購）、已下架掛單的訂單取消或逾時、買幣掛單的訂單取消或逾時、提領駁回 |
 | TransferIn（轉入） | + amount | 0 | 買方收到加密貨幣 |
 | TransferOut（轉出） | - amount | 0 | 直接扣除可用餘額（平台出金） |
 | FreezeAndTransfer（凍結→轉移） | seller: 0, buyer: +amount | seller: -amount | Escrow release：凍結直接轉至買方 |
@@ -25,11 +27,20 @@ total_balance = available_balance + frozen_balance
 ## 不變式
 
 1. **非負約束**：任何時刻 `available_balance >= 0` 且 `frozen_balance >= 0`。
+   應用層以條件式 UPDATE（`available_balance >= amount` / `frozen_balance >= amount`）加影響列數檢查守住每一次扣減，
+   資料庫另以 migration 008 的 `wallets_balances_non_negative` CHECK 約束兜底。所有異動金額必須為正數且不超過 18 位小數。
 2. **凍結不超過可用**：Freeze 操作前必須驗證 `available_balance >= amount`。
 3. **原子性**：跨用戶的 Freeze/Transfer 操作必須在同一 TransactCtx 內完成，防止部分成功。
 4. **分散式鎖**：任何修改 wallet 的操作（Freeze/Unfreeze/Transfer）必須先 AcquireLock（per user per currency）。多用戶操作按固定順序鎖定（小 ID 先鎖）防止死鎖。
 5. **帳本一致性**：每次 wallet 變動必須同步寫入 wallet_ledger 表，ledger 總和應等於 wallet 當前餘額（審計用）。
 6. **幣種隔離**：不同幣種的錢包完全獨立，不共享餘額或鎖。
+7. **流水來源**：鎖定相關流水以「type + ref_order_no」分辨來源，不另設欄位或流水類型：
+
+   | 來源 | type | ref_order_no |
+   |------|------|--------------|
+   | 賣幣掛單建立、下架 | freeze / unfreeze | `L{listingID}` |
+   | 訂單（吃買幣掛單的鎖定、取消或逾時的解除鎖定、放行） | freeze / unfreeze / transfer_out / transfer_in | 訂單編號 orderNo |
+   | 提領申請、駁回 | freeze / unfreeze | NULL |
 
 ---
 
@@ -53,7 +64,8 @@ total_balance = available_balance + frozen_balance
 
 ### BC-5：TransferInTx 中賣方 frozen 不足（資料不一致）
 - 情境：frozen_balance 已在先前操作中異常扣除，confirm 時 frozen 不足以轉移。
-- 規則：TransferInTx 應先驗證 `frozen_balance >= amount`，不足時回滾整個事務並回傳告警。
+- 規則：TransferInTx 以條件式 UPDATE（`frozen_balance >= amount`）先扣賣方鎖定額度，成功後才入帳買方；
+  不足時回傳 400 `insufficient frozen balance`，呼叫端整筆交易回滾（訂單維持原狀態）。UnfreezeInTx 採相同守衛。
 
 ### BC-6：法幣出金申請後加密貨幣出金同時提出
 - 情境：用戶同時申請 TWD 提領與 USDT 提領。
@@ -102,7 +114,8 @@ total_balance = available_balance + frozen_balance
 |------|------|
 | Model | `backend/internal/model/wallet.go` |
 | Ledger Model | `backend/internal/model/walletledger.go` |
-| Freeze/Unfreeze/Transfer | `wallet.go: FreezeInTx / UnfreezeInTx / TransferInTx` |
+| Freeze/Unfreeze/Transfer | `backend/cmd/v1-p2p-exchange-service/internal/repository/wallet/repository.go: FreezeInTx / UnfreezeInTx / TransferInTx` |
+| 非負約束 | `backend/migrations/008_wallet_non_negative.sql` |
 | Lock Key | `backend/internal/model/model.go: WalletLockKey` |
 | Tron Scanner | `backend/internal/job/tron_scanner_job.go` |
 | Tron Withdraw | `backend/internal/job/tron_withdraw_job.go` |
