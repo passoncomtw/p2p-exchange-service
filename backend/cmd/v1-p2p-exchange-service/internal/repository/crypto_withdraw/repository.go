@@ -12,12 +12,12 @@ import (
 const defaultScanLimit = 100
 
 // cryptoWithdrawalColumns 查詢共用欄位；amount 以 ::text 取出避免浮點誤差。
-const cryptoWithdrawalColumns = `id, user_id, currency, amount::text, to_address, tx_hash, status, broadcast_at, confirmed_at, created_at, updated_at`
+const cryptoWithdrawalColumns = `id, user_id, currency, amount::text, to_address, tx_hash, status, tx_expiration, broadcast_at, confirmed_at, created_at, updated_at`
 
 // CryptoWithdrawRepository 存取 crypto_withdrawals 表（鏈上 USDT 提領記錄）。
 //
-// 狀態機：pending（待廣播）→ broadcasting（已認領/已廣播）→ confirmed（已確認並扣款）；
-// 廣播失敗則 broadcasting → failed（餘額解凍）。所有狀態轉換一律用條件式 UPDATE
+// 狀態機：pending（待處理）→ broadcasting（已認領；簽章後先寫入 tx_hash 再廣播）→ confirmed（固化收據成功並扣款）；
+// 簽章前失敗、固化收據失敗或交易確定過期未上鏈時 broadcasting → failed（餘額解凍）。所有狀態轉換一律用條件式 UPDATE
 // 帶上「目前狀態」守衛，並以 RowsAffected 判斷是否真的完成轉換。
 type CryptoWithdrawRepository interface {
 	// CreateInTx 在呼叫端傳入的交易 session 內建立提領申請（狀態固定 'pending'），回傳寫入後的完整記錄。
@@ -34,10 +34,9 @@ type CryptoWithdrawRepository interface {
 	// 鏈上轉帳不可回滾，重複廣播等於熱錢包真實對外多付一次錢。
 	// 這是唯一可信的併發防線，Redis 鎖只是減少無謂重試的最佳化。
 	ClaimForBroadcastInTx(ctx context.Context, session sqlx.Session, id int64) (int64, error)
-	// UpdateBroadcastedInTx 在認領成功、鏈上廣播完成後補寫 tx_hash 與 broadcast_at。
-	// txHash 為空字串時寫入 NULL（無法從鏈上回應解析出 txID 的情況），
-	// 避免多筆記錄寫入相同的佔位值而撞上 tx_hash 的 UNIQUE 約束。
-	UpdateBroadcastedInTx(ctx context.Context, session sqlx.Session, id int64, txHash string, broadcastAt time.Time) error
+	// RecordSignedTxInTx 在簽章後、廣播前寫入 tx_hash、tx_expiration 與 broadcast_at，回傳異動筆數。
+	// 只更新狀態為 broadcasting 且尚未有 tx_hash 的記錄；回傳 1 以外的值時呼叫端不得廣播。
+	RecordSignedTxInTx(ctx context.Context, session sqlx.Session, id int64, txHash string, expiration, broadcastAt time.Time) (int64, error)
 	// UpdateFailedInTx 把已認領（broadcasting）的記錄轉為 failed，回傳異動筆數。
 	// 回傳 0 代表狀態已被其他流程推進，呼叫端必須視為冪等成功並「不再解凍餘額」，
 	// 否則同一筆提領會被重複解凍。
@@ -117,15 +116,16 @@ func (r *cryptoWithdrawRepository) ClaimForBroadcastInTx(ctx context.Context, se
 	return res.RowsAffected()
 }
 
-func (r *cryptoWithdrawRepository) UpdateBroadcastedInTx(ctx context.Context, session sqlx.Session, id int64, txHash string, broadcastAt time.Time) error {
-	// 帶 status = 'broadcasting' 守衛純屬保險：正常路徑只有認領成功的執行緒會走到這裡。
-	// tx_hash 撞 UNIQUE（極端情況下鏈上回傳同一個 txID）時原樣往上拋，由呼叫端記錄後人工處理。
-	_, err := session.ExecCtx(ctx,
-		`UPDATE crypto_withdrawals SET tx_hash = NULLIF($2, ''), broadcast_at = $3, updated_at = NOW()
-		 WHERE id = $1 AND status = 'broadcasting'`,
-		id, txHash, broadcastAt,
+func (r *cryptoWithdrawRepository) RecordSignedTxInTx(ctx context.Context, session sqlx.Session, id int64, txHash string, expiration, broadcastAt time.Time) (int64, error) {
+	res, err := session.ExecCtx(ctx,
+		`UPDATE crypto_withdrawals SET tx_hash = $2, tx_expiration = $3, broadcast_at = $4, updated_at = NOW()
+		 WHERE id = $1 AND status = 'broadcasting' AND tx_hash IS NULL`,
+		id, txHash, expiration, broadcastAt,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 func (r *cryptoWithdrawRepository) UpdateFailedInTx(ctx context.Context, session sqlx.Session, id int64) (int64, error) {

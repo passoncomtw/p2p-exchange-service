@@ -2,18 +2,27 @@ package cryptowithdraw_service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"math/big"
+	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 
+	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	cryptowithdrawrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_withdraw"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	"p2p-exchange/pkg/tron"
+	"p2p-exchange/pkg/tron/trontest"
 )
+
+// testPrivateKeyHex 測試專用私鑰（不對應任何實際資產）。
+const testPrivateKeyHex = "0101010101010101010101010101010101010101010101010101010101010101"
 
 // fakeConn 只實作 TransactCtx（直接執行 fn），其餘方法沿用內嵌的 nil 介面：
 // 測試若不小心走到未預期的路徑會直接 panic，不會靜默通過。
@@ -29,20 +38,24 @@ type fakeSession struct {
 	sqlx.Session
 }
 
-// fakeWithdrawRepo 以互斥鎖保護的 status 欄位模擬 DB 的條件式 UPDATE 語意：
+// fakeWithdrawRepo 以互斥鎖保護的欄位模擬 DB 的條件式 UPDATE 語意：
 // 只有看到期望狀態的呼叫才會「異動 1 列」，其餘一律 0 列。
 type fakeWithdrawRepo struct {
 	cryptowithdrawrepo.CryptoWithdrawRepository
 
-	mu     sync.Mutex
-	status string
+	mu           sync.Mutex
+	status       string
+	txHash       *string
+	txExpiration *time.Time
 
-	claimCalls       int
-	broadcastedCalls int
-	failedCalls      int
-	confirmCalls     int
+	claimCalls   int
+	recordCalls  int
+	failedCalls  int
+	confirmCalls int
 
-	confirmErr error
+	recordErr      error
+	recordAffected *int64
+	confirmErr     error
 }
 
 func (r *fakeWithdrawRepo) ClaimForBroadcastInTx(_ context.Context, _ sqlx.Session, _ int64) (int64, error) {
@@ -56,11 +69,22 @@ func (r *fakeWithdrawRepo) ClaimForBroadcastInTx(_ context.Context, _ sqlx.Sessi
 	return 1, nil
 }
 
-func (r *fakeWithdrawRepo) UpdateBroadcastedInTx(_ context.Context, _ sqlx.Session, _ int64, _ string, _ time.Time) error {
+func (r *fakeWithdrawRepo) RecordSignedTxInTx(_ context.Context, _ sqlx.Session, _ int64, txHash string, expiration, _ time.Time) (int64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.broadcastedCalls++
-	return nil
+	r.recordCalls++
+	if r.recordErr != nil {
+		return 0, r.recordErr
+	}
+	if r.recordAffected != nil {
+		return *r.recordAffected, nil
+	}
+	if r.status != "broadcasting" || r.txHash != nil {
+		return 0, nil
+	}
+	r.txHash = &txHash
+	r.txExpiration = &expiration
+	return 1, nil
 }
 
 func (r *fakeWithdrawRepo) UpdateFailedInTx(_ context.Context, _ sqlx.Session, _ int64) (int64, error) {
@@ -88,6 +112,17 @@ func (r *fakeWithdrawRepo) ConfirmInTx(_ context.Context, _ sqlx.Session, _ int6
 	return 1, nil
 }
 
+// snapshot 以 repo 目前的狀態組出記錄（模擬 ListBroadcasting 讀回的列）。
+func (r *fakeWithdrawRepo) snapshot() *entity.CryptoWithdrawal {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	w := newWithdrawal()
+	w.Status = r.status
+	w.TxHash = r.txHash
+	w.TxExpiration = r.txExpiration
+	return w
+}
+
 // fakeWalletRepo 記錄扣款與解凍被呼叫幾次，用來驗證「不重複扣款／不重複解凍」。
 type fakeWalletRepo struct {
 	walletrepo.WalletRepository
@@ -107,61 +142,140 @@ func (r *fakeWalletRepo) DeductFrozenBalanceWithLedgerTypeInTx(_ context.Context
 	return nil
 }
 
-func (r *fakeWalletRepo) UnfreezeBalance(_ context.Context, _ int64, _ string, _ string) error {
+func (r *fakeWalletRepo) UnfreezeBalanceInTx(_ context.Context, _ sqlx.Session, _ int64, _, _ string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.unfreezeCalls++
 	return nil
 }
 
-// newTestRunner 組出不依賴 DB / Redis / 鏈上節點的 runner；
-// broadcast 由各測試自行注入，用來計算「鏈上 API 被呼叫幾次」。
-func newTestRunner(
-	repo *fakeWithdrawRepo,
-	wallet *fakeWalletRepo,
-	broadcast func(ctx context.Context, client *tron.Client, w *entity.CryptoWithdrawal) (string, error),
-) *TronWithdrawRunner {
-	return &TronWithdrawRunner{
+var (
+	hotWalletBytes, hotWalletAddr = trontest.Address(0x01)
+	usdtBytes, usdtAddr           = trontest.Address(0xc0)
+	recipientBytes, recipientAddr = trontest.Address(0x02)
+	strangerBytes, _              = trontest.Address(0x03)
+)
+
+type harness struct {
+	repo      *fakeWithdrawRepo
+	wallet    *fakeWalletRepo
+	runner    *TronWithdrawRunner
+	node      *trontest.Node
+	client    *tron.Client
+	signCalls int
+	mu        sync.Mutex
+}
+
+func newHarness(t *testing.T, status string) *harness {
+	t.Helper()
+	h := &harness{
+		repo:   &fakeWithdrawRepo{status: status},
+		wallet: &fakeWalletRepo{},
+		node:   trontest.NewNode(),
+	}
+	t.Cleanup(h.node.Close)
+	h.client = tron.NewClientWithHTTP(h.node.URL, "", &http.Client{Timeout: 300 * time.Millisecond})
+	h.runner = &TronWithdrawRunner{
 		db:           fakeConn{},
-		withdrawRepo: repo,
-		walletRepo:   wallet,
-		broadcast:    broadcast,
+		withdrawRepo: h.repo,
+		walletRepo:   h.wallet,
+		cfg: &config.Config{Tron: config.TronConf{
+			HotWalletAddress:    hotWalletAddr,
+			HotWalletPrivateKey: testPrivateKeyHex,
+			USDTContractAddress: usdtAddr,
+		}},
+		sign: func(rawDataHex, key string) (string, error) {
+			h.mu.Lock()
+			h.signCalls++
+			h.mu.Unlock()
+			return tron.SignRawDataHex(rawDataHex, key)
+		},
+		now: time.Now,
 	}
+	return h
 }
 
-func testWithdrawal() *entity.CryptoWithdrawal {
-	txHash := "0xabc"
+func newWithdrawal() *entity.CryptoWithdrawal {
 	return &entity.CryptoWithdrawal{
-		ID:       7,
-		UserID:   1001,
-		Currency: usdtCurrency,
-		Amount:   "25.000000000000000000",
-		TxHash:   &txHash,
-		Status:   "broadcasting",
+		ID: 7, UserID: 1001, Currency: usdtCurrency, Amount: "25.000000000000000000",
+		ToAddress: recipientAddr, Status: "pending",
 	}
 }
 
-// TestClaimForBroadcastAllowsSingleWinner 是 P0-5 的迴歸測試。
-//
-// 重現場景：同一筆 pending 提領被兩個執行緒同時取出並處理（多副本部署、Redis 鎖失效、
-// legacy/v1 併行）。legacy 在廣播前只有 Redis 鎖（fail-open、無 ownership token），
-// 鎖一失效就會對同一筆提領廣播兩次 —— 熱錢包真實對外多付一次錢且鏈上不可回滾。
-// 修正後：條件式 UPDATE（WHERE status='pending'）只讓一個執行緒認領成功，
-// 因此鏈上廣播必定只發生一次。
-func TestClaimForBroadcastAllowsSingleWinner(t *testing.T) {
-	repo := &fakeWithdrawRepo{status: "pending"}
-	wallet := &fakeWalletRepo{}
+func (h *harness) process() {
+	h.runner.processWithdrawal(context.Background(), h.client, newWithdrawal())
+}
 
-	var mu sync.Mutex
-	broadcastCalls := 0
-	runner := newTestRunner(repo, wallet, func(_ context.Context, _ *tron.Client, _ *entity.CryptoWithdrawal) (string, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		broadcastCalls++
-		return "0xdeadbeef", nil
+func (h *harness) settle() {
+	h.runner.settleBroadcasting(context.Background(), h.client, h.repo.snapshot())
+}
+
+// assertNotSent 驗證：未簽章、未廣播、未寫入 tx_hash。
+func (h *harness) assertNotSent(t *testing.T) {
+	t.Helper()
+	if h.signCalls != 0 {
+		t.Fatalf("expected no signature, got %d", h.signCalls)
+	}
+	if n := h.node.CallCount(trontest.PathBroadcast); n != 0 {
+		t.Fatalf("expected no broadcast, got %d", n)
+	}
+	if h.repo.txHash != nil {
+		t.Fatalf("expected no tx_hash, got %s", *h.repo.txHash)
+	}
+}
+
+// TestProcessWithdrawalHappyPath 合法流程：簽章一次、先寫入 tx_hash 與 expiration 再廣播一次；
+// 固化收據成功後扣款恰一次，重複確認不再扣款。
+func TestProcessWithdrawalHappyPath(t *testing.T) {
+	h := newHarness(t, "pending")
+	var broadcastTxID string
+	h.node.SetBroadcast(func(body map[string]json.RawMessage) trontest.Reply {
+		_ = json.Unmarshal(body["txID"], &broadcastTxID)
+		if h.repo.snapshot().TxHash == nil {
+			t.Error("broadcast before tx_hash was recorded")
+		}
+		return trontest.JSON(`{"result":true}`)
 	})
 
-	w := &entity.CryptoWithdrawal{ID: 7, UserID: 1001, Currency: usdtCurrency, Amount: "25.000000000000000000", Status: "pending"}
+	h.process()
+
+	if h.signCalls != 1 || h.node.CallCount(trontest.PathBroadcast) != 1 {
+		t.Fatalf("sign=%d broadcast=%d", h.signCalls, h.node.CallCount(trontest.PathBroadcast))
+	}
+	if h.repo.txHash == nil || *h.repo.txHash != broadcastTxID || h.repo.txExpiration == nil {
+		t.Fatalf("recorded tx_hash=%v expiration=%v broadcast=%s", h.repo.txHash, h.repo.txExpiration, broadcastTxID)
+	}
+	if h.repo.status != "broadcasting" || h.wallet.unfreezeCalls != 0 {
+		t.Fatalf("status=%s unfreeze=%d", h.repo.status, h.wallet.unfreezeCalls)
+	}
+
+	h.settle() // 尚未固化
+	if h.repo.status != "broadcasting" || h.wallet.deductCalls != 0 {
+		t.Fatalf("before solidified: status=%s deduct=%d", h.repo.status, h.wallet.deductCalls)
+	}
+
+	h.node.SetTxInfo(broadcastTxID, trontest.JSON(trontest.SuccessInfoJSON(broadcastTxID,
+		trontest.TransferLog(usdtBytes, hotWalletBytes, recipientBytes, mustSun(t, "25")))))
+	h.settle()
+	_ = h.runner.confirmAndDeduct(context.Background(), newWithdrawal(), time.Now()) // 重複觸發
+	if h.repo.status != "confirmed" || h.wallet.deductCalls != 1 || h.wallet.unfreezeCalls != 0 {
+		t.Fatalf("status=%s deduct=%d unfreeze=%d", h.repo.status, h.wallet.deductCalls, h.wallet.unfreezeCalls)
+	}
+}
+
+func mustSun(t *testing.T, usdt string) *big.Int {
+	t.Helper()
+	v, err := tron.USDTToSun(usdt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// TestClaimForBroadcastAllowsSingleWinner 同一筆 pending 提領被兩個執行緒同時處理時，
+// 條件式 UPDATE 只讓一個執行緒認領成功，鏈上廣播必定只發生一次。
+func TestClaimForBroadcastAllowsSingleWinner(t *testing.T) {
+	h := newHarness(t, "pending")
 
 	var wg sync.WaitGroup
 	start := make(chan struct{})
@@ -170,167 +284,291 @@ func TestClaimForBroadcastAllowsSingleWinner(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			runner.processWithdrawal(context.Background(), nil, w)
+			h.process()
 		}()
 	}
 	close(start)
 	wg.Wait()
 
-	if repo.claimCalls != 2 {
-		t.Fatalf("expected 2 claim attempts, got %d", repo.claimCalls)
+	if h.repo.claimCalls != 2 {
+		t.Fatalf("expected 2 claim attempts, got %d", h.repo.claimCalls)
 	}
-	if broadcastCalls != 1 {
-		t.Fatalf("double broadcast: expected exactly 1 on-chain broadcast, got %d", broadcastCalls)
+	if n := h.node.CallCount(trontest.PathBroadcast); n != 1 {
+		t.Fatalf("double broadcast: expected exactly 1 on-chain broadcast, got %d", n)
 	}
-	if repo.broadcastedCalls != 1 {
-		t.Fatalf("expected exactly 1 tx_hash record, got %d", repo.broadcastedCalls)
+	if h.repo.recordCalls != 1 || h.signCalls != 1 {
+		t.Fatalf("expected 1 record and 1 signature, got %d and %d", h.repo.recordCalls, h.signCalls)
 	}
 }
 
 // TestProcessWithdrawalSkipsChainCallWhenAlreadyClaimed 認領不到時必須完全不碰鏈上 API。
 func TestProcessWithdrawalSkipsChainCallWhenAlreadyClaimed(t *testing.T) {
-	// 記錄已是 broadcasting（其他流程認領過）。
-	repo := &fakeWithdrawRepo{status: "broadcasting"}
-	wallet := &fakeWalletRepo{}
-
-	broadcastCalls := 0
-	runner := newTestRunner(repo, wallet, func(_ context.Context, _ *tron.Client, _ *entity.CryptoWithdrawal) (string, error) {
-		broadcastCalls++
-		return "0xdeadbeef", nil
-	})
-
-	runner.processWithdrawal(context.Background(), nil, testWithdrawal())
-
-	if broadcastCalls != 0 {
-		t.Fatalf("expected no on-chain broadcast when claim failed, got %d", broadcastCalls)
+	h := newHarness(t, "broadcasting")
+	h.process()
+	if calls := h.node.Calls(); len(calls) != 0 {
+		t.Fatalf("expected no node calls, got %v", calls)
 	}
-	if repo.broadcastedCalls != 0 {
-		t.Fatalf("expected no tx_hash record when claim failed, got %d", repo.broadcastedCalls)
+	h.assertNotSent(t)
+}
+
+// TestBroadcastErrorsKeepBroadcasting tx_hash 寫入後，廣播的任何錯誤都維持 broadcasting、不解凍。
+func TestBroadcastErrorsKeepBroadcasting(t *testing.T) {
+	tests := []struct {
+		name  string
+		reply trontest.Reply
+	}{
+		{"逾時", trontest.Reply{Body: `{"result":true}`, Delay: time.Second}},
+		{"非 JSON", trontest.JSON(`<html>bad gateway</html>`)},
+		{"result:false", trontest.JSON(`{"code":"SIGERROR","message":"76616c6964617465207369676e6174757265206572726f72"}`)},
+		{"HTTP 500", trontest.Status(http.StatusInternalServerError)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t, "pending")
+			h.node.SetBroadcast(func(map[string]json.RawMessage) trontest.Reply { return tt.reply })
+
+			h.process()
+
+			if h.node.CallCount(trontest.PathBroadcast) != 1 {
+				t.Fatalf("expected 1 broadcast attempt, got %d", h.node.CallCount(trontest.PathBroadcast))
+			}
+			if h.repo.status != "broadcasting" || h.repo.txHash == nil {
+				t.Fatalf("status=%s tx_hash=%v", h.repo.status, h.repo.txHash)
+			}
+			if h.wallet.unfreezeCalls != 0 || h.repo.failedCalls != 0 {
+				t.Fatalf("unfreeze=%d failed=%d", h.wallet.unfreezeCalls, h.repo.failedCalls)
+			}
+		})
 	}
 }
 
-// TestProcessWithdrawalMarksFailedAndUnfreezes 廣播失敗：記錄轉 failed 並解凍一次。
-func TestProcessWithdrawalMarksFailedAndUnfreezes(t *testing.T) {
-	repo := &fakeWithdrawRepo{status: "pending"}
-	wallet := &fakeWalletRepo{}
-
-	runner := newTestRunner(repo, wallet, func(_ context.Context, _ *tron.Client, _ *entity.CryptoWithdrawal) (string, error) {
-		return "", errors.New("tron rpc unreachable")
-	})
-
-	w := &entity.CryptoWithdrawal{ID: 7, UserID: 1001, Currency: usdtCurrency, Amount: "25.000000000000000000", Status: "pending"}
-	runner.processWithdrawal(context.Background(), nil, w)
-
-	if repo.failedCalls != 1 {
-		t.Fatalf("expected 1 UpdateFailed call, got %d", repo.failedCalls)
+// TestUnsignedTxMismatchIsNotSigned 節點回傳的未簽章交易內容或 txID 不符時：不簽、不播、不寫 tx_hash，
+// 轉 failed 並解凍恰一次（尚未產生任何簽章）。
+func TestUnsignedTxMismatchIsNotSigned(t *testing.T) {
+	tests := []struct {
+		name   string
+		tamper func(req trontest.TriggerRequest) trontest.Reply
+	}{
+		{"txID 不符", func(req trontest.TriggerRequest) trontest.Reply {
+			spec := trontest.LegitSpec(req, time.Now())
+			tx := trontest.TransactionJSON(spec, spec)
+			tx["txID"] = trontest.TxID("forged")
+			return trontest.TriggerReplyWith(tx)
+		}},
+		{"raw_data_hex 收款方被竄改（JSON 正確、txID 相符）", func(req trontest.TriggerRequest) trontest.Reply {
+			spec := trontest.LegitSpec(req, time.Now())
+			forged := spec
+			forged.To = strangerBytes
+			return trontest.TriggerReply(spec, forged)
+		}},
+		{"raw_data_hex 金額被竄改（JSON 正確、txID 相符）", func(req trontest.TriggerRequest) trontest.Reply {
+			spec := trontest.LegitSpec(req, time.Now())
+			forged := spec
+			forged.Amount = mustSun(t, "2500")
+			return trontest.TriggerReply(spec, forged)
+		}},
+		{"JSON 與 raw_data_hex 皆為其他收款方", func(req trontest.TriggerRequest) trontest.Reply {
+			spec := trontest.LegitSpec(req, time.Now())
+			spec.To = strangerBytes
+			return trontest.TriggerReply(spec, spec)
+		}},
+		{"節點拒絕建立交易", func(trontest.TriggerRequest) trontest.Reply {
+			return trontest.JSON(`{"result":{"code":"CONTRACT_VALIDATE_ERROR","message":"6572726f72"}}`)
+		}},
+		{"節點 HTTP 503", func(trontest.TriggerRequest) trontest.Reply {
+			return trontest.Status(http.StatusServiceUnavailable)
+		}},
 	}
-	if wallet.unfreezeCalls != 1 {
-		t.Fatalf("expected exactly 1 unfreeze, got %d", wallet.unfreezeCalls)
-	}
-	if repo.broadcastedCalls != 0 {
-		t.Fatalf("expected no tx_hash record on broadcast failure, got %d", repo.broadcastedCalls)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t, "pending")
+			h.node.SetTrigger(tt.tamper)
+
+			h.process()
+
+			h.assertNotSent(t)
+			if h.repo.recordCalls != 0 {
+				t.Fatalf("expected no tx_hash write, got %d", h.repo.recordCalls)
+			}
+			if h.repo.status != "failed" || h.wallet.unfreezeCalls != 1 {
+				t.Fatalf("status=%s unfreeze=%d", h.repo.status, h.wallet.unfreezeCalls)
+			}
+		})
 	}
 }
 
-// TestMarkFailedDoesNotUnfreezeTwice 失敗處理被重複觸發時不得重複解凍
-// （第二次的條件式 UPDATE 異動 0 列）。
+// TestRecordSignedTxFailureDoesNotBroadcast tx_hash 未確定寫入時不廣播，也不解凍。
+func TestRecordSignedTxFailureDoesNotBroadcast(t *testing.T) {
+	zero := int64(0)
+	for name, setup := range map[string]func(*fakeWithdrawRepo){
+		"寫入錯誤":   func(r *fakeWithdrawRepo) { r.recordErr = errors.New("db down") },
+		"異動 0 列": func(r *fakeWithdrawRepo) { r.recordAffected = &zero },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, "pending")
+			setup(h.repo)
+
+			h.process()
+
+			if n := h.node.CallCount(trontest.PathBroadcast); n != 0 {
+				t.Fatalf("expected no broadcast, got %d", n)
+			}
+			if h.repo.status != "broadcasting" || h.wallet.unfreezeCalls != 0 {
+				t.Fatalf("status=%s unfreeze=%d", h.repo.status, h.wallet.unfreezeCalls)
+			}
+		})
+	}
+}
+
+// broadcastingWith 組出已寫入 tx_hash 與 expiration 的 broadcasting 記錄。
+func broadcastingWith(h *harness, expiration time.Time) string {
+	txHash := trontest.TxID("withdraw-7")
+	h.repo.txHash = &txHash
+	h.repo.txExpiration = &expiration
+	return txHash
+}
+
+// TestSettleExpiredAndMissingUnfreezesOnce 過期加緩衝、固化區塊時間已晚於 expiration 且固化節點查無交易：
+// 轉 failed 並解凍恰一次；先取固化區塊再查交易。
+func TestSettleExpiredAndMissingUnfreezesOnce(t *testing.T) {
+	h := newHarness(t, "broadcasting")
+	expiration := time.Now().Add(-10 * time.Minute)
+	broadcastingWith(h, expiration)
+	h.node.SetSolidHead(trontest.JSON(trontest.SolidHeadJSON(500, time.Now().Add(-time.Minute))))
+
+	h.settle()
+	h.settle()
+	h.runner.markFailedAndUnfreeze(context.Background(), newWithdrawal())
+
+	if h.repo.status != "failed" || h.wallet.unfreezeCalls != 1 || h.wallet.deductCalls != 0 {
+		t.Fatalf("status=%s unfreeze=%d deduct=%d", h.repo.status, h.wallet.unfreezeCalls, h.wallet.deductCalls)
+	}
+	calls := h.node.Calls()
+	if len(calls) < 2 || calls[0] != trontest.PathSolidHead || calls[1] != trontest.PathInfo {
+		t.Fatalf("expected solid head before tx lookup, got %v", calls)
+	}
+}
+
+// TestSettleKeepsBroadcastingUntilProvablyExpired 未滿足「過期加緩衝」與「固化區塊晚於 expiration」任一條件時維持原狀。
+func TestSettleKeepsBroadcastingUntilProvablyExpired(t *testing.T) {
+	tests := []struct {
+		name       string
+		expiration time.Time
+		solidAt    time.Time
+	}{
+		{"尚未過期", time.Now().Add(time.Minute), time.Now()},
+		{"過期但未滿緩衝", time.Now().Add(-2 * time.Minute), time.Now()},
+		{"固化區塊時間未晚於 expiration", time.Now().Add(-10 * time.Minute), time.Now().Add(-10 * time.Minute)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t, "broadcasting")
+			broadcastingWith(h, tt.expiration)
+			h.node.SetSolidHead(trontest.JSON(trontest.SolidHeadJSON(500, tt.solidAt)))
+
+			h.settle()
+
+			if h.repo.status != "broadcasting" || h.wallet.unfreezeCalls != 0 || h.wallet.deductCalls != 0 {
+				t.Fatalf("status=%s unfreeze=%d deduct=%d", h.repo.status, h.wallet.unfreezeCalls, h.wallet.deductCalls)
+			}
+		})
+	}
+}
+
+// TestSettleQueryErrorsKeepState 任何查詢錯誤都維持原狀。
+func TestSettleQueryErrorsKeepState(t *testing.T) {
+	for _, code := range []int{http.StatusNotFound, http.StatusTooManyRequests, http.StatusInternalServerError} {
+		h := newHarness(t, "broadcasting")
+		txHash := broadcastingWith(h, time.Now().Add(-10*time.Minute))
+		h.node.SetSolidHead(trontest.JSON(trontest.SolidHeadJSON(500, time.Now())))
+		h.node.SetTxInfo(txHash, trontest.Status(code))
+
+		h.settle()
+
+		if h.repo.status != "broadcasting" || h.wallet.unfreezeCalls != 0 {
+			t.Fatalf("status %d: status=%s unfreeze=%d", code, h.repo.status, h.wallet.unfreezeCalls)
+		}
+
+		h.node.SetTxInfo(txHash, trontest.JSON(`{}`))
+		h.node.SetSolidHead(trontest.Status(code))
+		h.settle()
+		if h.repo.status != "broadcasting" || h.wallet.unfreezeCalls != 0 {
+			t.Fatalf("solid head status %d: status=%s unfreeze=%d", code, h.repo.status, h.wallet.unfreezeCalls)
+		}
+	}
+}
+
+// TestSettleRevertedReceiptUnfreezesWithoutDeduct 固化收據失敗（REVERT）：轉 failed 並解凍，不扣款。
+func TestSettleRevertedReceiptUnfreezesWithoutDeduct(t *testing.T) {
+	h := newHarness(t, "broadcasting")
+	txHash := broadcastingWith(h, time.Now().Add(time.Minute))
+	h.node.SetTxInfo(txHash, trontest.JSON(trontest.FailedInfoJSON(txHash, "REVERT")))
+
+	h.settle()
+	h.settle()
+
+	if h.repo.status != "failed" || h.wallet.unfreezeCalls != 1 || h.wallet.deductCalls != 0 {
+		t.Fatalf("status=%s unfreeze=%d deduct=%d", h.repo.status, h.wallet.unfreezeCalls, h.wallet.deductCalls)
+	}
+}
+
+// TestSettleWithoutTxHashIsLeftForManualCheck 已認領但沒有 tx_hash 的記錄不自動判定、不查詢節點。
+func TestSettleWithoutTxHashIsLeftForManualCheck(t *testing.T) {
+	h := newHarness(t, "broadcasting")
+	h.settle()
+	if calls := h.node.Calls(); len(calls) != 0 {
+		t.Fatalf("expected no node calls, got %v", calls)
+	}
+	if h.repo.status != "broadcasting" || h.wallet.unfreezeCalls != 0 {
+		t.Fatalf("status=%s unfreeze=%d", h.repo.status, h.wallet.unfreezeCalls)
+	}
+}
+
+// TestMarkFailedDoesNotUnfreezeTwice 失敗處理被重複觸發時不得重複解凍（第二次的條件式 UPDATE 異動 0 列）。
 func TestMarkFailedDoesNotUnfreezeTwice(t *testing.T) {
-	repo := &fakeWithdrawRepo{status: "broadcasting"}
-	wallet := &fakeWalletRepo{}
-	runner := newTestRunner(repo, wallet, nil)
-
-	w := testWithdrawal()
-	runner.markFailedAndUnfreeze(context.Background(), w)
-	runner.markFailedAndUnfreeze(context.Background(), w)
-
-	if wallet.unfreezeCalls != 1 {
-		t.Fatalf("double unfreeze: expected 1 unfreeze call, got %d", wallet.unfreezeCalls)
+	h := newHarness(t, "broadcasting")
+	h.runner.markFailedAndUnfreeze(context.Background(), newWithdrawal())
+	h.runner.markFailedAndUnfreeze(context.Background(), newWithdrawal())
+	if h.wallet.unfreezeCalls != 1 {
+		t.Fatalf("double unfreeze: expected 1 unfreeze call, got %d", h.wallet.unfreezeCalls)
 	}
 }
 
-// TestConfirmAndDeductDeductsOnceWhenBroadcasting 正常路徑：broadcasting → confirmed 成功轉換時才扣款。
-func TestConfirmAndDeductDeductsOnceWhenBroadcasting(t *testing.T) {
-	repo := &fakeWithdrawRepo{status: "broadcasting"}
-	wallet := &fakeWalletRepo{}
-	runner := newTestRunner(repo, wallet, nil)
-
-	if err := runner.confirmAndDeduct(context.Background(), testWithdrawal(), time.Now()); err != nil {
-		t.Fatalf("confirmAndDeduct: %v", err)
-	}
-	if wallet.deductCalls != 1 {
-		t.Fatalf("expected exactly 1 deduct, got %d", wallet.deductCalls)
-	}
-}
-
-// TestConfirmAndDeductSkipsDeductWhenAlreadyConfirmed 是 P0-3 的迴歸測試。
-//
-// 重現場景：同一筆 broadcasting 記錄的確認流程被觸發兩次（Job 重啟、重複輪詢、legacy/v1 併行）。
-// legacy 的 UpdateConfirmed 沒有 WHERE status 守衛，且扣款是交易外的第二趟往返，
-// 第二次會重複自凍結餘額扣款；修正後 RowsAffected=0 必須直接冪等結束，完全不呼叫扣款。
+// TestConfirmAndDeductSkipsDeductWhenAlreadyConfirmed 同一筆 broadcasting 記錄的確認流程被觸發兩次時，
+// 第二次的條件式 UPDATE 不會異動任何列，不得重複扣款。
 func TestConfirmAndDeductSkipsDeductWhenAlreadyConfirmed(t *testing.T) {
-	repo := &fakeWithdrawRepo{status: "broadcasting"}
-	wallet := &fakeWalletRepo{}
-	runner := newTestRunner(repo, wallet, nil)
-
-	w := testWithdrawal()
-	if err := runner.confirmAndDeduct(context.Background(), w, time.Now()); err != nil {
-		t.Fatalf("first confirmAndDeduct: %v", err)
+	h := newHarness(t, "broadcasting")
+	for i := 0; i < 2; i++ {
+		if err := h.runner.confirmAndDeduct(context.Background(), newWithdrawal(), time.Now()); err != nil {
+			t.Fatalf("confirmAndDeduct #%d: %v", i+1, err)
+		}
 	}
-	// 第二次觸發：狀態已是 confirmed，條件式 UPDATE 不會異動任何列。
-	if err := runner.confirmAndDeduct(context.Background(), w, time.Now()); err != nil {
-		t.Fatalf("expected idempotent success on repeat, got: %v", err)
-	}
-
-	if repo.confirmCalls != 2 {
-		t.Fatalf("expected 2 ConfirmInTx calls, got %d", repo.confirmCalls)
-	}
-	if wallet.deductCalls != 1 {
-		t.Fatalf("double deduct: expected 1 deduct call across 2 confirm attempts, got %d", wallet.deductCalls)
+	if h.repo.confirmCalls != 2 || h.wallet.deductCalls != 1 {
+		t.Fatalf("confirm=%d deduct=%d", h.repo.confirmCalls, h.wallet.deductCalls)
 	}
 }
 
 // TestConfirmAndDeductPropagatesConfirmError 狀態轉換失敗時不得扣款，錯誤要往上拋讓交易回滾。
 func TestConfirmAndDeductPropagatesConfirmError(t *testing.T) {
-	confirmErr := errors.New("update failed")
-	repo := &fakeWithdrawRepo{status: "broadcasting", confirmErr: confirmErr}
-	wallet := &fakeWalletRepo{}
-	runner := newTestRunner(repo, wallet, nil)
-
-	if err := runner.confirmAndDeduct(context.Background(), testWithdrawal(), time.Now()); !errors.Is(err, confirmErr) {
+	h := newHarness(t, "broadcasting")
+	h.repo.confirmErr = errors.New("update failed")
+	if err := h.runner.confirmAndDeduct(context.Background(), newWithdrawal(), time.Now()); !errors.Is(err, h.repo.confirmErr) {
 		t.Fatalf("expected confirm error to propagate, got: %v", err)
 	}
-	if wallet.deductCalls != 0 {
-		t.Fatalf("expected no deduct when confirm failed, got %d", wallet.deductCalls)
+	if h.wallet.deductCalls != 0 {
+		t.Fatalf("expected no deduct when confirm failed, got %d", h.wallet.deductCalls)
 	}
 }
 
-// TestExtractTxID 從鏈上原始交易 JSON 取出 txID；缺欄位時回傳空字串而非錯誤值。
-func TestExtractTxID(t *testing.T) {
-	tests := []struct {
-		name    string
-		raw     string
-		want    string
-		wantErr bool
-	}{
-		{name: "正常", raw: `{"txID":"abc123","raw_data":{}}`, want: "abc123"},
-		{name: "缺 txID", raw: `{"raw_data":{}}`, want: ""},
-		{name: "非法 JSON", raw: `{`, wantErr: true},
+// TestPrepareRejectsAmountBeyondSixDecimals 金額超過 6 位小數時不建立交易（避免實際轉出金額小於凍結金額）。
+func TestPrepareRejectsAmountBeyondSixDecimals(t *testing.T) {
+	h := newHarness(t, "pending")
+	w := newWithdrawal()
+	w.Amount = "1.0000001"
+	if _, err := h.runner.prepareSignedTx(context.Background(), h.client, w); err == nil || !strings.Contains(err.Error(), "0.000001") {
+		t.Fatalf("expected amount precision error, got %v", err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := extractTxID([]byte(tt.raw))
-			if tt.wantErr {
-				if err == nil {
-					t.Fatalf("expected error for %q", tt.raw)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("extractTxID(%q): %v", tt.raw, err)
-			}
-			if got != tt.want {
-				t.Fatalf("extractTxID(%q) = %q, want %q", tt.raw, got, tt.want)
-			}
-		})
+	if h.node.CallCount(trontest.PathTrigger) != 0 || h.signCalls != 0 {
+		t.Fatal("expected no trigger and no signature")
 	}
 }

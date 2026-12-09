@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"p2p-exchange/pkg/tron"
+
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	cryptodepositrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_deposit"
@@ -80,7 +82,7 @@ func testDeposit() *entity.CryptoDeposit {
 		Currency: usdtCurrency,
 		Amount:   "12.500000000000000000",
 		TxHash:   "0xdeadbeef",
-		Status:   statusPending,
+		Status:   "pending",
 	}
 }
 
@@ -212,5 +214,46 @@ func TestDepositMemoRoundTrip(t *testing.T) {
 		if got != uid {
 			t.Fatalf("round trip uid %d got %d", uid, got)
 		}
+	}
+}
+
+// TestNextScanCursor 游標只在全部處理完成時越過最大區塊時間；有未完成的筆時停在其中最小的區塊時間，
+// 同一交易雜湊只處理一次。
+func TestNextScanCursor(t *testing.T) {
+	list := []tron.TRC20Transfer{
+		{TransactionID: "a", BlockTimestamp: 2000},
+		{TransactionID: "b", BlockTimestamp: 3000},
+		{TransactionID: "c", BlockTimestamp: 4000},
+		{TransactionID: "b", BlockTimestamp: 3000},
+	}
+	tests := []struct {
+		name    string
+		failing map[string]bool
+		want    int64
+	}{
+		{"全部完成", nil, 4001},
+		{"中間一筆未完成", map[string]bool{"b": true}, 3000},
+		{"多筆未完成取最小", map[string]bool{"c": true, "a": true}, 2000},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := map[string]int{}
+			got := nextScanCursor(1000, list, func(tx tron.TRC20Transfer) error {
+				calls[tx.TransactionID]++
+				if tt.failing[tx.TransactionID] {
+					return errors.New("retry")
+				}
+				return nil
+			})
+			if got != tt.want {
+				t.Fatalf("cursor = %d, want %d", got, tt.want)
+			}
+			if calls["b"] != 1 {
+				t.Fatalf("tx b processed %d times, want 1", calls["b"])
+			}
+		})
+	}
+	if got := nextScanCursor(1000, nil, nil); got != 1000 {
+		t.Fatalf("empty list cursor = %d, want unchanged 1000", got)
 	}
 }

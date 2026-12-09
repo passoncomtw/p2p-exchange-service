@@ -57,36 +57,39 @@ pending → failed   (付款失敗/逾時)
 
 | 狀態 | 說明 |
 |------|------|
-| `pending` | 偵測到鏈上交易，等待確認數 |
-| `confirmed` | 達到確認數門檻，餘額已增加 |
-| `failed` | 交易在鏈上失敗（status=FAIL） |
+| `pending` | 既有的待確認記錄，以固化收據重新驗證後才入帳 |
+| `confirmed` | 固化收據驗證通過，餘額已增加 |
+| `failed` | 保留狀態值，掃描流程不產生 |
 
 ```
-pending → confirmed  (達到確認數)
-pending → failed     (鏈上交易失敗)
+（新偵測的交易）固化收據驗證通過 → confirmed（建檔與入帳同一事務）
+pending → confirmed  (固化收據驗證通過，且使用者與金額與記錄一致)
 ```
 
 ### 不變式
 
-1. **確認數門檻**：必須達到設定的確認數（confirmations >= threshold）才增加餘額。
-2. **防重複入帳**：以 txHash + toAddress 為唯一鍵，避免同一鏈上交易重複入帳。
-3. **原子性**：INSERT crypto_deposits + wallet available_balance 更新在同一事務。
-4. **地址驗證**：只有屬於系統用戶的地址才觸發入帳。
-5. **實名認證**：App 查詢充值地址（`GET /app/wallets/crypto/deposit-info`）須已通過實名，否則回 HTTP 403、body `code` 為 `40303`（見 [`app/kyc`](../../app/kyc/spec.md)）。商家路由不受影響。
+1. **入帳依據**：只依固化節點（`/walletsolidity/gettransactioninfobyid`）的交易收據入帳。條件全部成立才入帳：收據 `result` 不是 `FAILED`、`receipt.result` 為 `SUCCESS`、事件由設定的 USDT 合約發出、`topics[0]` 為 Transfer 事件、`topics[2]` 為平台收款地址；金額取事件 `data`（6 位小數）。轉帳清單的欄位只用來發現交易雜湊，不作為金額或收款方依據。
+2. **尚未固化**：收據為空物件代表尚未固化，不入帳，下輪重試。
+3. **對應使用者**：memo 取自固化節點的交易本體（`/walletsolidity/gettransactionbyid` 的 `raw_data.data`），須為 8 位十六進位的既有使用者 ID；無法對應時不入帳、不建檔，留待人工處理。
+4. **同一交易多個事件**：同一交易中所有符合條件的 Transfer 事件金額加總為一筆充值。
+5. **防重複入帳**：`crypto_deposits.tx_hash` 唯一；寫入前先查既有記錄，重複掃描同一交易不重複入帳。
+6. **原子性**：INSERT crypto_deposits 與 wallet available_balance 增加、`crypto_deposit` 帳本在同一事務。
+7. **節點錯誤**：TronGrid 回應非 2xx、無法解析或查詢失敗一律視為錯誤，不入帳，下輪重試。
+8. **掃描游標**：轉帳清單以 fingerprint 取完所有分頁；任何一筆因查詢錯誤、尚未固化或 DB 錯誤未處理完成時，游標不越過該筆的區塊時間。確定不入帳的交易（非 Transfer、合約或收款方不符、執行失敗、無有效 memo）視為已處理。
+9. **實名認證**：App 查詢充值地址（`GET /app/wallets/crypto/deposit-info`）須已通過實名，否則回 HTTP 403、body `code` 為 `40303`（見 [`app/kyc`](../../app/kyc/spec.md)）。商家路由不受影響。
 
 ### 邊界條件
 
 **BC-1：同一 txHash 掃描多次**
-- Scanner Job 定期掃描，可能多次看到同一 pending 交易。
-- 規則：INSERT IGNORE / ON CONFLICT DO NOTHING，以 txHash 防止重複記錄。
+- Scanner Job 定期掃描，游標未前進時會再次取到同一交易；TronGrid 對同一交易的多個事件會列出多筆。
+- 規則：同一輪內同一交易雜湊只處理一次；已有記錄的交易直接視為已處理，DB 的 tx_hash 唯一約束為最後防線。
 
 **BC-2：鏈上重組（Chain Reorg）**
-- 情境：確認數足夠後入帳，隨後鏈上重組導致交易消失。
-- 規則：目前未處理（設置足夠高的確認數門檻降低風險）。
+- 規則：只採用固化節點的資料，已固化的區塊不會被重組。
 
 **BC-3：TRC20 USDT 精度換算**
-- Tron USDT（TRC20）以 6 位小數計算（1 USDT = 1,000,000 sun）。
-- 規則：掃描後換算為 8 位小數的 Decimal string 儲存，與系統其他金額格式一致。
+- Tron USDT（TRC20）以 6 位小數計算（1 USDT = 1,000,000 最小單位）。
+- 規則：事件 `data` 的整數除以 10^6 後存入 NUMERIC(38, 18)。
 
 ---
 
@@ -117,5 +120,6 @@ pending → failed     (鏈上交易失敗)
 |------|------|
 | ECPay Webhook | `backend/internal/handler/webhookhandler.go` |
 | Fiat Deposit Logic | `backend/internal/logic/appwalletlogic.go` |
-| Tron Scanner | `backend/internal/job/tron_scanner_job.go` |
-| Model | `backend/internal/model/fiatdeposit.go`, `cryptodeposit.go` |
+| Tron Scanner | `backend/cmd/v1-p2p-exchange-service/internal/service/crypto_deposit/scanner_runner.go` |
+| Model | `backend/internal/model/fiatdeposit.go`, `backend/cmd/v1-p2p-exchange-service/internal/model/entity/crypto_deposits.go` |
+| Tron 節點用戶端 | `backend/pkg/tron/` |

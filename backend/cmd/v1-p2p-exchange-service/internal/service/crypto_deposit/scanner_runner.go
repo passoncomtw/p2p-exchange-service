@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/big"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 
@@ -33,23 +35,25 @@ const (
 
 	// defaultScanInterval 設定檔未給有效掃描間隔時的預設值。
 	defaultScanInterval = 30 * time.Second
-	// pendingBatchSize 單輪最多處理的待確認筆數（legacy 無上限，這裡補一個保守上限）。
+	// pendingBatchSize 單輪最多處理的 pending 筆數。
 	pendingBatchSize = 100
 
 	usdtCurrency = "USDT"
 	// ledgerTypeCryptoDeposit 鏈上充值的帳本類型（與 legacy 相同）。
 	ledgerTypeCryptoDeposit = "crypto_deposit"
 
-	statusPending   = "pending"
 	statusConfirmed = "confirmed"
 )
 
 // TronScannerRunner 定時掃描平台熱錢包的 TRC-20 入帳交易：
-// 1. scanDeposits：抓取新的鏈上轉入，比對 memo 找出使用者並建立充值記錄。
-// 2. confirmPendingDeposits：對已達確認區塊數的 pending 記錄完成確認與入帳。
+//  1. scanDeposits：以清單發現交易雜湊，逐筆向固化節點取收據驗證後建檔並入帳。
+//  2. confirmPendingDeposits：以同樣的驗證處理既有的 pending 記錄。
+//
+// 入帳依據只有固化節點的交易收據：合約執行成功、由設定的 USDT 合約發出、
+// 收款方為平台地址的 Transfer 事件，金額取事件 data。清單欄位只用來發現交易雜湊。
 //
 // 資金完整性：任何「狀態轉換 + 入帳」都在同一個 DB 交易內完成，
-// 並以條件式 UPDATE 的 RowsAffected 作為唯一入帳依據，重複觸發不會重複入帳。
+// 並以條件式 UPDATE 的 RowsAffected 或 tx_hash UNIQUE 作為唯一入帳依據，重複觸發不會重複入帳。
 type TronScannerRunner struct {
 	db          sqlx.SqlConn
 	rdb         *rdb.Client
@@ -57,6 +61,8 @@ type TronScannerRunner struct {
 	walletRepo  walletrepo.WalletRepository
 	userRepo    userrepo.UserRepository
 	cfg         *config.Config
+	// cursorKey 掃描游標的 Redis key。
+	cursorKey string
 }
 
 func NewTronScannerRunner(
@@ -74,6 +80,7 @@ func NewTronScannerRunner(
 		walletRepo:  walletRepo,
 		userRepo:    userRepo,
 		cfg:         cfg,
+		cursorKey:   tronScannerLastTsKey,
 	}
 }
 
@@ -107,9 +114,15 @@ func (r *TronScannerRunner) Run(ctx context.Context) {
 	}
 }
 
-// scanDeposits 從游標時間起抓取熱錢包的入帳交易，逐筆建檔，最後推進游標。
+// scanDeposits 從游標時間起取完所有分頁的入帳清單，逐筆處理後推進游標。
+// 任何一筆未處理完成（查詢錯誤、尚未固化、DB 錯誤）時，游標不越過該筆的區塊時間。
 func (r *TronScannerRunner) scanDeposits(ctx context.Context, client *tron.Client) {
 	conf := r.cfg.Tron
+	targets, err := r.depositTargets()
+	if err != nil {
+		logx.Errorf("[tron-scanner] invalid tron config: %v", err)
+		return
+	}
 	minTs := r.lastScanTsMs(ctx)
 
 	transfers, err := client.GetIncomingTRC20Transfers(ctx, conf.HotWalletAddress, conf.USDTContractAddress, minTs)
@@ -118,26 +131,152 @@ func (r *TronScannerRunner) scanDeposits(ctx context.Context, client *tron.Clien
 		return
 	}
 
-	maxTs := minTs
-	for _, tx := range transfers {
-		if tx.BlockTimestamp > maxTs {
-			maxTs = tx.BlockTimestamp
-		}
-		if err := r.processTransfer(ctx, client, tx); err != nil {
-			logx.Errorf("[tron-scanner] processTransfer %s error: %v", tx.TransactionID, err)
-		}
-	}
-
-	if maxTs > minTs {
-		r.setLastScanTs(ctx, maxTs+1)
+	next := nextScanCursor(minTs, transfers, func(tx tron.TRC20Transfer) error {
+		return r.processTransfer(ctx, client, targets, tx.TransactionID)
+	})
+	if next > minTs {
+		r.setLastScanTs(ctx, next)
 	}
 }
 
-// processTransfer 處理單筆鏈上轉入：去重、解析 memo、建立充值記錄，
-// 若建立當下已達確認區塊數，則在同一交易內完成入帳。
-func (r *TronScannerRunner) processTransfer(ctx context.Context, client *tron.Client, tx tron.TRC20Transfer) error {
+// nextScanCursor 逐筆處理清單（同一交易雜湊只處理一次），回傳新的游標：
+// 全部處理完成時為最大區塊時間 + 1；有未完成的筆時為其中最小的區塊時間（下輪會再取到該筆）。
+func nextScanCursor(minTs int64, transfers []tron.TRC20Transfer, process func(tron.TRC20Transfer) error) int64 {
+	results := map[string]error{}
+	maxTs := minTs - 1
+	blockedTs := int64(-1)
+	for _, tx := range transfers {
+		err, done := results[tx.TransactionID]
+		if !done {
+			err = process(tx)
+			results[tx.TransactionID] = err
+			if err != nil {
+				logx.Errorf("[tron-scanner] tx %s not processed, will retry: %v", tx.TransactionID, err)
+			}
+		}
+		if err != nil {
+			if blockedTs < 0 || tx.BlockTimestamp < blockedTs {
+				blockedTs = tx.BlockTimestamp
+			}
+			continue
+		}
+		if tx.BlockTimestamp > maxTs {
+			maxTs = tx.BlockTimestamp
+		}
+	}
+	if blockedTs >= 0 {
+		return blockedTs
+	}
+	return maxTs + 1
+}
+
+// depositTargets 解析設定的 USDT 合約與平台收款地址（21 位元組）。
+func (r *TronScannerRunner) depositTargets() (depositTargets, error) {
+	contract, err := tron.ParseAddress(r.cfg.Tron.USDTContractAddress)
+	if err != nil {
+		return depositTargets{}, fmt.Errorf("USDTContractAddress: %w", err)
+	}
+	to, err := tron.ParseAddress(r.cfg.Tron.HotWalletAddress)
+	if err != nil {
+		return depositTargets{}, fmt.Errorf("HotWalletAddress: %w", err)
+	}
+	return depositTargets{contract: contract, to: to}, nil
+}
+
+type depositTargets struct {
+	contract []byte
+	to       []byte
+}
+
+// verifiedDeposit 固化收據驗證通過、可入帳的充值。
+type verifiedDeposit struct {
+	userID int64
+	amount string
+	from   string
+	memo   string
+}
+
+// errSkipDeposit 交易已確定不入帳（非本平台的轉入、執行失敗、無有效 memo 等），視為已處理。
+var errSkipDeposit = errors.New("not creditable")
+
+// verifyDeposit 以固化節點的收據與交易本體驗證一筆充值。
+// 回傳 errSkipDeposit 代表確定不入帳；其他錯誤代表需於下輪重試。
+func (r *TronScannerRunner) verifyDeposit(ctx context.Context, client *tron.Client, targets depositTargets, txID string) (*verifiedDeposit, error) {
+	info, found, err := client.GetSolidTransactionInfo(ctx, txID)
+	if err != nil {
+		return nil, fmt.Errorf("GetSolidTransactionInfo: %w", err)
+	}
+	if !found {
+		return nil, errNotSolidified
+	}
+	if !info.Succeeded() {
+		logx.Infof("[tron-scanner] tx %s: execution not successful (result=%q receipt=%q), skip", txID, info.Result, info.Receipt.Result)
+		return nil, errSkipDeposit
+	}
+	credit := info.TRC20TransfersTo(targets.contract, targets.to)
+	if credit.Events == 0 {
+		logx.Infof("[tron-scanner] tx %s: no USDT Transfer to platform address, skip", txID)
+		return nil, errSkipDeposit
+	}
+	if credit.Amount.Cmp(maxDepositSun) > 0 {
+		logx.Errorf("[tron-scanner] MANUAL CHECK: tx %s amount %s exceeds storable range", txID, credit.Amount)
+		return nil, errSkipDeposit
+	}
+
+	tx, found, err := client.GetSolidTransaction(ctx, txID)
+	if err != nil {
+		return nil, fmt.Errorf("GetSolidTransaction: %w", err)
+	}
+	if !found {
+		return nil, errNotSolidified
+	}
+	memo, err := tx.Memo()
+	if err != nil {
+		logx.Infof("[tron-scanner] tx %s: %v, skip", txID, err)
+		return nil, errSkipDeposit
+	}
+
+	// memo 無法對應到使用者時只記錄不入帳（人工處理），不建立無主的充值記錄。
+	userID, err := parseMemoToUserID(memo)
+	if err != nil {
+		logx.Infof("[tron-scanner] tx %s: unmatched memo %q, skip", txID, memo)
+		return nil, errSkipDeposit
+	}
+	if _, err := r.userRepo.FindByID(ctx, userID); err != nil {
+		if errors.Is(err, sqlx.ErrNotFound) {
+			logx.Infof("[tron-scanner] tx %s: user %d not found, skip", txID, userID)
+			return nil, errSkipDeposit
+		}
+		return nil, fmt.Errorf("FindByID: %w", err)
+	}
+
+	from := ""
+	if addr, err := tron.BytesToTronBase58(credit.From); err == nil {
+		from = addr
+	}
+	return &verifiedDeposit{
+		userID: userID,
+		amount: tron.USDTFromSunInt(credit.Amount).StringFixed(money.Scale),
+		from:   from,
+		memo:   memo,
+	}, nil
+}
+
+// errNotSolidified 交易尚未固化，下輪重試。
+var errNotSolidified = errors.New("transaction not solidified yet")
+
+// maxDepositSun 單筆充值金額上限（最小單位），對應 NUMERIC(38,18) 可存放的整數位數。
+var maxDepositSun = new(big.Int).Exp(big.NewInt(10), big.NewInt(26), nil)
+
+// processTransfer 處理單筆鏈上交易：去重、驗證固化收據、建檔並入帳。
+// 回傳 nil 代表已處理完成（已入帳、已存在或確定不入帳）。
+func (r *TronScannerRunner) processTransfer(ctx context.Context, client *tron.Client, targets depositTargets, txID string) error {
+	if !tron.IsTxID(txID) {
+		logx.Errorf("[tron-scanner] invalid transaction id %q in list, skip", txID)
+		return nil
+	}
 	// 主要去重路徑：寫入前先查既有記錄（DB 的 tx_hash UNIQUE 是最後一道防線）。
-	existing, err := r.depositRepo.FindByTxHash(ctx, tx.TransactionID)
+	existing, err := r.depositRepo.FindByTxHash(ctx, txID)
 	if err != nil && !errors.Is(err, sqlx.ErrNotFound) {
 		return fmt.Errorf("FindByTxHash: %w", err)
 	}
@@ -145,78 +284,37 @@ func (r *TronScannerRunner) processTransfer(ctx context.Context, client *tron.Cl
 		return nil
 	}
 
-	usdtAmount, ok := tron.USDTAmountFromSun(tx.Value)
-	if !ok {
-		logx.Errorf("[tron-scanner] invalid value %s in tx %s", tx.Value, tx.TransactionID)
+	v, err := r.verifyDeposit(ctx, client, targets, txID)
+	if errors.Is(err, errSkipDeposit) {
 		return nil
 	}
-	if !usdtAmount.IsPositive() {
-		logx.Errorf("[tron-scanner] non-positive value %s in tx %s", tx.Value, tx.TransactionID)
-		return nil
-	}
-	amountStr := usdtAmount.StringFixed(money.Scale)
-
-	blockNumber, memo, err := client.GetTransactionDetail(ctx, tx.TransactionID)
 	if err != nil {
-		logx.Errorf("[tron-scanner] GetTransactionDetail %s: %v", tx.TransactionID, err)
+		return err
 	}
 
-	// memo 無法對應到使用者時只記錄不入帳（人工處理），不建立無主的充值記錄。
-	userID, parseErr := parseMemoToUserID(memo)
-	if parseErr != nil {
-		logx.Infof("[tron-scanner] tx %s: unmatched memo %q – skipping credit", tx.TransactionID, memo)
-		return nil
-	}
-	if _, err := r.userRepo.FindByID(ctx, userID); err != nil {
-		logx.Infof("[tron-scanner] tx %s: user %d not found", tx.TransactionID, userID)
-		return nil
-	}
-
-	status := statusPending
-	if blockNumber > 0 {
-		currentBlock, err := client.GetCurrentBlockNumber(ctx)
-		if err == nil && (currentBlock-blockNumber) >= int64(r.cfg.Tron.ConfirmationBlocks) {
-			status = statusConfirmed
-		}
-	}
-
-	memoStr := memo
-	deposit := &entity.CryptoDeposit{
-		UserID:      userID,
-		Currency:    usdtCurrency,
-		Amount:      amountStr,
-		TxHash:      tx.TransactionID,
-		FromAddress: tx.From,
-		Memo:        &memoStr,
-		Status:      status,
-	}
-
-	if status != statusConfirmed {
-		created, err := r.depositRepo.Create(ctx, deposit)
-		if err != nil {
-			return fmt.Errorf("create deposit: %w", err)
-		}
-		logx.Infof("[tron-scanner] recorded deposit id=%d user=%d amount=%s status=%s",
-			created.ID, created.UserID, created.Amount, created.Status)
-		return nil
-	}
-
-	// 建立當下就已確認：建檔與入帳必須原子。
 	confirmedAt := time.Now()
-	deposit.ConfirmedAt = &confirmedAt
-
-	createdID, err := r.createConfirmedDeposit(ctx, deposit)
+	memo := v.memo
+	createdID, err := r.createConfirmedDeposit(ctx, &entity.CryptoDeposit{
+		UserID:      v.userID,
+		Currency:    usdtCurrency,
+		Amount:      v.amount,
+		TxHash:      txID,
+		FromAddress: v.from,
+		Memo:        &memo,
+		Status:      statusConfirmed,
+		ConfirmedAt: &confirmedAt,
+	})
 	if err != nil {
 		// tx_hash 撞 UNIQUE：同一筆鏈上交易已被處理過，整筆交易已回滾（沒有重複入帳）。
 		if errors.Is(err, cryptodepositrepo.ErrDuplicateTxHash) {
-			logx.Infof("[tron-scanner] tx %s already recorded, skip", tx.TransactionID)
+			logx.Infof("[tron-scanner] tx %s already recorded, skip", txID)
 			return nil
 		}
 		return fmt.Errorf("create and credit deposit: %w", err)
 	}
 
 	logx.Infof("[tron-scanner] recorded deposit id=%d user=%d amount=%s status=%s",
-		createdID, userID, amountStr, statusConfirmed)
+		createdID, v.userID, v.amount, statusConfirmed)
 	return nil
 }
 
@@ -240,7 +338,8 @@ func (r *TronScannerRunner) createConfirmedDeposit(ctx context.Context, deposit 
 	return createdID, nil
 }
 
-// confirmPendingDeposits 對達到確認區塊數的 pending 記錄完成 pending → confirmed 與入帳。
+// confirmPendingDeposits 以固化收據重新驗證既有的 pending 記錄：
+// 驗證結果與記錄的使用者、金額一致才轉為 confirmed 並入帳；不一致時只記錄，留待人工處理。
 func (r *TronScannerRunner) confirmPendingDeposits(ctx context.Context, client *tron.Client) {
 	pending, err := r.depositRepo.ListPending(ctx, pendingBatchSize)
 	if err != nil {
@@ -250,19 +349,24 @@ func (r *TronScannerRunner) confirmPendingDeposits(ctx context.Context, client *
 	if len(pending) == 0 {
 		return
 	}
-
-	currentBlock, err := client.GetCurrentBlockNumber(ctx)
+	targets, err := r.depositTargets()
 	if err != nil {
-		logx.Errorf("[tron-scanner] GetCurrentBlockNumber: %v", err)
+		logx.Errorf("[tron-scanner] invalid tron config: %v", err)
 		return
 	}
 
 	for _, d := range pending {
-		blockNumber, _, err := client.GetTransactionDetail(ctx, d.TxHash)
-		if err != nil || blockNumber == 0 {
+		v, err := r.verifyDeposit(ctx, client, targets, d.TxHash)
+		if errors.Is(err, errSkipDeposit) {
+			logx.Errorf("[tron-scanner] MANUAL CHECK: pending deposit %d tx %s is not creditable", d.ID, d.TxHash)
 			continue
 		}
-		if (currentBlock - blockNumber) < int64(r.cfg.Tron.ConfirmationBlocks) {
+		if err != nil {
+			continue
+		}
+		if !sameDeposit(d, v) {
+			logx.Errorf("[tron-scanner] MANUAL CHECK: pending deposit %d differs from chain receipt (user=%d amount=%s)",
+				d.ID, v.userID, v.amount)
 			continue
 		}
 
@@ -272,6 +376,19 @@ func (r *TronScannerRunner) confirmPendingDeposits(ctx context.Context, client *
 		}
 		logx.Infof("[tron-scanner] confirmed deposit id=%d user=%d amount=%s", d.ID, d.UserID, d.Amount)
 	}
+}
+
+// sameDeposit 比對 pending 記錄與固化收據驗證結果的使用者與金額。
+func sameDeposit(d *entity.CryptoDeposit, v *verifiedDeposit) bool {
+	recorded, err := decimal.NewFromString(d.Amount)
+	if err != nil {
+		return false
+	}
+	verified, err := decimal.NewFromString(v.amount)
+	if err != nil {
+		return false
+	}
+	return d.UserID == v.userID && recorded.Equal(verified)
 }
 
 // confirmAndCredit 在同一個交易內完成 pending → confirmed 的狀態轉換與入帳。
@@ -299,7 +416,7 @@ func (r *TronScannerRunner) lastScanTsMs(ctx context.Context) int64 {
 	if r.rdb == nil {
 		return fallback
 	}
-	val, found, err := r.rdb.Get(ctx, tronScannerLastTsKey)
+	val, found, err := r.rdb.Get(ctx, r.cursorKey)
 	if err != nil || !found {
 		return fallback
 	}
@@ -315,7 +432,7 @@ func (r *TronScannerRunner) setLastScanTs(ctx context.Context, tsMs int64) {
 	if r.rdb == nil {
 		return
 	}
-	if err := r.rdb.Set(ctx, tronScannerLastTsKey, strconv.FormatInt(tsMs, 10), tronScannerCursorTTL); err != nil {
+	if err := r.rdb.Set(ctx, r.cursorKey, strconv.FormatInt(tsMs, 10), tronScannerCursorTTL); err != nil {
 		logx.Errorf("[tron-scanner] set cursor: %v", err)
 	}
 }

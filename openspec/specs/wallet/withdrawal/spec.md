@@ -58,31 +58,36 @@ pending → rejected  (後台 review action=reject，退還餘額)
 
 | 狀態 | 說明 |
 |------|------|
-| `pending` | 用戶申請，等待 TronWithdrawJob 處理 |
-| `broadcasting` | Job 已廣播交易至鏈上，等待確認 |
-| `confirmed` | 鏈上確認，出金完成 |
-| `failed` | 廣播失敗或鏈上交易失敗 |
+| `pending` | 用戶申請，等待 TronWithdrawRunner 處理 |
+| `broadcasting` | 已認領；簽章後先寫入 tx_hash 與交易到期時間再廣播，等待固化收據 |
+| `confirmed` | 固化收據成功，凍結餘額已扣除 |
+| `failed` | 簽章前失敗、固化收據失敗，或交易確定過期未上鏈；凍結餘額已解凍 |
 
 ```
-pending → broadcasting  (TronWithdrawJob 廣播)
-broadcasting → confirmed  (鏈上確認)
-broadcasting → failed     (鏈上失敗)
-pending → failed          (私鑰錯誤、餘額不足等）
+pending → broadcasting   (條件式 UPDATE 認領，認領成功才呼叫鏈上 API)
+broadcasting → confirmed (固化收據 SUCCESS，扣除凍結餘額)
+broadcasting → failed    (簽章前失敗／固化收據失敗／過期且查無交易，解凍)
 ```
 
 ### 不變式
 
-1. **申請時扣除可用餘額**：用戶申請時即刻從 available_balance 扣除（預防雙重提領）。
-2. **私鑰安全**：HotWalletPrivateKey 僅存於環境變數，不 commit 至 git。
+1. **申請時凍結**：用戶申請時即刻將金額自 available_balance 轉入 frozen_balance（預防雙重提領）。
+2. **私鑰安全**：HotWalletPrivateKey 僅存於環境變數，不 commit 至 git，不寫入日誌。
 3. **手續費預留**：出金金額需包含鏈上手續費或系統另外收取手續費（待確認）。
 4. **地址驗證**：目標地址必須是合法的 Tron 地址格式（以 T 開頭的 Base58 地址）。
 5. **實名認證**：App 申請 USDT 提領（`POST /app/wallets/crypto/withdraw`）須已通過實名，否則回 HTTP 403、body `code` 為 `40303`，不鎖定餘額（見 [`app/kyc`](../../app/kyc/spec.md)）。商家路由不受影響。
+6. **簽章前驗證**：以解碼後的 `raw_data_hex`（實際被簽章的位元組）驗證：恰一個 TriggerSmartContract、轉出方為熱錢包、合約為設定的 USDT 合約、call data 為 `transfer(收款方, 金額)`、不轉移 TRX 或其他代幣、fee_limit 不超過本機上限、expiration 晚於現在且不超過 10 分鐘、不含其他欄位；JSON `raw_data` 與解碼結果一致；`txID` 等於 sha256(`raw_data_hex`)。任一不符不簽章、不廣播、不寫 tx_hash，轉 `failed` 並解凍。
+7. **先持久化再廣播**：簽章後先寫入 tx_hash、tx_expiration；寫入失敗不廣播，記錄維持 `broadcasting` 待人工確認。
+8. **廣播錯誤**：寫入 tx_hash 後的任何廣播錯誤（逾時、非 2xx、非 JSON、result 為 false）一律維持 `broadcasting`，不解凍，由確認流程依鏈上結果決定。
+9. **確認與失敗判定**：只依固化節點的交易收據。收據成功才扣款完成；收據失敗轉 `failed` 並解凍；固化節點查無交易時，須同時滿足「現在已超過 expiration 加 5 分鐘」與「最新固化區塊時間晚於 expiration 至少 1 分鐘」（先取固化區塊再查交易）才轉 `failed` 並解凍。任何查詢錯誤維持原狀。
+10. **原子性與冪等**：扣款、解凍與狀態轉換在同一事務，以條件式 UPDATE（`WHERE status='broadcasting'`）的異動筆數為唯一依據，重複觸發不重複扣款或解凍。
+11. **無 tx_hash 的 broadcasting**：不自動扣款或解凍，記錄錯誤待人工確認。
 
 ### 邊界條件
 
 **BC-1：廣播後私鑰輪換**
 - 情境：TronWithdrawJob 廣播交易後，熱錢包私鑰被更換。
-- 規則：broadcasting 狀態的交易由 Scanner Job 追蹤確認，不依賴私鑰。
+- 規則：broadcasting 狀態的交易由 TronWithdrawRunner 依 tx_hash 查詢固化收據確認，不依賴私鑰。
 
 **BC-2：熱錢包 USDT 餘額不足**
 - 情境：平台熱錢包餘額低於用戶提領金額。
@@ -123,6 +128,6 @@ pending → failed          (私鑰錯誤、餘額不足等）
 |------|------|
 | App Logic | `backend/internal/logic/appwalletlogic.go` |
 | Backend Logic | `backend/internal/logic/backendwithdrawlogic.go` |
-| Tron Withdraw Job | `backend/internal/job/tron_withdraw_job.go` |
+| Tron Withdraw Runner | `backend/cmd/v1-p2p-exchange-service/internal/service/crypto_withdraw/withdraw_runner.go` |
 | Model | `backend/internal/model/fiatwithdrawal.go`, `cryptowithdrawal.go` |
 | Handler | `backend/internal/handler/backendwithdrawhandler.go` |
