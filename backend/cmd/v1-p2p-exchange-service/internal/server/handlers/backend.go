@@ -9,6 +9,7 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/middleware"
 	backend_admin_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_admin"
 	backend_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_auth"
+	backenddashboard_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_dashboard"
 	backend_order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_order"
 	kyc_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/kyc"
 	systemsetting_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/system_setting"
@@ -21,10 +22,11 @@ type BackendHandler struct {
 	settingSvc systemsetting_service.SystemSettingService
 	kycSvc     kyc_service.KYCService
 	orderSvc   backend_order_service.BackendOrderService
+	dashSvc    backenddashboard_service.DashboardService
 }
 
-func NewBackendHandler(authSvc backend_auth_service.BackendAuthService, adminSvc backend_admin_service.BackendAdminService, settingSvc systemsetting_service.SystemSettingService, kycSvc kyc_service.KYCService, orderSvc backend_order_service.BackendOrderService) *BackendHandler {
-	return &BackendHandler{authSvc: authSvc, adminSvc: adminSvc, settingSvc: settingSvc, kycSvc: kycSvc, orderSvc: orderSvc}
+func NewBackendHandler(authSvc backend_auth_service.BackendAuthService, adminSvc backend_admin_service.BackendAdminService, settingSvc systemsetting_service.SystemSettingService, kycSvc kyc_service.KYCService, orderSvc backend_order_service.BackendOrderService, dashSvc backenddashboard_service.DashboardService) *BackendHandler {
+	return &BackendHandler{authSvc: authSvc, adminSvc: adminSvc, settingSvc: settingSvc, kycSvc: kycSvc, orderSvc: orderSvc, dashSvc: dashSvc}
 }
 
 // Login 後台管理員登入。
@@ -71,7 +73,10 @@ func (h *BackendHandler) Login(w http.ResponseWriter, r *http.Request) {
 //
 //	@Summary		後台 Dashboard
 //	@Description	回傳目前登入的管理員帳號與角色（取自 DB）、審核中的實名申請數 pendingKycCount（不含商家專屬帳號），
-//	@Description	以及放行逾時（已付款且超過放行期限）的訂單數 overdueReleaseCount。
+//	@Description	放行逾時（已付款且超過放行期限）的訂單數 overdueReleaseCount，以及營運指標：
+//	@Description	todayTradeAmount／todayTradeCount（台北時間今日完成的訂單，以 completed_at 判斷，金額為 fiat_amount 加總，新台幣）、
+//	@Description	activeOrderCount（matched、paid、releasing）、pendingAnomalyCount（付款異常，尚無處理狀態故為總筆數）、
+//	@Description	pendingWithdrawalCount（待審核下發 pending_review）。所有角色皆為 view 權限，指標只有筆數與金額彙總。
 //	@Tags			backend-admin
 //	@Security		ApiKeyAuth
 //	@Produce		json
@@ -96,11 +101,21 @@ func (h *BackendHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 		writeResult(w, r, nil, err)
 		return
 	}
+	metrics, err := h.dashSvc.Metrics(r.Context())
+	if err != nil {
+		writeResult(w, r, nil, err)
+		return
+	}
 	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(backend_interface.DashboardResponse{
-		Username:            admin.User.Username,
-		Role:                admin.User.Role,
-		PendingKYCCount:     pendingKYC,
-		OverdueReleaseCount: overdueRelease,
+		Username:               admin.User.Username,
+		Role:                   admin.User.Role,
+		PendingKYCCount:        pendingKYC,
+		OverdueReleaseCount:    overdueRelease,
+		TodayTradeAmount:       metrics.TodayTradeAmount,
+		TodayTradeCount:        metrics.TodayTradeCount,
+		ActiveOrderCount:       metrics.ActiveOrderCount,
+		PendingAnomalyCount:    metrics.PendingAnomalyCount,
+		PendingWithdrawalCount: metrics.PendingWithdrawalCount,
 	}))
 }
 

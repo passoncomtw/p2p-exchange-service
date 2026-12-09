@@ -88,11 +88,13 @@ func (h *MerchantBusinessHandler) ListWallets(w http.ResponseWriter, r *http.Req
 // ListLedgers 商家 USDT 帳本流水。
 //
 //	@Summary		商家 USDT 帳本流水
-//	@Description	依時間新到舊分頁。
+//	@Description	依時間新到舊分頁（limit 預設 20、上限 100），回傳 total。
+//	@Description	category 篩選分類：deposit 充值（含信用卡充值）、lock 掛單與訂單的鎖定與解除、release 放行轉出、withdraw 提幣（含提幣的鎖定與解除、手續費）；
+//	@Description	ref 為關聯單號前綴搜尋（輸入完整單號即精確），至多 30 字元。
 //	@Tags			merchant-wallets
 //	@Security		ApiKeyAuth
 //	@Produce		json
-//	@Param			request	query	merchant_interface.PageRequest	false	"分頁"
+//	@Param			request	query	merchant_interface.ListLedgersRequest	false	"查詢條件"
 //	@Success		200	{object}	response.Body{data=app_interface.ListWalletLedgersResponse}
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤"
 //	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
@@ -106,11 +108,11 @@ func (h *MerchantBusinessHandler) ListLedgers(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
-	var req merchant_interface.PageRequest
+	var req merchant_interface.ListLedgersRequest
 	if !parseMerchantRequest(w, r, &req) {
 		return
 	}
-	resp, err := h.walletSvc.ListLedgers(r.Context(), current.AppUserID, merchantWalletCurrency, req.Limit, req.Offset)
+	resp, err := h.walletSvc.ListLedgersFiltered(r.Context(), current.AppUserID, merchantWalletCurrency, req.Category, req.Ref, req.Limit, req.Offset)
 	writeMerchantResult(w, r, resp, err)
 }
 

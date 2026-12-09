@@ -3,12 +3,15 @@ import { fetchAll, unwrap } from './response'
 
 export const walletApi = {
   wallets: () => server.get('/merchant/wallets').then(unwrap).then((data) => data.list ?? []),
-  ledgers: async () => {
+  // 伺服端篩選與分頁：category（deposit、lock、release、withdraw）、ref（單號前綴）；回 { list, total }
+  ledgers: async ({ category, ref, limit, offset }) => {
     try {
-      return await fetchAll('/merchant/wallets/USDT/ledgers')
+      const params = { category: category || undefined, ref: ref || undefined, limit, offset }
+      const data = unwrap(await server.get('/merchant/wallets/USDT/ledgers', { params }))
+      return { list: data.list ?? [], total: data.total ?? 0 }
     } catch (error) {
       // 尚未建立錢包時後端回 404
-      if (error.response?.status === 404) return []
+      if (error.response?.status === 404) return { list: [], total: 0 }
       throw error
     }
   },

@@ -26,29 +26,33 @@ export const listingUsage = (listing, orders) => {
   }
 }
 
-// 帳本 amount 的正負號依異動的那個餘額而定，換算成可用與鎖定兩欄
-const LEDGER_TYPES = {
-  freeze: { category: 'lock', move: (a) => [a, -a] },
-  unfreeze: { category: 'lock', move: (a) => [a, -a] },
-  transfer_out: { category: 'release', move: (a) => [0n, a] },
-  transfer_in: { category: 'other', move: (a) => [a, 0n] },
-  deposit: { category: 'deposit', move: (a) => [a, 0n] },
-  crypto_deposit: { category: 'deposit', move: (a) => [a, 0n] },
-  fiat_deposit: { category: 'deposit', move: (a) => [a, 0n] },
-  withdraw: { category: 'withdraw', move: (a) => [0n, a] },
-  crypto_withdraw: { category: 'withdraw', move: (a) => [0n, a] },
-  fiat_withdraw: { category: 'withdraw', move: (a) => [0n, a] },
-  fee_deduct: { category: 'other', move: (a) => [a, 0n] },
+// 帳本 amount 的正負號依異動的那個餘額而定，換算成可用與鎖定兩欄；分類由伺服端篩選，前端只負責顯示
+const AVAILABLE = (a) => [a, 0n]
+const LOCKED = (a) => [0n, a]
+const LEDGER_MOVES = {
+  freeze: (a) => [a, -a],
+  unfreeze: (a) => [a, -a],
+  transfer_out: LOCKED,
+  transfer_in: AVAILABLE,
+  deposit: AVAILABLE,
+  crypto_deposit: AVAILABLE,
+  fiat_deposit: AVAILABLE,
+  fiat_dep_lock: LOCKED,
+  fiat_dep_credit: AVAILABLE,
+  fiat_dep_release: LOCKED,
+  withdraw: LOCKED,
+  crypto_withdraw: LOCKED,
+  fiat_withdraw: LOCKED,
+  fee_deduct: LOCKED,
 }
 
+// 後端流水沒有 id，列的 key 以本頁序號代替
 export const toLedgerRow = (entry, index) => {
-  const type = LEDGER_TYPES[entry.type] ?? { category: 'other', move: (a) => [a, 0n] }
-  const [available, locked] = type.move(toUnits(entry.amount))
+  const [available, locked] = (LEDGER_MOVES[entry.type] ?? AVAILABLE)(toUnits(entry.amount))
   return {
     id: index,
     time: entry.createdAt,
     type: entry.type,
-    category: type.category,
     available,
     locked,
     ref: entry.refOrderNo || '',

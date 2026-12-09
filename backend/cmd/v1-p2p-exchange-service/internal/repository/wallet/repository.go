@@ -76,6 +76,13 @@ type WalletRepository interface {
 	FindOne(ctx context.Context, userID int64, currency string) (*entity.Wallet, error)
 	// ListLedgers 分頁查詢指定錢包的帳本流水，並回傳符合條件的總筆數。
 	ListLedgers(ctx context.Context, walletID int64, limit, offset int) ([]*entity.WalletLedger, int64, error)
+	// ListLedgersFiltered 同 ListLedgers，另可依分類（category）與關聯單號前綴（refPrefix）篩選，空字串為不篩選；
+	// category 不在 LedgerCategories 內時回傳 ErrUnknownLedgerCategory。
+	ListLedgersFiltered(ctx context.Context, walletID int64, filter LedgerFilter, limit, offset int) ([]*entity.WalletLedger, int64, error)
+	// ListLedgersForAdmin 營運帳務流水：跨錢包、時間新到舊，含錢包所屬使用者（商家為商戶名稱）；filter 的空字串為不篩選。
+	ListLedgersForAdmin(ctx context.Context, filter AdminLedgerFilter, limit, offset int64) ([]*entity.WalletLedgerAdminRow, error)
+	// CountLedgersForAdmin 回傳營運帳務流水在該篩選下的總筆數。
+	CountLedgersForAdmin(ctx context.Context, filter AdminLedgerFilter) (int64, error)
 	// Deposit 將金額入帳到 available_balance（錢包不存在則建立），並寫入 type='deposit' 帳本，
 	// 回傳異動後的可用餘額與凍結餘額。
 	Deposit(ctx context.Context, userID int64, currency string, amount string) (availableBalance string, frozenBalance string, err error)
@@ -425,18 +432,23 @@ func (r *walletRepository) FindOne(ctx context.Context, userID int64, currency s
 }
 
 func (r *walletRepository) ListLedgers(ctx context.Context, walletID int64, limit, offset int) ([]*entity.WalletLedger, int64, error) {
+	return r.ListLedgersFiltered(ctx, walletID, LedgerFilter{}, limit, offset)
+}
+
+func (r *walletRepository) ListLedgersFiltered(ctx context.Context, walletID int64, filter LedgerFilter, limit, offset int) ([]*entity.WalletLedger, int64, error) {
 	if limit <= 0 {
 		limit = defaultLedgerPageSize
 	}
 	if offset < 0 {
 		offset = 0
 	}
+	where, args, err := walletLedgerWhere(walletID, filter)
+	if err != nil {
+		return nil, 0, err
+	}
 
 	var total int64
-	if err := r.db.QueryRowCtx(ctx, &total,
-		`SELECT COUNT(*) FROM wallet_ledgers WHERE wallet_id = $1`,
-		walletID,
-	); err != nil {
+	if err := r.db.QueryRowCtx(ctx, &total, `SELECT COUNT(*) FROM wallet_ledgers l WHERE `+where, args...); err != nil {
 		return nil, 0, err
 	}
 	if total == 0 {
@@ -445,11 +457,11 @@ func (r *walletRepository) ListLedgers(ctx context.Context, walletID int64, limi
 
 	var rows []*entity.WalletLedger
 	if err := r.db.QueryRowsCtx(ctx, &rows,
-		`SELECT id, wallet_id, type, amount::text, balance_after::text, ref_order_no, created_at
-		 FROM wallet_ledgers WHERE wallet_id = $1
-		 ORDER BY created_at DESC
-		 LIMIT $2 OFFSET $3`,
-		walletID, limit, offset,
+		fmt.Sprintf(`SELECT l.id, l.wallet_id, l.type, l.amount::text, l.balance_after::text, l.ref_order_no, l.created_at
+		 FROM wallet_ledgers l WHERE %s
+		 ORDER BY l.created_at DESC, l.id DESC
+		 LIMIT $%d OFFSET $%d`, where, len(args)+1, len(args)+2),
+		append(args, limit, offset)...,
 	); err != nil {
 		return nil, 0, err
 	}

@@ -48,7 +48,7 @@ func putSettings(h *BackendHandler, body string, admin *middleware.CurrentAdmin)
 // body 帶入的操作人欄位一律忽略。
 func TestUpdateSystemSettingsOperatorFromAuthContextOnly(t *testing.T) {
 	svc := &stubSettingService{}
-	h := NewBackendHandler(nil, nil, svc, nil, nil)
+	h := NewBackendHandler(nil, nil, svc, nil, nil, nil)
 	admin := middleware.CurrentAdmin{User: &entity.BackendUser{ID: 7, Role: "super"}}
 
 	rec := putSettings(h, fullSettingsBody+`,"updatedBy":999,"operatorId":999}`, &admin)
@@ -74,7 +74,7 @@ func TestUpdateSystemSettingsRequiresEveryField(t *testing.T) {
 	for _, field := range fields {
 		t.Run(field, func(t *testing.T) {
 			svc := &stubSettingService{}
-			h := NewBackendHandler(nil, nil, svc, nil, nil)
+			h := NewBackendHandler(nil, nil, svc, nil, nil, nil)
 			body := strings.Replace(fullSettingsBody, field, "", 1) + `}`
 			rec := putSettings(h, body, &admin)
 			if rec.Code != http.StatusBadRequest || svc.calls != 0 {
@@ -84,7 +84,7 @@ func TestUpdateSystemSettingsRequiresEveryField(t *testing.T) {
 	}
 	t.Run("last field", func(t *testing.T) {
 		svc := &stubSettingService{}
-		h := NewBackendHandler(nil, nil, svc, nil, nil)
+		h := NewBackendHandler(nil, nil, svc, nil, nil, nil)
 		body := strings.Replace(fullSettingsBody, `,"rateSource":"binance_fiat_price"`, "", 1) + `}`
 		if rec := putSettings(h, body, &admin); rec.Code != http.StatusBadRequest || svc.calls != 0 {
 			t.Fatalf("expected 400 without calling service, got %d calls=%d", rec.Code, svc.calls)
@@ -97,7 +97,7 @@ func TestUpdateSystemSettingsRejectsMalformedAmounts(t *testing.T) {
 	admin := middleware.CurrentAdmin{User: &entity.BackendUser{ID: 7, Role: "super"}}
 	for _, bad := range []string{`"orderMinFiat":"1e3"`, `"orderMinFiat":"abc"`, `"orderMinFiat":null`} {
 		svc := &stubSettingService{}
-		h := NewBackendHandler(nil, nil, svc, nil, nil)
+		h := NewBackendHandler(nil, nil, svc, nil, nil, nil)
 		body := strings.Replace(fullSettingsBody, `"orderMinFiat":"500"`, bad, 1) + `}`
 		if rec := putSettings(h, body, &admin); rec.Code != http.StatusBadRequest || svc.calls != 0 {
 			t.Fatalf("%s: expected 400 without calling service, got %d calls=%d", bad, rec.Code, svc.calls)
@@ -108,7 +108,7 @@ func TestUpdateSystemSettingsRejectsMalformedAmounts(t *testing.T) {
 // TestUpdateSystemSettingsWithoutAdminIs401 沒有授權中介層放入的管理員時不呼叫 service。
 func TestUpdateSystemSettingsWithoutAdminIs401(t *testing.T) {
 	svc := &stubSettingService{}
-	h := NewBackendHandler(nil, nil, svc, nil, nil)
+	h := NewBackendHandler(nil, nil, svc, nil, nil, nil)
 	if rec := putSettings(h, fullSettingsBody+`}`, nil); rec.Code != http.StatusUnauthorized || svc.calls != 0 {
 		t.Fatalf("expected 401 without calling service, got %d calls=%d", rec.Code, svc.calls)
 	}
@@ -122,14 +122,14 @@ func TestUpdateSystemSettingsRejectsUnknownRateSource(t *testing.T) {
 		`"rateSource":null`, `"rateSource":1`,
 	} {
 		svc := &stubSettingService{}
-		h := NewBackendHandler(nil, nil, svc, nil, nil)
+		h := NewBackendHandler(nil, nil, svc, nil, nil, nil)
 		body := strings.Replace(fullSettingsBody, `"rateSource":"binance_fiat_price"`, bad, 1) + `}`
 		if rec := putSettings(h, body, &admin); rec.Code != http.StatusBadRequest || svc.calls != 0 {
 			t.Fatalf("%s: expected 400 without calling service, got %d calls=%d", bad, rec.Code, svc.calls)
 		}
 	}
 	svc := &stubSettingService{}
-	h := NewBackendHandler(nil, nil, svc, nil, nil)
+	h := NewBackendHandler(nil, nil, svc, nil, nil, nil)
 	body := strings.Replace(fullSettingsBody, `"rateSource":"binance_fiat_price"`, `"rateSource":"binance_currency"`, 1) + `}`
 	if rec := putSettings(h, body, &admin); rec.Code != http.StatusOK || svc.gotRequest.RateSource != "binance_currency" {
 		t.Fatalf("expected binance_currency to be accepted, got %d %+v", rec.Code, svc.gotRequest)

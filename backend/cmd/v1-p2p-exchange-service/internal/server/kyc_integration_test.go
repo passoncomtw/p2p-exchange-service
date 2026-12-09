@@ -37,6 +37,7 @@ import (
 	backenduserrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/backend_user"
 	cryptodepositrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_deposit"
 	cryptowithdrawrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_withdraw"
+	dashboardrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/dashboard"
 	escrowrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/escrow_record"
 	exchangeraterepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/exchange_rate"
 	fiatdepositrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/fiat_deposit"
@@ -53,6 +54,7 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/handlers"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/middleware"
 	backend_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_auth"
+	backenddashboard_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_dashboard"
 	backend_order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_order"
 	cryptodeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_deposit"
 	cryptowithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_withdraw"
@@ -236,8 +238,8 @@ func newKYCHarness(t *testing.T, keyEnabled bool) *kycHarness {
 		PaymentRepo:   orderpaymentrepo.New(conn),
 		StatusLogRepo: orderstatuslogrepo.New(conn),
 	})
-	for _, r := range wrapBackendRoutes(backendRoutes(handlers.NewBackendHandler(nil, nil, nil, kycSvc, backendOrders), nil, nil,
-		handlers.NewBackendKYCHandler(kycSvc), nil, nil, nil, nil), authz) {
+	for _, r := range wrapBackendRoutes(backendRoutes(handlers.NewBackendHandler(nil, nil, nil, kycSvc, backendOrders, backenddashboard_service.New(dashboardrepo.New(conn))), nil, nil,
+		handlers.NewBackendKYCHandler(kycSvc), nil, nil, nil, nil, nil), authz) {
 		if r.Path != "/backend/dashboard" && !strings.HasPrefix(r.Path, "/backend/kyc") {
 			continue
 		}

@@ -2,6 +2,8 @@ package wallet_service
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -10,12 +12,27 @@ import (
 	apierrors "p2p-exchange/internal/errors"
 )
 
+const (
+	defaultLedgerLimit = 20
+	maxLedgerLimit     = 100
+	// maxLedgerRefLength wallet_ledgers.ref_order_no 的欄位長度上限。
+	maxLedgerRefLength = 30
+)
+
+var (
+	errLedgerCategoryInvalid = apierrors.New(400, "category 須為 deposit、lock、release 或 withdraw")
+	errLedgerRefTooLong      = apierrors.New(400, "ref 長度不可超過 30 字元")
+)
+
 // WalletService 提供 App 端錢包唯讀查詢（餘額與帳本流水）。
 type WalletService interface {
 	// ListWallets 回傳使用者所有幣別的錢包餘額。
 	ListWallets(ctx context.Context, uid int64) (*app_interface.ListWalletsResponse, error)
 	// ListLedgers 分頁回傳使用者指定幣別的帳本流水；該幣別錢包不存在時回傳 404。
 	ListLedgers(ctx context.Context, uid int64, currency string, limit, offset int64) (*app_interface.ListWalletLedgersResponse, error)
+	// ListLedgersFiltered 同 ListLedgers，另可依分類（walletrepo.LedgerCategories）與關聯單號前綴篩選，空字串為不篩選；
+	// limit 預設 20、上限 100；分類不合法或單號超過 30 字元回 400。
+	ListLedgersFiltered(ctx context.Context, uid int64, currency, category, refPrefix string, limit, offset int64) (*app_interface.ListWalletLedgersResponse, error)
 }
 
 type walletService struct {
@@ -44,6 +61,27 @@ func (s *walletService) ListWallets(ctx context.Context, uid int64) (*app_interf
 }
 
 func (s *walletService) ListLedgers(ctx context.Context, uid int64, currency string, limit, offset int64) (*app_interface.ListWalletLedgersResponse, error) {
+	return s.listLedgers(ctx, uid, currency, walletrepo.LedgerFilter{}, limit, offset)
+}
+
+func (s *walletService) ListLedgersFiltered(ctx context.Context, uid int64, currency, category, refPrefix string, limit, offset int64) (*app_interface.ListWalletLedgersResponse, error) {
+	if category != "" && !slices.Contains(walletrepo.LedgerCategories, category) {
+		return nil, errLedgerCategoryInvalid
+	}
+	refPrefix = strings.TrimSpace(refPrefix)
+	if len(refPrefix) > maxLedgerRefLength {
+		return nil, errLedgerRefTooLong
+	}
+	if limit <= 0 {
+		limit = defaultLedgerLimit
+	}
+	if limit > maxLedgerLimit {
+		limit = maxLedgerLimit
+	}
+	return s.listLedgers(ctx, uid, currency, walletrepo.LedgerFilter{Category: category, RefPrefix: refPrefix}, limit, offset)
+}
+
+func (s *walletService) listLedgers(ctx context.Context, uid int64, currency string, filter walletrepo.LedgerFilter, limit, offset int64) (*app_interface.ListWalletLedgersResponse, error) {
 	// 先以 uid + currency 定位錢包，後續帳本查詢一律以查出的 wallet.ID 為準，
 	// 避免用呼叫端傳入的 walletID 直接查詢而讀到他人帳本。
 	wallet, err := s.walletRepo.FindOne(ctx, uid, currency)
@@ -54,7 +92,7 @@ func (s *walletService) ListLedgers(ctx context.Context, uid int64, currency str
 		return nil, apierrors.ErrInternal
 	}
 
-	ledgers, total, err := s.walletRepo.ListLedgers(ctx, wallet.ID, int(limit), int(offset))
+	ledgers, total, err := s.walletRepo.ListLedgersFiltered(ctx, wallet.ID, filter, int(limit), int(offset))
 	if err != nil {
 		return nil, apierrors.ErrInternal
 	}

@@ -42,7 +42,7 @@ func (s *stubAdminService) ReviewFiatWithdrawal(_ context.Context, reviewerID, i
 // 因此 body 帶什麼都不會改變寫入的審核人。
 func TestReviewFiatWithdrawalTakesReviewerFromJWTOnly(t *testing.T) {
 	svc := &stubAdminService{}
-	h := NewBackendHandler(nil, svc, nil, nil, nil)
+	h := NewBackendHandler(nil, svc, nil, nil, nil, nil)
 
 	body := `{"action":"approve","reason":"ok","reviewerId":999,"adminUid":999,"reviewed_by":999,"uid":999}`
 	req := httptest.NewRequest(http.MethodPut, "/backend/fiat-withdrawals/42/review", strings.NewReader(body))
@@ -75,7 +75,7 @@ func TestReviewFiatWithdrawalTakesReviewerFromJWTOnly(t *testing.T) {
 // 仍然不會採用 body 傳入的值（此路由由 Backend JWT middleware 保護，正常情況不會發生）。
 func TestReviewFiatWithdrawalWithoutJWTUIDPassesZero(t *testing.T) {
 	svc := &stubAdminService{}
-	h := NewBackendHandler(nil, svc, nil, nil, nil)
+	h := NewBackendHandler(nil, svc, nil, nil, nil, nil)
 
 	body := `{"action":"reject","reason":"帳號有誤","reviewerId":999}`
 	req := httptest.NewRequest(http.MethodPut, "/backend/fiat-withdrawals/42/review", strings.NewReader(body))

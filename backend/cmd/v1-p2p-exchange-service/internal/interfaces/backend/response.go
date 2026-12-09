@@ -19,6 +19,16 @@ type DashboardResponse struct {
 	PendingKYCCount int64  `json:"pendingKycCount" example:"3"`
 	// OverdueReleaseCount 放行逾時（已付款且超過放行期限）的訂單數。
 	OverdueReleaseCount int64 `json:"overdueReleaseCount" example:"2"`
+	// TodayTradeAmount 台北時間今日完成（completed_at 落在今日）訂單的新台幣成交額（orders.fiat_amount 加總）；字串避免浮點誤差。
+	TodayTradeAmount string `json:"todayTradeAmount" example:"97550"`
+	// TodayTradeCount 台北時間今日完成的訂單筆數。
+	TodayTradeCount int64 `json:"todayTradeCount" example:"2"`
+	// ActiveOrderCount 進行中訂單數（matched、paid、releasing；含放行逾時的 paid）。
+	ActiveOrderCount int64 `json:"activeOrderCount" example:"4"`
+	// PendingAnomalyCount 待處理的付款異常數；payment_anomalies 尚無處理狀態，等於異常總筆數。
+	PendingAnomalyCount int64 `json:"pendingAnomalyCount" example:"1"`
+	// PendingWithdrawalCount 待審核下發（USDT 提幣，status = pending_review）筆數。
+	PendingWithdrawalCount int64 `json:"pendingWithdrawalCount" example:"3"`
 }
 
 // BackendOrderItem 營運訂單列表的一筆：共用訂單欄位加上最近一次催辦時間。

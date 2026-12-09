@@ -15,7 +15,9 @@ vi.mock('src/apis/me', () => ({
 }))
 
 vi.mock('src/apis/dashboard', () => ({
-  dashboardApi: { summary: vi.fn(async () => ({ pendingKycCount: 0, overdueReleaseCount: 2 })) },
+  dashboardApi: { summary: vi.fn(async () => ({
+      pendingKycCount: 0, overdueReleaseCount: 2, todayTradeAmount: '0', todayTradeCount: 0, activeOrderCount: 0, pendingAnomalyCount: 0, pendingWithdrawalCount: 0,
+    })) },
 }))
 
 const renderAt = (path, auth) => {
@@ -74,7 +76,7 @@ describe('依角色控管選單、路由與僅可檢視提示', () => {
   it.each(['cs', 'finance'])('%s 的總覽顯示僅可檢視', async (role) => {
     renderAt('/', { role })
     expect(await screen.findByText(VIEW_ONLY)).toBeInTheDocument()
-    expect(await screen.findByRole('heading', { name: '待處理異常' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '放行逾時訂單' })).toBeInTheDocument()
   })
 
   it('cs 的總覽不顯示前往充值審核的連結；finance 顯示', async () => {
@@ -102,7 +104,7 @@ describe('依角色控管選單、路由與僅可檢視提示', () => {
 
   it('super 的總覽不顯示僅可檢視', async () => {
     renderAt('/', { role: 'super' })
-    await screen.findByRole('heading', { name: '待處理異常' })
+    await screen.findByRole('heading', { name: '放行逾時訂單' })
     expect(screen.queryByText(VIEW_ONLY)).not.toBeInTheDocument()
   })
 

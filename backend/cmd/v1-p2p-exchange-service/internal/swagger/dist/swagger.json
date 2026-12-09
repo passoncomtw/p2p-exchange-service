@@ -2940,7 +2940,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "回傳目前登入的管理員帳號與角色（取自 DB）、審核中的實名申請數 pendingKycCount（不含商家專屬帳號），\n以及放行逾時（已付款且超過放行期限）的訂單數 overdueReleaseCount。",
+                "description": "回傳目前登入的管理員帳號與角色（取自 DB）、審核中的實名申請數 pendingKycCount（不含商家專屬帳號），\n放行逾時（已付款且超過放行期限）的訂單數 overdueReleaseCount，以及營運指標：\ntodayTradeAmount／todayTradeCount（台北時間今日完成的訂單，以 completed_at 判斷，金額為 fiat_amount 加總，新台幣）、\nactiveOrderCount（matched、paid、releasing）、pendingAnomalyCount（付款異常，尚無處理狀態故為總筆數）、\npendingWithdrawalCount（待審核下發 pending_review）。所有角色皆為 view 權限，指標只有筆數與金額彙總。",
                 "produces": [
                     "application/json"
                 ],
@@ -3666,6 +3666,114 @@
                     },
                     "503": {
                         "description": "實名認證功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/backend/ledgers": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "全部使用者與商家錢包的可用與鎖定餘額變動，依時間新到舊分頁（limit 預設 20、上限 100），回傳 total。\ntype 為流水類型精確篩選（含信用卡充值的 fiat_dep_lock 建立鎖定、fiat_dep_credit 入帳、fiat_dep_release 移除鎖定）；\nref 為關聯單號前綴搜尋（輸入完整單號即精確），至多 30 字元。\n每筆含 ref 與 refKind（fiat_deposit、crypto_deposit、withdrawal、order、listing、none、unknown），\n信用卡充值的三種流水 ref 皆為該充值訂單的 merchantTradeNo，與 GET /backend/fiat-deposits 的 merchantTradeNo 相同。\namount 與 balanceAfter 針對 balanceKind 指定的餘額（available 可用、locked 鎖定）。權限同後台錢包模組 view（超級管理員、財務）。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-ledger"
+                ],
+                "summary": "營運帳務流水",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "default": 20,
+                        "example": 20,
+                        "description": "1-100；小於 1 時為 20，超過 100 時為 100",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 0,
+                        "example": 0,
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "example": "P2P20261209",
+                        "description": "Ref 關聯單號搜尋：前綴比對（輸入完整單號即精確），區分大小寫，至多 30 字元；未帶為不搜尋。",
+                        "name": "ref",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "deposit",
+                            "withdraw",
+                            "freeze",
+                            "unfreeze",
+                            "transfer_in",
+                            "transfer_out",
+                            "fee_deduct",
+                            "crypto_deposit",
+                            "crypto_withdraw",
+                            "fiat_deposit",
+                            "fiat_withdraw",
+                            "fiat_dep_lock",
+                            "fiat_dep_credit",
+                            "fiat_dep_release"
+                        ],
+                        "type": "string",
+                        "example": "fiat_dep_lock",
+                        "description": "Type 流水類型精確篩選；未帶為全部。",
+                        "name": "type",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/backend_interface.ListLedgersResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "類型或單號搜尋條件不正確",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -6840,7 +6948,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "依時間新到舊分頁。",
+                "description": "依時間新到舊分頁（limit 預設 20、上限 100），回傳 total。\ncategory 篩選分類：deposit 充值（含信用卡充值）、lock 掛單與訂單的鎖定與解除、release 放行轉出、withdraw 提幣（含提幣的鎖定與解除、手續費）；\nref 為關聯單號前綴搜尋（輸入完整單號即精確），至多 30 字元。",
                 "produces": [
                     "application/json"
                 ],
@@ -6849,6 +6957,19 @@
                 ],
                 "summary": "商家 USDT 帳本流水",
                 "parameters": [
+                    {
+                        "enum": [
+                            "deposit",
+                            "lock",
+                            "release",
+                            "withdraw"
+                        ],
+                        "type": "string",
+                        "example": "deposit",
+                        "description": "Category 流水分類：deposit 充值、lock 掛單與訂單的鎖定與解除、release 放行轉出、withdraw 提幣（含提幣的鎖定與解除、手續費）；未帶為全部。",
+                        "name": "category",
+                        "in": "query"
+                    },
                     {
                         "type": "integer",
                         "default": 20,
@@ -6861,6 +6982,13 @@
                         "default": 0,
                         "example": 0,
                         "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "example": "P2P20261209",
+                        "description": "Ref 關聯單號搜尋：前綴比對（輸入完整單號即精確），區分大小寫，至多 30 字元；未帶為不搜尋。",
+                        "name": "ref",
                         "in": "query"
                     }
                 ],
@@ -9934,12 +10062,27 @@
         "backend_interface.DashboardResponse": {
             "type": "object",
             "properties": {
+                "activeOrderCount": {
+                    "description": "ActiveOrderCount 進行中訂單數（matched、paid、releasing；含放行逾時的 paid）。",
+                    "type": "integer",
+                    "example": 4
+                },
                 "overdueReleaseCount": {
                     "description": "OverdueReleaseCount 放行逾時（已付款且超過放行期限）的訂單數。",
                     "type": "integer",
                     "example": 2
                 },
+                "pendingAnomalyCount": {
+                    "description": "PendingAnomalyCount 待處理的付款異常數；payment_anomalies 尚無處理狀態，等於異常總筆數。",
+                    "type": "integer",
+                    "example": 1
+                },
                 "pendingKycCount": {
+                    "type": "integer",
+                    "example": 3
+                },
+                "pendingWithdrawalCount": {
+                    "description": "PendingWithdrawalCount 待審核下發（USDT 提幣，status = pending_review）筆數。",
                     "type": "integer",
                     "example": 3
                 },
@@ -9951,6 +10094,16 @@
                         "finance"
                     ],
                     "example": "super"
+                },
+                "todayTradeAmount": {
+                    "description": "TodayTradeAmount 台北時間今日完成（completed_at 落在今日）訂單的新台幣成交額（orders.fiat_amount 加總）；字串避免浮點誤差。",
+                    "type": "string",
+                    "example": "97550"
+                },
+                "todayTradeCount": {
+                    "description": "TodayTradeCount 台北時間今日完成的訂單筆數。",
+                    "type": "integer",
+                    "example": 2
                 },
                 "username": {
                     "type": "string",
@@ -10325,6 +10478,73 @@
                 }
             }
         },
+        "backend_interface.LedgerItem": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "string",
+                    "example": "-10.5"
+                },
+                "balanceAfter": {
+                    "type": "string",
+                    "example": "89.5"
+                },
+                "balanceKind": {
+                    "type": "string",
+                    "enum": [
+                        "available",
+                        "locked"
+                    ],
+                    "example": "available"
+                },
+                "createdAt": {
+                    "description": "UTC RFC3339",
+                    "type": "string",
+                    "example": "2026-12-09T02:00:00Z"
+                },
+                "currency": {
+                    "type": "string",
+                    "example": "USDT"
+                },
+                "id": {
+                    "type": "integer",
+                    "example": 101
+                },
+                "ownerName": {
+                    "description": "使用者帳號；商家為商戶名稱",
+                    "type": "string",
+                    "example": "0912345678"
+                },
+                "ref": {
+                    "description": "Ref 關聯單號（ref_order_no），無關聯時為 null。",
+                    "type": "string",
+                    "x-nullable": true,
+                    "example": "P20261209123456"
+                },
+                "refKind": {
+                    "description": "RefKind 關聯單號的種類，由流水類型與單號格式判斷：\nfiat_deposit 信用卡充值訂單（fiat_dep_lock、fiat_dep_credit、fiat_dep_release，ref 為 merchant_trade_no）；\ncrypto_deposit 鏈上充值訂單（\"CD\" 開頭，或 crypto_deposit 類型）；\nwithdrawal 提幣訂單（\"CW\" 開頭，或 crypto_withdraw、fee_deduct 類型）；\norder 交易訂單（\"P2P\" 開頭）；listing 掛單（\"L\" 加掛單 ID）；\nnone 無關聯單號；unknown 有單號但格式不在上列規則內。",
+                    "type": "string",
+                    "enum": [
+                        "fiat_deposit",
+                        "crypto_deposit",
+                        "withdrawal",
+                        "order",
+                        "listing",
+                        "none",
+                        "unknown"
+                    ],
+                    "example": "fiat_deposit"
+                },
+                "type": {
+                    "type": "string",
+                    "example": "fiat_dep_credit"
+                },
+                "userId": {
+                    "type": "integer",
+                    "example": 12
+                }
+            }
+        },
         "backend_interface.ListAdminsResponse": {
             "type": "object",
             "properties": {
@@ -10393,6 +10613,21 @@
                 "total": {
                     "type": "integer",
                     "example": 1
+                }
+            }
+        },
+        "backend_interface.ListLedgersResponse": {
+            "type": "object",
+            "properties": {
+                "list": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/backend_interface.LedgerItem"
+                    }
+                },
+                "total": {
+                    "type": "integer",
+                    "example": 120
                 }
             }
         },

@@ -4,14 +4,12 @@ import { Alert, Box, Button, Paper, Skeleton, Typography } from '@mui/material'
 import { useCallback } from 'react'
 import { dashboardApi } from 'src/apis/dashboard'
 import { cryptoWithdrawalsApi } from 'src/apis/cryptoWithdrawals'
-import { dashboardApi as mockDashboardApi } from 'src/apis/mock/dashboard'
 import { useRequest } from 'src/hooks/useRequest'
 import { DataTable } from 'src/components/DataTable'
-import { MockNotice } from 'src/components/MockNotice'
 import { ViewOnlyNotice } from 'src/components/ViewOnlyNotice'
 import { usePermission } from 'src/hooks/usePermission'
 import { LEVEL } from 'src/utils/permissions'
-import { formatDateTime, formatTwd, formatUsdt, EMPTY } from 'src/utils/format'
+import { formatDateTime, formatTwd, formatUsdt } from 'src/utils/format'
 import { tokens, fontFamily } from 'src/theme/tokens'
 
 const PENDING_PREVIEW_COUNT = 5
@@ -32,12 +30,11 @@ const SectionTitle = ({ children }) => (
 
 const DashboardScreen = () => {
   const { t } = useTranslation()
-  const { data, error } = useRequest(mockDashboardApi.summary)
-  // 放行逾時筆數與待審核實名數取自後端，其餘仍為示意資料
+  // 全部指標取自 GET /backend/dashboard，今日以台北時間計算
   const summary = useRequest(dashboardApi.summary)
   const canOpenOrders = usePermission('orders') !== LEVEL.none
   const canOpenWallet = usePermission('wallet') !== LEVEL.none
-  // 無錢包檢視權限（客服）不呼叫，待審核下發顯示 0
+  // 待審核下發的明細需錢包檢視權限；無權限（客服）不呼叫，只顯示指標數量
   const fetchPendingWithdrawals = useCallback(
     () => (canOpenWallet
       ? cryptoWithdrawalsApi.list({ tab: 'pending_review', limit: PENDING_PREVIEW_COUNT, offset: 0 })
@@ -46,18 +43,19 @@ const DashboardScreen = () => {
   )
   const pendingWithdrawals = useRequest(fetchPendingWithdrawals)
 
-  if (error) return <Alert severity="error">{t('common.loadFailed')}</Alert>
-  if (!data) return <Skeleton variant="rounded" height={160} />
+  if (summary.error) return <Alert severity="error">{t('common.loadFailed')}</Alert>
+  if (!summary.data) return <Skeleton variant="rounded" height={160} />
 
-  const overdueCount = summary.data?.overdueReleaseCount
+  const data = summary.data
   const kpis = [
-    { id: 'turnover', value: formatTwd(data.turnoverTwd) },
-    { id: 'completed', value: data.completedCount },
-    { id: 'inProgress', value: data.inProgressCount },
-    { id: 'abnormal', value: overdueCount ?? EMPTY, alert: overdueCount > 0 },
-    { id: 'pendingWithdrawals', value: pendingWithdrawals.data?.total ?? EMPTY },
-    { id: 'pendingKyc', value: summary.data?.pendingKycCount ?? EMPTY },
+    { id: 'turnover', value: formatTwd(data.todayTradeAmount) },
+    { id: 'completed', value: data.todayTradeCount },
+    { id: 'inProgress', value: data.activeOrderCount },
+    { id: 'abnormal', value: data.pendingAnomalyCount, alert: data.pendingAnomalyCount > 0 },
+    { id: 'pendingWithdrawals', value: data.pendingWithdrawalCount },
+    { id: 'pendingKyc', value: data.pendingKycCount },
   ]
+  const overdueCount = data.overdueReleaseCount
 
   const withdrawalColumns = [
     { key: 'orderNo', label: t('wallet.column.withdrawalNo'), mono: true },
@@ -68,7 +66,6 @@ const DashboardScreen = () => {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      <MockNotice messageKey="dashboard.partialMockNotice" />
       <ViewOnlyNotice module="dashboard" />
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '14px' }}>
         {kpis.map(({ id, value, alert }) => (
@@ -77,10 +74,9 @@ const DashboardScreen = () => {
       </Box>
 
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        <SectionTitle>{t('dashboard.abnormalOrders')}</SectionTitle>
-        {summary.error && <Alert severity="error">{t('common.loadFailed')}</Alert>}
+        <SectionTitle>{t('dashboard.overdueOrders')}</SectionTitle>
         {overdueCount === 0 && (
-          <Paper variant="outlined" sx={{ p: '24px', textAlign: 'center', color: tokens.textMuted }}>{t('dashboard.noAbnormal')}</Paper>
+          <Paper variant="outlined" sx={{ p: '24px', textAlign: 'center', color: tokens.textMuted }}>{t('dashboard.noOverdue')}</Paper>
         )}
         {overdueCount > 0 && (
           <Paper variant="outlined" sx={{ p: '14px 18px', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
