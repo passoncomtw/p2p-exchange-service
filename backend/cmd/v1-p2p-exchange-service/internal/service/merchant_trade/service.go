@@ -54,8 +54,8 @@ type MerchantTradeService interface {
 	CancelListing(ctx context.Context, m Merchant, id int64) error
 	// CreatePaymentMethod 新增收款方式；已有啟用中的收款方式時回 409。
 	CreatePaymentMethod(ctx context.Context, m Merchant, req app_interface.CreatePaymentMethodRequest) (*app_interface.CreatePaymentMethodResponse, error)
-	// RequestWithdraw 驗證二次驗證碼後建立 USDT 提領申請（凍結對應餘額）；驗證未通過時不建立申請也不凍結。
-	RequestWithdraw(ctx context.Context, m Merchant, req merchant_interface.CryptoWithdrawRequest) (*app_interface.CryptoWithdrawResponse, error)
+	// RequestWithdraw 驗證二次驗證碼後建立 USDT 提幣（鎖定對應額度）；驗證未通過時不建立提幣也不鎖定。
+	RequestWithdraw(ctx context.Context, m Merchant, req merchant_interface.CryptoWithdrawRequest) (*app_interface.CryptoWithdrawalItem, error)
 }
 
 type merchantTradeService struct {
@@ -192,14 +192,14 @@ func (m Merchant) valid() bool {
 	return m.MerchantID > 0 && m.AppUserID > 0
 }
 
-func (s *merchantTradeService) RequestWithdraw(ctx context.Context, m Merchant, req merchant_interface.CryptoWithdrawRequest) (*app_interface.CryptoWithdrawResponse, error) {
+func (s *merchantTradeService) RequestWithdraw(ctx context.Context, m Merchant, req merchant_interface.CryptoWithdrawRequest) (*app_interface.CryptoWithdrawalItem, error) {
 	if m.MerchantID <= 0 || m.AppUserID <= 0 || m.Session.MerchantID != m.MerchantID {
 		return nil, merchant_auth_service.ErrSessionInvalid
 	}
 	if err := s.authSvc.VerifyActionCode(ctx, m.Session, req.TOTPCode); err != nil {
 		return nil, err
 	}
-	resp, err := s.withdrawSvc.RequestWithdraw(ctx, m.AppUserID, req.ToAddress, req.Amount)
+	resp, err := s.withdrawSvc.RequestWithdraw(ctx, m.AppUserID, req.ToAddress, req.Amount, req.ExpectedFee)
 	if err != nil {
 		return nil, err
 	}

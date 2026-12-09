@@ -200,7 +200,7 @@ func (h *MerchantBusinessHandler) ListWithdrawals(w http.ResponseWriter, r *http
 //	@Accept			json
 //	@Produce		json
 //	@Param			request	body	merchant_interface.CryptoWithdrawRequest	true	"請求內容"
-//	@Success		200	{object}	response.Body{data=app_interface.CryptoWithdrawResponse}
+//	@Success		200	{object}	response.Body{data=app_interface.CryptoWithdrawalItem}
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤、驗證碼缺漏或錯誤、地址或金額不合法、餘額不足"
 //	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
 //	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302）"

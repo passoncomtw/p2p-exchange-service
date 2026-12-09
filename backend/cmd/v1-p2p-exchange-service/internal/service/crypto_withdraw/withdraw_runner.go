@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 
@@ -30,9 +29,6 @@ const (
 	withdrawLockPrefix = "lock:crypto_withdraw:"
 	withdrawLockTTL    = 60 * time.Second
 
-	// ledgerTypeCryptoWithdraw 鏈上提領的帳本類型（與 legacy 相同）。
-	ledgerTypeCryptoWithdraw = "crypto_withdraw"
-
 	// maxTxExpirationAhead 簽章前允許的交易有效期上限（expiration 距今不得超過此值）。
 	maxTxExpirationAhead = 10 * time.Minute
 	// expiredGracePeriod 交易過期後至少再等待這段時間，才以固化節點查無交易判定未上鏈。
@@ -42,17 +38,18 @@ const (
 	solidPastExpirationMargin = time.Minute
 )
 
-// TronWithdrawRunner 定時處理鏈上 USDT 提領：
-//  1. broadcastPending：認領 pending 記錄，建立並驗證交易、簽章、先寫入 tx_hash 再廣播。
-//  2. confirmBroadcasting：依固化節點的交易收據完成扣款，或判定失敗後解凍。
+// TronWithdrawRunner 定時處理鏈上 USDT 提幣：
+//  1. sendApproved：只認領已通過（approved）的提幣，建立並驗證交易、簽章、先寫入 tx_hash 再廣播；
+//     鏈上送出數量為 amount - fee。待審核、已駁回的提幣不會被認領，也不會觸發任何鏈上 API。
+//  2. confirmSending：依固化節點的交易收據完成扣除（sending 與既有的 broadcasting），或判定失敗後全額解除鎖定。
 //
 // 資金完整性：
-//   - 廣播前一定先用 DB 條件式 UPDATE 認領（pending → broadcasting）並檢查 RowsAffected，
+//   - 廣播前一定先用 DB 條件式 UPDATE 認領（approved → sending）並檢查 RowsAffected，
 //     認領不到就完全不碰鏈上 API。鏈上轉帳不可回滾，重複廣播等於熱錢包真實多付一次錢。
 //   - 簽章的位元組（raw_data_hex）必須先通過內容驗證；簽章後先持久化 tx_hash 與 expiration，
-//     持久化成功才廣播。廣播之後的任何錯誤都維持 broadcasting，由確認流程依鏈上結果決定。
-//   - 只有簽章前失敗、固化收據失敗、或交易確定已過期且未上鏈時才解凍；
-//     狀態轉換與解凍／扣款都在同一個 DB 交易內，以條件式 UPDATE 的 RowsAffected 為唯一依據。
+//     持久化成功才廣播。廣播之後的任何錯誤都維持 sending，由確認流程依鏈上結果決定。
+//   - 只有簽章前失敗、固化收據失敗、或交易確定已過期且未上鏈時才全額解除鎖定（不收手續費）；
+//     狀態轉換與解除鎖定／扣除都在同一個 DB 交易內，以條件式 UPDATE 的 RowsAffected 為唯一依據。
 type TronWithdrawRunner struct {
 	db           sqlx.SqlConn
 	rdb          *rdb.Client
@@ -107,20 +104,20 @@ func (r *TronWithdrawRunner) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			r.broadcastPending(ctx, client)
-			r.confirmBroadcasting(ctx, client)
+			r.sendApproved(ctx, client)
+			r.confirmSending(ctx, client)
 		}
 	}
 }
 
-// broadcastPending 逐筆認領並廣播待處理的提領申請。
-func (r *TronWithdrawRunner) broadcastPending(ctx context.Context, client *tron.Client) {
-	pending, err := r.withdrawRepo.ListPending(ctx, withdrawBatchSize)
+// sendApproved 逐筆認領並送出已通過的提幣。
+func (r *TronWithdrawRunner) sendApproved(ctx context.Context, client *tron.Client) {
+	approved, err := r.withdrawRepo.ListApproved(ctx, withdrawBatchSize)
 	if err != nil {
-		logx.Errorf("[tron-withdraw] ListPending: %v", err)
+		logx.Errorf("[tron-withdraw] ListApproved: %v", err)
 		return
 	}
-	for _, w := range pending {
+	for _, w := range approved {
 		r.processWithdrawal(ctx, client, w)
 	}
 }
@@ -139,14 +136,14 @@ func (r *TronWithdrawRunner) processWithdrawal(ctx context.Context, client *tron
 		defer unlock()
 	}
 
-	claimed, err := r.claimForBroadcast(ctx, w.ID)
+	claimed, err := r.claimForSending(ctx, w.ID)
 	if err != nil {
 		logx.Errorf("[tron-withdraw] claim id=%d: %v", w.ID, err)
 		return
 	}
 	if !claimed {
-		// 已被其他流程（其他副本／legacy job／上一輪）認領：絕不重複廣播。
-		logx.Infof("[tron-withdraw] id=%d already claimed, skip", w.ID)
+		// 已被其他流程（其他副本／上一輪）認領，或不是已通過狀態：絕不廣播。
+		logx.Infof("[tron-withdraw] id=%d not claimable, skip", w.ID)
 		return
 	}
 
@@ -160,14 +157,14 @@ func (r *TronWithdrawRunner) processWithdrawal(ctx context.Context, client *tron
 
 	affected, err := r.recordSignedTx(ctx, w.ID, signed.verified, r.now())
 	if err != nil || affected != 1 {
-		// tx_hash 未確定寫入：不廣播。記錄維持 broadcasting，由人工確認後處理。
+		// tx_hash 未確定寫入：不廣播。記錄維持 sending，由人工確認後處理。
 		logx.Errorf("[tron-withdraw] MANUAL ACTION REQUIRED: record signed tx failed id=%d txHash=%s affected=%d: %v",
 			w.ID, signed.verified.TxID, affected, err)
 		return
 	}
 
 	if err := client.BroadcastTransaction(ctx, signed.tx.JSON, signed.signature); err != nil {
-		// 節點可能已收到交易：維持 broadcasting，由確認流程依固化節點結果決定扣款或解凍。
+		// 節點可能已收到交易：維持 sending，由確認流程依固化節點結果決定扣除或解除鎖定。
 		logx.Errorf("[tron-withdraw] broadcast id=%d txHash=%s: %v", w.ID, signed.verified.TxID, err)
 		return
 	}
@@ -182,17 +179,20 @@ type signedTx struct {
 }
 
 // prepareSignedTx 請節點建立交易，驗證實際被簽章的位元組內容後才簽章。
-// 回傳錯誤時保證沒有產生簽章。
+// 鏈上送出數量為 amount - fee（使用者鎖定的總額扣除平台手續費）。回傳錯誤時保證沒有產生簽章。
 func (r *TronWithdrawRunner) prepareSignedTx(ctx context.Context, client *tron.Client, w *entity.CryptoWithdrawal) (*signedTx, error) {
 	conf := r.cfg.Tron
 
-	sunAmount, err := tron.USDTToSun(w.Amount)
+	_, _, receive, err := withdrawalAmounts(w)
+	if err != nil {
+		return nil, fmt.Errorf("parse amount %s fee %s: %w", w.Amount, w.Fee, err)
+	}
+	sunAmount, err := tron.USDTToSun(receive.String())
 	if err != nil {
 		return nil, fmt.Errorf("USDTToSun: %w", err)
 	}
-	amount, err := decimal.NewFromString(w.Amount)
-	if err != nil || !tron.USDTFromSunInt(sunAmount).Equal(amount) || sunAmount.Sign() <= 0 {
-		return nil, fmt.Errorf("amount %s is not a positive multiple of 0.000001", w.Amount)
+	if !tron.USDTFromSunInt(sunAmount).Equal(receive) || sunAmount.Sign() <= 0 {
+		return nil, fmt.Errorf("send amount %s is not a positive multiple of 0.000001", receive)
 	}
 	owner, err := tron.ParseAddress(conf.HotWalletAddress)
 	if err != nil {
@@ -232,13 +232,13 @@ func (r *TronWithdrawRunner) prepareSignedTx(ctx context.Context, client *tron.C
 	return &signedTx{tx: tx, verified: verified, signature: signature}, nil
 }
 
-// claimForBroadcast 以條件式 UPDATE（WHERE status='pending'）原子認領一筆待廣播記錄。
-// 回傳 true 才代表本執行緒取得了「唯一一次」廣播該筆提領的授權。
-func (r *TronWithdrawRunner) claimForBroadcast(ctx context.Context, id int64) (bool, error) {
+// claimForSending 以條件式 UPDATE（WHERE status='approved'）原子認領一筆已通過的提幣。
+// 回傳 true 才代表本執行緒取得了「唯一一次」送出該筆提幣的授權。
+func (r *TronWithdrawRunner) claimForSending(ctx context.Context, id int64) (bool, error) {
 	var affected int64
 	err := r.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		var err error
-		affected, err = r.withdrawRepo.ClaimForBroadcastInTx(ctx, session, id)
+		affected, err = r.withdrawRepo.ClaimForSendingInTx(ctx, session, id)
 		return err
 	})
 	if err != nil {
@@ -261,19 +261,23 @@ func (r *TronWithdrawRunner) recordSignedTx(ctx context.Context, id int64, v *tr
 	return affected, nil
 }
 
-// markFailedAndUnfreeze 在同一個交易內把 broadcasting 轉為 failed 並解凍餘額。
+// markFailedAndUnfreeze 在同一個交易內把 sending（或既有的 broadcasting）轉為 failed，並把全額鎖定退回可用（不收手續費）。
 //
-// 轉 failed 帶 WHERE status='broadcasting' 守衛並檢查 RowsAffected：
-// 只有真的完成 broadcasting → failed 的執行緒才會解凍，避免重複解凍憑空放大可用餘額；
-// 解凍失敗時整筆回滾，記錄維持 broadcasting。
+// 轉 failed 帶目前狀態守衛並檢查 RowsAffected：
+// 只有真的完成轉換的執行緒才會解除鎖定，避免重複解除鎖定憑空放大可用餘額；
+// 解除鎖定失敗時整筆回滾，記錄維持原狀態。
 func (r *TronWithdrawRunner) markFailedAndUnfreeze(ctx context.Context, w *entity.CryptoWithdrawal) {
 	unfrozen := false
 	err := r.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
+		amount, _, _, err := withdrawalAmounts(w)
+		if err != nil {
+			return err
+		}
 		affected, err := r.withdrawRepo.UpdateFailedInTx(ctx, session, w.ID)
 		if err != nil || affected == 0 {
 			return err
 		}
-		if err := r.walletRepo.UnfreezeBalanceInTx(ctx, session, w.UserID, w.Currency, w.Amount); err != nil {
+		if err := r.walletRepo.UnfreezeInTx(ctx, session, w.UserID, w.Currency, amount, w.OrderNo); err != nil {
 			return err
 		}
 		unfrozen = true
@@ -285,33 +289,33 @@ func (r *TronWithdrawRunner) markFailedAndUnfreeze(ctx context.Context, w *entit
 		return
 	}
 	if !unfrozen {
-		logx.Infof("[tron-withdraw] id=%d not in broadcasting, skip unfreeze", w.ID)
+		logx.Infof("[tron-withdraw] id=%d not in sending, skip unfreeze", w.ID)
 		return
 	}
 	logx.Infof("[tron-withdraw] failed id=%d user=%d amount=%s unfrozen", w.ID, w.UserID, w.Amount)
 }
 
-// confirmBroadcasting 依固化節點結果處理 broadcasting 記錄。
-func (r *TronWithdrawRunner) confirmBroadcasting(ctx context.Context, client *tron.Client) {
-	broadcasting, err := r.withdrawRepo.ListBroadcasting(ctx, withdrawBatchSize)
+// confirmSending 依固化節點結果處理已認領（sending 與既有的 broadcasting）的提幣。
+func (r *TronWithdrawRunner) confirmSending(ctx context.Context, client *tron.Client) {
+	sending, err := r.withdrawRepo.ListSending(ctx, withdrawBatchSize)
 	if err != nil {
-		logx.Errorf("[tron-withdraw] ListBroadcasting: %v", err)
+		logx.Errorf("[tron-withdraw] ListSending: %v", err)
 		return
 	}
-	for _, w := range broadcasting {
-		r.settleBroadcasting(ctx, client, w)
+	for _, w := range sending {
+		r.settleSending(ctx, client, w)
 	}
 }
 
-// settleBroadcasting 單筆 broadcasting 記錄的判定：
-//   - 固化收據成功 → confirmed 並扣款；
-//   - 固化收據失敗 → failed 並解凍；
-//   - 固化節點查無交易，且已超過 expiration 加緩衝、最新固化區塊時間已晚於 expiration → failed 並解凍；
+// settleSending 單筆已認領提幣的判定：
+//   - 固化收據成功 → confirmed 並自鎖定額度扣除（送出數量與手續費各一筆流水）；
+//   - 固化收據失敗 → failed 並全額解除鎖定；
+//   - 固化節點查無交易，且已超過 expiration 加緩衝、最新固化區塊時間已晚於 expiration → failed 並全額解除鎖定；
 //   - 其他情況（含任何查詢錯誤）維持原狀，下輪再判定。
-func (r *TronWithdrawRunner) settleBroadcasting(ctx context.Context, client *tron.Client, w *entity.CryptoWithdrawal) {
+func (r *TronWithdrawRunner) settleSending(ctx context.Context, client *tron.Client, w *entity.CryptoWithdrawal) {
 	if w.TxHash == nil || *w.TxHash == "" {
 		// 認領後尚未寫入 tx_hash（處理中或寫入失敗）：不自動判定，留待人工確認。
-		logx.Errorf("[tron-withdraw] MANUAL CHECK: id=%d is broadcasting without tx_hash", w.ID)
+		logx.Errorf("[tron-withdraw] MANUAL CHECK: id=%d is %s without tx_hash", w.ID, w.Status)
 		return
 	}
 	txHash := *w.TxHash
@@ -335,7 +339,7 @@ func (r *TronWithdrawRunner) settleBroadcasting(ctx context.Context, client *tro
 	if found {
 		switch {
 		case info.Succeeded():
-			if err := r.confirmAndDeduct(ctx, w, r.now()); err != nil {
+			if err := r.confirmAndDeduct(ctx, w, txHash, r.now()); err != nil {
 				logx.Errorf("[tron-withdraw] confirm+deduct id=%d: %v", w.ID, err)
 				return
 			}
@@ -366,12 +370,17 @@ func (r *TronWithdrawRunner) settleBroadcasting(ctx context.Context, client *tro
 	r.markFailedAndUnfreeze(ctx, w)
 }
 
-// confirmAndDeduct 在同一個交易內完成 broadcasting → confirmed 的狀態轉換與凍結餘額扣款。
+// confirmAndDeduct 在同一個交易內完成已認領 → confirmed 的狀態轉換與鎖定額度扣除。
+// 扣除總額為 amount：送出數量（amount - fee）寫 crypto_withdraw 流水、手續費寫 fee_deduct 流水（為 0 時不寫），
+// 兩筆都帶提幣訂單編號與 tx_hash。
 //
-// 條件式 UPDATE（WHERE status='broadcasting'）的 RowsAffected 是唯一的扣款依據：
-// 確認流程被重複觸發（Job 重啟、重複輪詢、legacy/v1 併行）時，第二次的 affected 為 0，
-// 直接冪等結束，不會重複扣款；狀態轉換與扣款同屬一個交易，也不會有只成功一半的中間態。
-func (r *TronWithdrawRunner) confirmAndDeduct(ctx context.Context, w *entity.CryptoWithdrawal, confirmedAt time.Time) error {
+// 條件式 UPDATE 的 RowsAffected 是唯一的扣除依據：確認流程被重複觸發（重啟、重複輪詢、多副本）時，
+// 第二次的 affected 為 0，直接冪等結束，不會重複扣除；狀態轉換與扣除同屬一個交易，也不會有只成功一半的中間態。
+func (r *TronWithdrawRunner) confirmAndDeduct(ctx context.Context, w *entity.CryptoWithdrawal, txHash string, confirmedAt time.Time) error {
+	_, fee, receive, err := withdrawalAmounts(w)
+	if err != nil {
+		return err
+	}
 	return r.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		affected, err := r.withdrawRepo.ConfirmInTx(ctx, session, w.ID, confirmedAt)
 		if err != nil {
@@ -380,7 +389,7 @@ func (r *TronWithdrawRunner) confirmAndDeduct(ctx context.Context, w *entity.Cry
 		if affected == 0 {
 			return nil
 		}
-		return r.walletRepo.DeductFrozenBalanceWithLedgerTypeInTx(ctx, session,
-			w.UserID, w.Currency, w.Amount, ledgerTypeCryptoWithdraw)
+		return r.walletRepo.DeductFrozenForWithdrawalInTx(ctx, session,
+			w.UserID, w.Currency, receive, fee, w.OrderNo, txHash)
 	})
 }

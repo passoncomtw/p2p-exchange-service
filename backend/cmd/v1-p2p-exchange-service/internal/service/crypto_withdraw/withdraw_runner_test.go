@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
@@ -58,15 +59,20 @@ type fakeWithdrawRepo struct {
 	confirmErr     error
 }
 
-func (r *fakeWithdrawRepo) ClaimForBroadcastInTx(_ context.Context, _ sqlx.Session, _ int64) (int64, error) {
+func (r *fakeWithdrawRepo) ClaimForSendingInTx(_ context.Context, _ sqlx.Session, _ int64) (int64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.claimCalls++
-	if r.status != "pending" {
+	if r.status != "approved" {
 		return 0, nil
 	}
-	r.status = "broadcasting"
+	r.status = "sending"
 	return 1, nil
+}
+
+// inFlight 已認領、等待鏈上結果的狀態（sending 與既有的 broadcasting）。
+func inFlight(status string) bool {
+	return status == "sending" || status == "broadcasting"
 }
 
 func (r *fakeWithdrawRepo) RecordSignedTxInTx(_ context.Context, _ sqlx.Session, _ int64, txHash string, expiration, _ time.Time) (int64, error) {
@@ -79,7 +85,7 @@ func (r *fakeWithdrawRepo) RecordSignedTxInTx(_ context.Context, _ sqlx.Session,
 	if r.recordAffected != nil {
 		return *r.recordAffected, nil
 	}
-	if r.status != "broadcasting" || r.txHash != nil {
+	if r.status != "sending" || r.txHash != nil {
 		return 0, nil
 	}
 	r.txHash = &txHash
@@ -91,7 +97,7 @@ func (r *fakeWithdrawRepo) UpdateFailedInTx(_ context.Context, _ sqlx.Session, _
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.failedCalls++
-	if r.status != "broadcasting" {
+	if !inFlight(r.status) {
 		return 0, nil
 	}
 	r.status = "failed"
@@ -105,7 +111,7 @@ func (r *fakeWithdrawRepo) ConfirmInTx(_ context.Context, _ sqlx.Session, _ int6
 	if r.confirmErr != nil {
 		return 0, r.confirmErr
 	}
-	if r.status != "broadcasting" {
+	if !inFlight(r.status) {
 		return 0, nil
 	}
 	r.status = "confirmed"
@@ -123,29 +129,35 @@ func (r *fakeWithdrawRepo) snapshot() *entity.CryptoWithdrawal {
 	return w
 }
 
-// fakeWalletRepo 記錄扣款與解凍被呼叫幾次，用來驗證「不重複扣款／不重複解凍」。
+// fakeWalletRepo 記錄扣除與解除鎖定被呼叫幾次與參數，用來驗證「不重複扣除／不重複解除鎖定」與金額拆分。
 type fakeWalletRepo struct {
 	walletrepo.WalletRepository
 
 	mu            sync.Mutex
 	deductCalls   int
 	unfreezeCalls int
+
+	deductReceive  decimal.Decimal
+	deductFee      decimal.Decimal
+	deductRef      string
+	deductTxHash   string
+	unfreezeAmount decimal.Decimal
+	unfreezeRef    string
 }
 
-func (r *fakeWalletRepo) DeductFrozenBalanceWithLedgerTypeInTx(_ context.Context, _ sqlx.Session, _ int64, _, _, ledgerType string) error {
+func (r *fakeWalletRepo) DeductFrozenForWithdrawalInTx(_ context.Context, _ sqlx.Session, _ int64, _ string, receive, fee decimal.Decimal, ref, txHash string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if ledgerType != ledgerTypeCryptoWithdraw {
-		return errors.New("unexpected ledger type: " + ledgerType)
-	}
 	r.deductCalls++
+	r.deductReceive, r.deductFee, r.deductRef, r.deductTxHash = receive, fee, ref, txHash
 	return nil
 }
 
-func (r *fakeWalletRepo) UnfreezeBalanceInTx(_ context.Context, _ sqlx.Session, _ int64, _, _ string) error {
+func (r *fakeWalletRepo) UnfreezeInTx(_ context.Context, _ sqlx.Session, _ int64, _ string, amount decimal.Decimal, ref string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.unfreezeCalls++
+	r.unfreezeAmount, r.unfreezeRef = amount, ref
 	return nil
 }
 
@@ -195,10 +207,14 @@ func newHarness(t *testing.T, status string) *harness {
 	return h
 }
 
+const testOrderNo = "CW20261209000000000007"
+
+// newWithdrawal 已通過的提幣：鎖定 25、手續費 1，鏈上應送出 24。
 func newWithdrawal() *entity.CryptoWithdrawal {
 	return &entity.CryptoWithdrawal{
-		ID: 7, UserID: 1001, Currency: usdtCurrency, Amount: "25.000000000000000000",
-		ToAddress: recipientAddr, Status: "pending",
+		ID: 7, OrderNo: testOrderNo, UserID: 1001, Currency: usdtCurrency,
+		Amount: "25.000000000000000000", Fee: "1.000000000000000000",
+		ToAddress: recipientAddr, Status: "approved",
 	}
 }
 
@@ -207,7 +223,7 @@ func (h *harness) process() {
 }
 
 func (h *harness) settle() {
-	h.runner.settleBroadcasting(context.Background(), h.client, h.repo.snapshot())
+	h.runner.settleSending(context.Background(), h.client, h.repo.snapshot())
 }
 
 // assertNotSent 驗證：未簽章、未廣播、未寫入 tx_hash。
@@ -224,10 +240,16 @@ func (h *harness) assertNotSent(t *testing.T) {
 	}
 }
 
-// TestProcessWithdrawalHappyPath 合法流程：簽章一次、先寫入 tx_hash 與 expiration 再廣播一次；
-// 固化收據成功後扣款恰一次，重複確認不再扣款。
+// TestProcessWithdrawalHappyPath 合法流程：鏈上送出 amount - fee；簽章一次、先寫入 tx_hash 與 expiration 再廣播一次；
+// 固化收據成功後扣除恰一次（送出數量與手續費分開、帶訂單編號與 tx_hash），重複確認不再扣除。
 func TestProcessWithdrawalHappyPath(t *testing.T) {
-	h := newHarness(t, "pending")
+	h := newHarness(t, "approved")
+	var sent *big.Int
+	h.node.SetTrigger(func(req trontest.TriggerRequest) trontest.Reply {
+		sent = req.Amount
+		spec := trontest.LegitSpec(req, time.Now())
+		return trontest.TriggerReply(spec, spec)
+	})
 	var broadcastTxID string
 	h.node.SetBroadcast(func(body map[string]json.RawMessage) trontest.Reply {
 		_ = json.Unmarshal(body["txID"], &broadcastTxID)
@@ -245,21 +267,45 @@ func TestProcessWithdrawalHappyPath(t *testing.T) {
 	if h.repo.txHash == nil || *h.repo.txHash != broadcastTxID || h.repo.txExpiration == nil {
 		t.Fatalf("recorded tx_hash=%v expiration=%v broadcast=%s", h.repo.txHash, h.repo.txExpiration, broadcastTxID)
 	}
-	if h.repo.status != "broadcasting" || h.wallet.unfreezeCalls != 0 {
+	if sent == nil || sent.Cmp(mustSun(t, "24")) != 0 {
+		t.Fatalf("sent amount = %v, want 24 USDT (amount - fee)", sent)
+	}
+	if h.repo.status != "sending" || h.wallet.unfreezeCalls != 0 {
 		t.Fatalf("status=%s unfreeze=%d", h.repo.status, h.wallet.unfreezeCalls)
 	}
 
 	h.settle() // 尚未固化
-	if h.repo.status != "broadcasting" || h.wallet.deductCalls != 0 {
+	if h.repo.status != "sending" || h.wallet.deductCalls != 0 {
 		t.Fatalf("before solidified: status=%s deduct=%d", h.repo.status, h.wallet.deductCalls)
 	}
 
 	h.node.SetTxInfo(broadcastTxID, trontest.JSON(trontest.SuccessInfoJSON(broadcastTxID,
-		trontest.TransferLog(usdtBytes, hotWalletBytes, recipientBytes, mustSun(t, "25")))))
+		trontest.TransferLog(usdtBytes, hotWalletBytes, recipientBytes, mustSun(t, "24")))))
 	h.settle()
-	_ = h.runner.confirmAndDeduct(context.Background(), newWithdrawal(), time.Now()) // 重複觸發
+	_ = h.runner.confirmAndDeduct(context.Background(), newWithdrawal(), broadcastTxID, time.Now()) // 重複觸發
 	if h.repo.status != "confirmed" || h.wallet.deductCalls != 1 || h.wallet.unfreezeCalls != 0 {
 		t.Fatalf("status=%s deduct=%d unfreeze=%d", h.repo.status, h.wallet.deductCalls, h.wallet.unfreezeCalls)
+	}
+	if !h.wallet.deductReceive.Equal(decimal.NewFromInt(24)) || !h.wallet.deductFee.Equal(decimal.NewFromInt(1)) ||
+		h.wallet.deductRef != testOrderNo || h.wallet.deductTxHash != broadcastTxID {
+		t.Fatalf("deduct receive=%s fee=%s ref=%s txHash=%s", h.wallet.deductReceive, h.wallet.deductFee, h.wallet.deductRef, h.wallet.deductTxHash)
+	}
+}
+
+// TestProcessWithdrawalSkipsUnapproved 待審核、已駁回或其他未通過的提幣：認領失敗，完全不呼叫鏈上 API、不簽章。
+func TestProcessWithdrawalSkipsUnapproved(t *testing.T) {
+	for _, status := range []string{"pending_review", "rejected", "pending", "confirmed", "failed"} {
+		t.Run(status, func(t *testing.T) {
+			h := newHarness(t, status)
+			h.process()
+			if calls := h.node.Calls(); len(calls) != 0 {
+				t.Fatalf("expected no node calls, got %v", calls)
+			}
+			h.assertNotSent(t)
+			if h.repo.status != status || h.wallet.unfreezeCalls != 0 {
+				t.Fatalf("status=%s unfreeze=%d", h.repo.status, h.wallet.unfreezeCalls)
+			}
+		})
 	}
 }
 
@@ -272,10 +318,10 @@ func mustSun(t *testing.T, usdt string) *big.Int {
 	return v
 }
 
-// TestClaimForBroadcastAllowsSingleWinner 同一筆 pending 提領被兩個執行緒同時處理時，
+// TestClaimForSendingAllowsSingleWinner 同一筆已通過的提幣被兩個執行緒同時處理時，
 // 條件式 UPDATE 只讓一個執行緒認領成功，鏈上廣播必定只發生一次。
-func TestClaimForBroadcastAllowsSingleWinner(t *testing.T) {
-	h := newHarness(t, "pending")
+func TestClaimForSendingAllowsSingleWinner(t *testing.T) {
+	h := newHarness(t, "approved")
 
 	var wg sync.WaitGroup
 	start := make(chan struct{})
@@ -303,7 +349,7 @@ func TestClaimForBroadcastAllowsSingleWinner(t *testing.T) {
 
 // TestProcessWithdrawalSkipsChainCallWhenAlreadyClaimed 認領不到時必須完全不碰鏈上 API。
 func TestProcessWithdrawalSkipsChainCallWhenAlreadyClaimed(t *testing.T) {
-	h := newHarness(t, "broadcasting")
+	h := newHarness(t, "sending")
 	h.process()
 	if calls := h.node.Calls(); len(calls) != 0 {
 		t.Fatalf("expected no node calls, got %v", calls)
@@ -311,8 +357,8 @@ func TestProcessWithdrawalSkipsChainCallWhenAlreadyClaimed(t *testing.T) {
 	h.assertNotSent(t)
 }
 
-// TestBroadcastErrorsKeepBroadcasting tx_hash 寫入後，廣播的任何錯誤都維持 broadcasting、不解凍。
-func TestBroadcastErrorsKeepBroadcasting(t *testing.T) {
+// TestBroadcastErrorsKeepSending tx_hash 寫入後，廣播的任何錯誤都維持 sending、不解除鎖定。
+func TestBroadcastErrorsKeepSending(t *testing.T) {
 	tests := []struct {
 		name  string
 		reply trontest.Reply
@@ -324,7 +370,7 @@ func TestBroadcastErrorsKeepBroadcasting(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			h := newHarness(t, "pending")
+			h := newHarness(t, "approved")
 			h.node.SetBroadcast(func(map[string]json.RawMessage) trontest.Reply { return tt.reply })
 
 			h.process()
@@ -332,7 +378,7 @@ func TestBroadcastErrorsKeepBroadcasting(t *testing.T) {
 			if h.node.CallCount(trontest.PathBroadcast) != 1 {
 				t.Fatalf("expected 1 broadcast attempt, got %d", h.node.CallCount(trontest.PathBroadcast))
 			}
-			if h.repo.status != "broadcasting" || h.repo.txHash == nil {
+			if h.repo.status != "sending" || h.repo.txHash == nil {
 				t.Fatalf("status=%s tx_hash=%v", h.repo.status, h.repo.txHash)
 			}
 			if h.wallet.unfreezeCalls != 0 || h.repo.failedCalls != 0 {
@@ -381,7 +427,7 @@ func TestUnsignedTxMismatchIsNotSigned(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			h := newHarness(t, "pending")
+			h := newHarness(t, "approved")
 			h.node.SetTrigger(tt.tamper)
 
 			h.process()
@@ -392,6 +438,10 @@ func TestUnsignedTxMismatchIsNotSigned(t *testing.T) {
 			}
 			if h.repo.status != "failed" || h.wallet.unfreezeCalls != 1 {
 				t.Fatalf("status=%s unfreeze=%d", h.repo.status, h.wallet.unfreezeCalls)
+			}
+			// 失敗退回全額（含手續費），流水帶訂單編號。
+			if !h.wallet.unfreezeAmount.Equal(decimal.NewFromInt(25)) || h.wallet.unfreezeRef != testOrderNo {
+				t.Fatalf("unfreeze amount=%s ref=%s", h.wallet.unfreezeAmount, h.wallet.unfreezeRef)
 			}
 		})
 	}
@@ -405,7 +455,7 @@ func TestRecordSignedTxFailureDoesNotBroadcast(t *testing.T) {
 		"異動 0 列": func(r *fakeWithdrawRepo) { r.recordAffected = &zero },
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := newHarness(t, "pending")
+			h := newHarness(t, "approved")
 			setup(h.repo)
 
 			h.process()
@@ -413,14 +463,14 @@ func TestRecordSignedTxFailureDoesNotBroadcast(t *testing.T) {
 			if n := h.node.CallCount(trontest.PathBroadcast); n != 0 {
 				t.Fatalf("expected no broadcast, got %d", n)
 			}
-			if h.repo.status != "broadcasting" || h.wallet.unfreezeCalls != 0 {
+			if h.repo.status != "sending" || h.wallet.unfreezeCalls != 0 {
 				t.Fatalf("status=%s unfreeze=%d", h.repo.status, h.wallet.unfreezeCalls)
 			}
 		})
 	}
 }
 
-// broadcastingWith 組出已寫入 tx_hash 與 expiration 的 broadcasting 記錄。
+// broadcastingWith 組出已寫入 tx_hash 與 expiration 的已認領記錄。
 func broadcastingWith(h *harness, expiration time.Time) string {
 	txHash := trontest.TxID("withdraw-7")
 	h.repo.txHash = &txHash
@@ -431,7 +481,7 @@ func broadcastingWith(h *harness, expiration time.Time) string {
 // TestSettleExpiredAndMissingUnfreezesOnce 過期加緩衝、固化區塊時間已晚於 expiration 且固化節點查無交易：
 // 轉 failed 並解凍恰一次；先取固化區塊再查交易。
 func TestSettleExpiredAndMissingUnfreezesOnce(t *testing.T) {
-	h := newHarness(t, "broadcasting")
+	h := newHarness(t, "sending")
 	expiration := time.Now().Add(-10 * time.Minute)
 	broadcastingWith(h, expiration)
 	h.node.SetSolidHead(trontest.JSON(trontest.SolidHeadJSON(500, time.Now().Add(-time.Minute))))
@@ -462,13 +512,13 @@ func TestSettleKeepsBroadcastingUntilProvablyExpired(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			h := newHarness(t, "broadcasting")
+			h := newHarness(t, "sending")
 			broadcastingWith(h, tt.expiration)
 			h.node.SetSolidHead(trontest.JSON(trontest.SolidHeadJSON(500, tt.solidAt)))
 
 			h.settle()
 
-			if h.repo.status != "broadcasting" || h.wallet.unfreezeCalls != 0 || h.wallet.deductCalls != 0 {
+			if h.repo.status != "sending" || h.wallet.unfreezeCalls != 0 || h.wallet.deductCalls != 0 {
 				t.Fatalf("status=%s unfreeze=%d deduct=%d", h.repo.status, h.wallet.unfreezeCalls, h.wallet.deductCalls)
 			}
 		})
@@ -478,21 +528,21 @@ func TestSettleKeepsBroadcastingUntilProvablyExpired(t *testing.T) {
 // TestSettleQueryErrorsKeepState 任何查詢錯誤都維持原狀。
 func TestSettleQueryErrorsKeepState(t *testing.T) {
 	for _, code := range []int{http.StatusNotFound, http.StatusTooManyRequests, http.StatusInternalServerError} {
-		h := newHarness(t, "broadcasting")
+		h := newHarness(t, "sending")
 		txHash := broadcastingWith(h, time.Now().Add(-10*time.Minute))
 		h.node.SetSolidHead(trontest.JSON(trontest.SolidHeadJSON(500, time.Now())))
 		h.node.SetTxInfo(txHash, trontest.Status(code))
 
 		h.settle()
 
-		if h.repo.status != "broadcasting" || h.wallet.unfreezeCalls != 0 {
+		if h.repo.status != "sending" || h.wallet.unfreezeCalls != 0 {
 			t.Fatalf("status %d: status=%s unfreeze=%d", code, h.repo.status, h.wallet.unfreezeCalls)
 		}
 
 		h.node.SetTxInfo(txHash, trontest.JSON(`{}`))
 		h.node.SetSolidHead(trontest.Status(code))
 		h.settle()
-		if h.repo.status != "broadcasting" || h.wallet.unfreezeCalls != 0 {
+		if h.repo.status != "sending" || h.wallet.unfreezeCalls != 0 {
 			t.Fatalf("solid head status %d: status=%s unfreeze=%d", code, h.repo.status, h.wallet.unfreezeCalls)
 		}
 	}
@@ -500,7 +550,7 @@ func TestSettleQueryErrorsKeepState(t *testing.T) {
 
 // TestSettleRevertedReceiptUnfreezesWithoutDeduct 固化收據失敗（REVERT）：轉 failed 並解凍，不扣款。
 func TestSettleRevertedReceiptUnfreezesWithoutDeduct(t *testing.T) {
-	h := newHarness(t, "broadcasting")
+	h := newHarness(t, "sending")
 	txHash := broadcastingWith(h, time.Now().Add(time.Minute))
 	h.node.SetTxInfo(txHash, trontest.JSON(trontest.FailedInfoJSON(txHash, "REVERT")))
 
@@ -514,19 +564,19 @@ func TestSettleRevertedReceiptUnfreezesWithoutDeduct(t *testing.T) {
 
 // TestSettleWithoutTxHashIsLeftForManualCheck 已認領但沒有 tx_hash 的記錄不自動判定、不查詢節點。
 func TestSettleWithoutTxHashIsLeftForManualCheck(t *testing.T) {
-	h := newHarness(t, "broadcasting")
+	h := newHarness(t, "sending")
 	h.settle()
 	if calls := h.node.Calls(); len(calls) != 0 {
 		t.Fatalf("expected no node calls, got %v", calls)
 	}
-	if h.repo.status != "broadcasting" || h.wallet.unfreezeCalls != 0 {
+	if h.repo.status != "sending" || h.wallet.unfreezeCalls != 0 {
 		t.Fatalf("status=%s unfreeze=%d", h.repo.status, h.wallet.unfreezeCalls)
 	}
 }
 
 // TestMarkFailedDoesNotUnfreezeTwice 失敗處理被重複觸發時不得重複解凍（第二次的條件式 UPDATE 異動 0 列）。
 func TestMarkFailedDoesNotUnfreezeTwice(t *testing.T) {
-	h := newHarness(t, "broadcasting")
+	h := newHarness(t, "sending")
 	h.runner.markFailedAndUnfreeze(context.Background(), newWithdrawal())
 	h.runner.markFailedAndUnfreeze(context.Background(), newWithdrawal())
 	if h.wallet.unfreezeCalls != 1 {
@@ -534,12 +584,12 @@ func TestMarkFailedDoesNotUnfreezeTwice(t *testing.T) {
 	}
 }
 
-// TestConfirmAndDeductSkipsDeductWhenAlreadyConfirmed 同一筆 broadcasting 記錄的確認流程被觸發兩次時，
+// TestConfirmAndDeductSkipsDeductWhenAlreadyConfirmed 同一筆已認領記錄的確認流程被觸發兩次時，
 // 第二次的條件式 UPDATE 不會異動任何列，不得重複扣款。
 func TestConfirmAndDeductSkipsDeductWhenAlreadyConfirmed(t *testing.T) {
-	h := newHarness(t, "broadcasting")
+	h := newHarness(t, "sending")
 	for i := 0; i < 2; i++ {
-		if err := h.runner.confirmAndDeduct(context.Background(), newWithdrawal(), time.Now()); err != nil {
+		if err := h.runner.confirmAndDeduct(context.Background(), newWithdrawal(), trontest.TxID("withdraw-7"), time.Now()); err != nil {
 			t.Fatalf("confirmAndDeduct #%d: %v", i+1, err)
 		}
 	}
@@ -550,9 +600,9 @@ func TestConfirmAndDeductSkipsDeductWhenAlreadyConfirmed(t *testing.T) {
 
 // TestConfirmAndDeductPropagatesConfirmError 狀態轉換失敗時不得扣款，錯誤要往上拋讓交易回滾。
 func TestConfirmAndDeductPropagatesConfirmError(t *testing.T) {
-	h := newHarness(t, "broadcasting")
+	h := newHarness(t, "sending")
 	h.repo.confirmErr = errors.New("update failed")
-	if err := h.runner.confirmAndDeduct(context.Background(), newWithdrawal(), time.Now()); !errors.Is(err, h.repo.confirmErr) {
+	if err := h.runner.confirmAndDeduct(context.Background(), newWithdrawal(), trontest.TxID("withdraw-7"), time.Now()); !errors.Is(err, h.repo.confirmErr) {
 		t.Fatalf("expected confirm error to propagate, got: %v", err)
 	}
 	if h.wallet.deductCalls != 0 {
@@ -560,15 +610,33 @@ func TestConfirmAndDeductPropagatesConfirmError(t *testing.T) {
 	}
 }
 
-// TestPrepareRejectsAmountBeyondSixDecimals 金額超過 6 位小數時不建立交易（避免實際轉出金額小於凍結金額）。
+// TestPrepareRejectsAmountBeyondSixDecimals 送出數量超過 6 位小數時不建立交易（避免實際轉出數量與鎖定不符）。
 func TestPrepareRejectsAmountBeyondSixDecimals(t *testing.T) {
-	h := newHarness(t, "pending")
+	h := newHarness(t, "approved")
 	w := newWithdrawal()
-	w.Amount = "1.0000001"
+	w.Amount = "11.0000001"
 	if _, err := h.runner.prepareSignedTx(context.Background(), h.client, w); err == nil || !strings.Contains(err.Error(), "0.000001") {
 		t.Fatalf("expected amount precision error, got %v", err)
 	}
 	if h.node.CallCount(trontest.PathTrigger) != 0 || h.signCalls != 0 {
 		t.Fatal("expected no trigger and no signature")
+	}
+}
+
+// TestSettleLegacyBroadcastingDeductsWithoutFee 升級前已認領的 broadcasting 提幣（手續費 0）：固化收據成功後扣除全額、不寫手續費。
+func TestSettleLegacyBroadcastingDeductsWithoutFee(t *testing.T) {
+	h := newHarness(t, "broadcasting")
+	txHash := broadcastingWith(h, time.Now().Add(time.Minute))
+	h.node.SetTxInfo(txHash, trontest.JSON(trontest.SuccessInfoJSON(txHash)))
+	w := h.repo.snapshot()
+	w.Fee = "0"
+
+	h.runner.settleSending(context.Background(), h.client, w)
+
+	if h.repo.status != "confirmed" || h.wallet.deductCalls != 1 {
+		t.Fatalf("status=%s deduct=%d", h.repo.status, h.wallet.deductCalls)
+	}
+	if !h.wallet.deductReceive.Equal(decimal.NewFromInt(25)) || !h.wallet.deductFee.IsZero() || h.wallet.deductTxHash != txHash {
+		t.Fatalf("deduct receive=%s fee=%s txHash=%s", h.wallet.deductReceive, h.wallet.deductFee, h.wallet.deductTxHash)
 	}
 }

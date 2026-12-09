@@ -20,6 +20,10 @@ const (
 
 	// defaultWithdrawLedgerType DeductFrozenBalance 的固定帳本類型（維持既有行為不變）。
 	defaultWithdrawLedgerType = "withdraw"
+
+	// ledgerTypeCryptoWithdraw 鏈上提幣送出金額的帳本類型；ledgerTypeFeeDeduct 平台手續費的帳本類型。
+	ledgerTypeCryptoWithdraw = "crypto_withdraw"
+	ledgerTypeFeeDeduct      = "fee_deduct"
 )
 
 type walletRow struct {
@@ -33,7 +37,8 @@ type walletRow struct {
 // 帳本來源（ref_order_no）的約定：鎖定額度的來源以「流水類型 + ref 前綴」分辨，不另設欄位。
 //   - 掛單造成的 freeze / unfreeze：ListingRef(listingID)，即 "L{listingID}"。
 //   - 訂單造成的 freeze / unfreeze / transfer_out / transfer_in：訂單編號 orderNo。
-//   - 提領造成的 freeze / unfreeze：空字串，寫入時存為 NULL（維持提領流水既有行為）。
+//   - 鏈上 USDT 提幣造成的 freeze / unfreeze / crypto_withdraw / fee_deduct：提幣訂單編號（"CW" 開頭）。
+//   - 法幣提領造成的 freeze / unfreeze：空字串，寫入時存為 NULL（維持法幣提領流水既有行為）。
 type WalletRepository interface {
 	// FreezeInTx 把可用額度轉入鎖定額度並寫 type='freeze' 帳本（ref_order_no 為 refOrderNo），
 	// 在呼叫端傳入的交易 session 內執行，讓「鎖定 + 建立單據」是同一個原子交易。
@@ -46,6 +51,15 @@ type WalletRepository interface {
 	// 先以條件式 UPDATE 扣賣方鎖定額度，成功後才入帳買方；不足時回傳 400，呼叫端的整筆交易必須回滾。
 	TransferInTx(ctx context.Context, session sqlx.Session, sellerID, buyerID int64, currency string, amount decimal.Decimal, orderNo string) error
 	AcquireLocks(ctx context.Context, userIDs []int64, currency string) (unlock func(), err error)
+	// LockInTx 在呼叫端傳入的交易 session 內以 SELECT ... FOR UPDATE 鎖定使用者指定幣別的錢包列，不異動餘額；
+	// 錢包不存在時回傳 400。用於需要在同一交易內先序列化同一錢包、再讀取其他資料的流程。
+	LockInTx(ctx context.Context, session sqlx.Session, userID int64, currency string) error
+	// DeductFrozenForWithdrawalInTx 鏈上提幣完成時自鎖定額度扣除 receive + fee，並寫兩筆帳本：
+	// type='crypto_withdraw'（-receive）與 type='fee_deduct'（-fee，fee 為 0 時不寫），
+	// 兩筆的 ref_order_no 皆為 refOrderNo、tx_hash 皆為 txHash，balance_after 為各自異動後的鎖定額度。
+	// 每一筆都以條件式 UPDATE（frozen_balance >= 金額）扣除，不足時回傳 400，呼叫端的整筆交易必須回滾。
+	// 不自行取 Redis 鎖：需要鎖時由呼叫端負責；餘額檢查由 SELECT ... FOR UPDATE 的列鎖保證原子性。
+	DeductFrozenForWithdrawalInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, receive, fee decimal.Decimal, refOrderNo, txHash string) error
 
 	// FindByUserID 查詢使用者所有幣種的錢包，依幣別排序。
 	FindByUserID(ctx context.Context, userID int64) ([]*entity.Wallet, error)
@@ -163,6 +177,55 @@ func freezeInTx(ctx context.Context, session sqlx.Session, userID int64, currenc
 		`INSERT INTO wallet_ledgers (wallet_id, type, amount, balance_after, ref_order_no)
 		 VALUES ($1, 'freeze', -$2::numeric, $3, NULLIF($4, ''))`,
 		w.ID, amount, newAvail, refOrderNo,
+	)
+	return err
+}
+
+func (r *walletRepository) LockInTx(ctx context.Context, session sqlx.Session, userID int64, currency string) error {
+	_, err := lockWalletRow(ctx, session, userID, currency)
+	return err
+}
+
+func (r *walletRepository) DeductFrozenForWithdrawalInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, receive, fee decimal.Decimal, refOrderNo, txHash string) error {
+	receiveStr, err := storableAmountString(receive)
+	if err != nil {
+		return err
+	}
+	if fee.IsNegative() || !money.IsStorable(fee) {
+		return apierrors.New(400, "invalid amount")
+	}
+	w, err := lockWalletRow(ctx, session, userID, currency)
+	if err != nil {
+		return err
+	}
+	if err := deductFrozenWithLedgerInTx(ctx, session, w.ID, receiveStr, ledgerTypeCryptoWithdraw, refOrderNo, txHash); err != nil {
+		return err
+	}
+	if fee.IsZero() {
+		return nil
+	}
+	return deductFrozenWithLedgerInTx(ctx, session, w.ID, amountString(fee), ledgerTypeFeeDeduct, refOrderNo, txHash)
+}
+
+// deductFrozenWithLedgerInTx 以條件式 UPDATE 自已鎖定的錢包列扣除鎖定額度，並寫入帶 ref_order_no 與 tx_hash 的帳本。
+// amount 必須為已驗證的正數字串；鎖定額度不足時回傳 400。
+func deductFrozenWithLedgerInTx(ctx context.Context, session sqlx.Session, walletID int64, amount, ledgerType, refOrderNo, txHash string) error {
+	var newFrozen string
+	err := session.QueryRowCtx(ctx, &newFrozen,
+		`UPDATE wallets SET frozen_balance = frozen_balance - $2, updated_at = NOW()
+		 WHERE id = $1 AND frozen_balance >= $2 RETURNING frozen_balance::text`,
+		walletID, amount,
+	)
+	if err == sqlx.ErrNotFound {
+		return errInsufficientFrozen
+	}
+	if err != nil {
+		return err
+	}
+	_, err = session.ExecCtx(ctx,
+		`INSERT INTO wallet_ledgers (wallet_id, type, amount, balance_after, ref_order_no, tx_hash)
+		 VALUES ($1, $2, -$3::numeric, $4, NULLIF($5, ''), NULLIF($6, ''))`,
+		walletID, ledgerType, amount, newFrozen, refOrderNo, txHash,
 	)
 	return err
 }

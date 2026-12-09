@@ -150,7 +150,7 @@ func newBizHarness(t *testing.T) *bizHarness {
 
 	auth := merchant_auth_service.NewWithClock(settings, merchants, clock.Now)
 	depositSvc := cryptodeposit_service.New(cfg, cryptodepositrepo.New(conn), nil, nil)
-	withdrawSvc := cryptowithdraw_service.New(conn, wallets, cryptowithdrawrepo.New(conn))
+	withdrawSvc := cryptowithdraw_service.New(conn, wallets, cryptowithdrawrepo.New(conn), systemsettingrepo.New(conn))
 	listingSvc := listing_service.New(conn, nil, listings, wallets, suspensions, payments, systemsettingrepo.New(conn))
 	orderSvc := order_service.New(order_service.Params{
 		DB:             conn,
@@ -674,7 +674,7 @@ func TestSuspendRacesMerchantListingCreate(t *testing.T) {
 	}
 }
 
-// TestMerchantWithdrawRequiresTOTP 提領前再驗二次驗證碼：缺碼、錯碼、重複使用皆回 400 且不建立提領、不凍結；
+// TestMerchantWithdrawRequiresTOTP 提幣前再驗二次驗證碼：缺碼、錯碼、重複使用皆回 400 且不建立提幣、不鎖定；
 // 與登入共用失敗計數，連續失敗達上限後鎖定（429，正確驗證碼與登入也被拒）。
 func TestMerchantWithdrawRequiresTOTP(t *testing.T) {
 	h := newBizHarness(t)
@@ -700,9 +700,10 @@ func TestMerchantWithdrawRequiresTOTP(t *testing.T) {
 	}
 	h.requireBalance(t, "rejected codes", m.appUserID, "100", "0")
 
-	var resp app_interface.CryptoWithdrawResponse
+	var resp app_interface.CryptoWithdrawalItem
 	h.mustDo(t, http.MethodPost, "/merchant/wallets/crypto/withdraw", m.token, withdraw(valid), &resp)
-	if resp.Status != "pending" || withdrawals() != 1 {
+	// 預設手續費 1、自動通過門檻 100：10 USDT 直接通過，鏈上送出 9。
+	if resp.Status != "processing" || resp.Fee != "1" || resp.ReceiveAmount != "9" || withdrawals() != 1 {
 		t.Fatalf("withdraw resp=%+v count=%d", resp, withdrawals())
 	}
 	h.requireBalance(t, "after withdraw", m.appUserID, "90", "10")

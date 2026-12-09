@@ -1699,7 +1699,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "申請時會凍結對應餘額；最低 10 USDT。",
+                "description": "amount 為自可用額度扣除的總額（含平台手續費），最多 6 位小數、最低 10 USDT，且須大於手續費；鏈上送出 amount - 手續費。\n建立時在同一交易內鎖定 amount 並建立提幣；可用額度不足時兩者皆不成立。\namount 不超過自動通過門檻時直接進入出金（processing），否則待後台審核（reviewing）；同一使用者待審核上限 3 筆。\nexpectedFee 有帶且與目前手續費不同時回 409。",
                 "consumes": [
                     "application/json"
                 ],
@@ -1709,7 +1709,7 @@
                 "tags": [
                     "app-crypto-withdraw"
                 ],
-                "summary": "建立 USDT 提領申請",
+                "summary": "建立 USDT 提幣",
                 "parameters": [
                     {
                         "description": "請求內容",
@@ -1733,7 +1733,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/app_interface.CryptoWithdrawResponse"
+                                            "$ref": "#/definitions/app_interface.CryptoWithdrawalItem"
                                         }
                                     }
                                 }
@@ -1741,13 +1741,68 @@
                         }
                     },
                     "400": {
-                        "description": "請求格式錯誤或驗證失敗",
+                        "description": "請求格式錯誤、驗證失敗、可用額度不足或待審核已達上限",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
                     },
                     "403": {
                         "description": "未通過實名認證（body code 40303）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "手續費已變更",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/app/wallets/crypto/withdraw-info": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "回傳目前的平台手續費與單筆最低數量；預估到帳 = 輸入數量 - 手續費（鏈上網路費由平台負擔）。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "app-crypto-withdraw"
+                ],
+                "summary": "USDT 提幣費用資訊",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.CryptoWithdrawInfoResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -1768,13 +1823,14 @@
                         "ApiKeyAuth": []
                     }
                 ],
+                "description": "依建立時間新到舊分頁；狀態為 reviewing（審核中）、processing（出金處理中）、completed（已完成）、rejected（已駁回，含原因）、failed（出金失敗）。",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "app-crypto-withdraw"
                 ],
-                "summary": "查詢 USDT 提領紀錄",
+                "summary": "查詢 USDT 提幣紀錄",
                 "parameters": [
                     {
                         "type": "integer",
@@ -2526,6 +2582,246 @@
                     },
                     "429": {
                         "description": "登入失敗次數過多",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/backend/crypto-withdrawals": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "依分頁籤查詢：pending_review 待審核、auto 自動通過紀錄、processed 已人工通過或駁回、all 全部（預設）。\n依建立時間倒序分頁（limit 預設 20、上限 100），回傳 total。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-crypto-withdraw"
+                ],
+                "summary": "下發（USDT 提幣）列表",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "default": 20,
+                        "example": 20,
+                        "description": "1-100；小於 1 時為 20，超過 100 時為 100",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 0,
+                        "example": 0,
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "pending_review",
+                            "auto",
+                            "processed",
+                            "all"
+                        ],
+                        "type": "string",
+                        "default": "all",
+                        "example": "pending_review",
+                        "description": "Tab 分頁籤：pending_review 待審核、auto 自動通過、processed 已人工通過或駁回、all 全部（預設）。",
+                        "name": "tab",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/backend_interface.ListCryptoWithdrawalsResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "分頁籤不正確",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/backend/crypto-withdrawals/{id}/approve": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "只有待審核（pending_review）可通過；通過後由出金程序送出鏈上交易，額度於鏈上確認成功時扣除。\n審核人與時間取自目前登入的管理員。並發或重複審核只有一筆生效，其餘回 409。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-crypto-withdraw"
+                ],
+                "summary": "通過提幣",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 1,
+                        "description": "提幣 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Body"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "提幣不存在",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "不是待審核狀態",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/backend/crypto-withdrawals/{id}/reject": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "只有待審核（pending_review）可駁回；鎖定的全額退回可用額度，不收手續費。原因去除前後空白後須為 1-100 字，會顯示給使用者。\n審核人與時間取自目前登入的管理員。並發或重複審核只有一筆生效，其餘回 409。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-crypto-withdraw"
+                ],
+                "summary": "駁回提幣",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 1,
+                        "description": "提幣 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "請求內容",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/backend_interface.RejectCryptoWithdrawalRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Body"
+                        }
+                    },
+                    "400": {
+                        "description": "原因不合規定",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "提幣不存在",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "不是待審核狀態",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -6613,7 +6909,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/app_interface.CryptoWithdrawResponse"
+                                            "$ref": "#/definitions/app_interface.CryptoWithdrawalItem"
                                         }
                                     }
                                 }
@@ -7352,13 +7648,41 @@
                 }
             }
         },
+        "app_interface.CryptoWithdrawInfoResponse": {
+            "type": "object",
+            "properties": {
+                "currency": {
+                    "type": "string",
+                    "example": "USDT"
+                },
+                "fee": {
+                    "description": "平台手續費（USDT），建立時保存在單上",
+                    "type": "string",
+                    "example": "1"
+                },
+                "minAmount": {
+                    "description": "單筆最低數量（含手續費）",
+                    "type": "string",
+                    "example": "10"
+                },
+                "network": {
+                    "type": "string",
+                    "example": "TRC20"
+                }
+            }
+        },
         "app_interface.CryptoWithdrawRequest": {
             "type": "object",
             "properties": {
                 "amount": {
-                    "description": "字串，十進位正數（最多 18 位小數），最低 10 USDT",
+                    "description": "Amount 自可用額度扣除的總額（含平台手續費）：十進位正數字串，最多 6 位小數，最低 10 USDT，且須大於手續費。",
                     "type": "string",
                     "example": "10"
+                },
+                "expectedFee": {
+                    "description": "ExpectedFee 畫面顯示的平台手續費；有帶且與目前設定不同時回 409，不建立提幣。",
+                    "type": "string",
+                    "example": "1"
                 },
                 "toAddress": {
                     "description": "Tron Base58Check 地址",
@@ -7367,61 +7691,61 @@
                 }
             }
         },
-        "app_interface.CryptoWithdrawResponse": {
-            "type": "object",
-            "properties": {
-                "id": {
-                    "type": "integer",
-                    "example": 1
-                },
-                "status": {
-                    "description": "pending",
-                    "type": "string",
-                    "example": "pending"
-                }
-            }
-        },
         "app_interface.CryptoWithdrawalItem": {
             "type": "object",
             "properties": {
                 "amount": {
                     "type": "string",
-                    "example": "10.000000000000000000"
+                    "example": "10"
                 },
                 "confirmedAt": {
-                    "description": "尚未確認時為 null",
+                    "description": "尚未完成時為 null",
                     "type": "string",
-                    "example": "2026-11-21T04:30:00Z"
+                    "example": "2026-12-09T04:35:00Z"
                 },
                 "createdAt": {
                     "type": "string",
-                    "example": "2026-11-21T04:30:00Z"
+                    "example": "2026-12-09T04:30:00Z"
                 },
-                "currency": {
+                "fee": {
                     "type": "string",
-                    "example": "USDT"
+                    "example": "1"
                 },
                 "id": {
                     "type": "integer",
                     "example": 1
                 },
+                "orderNo": {
+                    "type": "string",
+                    "example": "CW20261209012345678901"
+                },
+                "receiveAmount": {
+                    "type": "string",
+                    "example": "9"
+                },
+                "rejectReason": {
+                    "description": "駁回原因；未駁回時為 null",
+                    "type": "string",
+                    "example": "收款地址有誤"
+                },
                 "status": {
-                    "description": "pending / broadcasting / confirmed / failed",
+                    "description": "reviewing 審核中 / processing 出金處理中 / completed 已完成 / rejected 已駁回 / failed 出金失敗",
                     "type": "string",
                     "enum": [
-                        "pending",
-                        "broadcasting",
-                        "confirmed",
+                        "reviewing",
+                        "processing",
+                        "completed",
+                        "rejected",
                         "failed"
                     ],
-                    "example": "confirmed"
+                    "example": "reviewing"
                 },
                 "toAddress": {
                     "type": "string",
                     "example": "TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf"
                 },
                 "txHash": {
-                    "description": "尚未廣播時為 null",
+                    "description": "尚未送出時為 null",
                     "type": "string",
                     "example": "9f2c1b7e5a3d4c8b6e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f"
                 }
@@ -9113,6 +9437,96 @@
                 }
             }
         },
+        "backend_interface.CryptoWithdrawalReviewItem": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "string",
+                    "example": "150"
+                },
+                "approvalMode": {
+                    "description": "ApprovalMode auto 自動通過 / manual 人工通過 / legacy 升級前的既有提領；待審核與駁回為 null。",
+                    "type": "string",
+                    "enum": [
+                        "auto",
+                        "manual",
+                        "legacy"
+                    ],
+                    "example": "manual"
+                },
+                "confirmedAt": {
+                    "description": "尚未完成時為 null",
+                    "type": "string",
+                    "example": "2026-12-09T04:10:00Z"
+                },
+                "createdAt": {
+                    "type": "string",
+                    "example": "2026-12-09T03:00:00Z"
+                },
+                "fee": {
+                    "type": "string",
+                    "example": "1"
+                },
+                "id": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "orderNo": {
+                    "type": "string",
+                    "example": "CW20261209012345678901"
+                },
+                "receiveAmount": {
+                    "type": "string",
+                    "example": "149"
+                },
+                "rejectReason": {
+                    "description": "駁回原因；未駁回時為 null",
+                    "type": "string",
+                    "example": "收款地址有誤"
+                },
+                "reviewedAt": {
+                    "description": "審核時間；未經人工審核時為 null",
+                    "type": "string",
+                    "example": "2026-12-09T04:00:00Z"
+                },
+                "reviewerName": {
+                    "description": "審核人；未經人工審核時為 null",
+                    "type": "string",
+                    "example": "財務王小明"
+                },
+                "status": {
+                    "description": "Status pending_review 待審核 / approved 已通過待出金 / sending、broadcasting 出金處理中 / confirmed 已完成 /\nfailed 出金失敗（已退回可用） / rejected 已駁回（已退回可用）。",
+                    "type": "string",
+                    "enum": [
+                        "pending_review",
+                        "approved",
+                        "sending",
+                        "broadcasting",
+                        "confirmed",
+                        "failed",
+                        "rejected"
+                    ],
+                    "example": "pending_review"
+                },
+                "toAddress": {
+                    "type": "string",
+                    "example": "TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf"
+                },
+                "txHash": {
+                    "description": "尚未送出時為 null",
+                    "type": "string",
+                    "example": "9f2c1b7e5a3d4c8b6e0f1a2b3c4d5e6f"
+                },
+                "userId": {
+                    "type": "integer",
+                    "example": 12
+                },
+                "username": {
+                    "type": "string",
+                    "example": "0912345678"
+                }
+            }
+        },
         "backend_interface.DashboardResponse": {
             "type": "object",
             "properties": {
@@ -9443,6 +9857,21 @@
                     "items": {
                         "$ref": "#/definitions/backend_interface.AdminItem"
                     }
+                }
+            }
+        },
+        "backend_interface.ListCryptoWithdrawalsResponse": {
+            "type": "object",
+            "properties": {
+                "list": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/backend_interface.CryptoWithdrawalReviewItem"
+                    }
+                },
+                "total": {
+                    "type": "integer",
+                    "example": 1
                 }
             }
         },
@@ -9843,6 +10272,15 @@
                 }
             }
         },
+        "backend_interface.RejectCryptoWithdrawalRequest": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string",
+                    "example": "收款地址有誤"
+                }
+            }
+        },
         "backend_interface.RejectKYCRequest": {
             "type": "object",
             "properties": {
@@ -10137,9 +10575,14 @@
             "type": "object",
             "properties": {
                 "amount": {
-                    "description": "字串，十進位正數（最多 18 位小數），最低 10 USDT",
+                    "description": "Amount 自可用額度扣除的總額（含平台手續費）：十進位正數字串，最多 6 位小數，最低 10 USDT，且須大於手續費。",
                     "type": "string",
                     "example": "10"
+                },
+                "expectedFee": {
+                    "description": "ExpectedFee 畫面顯示的平台手續費；有帶且與目前設定不同時回 409，不建立提幣。",
+                    "type": "string",
+                    "example": "1"
                 },
                 "toAddress": {
                     "description": "Tron Base58Check 地址",

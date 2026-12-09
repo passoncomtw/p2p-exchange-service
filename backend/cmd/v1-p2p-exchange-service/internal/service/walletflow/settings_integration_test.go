@@ -290,7 +290,7 @@ func TestDailyCancellationLimit(t *testing.T) {
 func TestWithdrawAndTakeListingDoNotDeadlock(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
-	withdrawSvc := cryptowithdraw_service.New(h.conn, h.wallets, cryptowithdrawrepo.New(h.conn))
+	withdrawSvc := cryptowithdraw_service.New(h.conn, h.wallets, cryptowithdrawrepo.New(h.conn), h.settings)
 
 	for round := 0; round < 20; round++ {
 		owner, taker := h.newUser(t, "100"), h.newUser(t, "1000")
@@ -310,7 +310,7 @@ func TestWithdrawAndTakeListingDoNotDeadlock(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			_, withdrawErr = withdrawSvc.RequestWithdraw(ctx, taker.id, validTronAddress, "10")
+			_, withdrawErr = withdrawSvc.RequestWithdraw(ctx, taker.id, validTronAddress, "10", "")
 		}()
 		close(start)
 		wg.Wait()

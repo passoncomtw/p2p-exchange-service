@@ -32,6 +32,7 @@ import (
 	cryptowithdrawrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_withdraw"
 	listingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/listing"
 	merchantrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/merchant"
+	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
 	userrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/user"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/auth"
@@ -116,7 +117,7 @@ func newAdminService(conn sqlx.SqlConn, settings config.MerchantSettings, repo m
 	wallets := walletrepo.New(conn, nil)
 	return New(settings, repo, listingrepo.New(conn), wallets,
 		cryptodeposit_service.New(&config.Config{}, cryptodepositrepo.New(conn), nil, nil),
-		cryptowithdraw_service.New(conn, wallets, cryptowithdrawrepo.New(conn)))
+		cryptowithdraw_service.New(conn, wallets, cryptowithdrawrepo.New(conn), systemsettingrepo.New(conn)))
 }
 
 func (h *harness) createMerchant(t *testing.T) (*backend_interface.MerchantTemporaryPasswordResponse, backend_interface.CreateMerchantRequest) {

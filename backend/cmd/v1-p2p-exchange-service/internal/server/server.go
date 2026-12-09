@@ -43,6 +43,7 @@ type Params struct {
 	BackendKYC            *handlers.BackendKYCHandler
 	BackendPaymentAnomaly *handlers.BackendPaymentAnomalyHandler
 	BackendOrder          *handlers.BackendOrderHandler
+	BackendCryptoWithdraw *handlers.BackendCryptoWithdrawHandler
 	KYCHandler            *handlers.KYCHandler
 	MerchantHandler       *handlers.MerchantHandler
 	MerchantBusiness      *handlers.MerchantBusinessHandler
@@ -184,6 +185,11 @@ func NewServer(p Params) *rest.Server {
 				Handler: p.CryptoDepositHandler.List,
 			},
 			{
+				Method:  http.MethodGet,
+				Path:    "/app/wallets/crypto/withdraw-info",
+				Handler: p.CryptoWithdrawHandler.Info,
+			},
+			{
 				Method:  http.MethodPost,
 				Path:    "/app/wallets/crypto/withdraw",
 				Handler: p.CryptoWithdrawHandler.Create,
@@ -272,7 +278,7 @@ func NewServer(p Params) *rest.Server {
 	// backend admin routes (JWT: Backend.AccessSecret)
 	// 每條路由都必須宣告權限，由 BackendAuthz 以 DB 現況授權；未宣告者一律 403。
 	server.AddRoutes(
-		wrapBackendRoutes(backendRoutes(p.BackendHandler, p.BackendAccountHandler, p.BackendMerchant, p.BackendKYC, p.BackendPaymentAnomaly, p.BackendOrder), p.BackendAuthz),
+		wrapBackendRoutes(backendRoutes(p.BackendHandler, p.BackendAccountHandler, p.BackendMerchant, p.BackendKYC, p.BackendPaymentAnomaly, p.BackendOrder, p.BackendCryptoWithdraw), p.BackendAuthz),
 		rest.WithJwt(p.Config.Backend.AccessSecret),
 	)
 

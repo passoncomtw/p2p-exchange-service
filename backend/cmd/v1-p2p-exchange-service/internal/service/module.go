@@ -53,6 +53,7 @@ var Module = fx.Module("service",
 	fx.Provide(cryptodeposit_service.New),
 	fx.Provide(cryptodeposit_service.NewDepositAddressAllocator),
 	fx.Provide(cryptowithdraw_service.New),
+	fx.Provide(cryptowithdraw_service.NewReviewService),
 	fx.Provide(ecpaywebhook_service.New),
 	fx.Provide(kyc_service.New),
 	// 定時任務：注冊進 schedule_runner group，由 Scheduler 統一啟停

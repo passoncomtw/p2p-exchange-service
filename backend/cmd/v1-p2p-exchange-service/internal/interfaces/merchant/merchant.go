@@ -99,6 +99,9 @@ type IDPathRequest struct {
 // CryptoWithdrawRequest 商家 USDT 提領（下發）申請；須附二次驗證碼。
 type CryptoWithdrawRequest struct {
 	ToAddress string `json:"toAddress" example:"TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf"` // Tron Base58Check 地址
-	Amount    string `json:"amount" example:"10"`                                    // 字串，十進位正數（最多 18 位小數），最低 10 USDT
-	TOTPCode  string `json:"totpCode,optional" example:"123456"`                     // 6 位數二次驗證碼；未帶時回 400
+	// Amount 自可用額度扣除的總額（含平台手續費）：十進位正數字串，最多 6 位小數，最低 10 USDT，且須大於手續費。
+	Amount string `json:"amount" example:"10"`
+	// ExpectedFee 畫面顯示的平台手續費；有帶且與目前設定不同時回 409，不建立提幣。
+	ExpectedFee string `json:"expectedFee,optional" example:"1"`
+	TOTPCode    string `json:"totpCode,optional" example:"123456"` // 6 位數二次驗證碼；未帶時回 400
 }

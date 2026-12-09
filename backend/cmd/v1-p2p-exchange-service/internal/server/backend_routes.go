@@ -20,7 +20,7 @@ type backendRoute struct {
 }
 
 // backendRoutes 列出全部受保護的後台路由（/backend/auth/login 為公開路由，不在此列）。
-func backendRoutes(b *handlers.BackendHandler, a *handlers.BackendAccountHandler, m *handlers.BackendMerchantHandler, k *handlers.BackendKYCHandler, pa *handlers.BackendPaymentAnomalyHandler, o *handlers.BackendOrderHandler) []backendRoute {
+func backendRoutes(b *handlers.BackendHandler, a *handlers.BackendAccountHandler, m *handlers.BackendMerchantHandler, k *handlers.BackendKYCHandler, pa *handlers.BackendPaymentAnomalyHandler, o *handlers.BackendOrderHandler, cw *handlers.BackendCryptoWithdrawHandler) []backendRoute {
 	return []backendRoute{
 		{http.MethodGet, "/backend/dashboard", perm.Require(perm.ModuleDashboard, perm.LevelView), b.Dashboard},
 		{http.MethodGet, "/backend/listings", perm.Require(perm.ModuleListings, perm.LevelView), b.ListListings},
@@ -39,6 +39,10 @@ func backendRoutes(b *handlers.BackendHandler, a *handlers.BackendAccountHandler
 		{http.MethodGet, "/backend/platform/wallet-info", perm.Require(perm.ModuleWallet, perm.LevelView), b.PlatformWalletInfo},
 		{http.MethodGet, "/backend/fiat-withdrawals", perm.Require(perm.ModuleWallet, perm.LevelView), b.ListFiatWithdrawals},
 		{http.MethodPut, "/backend/fiat-withdrawals/:id/review", perm.Require(perm.ModuleWallet, perm.LevelFull), b.ReviewFiatWithdrawal},
+		// 下發（USDT 提幣）：查詢需 wallet view，通過與駁回需 wallet full（超級管理員、財務）。
+		{http.MethodGet, "/backend/crypto-withdrawals", perm.Require(perm.ModuleWallet, perm.LevelView), cw.List},
+		{http.MethodPost, "/backend/crypto-withdrawals/:id/approve", perm.Require(perm.ModuleWallet, perm.LevelFull), cw.Approve},
+		{http.MethodPost, "/backend/crypto-withdrawals/:id/reject", perm.Require(perm.ModuleWallet, perm.LevelFull), cw.Reject},
 		{http.MethodGet, "/backend/settings", perm.Require(perm.ModuleSettings, perm.LevelView), b.GetSystemSettings},
 		{http.MethodPut, "/backend/settings", perm.Require(perm.ModuleSettings, perm.LevelFull), b.UpdateSystemSettings},
 		{http.MethodGet, "/backend/me", perm.RequireSelf(), a.Me},

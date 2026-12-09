@@ -177,7 +177,7 @@ func newKYCHarness(t *testing.T, keyEnabled bool) *kycHarness {
 
 	kycHandler := handlers.NewKYCHandler(kycSvc)
 	cryptoDeposit := handlers.NewCryptoDepositHandler(cryptodeposit_service.New(cfg, cryptodepositrepo.New(conn), nil, kycSvc), kycSvc)
-	cryptoWithdraw := handlers.NewCryptoWithdrawHandler(cryptowithdraw_service.New(conn, wallets, cryptowithdrawrepo.New(conn)), kycSvc)
+	cryptoWithdraw := handlers.NewCryptoWithdrawHandler(cryptowithdraw_service.New(conn, wallets, cryptowithdrawrepo.New(conn), systemsettingrepo.New(conn)), kycSvc)
 	fiatDeposit := handlers.NewFiatDepositHandler(fiatdeposit_service.New(cfg, fiatdepositrepo.New(conn)), kycSvc)
 	fiatWithdraw := handlers.NewFiatWithdrawHandler(fiatwithdraw_service.New(conn, wallets, fiatwithdrawrepo.New(conn), nil), kycSvc)
 	orders := handlers.NewOrderHandler(orderSvc)
@@ -213,7 +213,7 @@ func newKYCHarness(t *testing.T, keyEnabled bool) *kycHarness {
 		StatusLogRepo: orderstatuslogrepo.New(conn),
 	})
 	for _, r := range wrapBackendRoutes(backendRoutes(handlers.NewBackendHandler(nil, nil, nil, kycSvc, backendOrders), nil, nil,
-		handlers.NewBackendKYCHandler(kycSvc), nil, nil), authz) {
+		handlers.NewBackendKYCHandler(kycSvc), nil, nil, nil), authz) {
 		if r.Path != "/backend/dashboard" && !strings.HasPrefix(r.Path, "/backend/kyc") {
 			continue
 		}
