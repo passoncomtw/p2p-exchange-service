@@ -8,7 +8,7 @@ import logger from '@pkg/logger';
 import { handleSagaError } from '@pkg/utils/sagaHelpers';
 import { authApi } from '@/apis';
 import type { LoginCredentials, RegisterCredentials, LoginData } from '@/interfaces/store';
-import { maskPhone } from '@/utils/format';
+import { maskPhone } from '@/shared/validation/phone';
 
 /**
  * Action Types for Saga

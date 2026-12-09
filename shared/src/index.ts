@@ -7,6 +7,7 @@ export * from './domain/status';
 
 // 驗證
 export * from './validation/order';
+export * from './validation/phone';
 
 // DTO
 export * from './dto/order';

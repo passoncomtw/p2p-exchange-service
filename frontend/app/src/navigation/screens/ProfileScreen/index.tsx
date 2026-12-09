@@ -8,7 +8,7 @@ import { useFocusData } from '@/hooks/useFocusData';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { logoutRequest } from '@/navigation/store/actions/authActions';
 import { colors, fontSize, radius, spacing, textStyles } from '@/theme';
-import { maskPhone, normalizePhone } from '@/utils/format';
+import { maskPhone, normalizePhone } from '@/shared/validation/phone';
 
 export default function ProfileScreen() {
   const dispatch = useAppDispatch();

@@ -5,43 +5,59 @@ import { listingsApi } from '@/apis/listingsApi';
 import { walletApi } from '@/apis/walletApi';
 import CurrencySelect from '@/components/CurrencySelect';
 import { Button, Card, Chip, Hint, Num, Screen } from '@/components/kit';
-import { buildFundRecords, sumWithdrawing } from '@/constants/walletRecords';
+import { buildFundRecords, sumOpenTopupLocks, sumWithdrawing } from '@/constants/walletRecords';
 import { useFocusData } from '@/hooks/useFocusData';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { fetchLedgersRequest, fetchWalletsRequest } from '@/navigation/store/actions/walletActions';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import type { ListingItem } from '@/interfaces/listing';
 import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
-import { formatUsdt, sum } from '@/utils/decimal';
+import { compare, formatUsdt, sum } from '@/utils/decimal';
 import { formatShortTime } from '@/utils/format';
+
+const PAGE_SIZE = 30;
 
 export default function WalletScreen() {
   const dispatch = useAppDispatch();
   const navigation = useNavigation<any>();
-  const { wallets, walletsLoading, ledgers } = useAppSelector((s) => s.wallet);
+  const { wallets, walletsLoading, ledgers, ledgersTotal } = useAppSelector((s) => s.wallet);
   const wallet = wallets.find((w) => w.currency === 'USDT');
+  const [limit, setLimit] = React.useState(PAGE_SIZE);
 
   const loader = React.useCallback(async () => {
     dispatch(fetchWalletsRequest());
-    dispatch(fetchLedgersRequest({ currency: 'USDT', limit: 30 }));
-    const [withdrawals, listings, topups] = await Promise.all([
-      walletApi.listCryptoWithdrawals(30, 0),
+    dispatch(fetchLedgersRequest({ currency: 'USDT', limit }));
+    const [withdrawals, listings, topups, deposits] = await Promise.all([
+      walletApi.listCryptoWithdrawals(limit, 0),
       listingsApi.mine({ limit: 100 }),
-      walletApi.listFiatDeposits(30, 0),
+      walletApi.listFiatDeposits(limit, 0),
+      walletApi.listCryptoDeposits(limit, 0),
     ]);
     // 本版不提供掛單管理；既有賣單仍鎖定著額度，保留取消入口讓使用者取回
     const openListings = listings.filter(
       (l) => l.type === 'sell' && (l.status === 'active' || l.status === 'paused'),
     );
-    return { withdrawals: withdrawals.list, openListings, topups: topups.list };
-  }, [dispatch]);
+    return {
+      withdrawals: withdrawals.list,
+      openListings,
+      topups: topups.list,
+      deposits: deposits.list,
+      hasMore: [withdrawals.total, topups.total, deposits.total].some((total) => total > limit),
+    };
+  }, [dispatch, limit]);
   const { data, reload } = useFocusData(loader);
 
   const withdrawals = data?.withdrawals ?? [];
   const topups = data?.topups ?? [];
+  const deposits = data?.deposits ?? [];
   const openTopups = topups.filter((t) => t.status === 'pending');
   const withdrawing = sumWithdrawing(withdrawals);
-  const records = buildFundRecords(ledgers, withdrawals, topups);
+  const topupLocked = sumOpenTopupLocks(topups);
+  const otherLocked = wallet
+    ? sum([wallet.frozenBalance, `-${withdrawing}`, `-${topupLocked}`])
+    : '0';
+  const records = buildFundRecords(ledgers, withdrawals, topups, deposits);
+  const hasMore = ledgersTotal > limit || Boolean(data?.hasMore);
 
   const cancelListing = (listing: ListingItem) => {
     Alert.alert('', '確定要取消掛單？剩餘數量會退回可用餘額。', [
@@ -77,12 +93,18 @@ export default function WalletScreen() {
             <Num style={styles.lockedValue}>{wallet ? formatUsdt(wallet.frozenBalance) : '—'}</Num>
           </View>
           <View style={[styles.between, styles.sub]}>
-            <Text style={styles.subText}>提幣審核中</Text>
+            <Text style={styles.subText}>提幣中</Text>
             <Num style={styles.subValue}>{data ? formatUsdt(withdrawing) : '—'}</Num>
           </View>
           <View style={[styles.between, styles.sub]}>
-            <Text style={styles.subText}>信用卡充值待付款</Text>
-            <Num style={styles.subValue}>{formatUsdt(sum(openTopups.map((t) => t.lockedUsdt ?? '0')))}</Num>
+            <Text style={styles.subText}>充值待入帳</Text>
+            <Num style={styles.subValue}>{data ? formatUsdt(topupLocked) : '—'}</Num>
+          </View>
+          <View style={[styles.between, styles.sub]}>
+            <Text style={styles.subText}>其他鎖定（掛單與訂單）</Text>
+            <Num style={styles.subValue}>
+              {wallet && data ? formatUsdt(compare(otherLocked, '0') > 0 ? otherLocked : '0') : '—'}
+            </Num>
           </View>
         </View>
         <View style={styles.actions}>
@@ -132,6 +154,10 @@ export default function WalletScreen() {
           </View>
         </View>
       ))}
+
+      {hasMore ? (
+        <Button label="載入更多" variant="outline" onPress={() => setLimit((v) => v + PAGE_SIZE)} />
+      ) : null}
 
       {data?.openListings.length ? (
         <Card>

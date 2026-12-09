@@ -1,4 +1,4 @@
-import type { CryptoWithdrawalItem, FiatDepositItem, WalletLedgerItem } from '@/interfaces/wallet';
+import type { CryptoDepositItem, CryptoWithdrawalItem, FiatDepositItem, WalletLedgerItem } from '@/interfaces/wallet';
 import type { Tone } from '@/theme';
 import { formatUsdt, isPositive, sum } from '@/utils/decimal';
 
@@ -31,6 +31,10 @@ const WITHDRAW_STATUS: Record<CryptoWithdrawalItem['status'], FundRecord['status
   failed: { label: '失敗', tone: 'muted' },
 };
 
+/** 信用卡待付款訂單鎖定的 USDT */
+export const sumOpenTopupLocks = (topups: FiatDepositItem[]) =>
+  sum(topups.filter((t) => t.status === 'pending').map((t) => t.lockedUsdt ?? '0'));
+
 /** 仍佔用額度的提幣（審核中與處理中）金額加總 */
 export const sumWithdrawing = (withdrawals: CryptoWithdrawalItem[]) =>
   sum(
@@ -44,6 +48,12 @@ const TOPUP_STATUS: Record<FiatDepositItem['status'], FundRecord['status']> = {
   paid: { label: '已完成', tone: 'success' },
   failed: { label: '未完成', tone: 'muted' },
   expired: { label: '已逾期', tone: 'muted' },
+};
+
+const CRYPTO_DEPOSIT_STATUS: Record<CryptoDepositItem['status'], FundRecord['status']> = {
+  pending: { label: '待入帳', tone: 'warning' },
+  confirmed: { label: '已完成', tone: 'success' },
+  failed: { label: '失敗', tone: 'muted' },
 };
 
 const withdrawalDetail = (w: CryptoWithdrawalItem) =>
@@ -61,6 +71,7 @@ export function buildFundRecords(
   ledgers: WalletLedgerItem[],
   withdrawals: CryptoWithdrawalItem[],
   topups: FiatDepositItem[],
+  deposits: CryptoDepositItem[],
 ): FundRecord[] {
   // 提幣改以提幣紀錄呈現（含費用與狀態），其鎖定、解除、扣款與手續費流水不重複列出
   const withdrawalOrderNos = new Set(withdrawals.map((w) => w.orderNo));
@@ -84,7 +95,19 @@ export function buildFundRecords(
       kind: 'out' as const,
       status: WITHDRAW_STATUS[w.status],
     })),
-    // 已入帳的充值已有錢包流水，這裡只列尚未入帳的訂單
+    // 已確認的鏈上充值已有錢包流水，這裡只列待入帳與失敗的
+    ...deposits
+      .filter((d) => d.status !== 'confirmed')
+      .map((d) => ({
+        key: `deposit-${d.id}`,
+        title: '充值（TRC20）',
+        detail: `單號 ${d.orderNo}`,
+        time: d.createdAt,
+        amount: signed(d.amount),
+        kind: 'in' as const,
+        status: CRYPTO_DEPOSIT_STATUS[d.status],
+      })),
+    // 已入帳的信用卡充值已有錢包流水，這裡只列尚未入帳的訂單
     ...topups
       .filter((t) => t.status !== 'paid' && t.lockedUsdt !== null)
       .map((t) => ({

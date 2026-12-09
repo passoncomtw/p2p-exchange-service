@@ -6,7 +6,7 @@ import { Button, ErrorText, Field, Screen } from '@/components/kit';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { loginRequest } from '@/navigation/store/actions/authActions';
 import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
-import { normalizePhone } from '@/utils/format';
+import { normalizePhone } from '@/shared/validation/phone';
 
 export default function V1LoginScreen() {
   const navigation = useNavigation<any>();

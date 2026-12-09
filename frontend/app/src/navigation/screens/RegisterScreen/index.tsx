@@ -9,7 +9,7 @@ import { registerRequest } from '@/navigation/store/actions/authActions';
 import { clearError } from '@/navigation/store/slices/authSlices';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import { colors, fontSize, radius, spacing, textStyles } from '@/theme';
-import { normalizePhone } from '@/utils/format';
+import { normalizePhone } from '@/shared/validation/phone';
 
 const PASSWORD_RE = /^(?=.*[A-Za-z])(?=.*\d).{8,}$/;
 
