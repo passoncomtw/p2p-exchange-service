@@ -91,6 +91,34 @@ pending → confirmed  (固化收據驗證通過，且使用者與金額與記�
 - Tron USDT（TRC20）以 6 位小數計算（1 USDT = 1,000,000 最小單位）。
 - 規則：事件 `data` 的整數除以 10^6 後存入 NUMERIC(38, 18)。
 
+### 專屬充值地址（派生與配發）
+
+每位使用者配發一個專屬的 TRON 充值地址，由帳戶層擴充公鑰（xpub）以非硬化路徑 `xpub/0/i` 派生；服務端只持有 xpub，不持有任何對應私鑰。目前僅配發與保存，對外查詢 API 與掃描行為不變。
+
+**設定**
+
+- `TRON_DEPOSIT_XPUB`：帳戶層擴充公鑰，視為機敏值，只由環境變數注入，設定檔不提供預設值。
+- 未設定：地址配發停用，服務照常啟動。
+- 只接受主網公鑰版本（`xpub`）、深度為 3 且子索引為硬化的帳戶層金鑰；嚴格 Base58Check（不得有前後空白、解碼長度恰為 82 位元組、重新編碼須與輸入相同）、公鑰須為合法曲線點。私鑰版本或私鑰內容一律拒絕。任何錯誤訊息與日誌不得包含 xpub 的任何片段。
+- 熱錢包必須來自與 xpub 不同的種子（至少為不同的硬化帳戶）；同帳戶的任何子私鑰不得出現在持有 xpub 的環境。啟動時熱錢包地址（含由熱錢包私鑰推得的地址）若等於 `xpub/0/i` 或 `xpub/1/i`（i = 0..999）即啟動失敗。
+- Tron 功能啟用時，`TRON_GRID_URL` 須為含 host、不含帳密的 http(s) 網址；服務模式為正式（pro）或已設定 API key 時只接受 https（loopback 位址除外），否則啟動失敗。
+
+**資料**
+
+`crypto_deposit_addresses`：`user_id`（外鍵 `app_users`，不串聯刪除）、`chain`（`TRON`）、`address`（唯一）、`derivation_index`（唯一，0..2147483647）、`xpub_fingerprint`、`created_at`，`UNIQUE(user_id, chain)`。
+
+- `xpub_fingerprint` = hex(SHA-256(chain code || 壓縮公鑰))，資料庫只存此值，不存 xpub。
+- 派生索引取自序號 `crypto_deposit_address_index_seq`（MINVALUE 0、MAXVALUE 2147483647、不循環）；派生無效（parse256(IL) >= n 或無窮遠點）的索引直接略過，序號可能不連續。
+- 已配發地址的使用者不可刪除。
+- 日後歸集以資料庫中的 `derivation_index` 為準推導對應私鑰路徑。
+
+**配發不變式**
+
+1. **唯一且穩定**：同一使用者在同一鏈只有一個地址；重複查詢回傳相同地址。並發請求只產生一列（先查詢，查無才取序號；以 `ON CONFLICT (user_id, chain) DO NOTHING` 寫入後再讀）。地址或索引衝突回傳錯誤，不新增資料。
+2. **回傳前驗證**：回傳任何地址前，以目前 xpub 重新派生比對地址與指紋，不一致時回傳錯誤且不回傳地址。
+3. **保留地址**：新地址不得等於熱錢包地址或 USDT 合約地址，否則回傳錯誤。
+4. **啟動檢查**：已設定 xpub 時，所有地址列的指紋須等於目前 xpub 的指紋，且派生索引最小與最大的兩列重新派生後地址相同；任一不符或查詢失敗即啟動失敗。檢查通過時日誌記錄指紋與 `xpub/0/0` 地址。未設定 xpub 時不查詢。
+
 ---
 
 ## API 摘要
@@ -123,3 +151,6 @@ pending → confirmed  (固化收據驗證通過，且使用者與金額與記�
 | Tron Scanner | `backend/cmd/v1-p2p-exchange-service/internal/service/crypto_deposit/scanner_runner.go` |
 | Model | `backend/internal/model/fiatdeposit.go`, `backend/cmd/v1-p2p-exchange-service/internal/model/entity/crypto_deposits.go` |
 | Tron 節點用戶端 | `backend/pkg/tron/` |
+| xpub 解析與派生 | `backend/pkg/tron/bip32.go` |
+| 充值地址配發 | `backend/cmd/v1-p2p-exchange-service/internal/service/crypto_deposit/address_allocator.go` |
+| 充值地址資料表 | `backend/migrations/022_crypto_deposit_addresses.sql` |

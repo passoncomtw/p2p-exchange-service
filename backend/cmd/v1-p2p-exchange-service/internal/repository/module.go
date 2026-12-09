@@ -3,6 +3,7 @@ package repository
 import (
 	backenduserrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/backend_user"
 	cryptodepositrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_deposit"
+	cryptodepositaddressrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_deposit_address"
 	cryptowithdrawrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_withdraw"
 	escrowrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/escrow_record"
 	exchangeraterepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/exchange_rate"
@@ -40,6 +41,7 @@ var Module = fx.Module("repository",
 	fx.Provide(fiatdepositrepo.New),
 	fx.Provide(fiatwithdrawrepo.New),
 	fx.Provide(cryptodepositrepo.New),
+	fx.Provide(cryptodepositaddressrepo.New),
 	fx.Provide(cryptowithdrawrepo.New),
 	fx.Provide(kycrepo.New),
 	fx.Provide(orderpaymentrepo.New),

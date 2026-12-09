@@ -3,6 +3,8 @@ package config
 import (
 	"flag"
 	"fmt"
+	"net"
+	"net/url"
 	"strings"
 
 	"github.com/zeromicro/go-zero/core/conf"
@@ -24,6 +26,9 @@ type TronConf struct {
 	ConfirmationBlocks      int    `json:",default=6"`
 	ScanIntervalSeconds     int    `json:",default=30"`
 	WithdrawIntervalSeconds int    `json:",default=10"`
+	// DepositXPub 配發使用者專屬充值地址的帳戶層擴充公鑰（機敏值，只由環境變數注入，不設預設值）。
+	// 未設定時地址配發停用；格式錯誤或與既有地址不一致時啟動失敗（見 cryptodeposit_service.NewDepositAddressAllocator）。
+	DepositXPub string `json:",optional,env=TRON_DEPOSIT_XPUB"`
 }
 
 // IsEnabled 回傳 Tron 功能是否已設定（熱錢包地址與私鑰皆必填）
@@ -140,7 +145,36 @@ func (c Config) Validate() error {
 	case c.Redis.Addr == "":
 		return fmt.Errorf("config: Redis.Addr is empty — set REDIS_ADDR")
 	}
+	return c.validateTronGridURL()
+}
+
+// validateTronGridURL Tron 功能啟用時，TronGridURL 須為含 host、不含帳密的 http(s) 網址；
+// 服務模式為正式（pro）或已設定 API key 時只接受 https（loopback 位址除外）。
+// 錯誤訊息不含網址內容（網址可能夾帶憑證）。
+func (c Config) validateTronGridURL() error {
+	if !c.Tron.IsEnabled() {
+		return nil
+	}
+	u, err := url.Parse(c.Tron.TronGridURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return fmt.Errorf("config: Tron.TronGridURL must be an http(s) URL with a host — set TRON_GRID_URL")
+	}
+	if u.User != nil {
+		return fmt.Errorf("config: Tron.TronGridURL must not contain user info")
+	}
+	requireTLS := c.Mode == service.ProMode || c.Tron.TronGridAPIKey != ""
+	if requireTLS && u.Scheme != "https" && !isLoopbackHost(u.Hostname()) {
+		return fmt.Errorf("config: Tron.TronGridURL must use https in pro mode or when an API key is set")
+	}
 	return nil
+}
+
+func isLoopbackHost(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func NewConfig() *Config {
