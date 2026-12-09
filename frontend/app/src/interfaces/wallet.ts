@@ -58,14 +58,49 @@ export interface CryptoWithdrawResponse {
   status: string;
 }
 
+/** POST /app/wallets/fiat/deposit；amount 為新台幣整數元字串 */
 export interface FiatDepositRequest {
-  amount: number;
+  amount: string;
 }
 
+/** 建立信用卡充值訂單的結果；paymentUrl 為一次性付款頁（5 分鐘內有效、只能開啟一次） */
 export interface FiatDepositResponse {
-  merchant_trade_no: string;
-  payment_url: string;
-  form_params: Record<string, string>;
+  id: number;
+  merchantTradeNo: string;
+  status: FiatDepositStatus;
+  amount: string;
+  /** 建立時固定的匯率（1 USDT 可換多少 TWD） */
+  exchangeRate: string;
+  rateSource: string;
+  rateUpdatedAt: string;
+  /** 預計取得（已鎖定）的 USDT */
+  expectedUsdt: string;
+  expiresAt: string;
+  paymentUrl: string;
+}
+
+export type FiatDepositStatus = 'pending' | 'paid' | 'failed' | 'expired';
+
+/** 改版前的舊訂單沒有匯率與 USDT 欄位（null） */
+export interface FiatDepositItem {
+  id: number;
+  currency: string;
+  amount: string;
+  merchantTradeNo: string;
+  status: FiatDepositStatus;
+  exchangeRate: string | null;
+  lockedUsdt: string | null;
+  creditedUsdt: string | null;
+  paidAmount: string | null;
+  paymentType: string | null;
+  expiresAt: string | null;
+  paidAt: string | null;
+  createdAt: string;
+}
+
+export interface ListFiatDepositsResponse {
+  list: FiatDepositItem[];
+  total: number;
 }
 
 export interface FiatWithdrawRequest {

@@ -1,5 +1,4 @@
-import type { Topup } from '@/apis/demo/demoApi';
-import type { CryptoWithdrawalItem, WalletLedgerItem } from '@/interfaces/wallet';
+import type { CryptoWithdrawalItem, FiatDepositItem, WalletLedgerItem } from '@/interfaces/wallet';
 import type { Tone } from '@/theme';
 import { formatUsdt, isPositive, sum } from '@/utils/decimal';
 
@@ -40,11 +39,11 @@ export const sumWithdrawing = (withdrawals: CryptoWithdrawalItem[]) =>
       .map((w) => w.amount),
   );
 
-const TOPUP_STATUS: Record<Topup['status'], FundRecord['status']> = {
-  pending: { label: '待入帳', tone: 'warning' },
-  confirming: { label: '待入帳', tone: 'warning' },
+const TOPUP_STATUS: Record<FiatDepositItem['status'], FundRecord['status']> = {
+  pending: { label: '待付款', tone: 'warning' },
   paid: { label: '已完成', tone: 'success' },
   failed: { label: '未完成', tone: 'muted' },
+  expired: { label: '已逾期', tone: 'muted' },
 };
 
 const withdrawalDetail = (w: CryptoWithdrawalItem) =>
@@ -61,7 +60,7 @@ const signed = (amount: string) => `${isPositive(amount) ? '+' : ''}${formatUsdt
 export function buildFundRecords(
   ledgers: WalletLedgerItem[],
   withdrawals: CryptoWithdrawalItem[],
-  topups: Topup[],
+  topups: FiatDepositItem[],
 ): FundRecord[] {
   // 提幣改以提幣紀錄呈現（含費用與狀態），其鎖定、解除、扣款與手續費流水不重複列出
   const withdrawalOrderNos = new Set(withdrawals.map((w) => w.orderNo));
@@ -85,13 +84,16 @@ export function buildFundRecords(
       kind: 'out' as const,
       status: WITHDRAW_STATUS[w.status],
     })),
-    ...topups.map((t) => ({
-      key: t.id,
-      title: '充值（信用卡）',
-      time: t.createdAt,
-      amount: signed(t.usdt),
-      kind: 'in' as const,
-      status: TOPUP_STATUS[t.status],
-    })),
+    // 已入帳的充值已有錢包流水，這裡只列尚未入帳的訂單
+    ...topups
+      .filter((t) => t.status !== 'paid' && t.lockedUsdt !== null)
+      .map((t) => ({
+        key: `topup-${t.id}`,
+        title: '充值（信用卡）',
+        time: t.createdAt,
+        amount: signed(t.lockedUsdt ?? '0'),
+        kind: 'in' as const,
+        status: TOPUP_STATUS[t.status],
+      })),
   ].sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
 }

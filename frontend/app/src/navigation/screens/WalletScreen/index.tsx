@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { demoApi } from '@/apis/demo/demoApi';
 import { listingsApi } from '@/apis/listingsApi';
 import { walletApi } from '@/apis/walletApi';
 import CurrencySelect from '@/components/CurrencySelect';
@@ -19,7 +18,6 @@ import { formatShortTime } from '@/utils/format';
 export default function WalletScreen() {
   const dispatch = useAppDispatch();
   const navigation = useNavigation<any>();
-  const userId = useAppSelector((s) => s.auth.user?.id) ?? 0;
   const { wallets, walletsLoading, ledgers } = useAppSelector((s) => s.wallet);
   const wallet = wallets.find((w) => w.currency === 'USDT');
 
@@ -29,19 +27,19 @@ export default function WalletScreen() {
     const [withdrawals, listings, topups] = await Promise.all([
       walletApi.listCryptoWithdrawals(30, 0),
       listingsApi.mine({ limit: 100 }),
-      demoApi.listTopups(userId),
+      walletApi.listFiatDeposits(30, 0),
     ]);
     // 本版不提供掛單管理；既有賣單仍鎖定著額度，保留取消入口讓使用者取回
     const openListings = listings.filter(
       (l) => l.type === 'sell' && (l.status === 'active' || l.status === 'paused'),
     );
-    return { withdrawals: withdrawals.list, openListings, topups };
-  }, [dispatch, userId]);
+    return { withdrawals: withdrawals.list, openListings, topups: topups.list };
+  }, [dispatch]);
   const { data, reload } = useFocusData(loader);
 
   const withdrawals = data?.withdrawals ?? [];
   const topups = data?.topups ?? [];
-  const openTopups = topups.filter((t) => t.status === 'pending' || t.status === 'confirming');
+  const openTopups = topups.filter((t) => t.status === 'pending');
   const withdrawing = sumWithdrawing(withdrawals);
   const records = buildFundRecords(ledgers, withdrawals, topups);
 
@@ -83,8 +81,8 @@ export default function WalletScreen() {
             <Num style={styles.subValue}>{data ? formatUsdt(withdrawing) : '—'}</Num>
           </View>
           <View style={[styles.between, styles.sub]}>
-            <Text style={styles.subText}>充值待入帳</Text>
-            <Num style={styles.subValue}>{formatUsdt(sum(openTopups.map((t) => t.usdt)))}</Num>
+            <Text style={styles.subText}>信用卡充值待付款</Text>
+            <Num style={styles.subValue}>{formatUsdt(sum(openTopups.map((t) => t.lockedUsdt ?? '0')))}</Num>
           </View>
         </View>
         <View style={styles.actions}>
@@ -105,10 +103,10 @@ export default function WalletScreen() {
       {openTopups.length > 0 ? (
         <TouchableOpacity
           style={styles.openTopup}
-          onPress={() => navigation.navigate('Topup', { id: openTopups[0].id })}
+          onPress={() => navigation.navigate('CryptoDeposit')}
           accessibilityRole="button"
         >
-          <Text style={styles.openTopupText}>有 {openTopups.length} 筆信用卡充值尚未入帳，點此查看</Text>
+          <Text style={styles.openTopupText}>有 {openTopups.length} 筆信用卡充值待付款，點此查看</Text>
         </TouchableOpacity>
       ) : null}
 

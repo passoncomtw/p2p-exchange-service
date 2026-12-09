@@ -12,10 +12,10 @@ import type {
   ListCryptoWithdrawalsResponse,
   FiatDepositRequest,
   FiatDepositResponse,
+  ListFiatDepositsResponse,
   FiatWithdrawRequest,
   FiatWithdrawResponse,
 } from '@/interfaces/wallet';
-import { toAmountString } from '@/utils/decimal';
 
 export const walletApi = {
   listWallets: async (): Promise<ListWalletsResponse> => {
@@ -75,7 +75,15 @@ export const walletApi = {
   fiatDeposit: async (req: FiatDepositRequest): Promise<FiatDepositResponse> => {
     const response = await httpClientWithAuth.postWithToken<ApiResponse<FiatDepositResponse>>(
       '/app/wallets/fiat/deposit',
-      { amount: toAmountString(req.amount) }
+      req
+    );
+    return response.data.data;
+  },
+
+  listFiatDeposits: async (limit = 20, offset = 0): Promise<ListFiatDepositsResponse> => {
+    const response = await httpClientWithAuth.getWithToken<ApiResponse<ListFiatDepositsResponse>>(
+      '/app/wallets/fiat/deposits',
+      { params: { limit, offset } }
     );
     return response.data.data;
   },
