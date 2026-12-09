@@ -67,6 +67,7 @@ import (
 	apierrors "p2p-exchange/internal/errors"
 	"p2p-exchange/internal/money"
 	"p2p-exchange/migrations"
+	"p2p-exchange/pkg/mq"
 )
 
 const (
@@ -122,7 +123,13 @@ func newBizHarness(t *testing.T) *bizHarness {
 		t.Skipf("%s not set; skipping PostgreSQL merchant business integration test", bizDSNEnv)
 	}
 	logx.Disable()
-	conn := sqlx.NewSqlConn("pgx", dsn)
+	return newBizHarnessOn(t, sqlx.NewSqlConn("pgx", dsn), nil)
+}
+
+// newBizHarnessOn 在既有連線上組出商家路由與服務（端對端旅程與其他服務共用同一個資料庫）；
+// publisher 為訂單狀態推播用（nil 為不發布）。
+func newBizHarnessOn(t *testing.T, conn sqlx.SqlConn, publisher mq.Publisher) *bizHarness {
+	t.Helper()
 	if _, err := conn.ExecCtx(context.Background(), `UPDATE system_settings SET
 		payment_time_limit_minutes = 15, release_timeout_minutes = 15, order_min_fiat = 1, order_max_fiat = 100000000,
 		max_active_orders = 100, max_daily_cancellations = 100 WHERE id = 1`); err != nil {
@@ -154,6 +161,7 @@ func newBizHarness(t *testing.T) *bizHarness {
 	listingSvc := listing_service.New(conn, nil, listings, wallets, suspensions, payments, systemsettingrepo.New(conn))
 	orderSvc := order_service.New(order_service.Params{
 		DB:             conn,
+		MQPublisher:    publisher,
 		OrderRepo:      orders,
 		ListingRepo:    listings,
 		PaymentRepo:    payments,

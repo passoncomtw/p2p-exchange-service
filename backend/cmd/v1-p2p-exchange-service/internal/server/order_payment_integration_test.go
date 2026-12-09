@@ -47,6 +47,7 @@ import (
 	"p2p-exchange/internal/response"
 	"p2p-exchange/pkg/ecpay"
 	"p2p-exchange/pkg/ecpay/ecpaytest"
+	"p2p-exchange/pkg/mq"
 )
 
 // 測試用佔位設定（非真實憑證），與 newKYCHarness 相同。
@@ -74,6 +75,12 @@ type payHarness struct {
 }
 
 func newPayHarness(t *testing.T) *payHarness {
+	t.Helper()
+	return newPayHarnessWith(t, nil)
+}
+
+// newPayHarnessWith 同 newPayHarness，另可注入訂單狀態推播用的 publisher（nil 為不發布）。
+func newPayHarnessWith(t *testing.T, publisher mq.Publisher) *payHarness {
 	t.Helper()
 	redisAddr := os.Getenv("TEST_REDIS_ADDR")
 	if redisAddr == "" {
@@ -104,6 +111,7 @@ func newPayHarness(t *testing.T) *payHarness {
 
 	orderSvc := order_service.New(order_service.Params{
 		DB:             conn,
+		MQPublisher:    publisher,
 		OrderRepo:      orders,
 		ListingRepo:    listings,
 		PaymentRepo:    paymentrepo.New(conn),
@@ -129,6 +137,7 @@ func newPayHarness(t *testing.T) *payHarness {
 	webhook := ecpaywebhook_service.New(ecpaywebhook_service.Params{
 		Config:         cfg,
 		DB:             conn,
+		MQPublisher:    publisher,
 		DepositRepo:    depositRepo,
 		WalletRepo:     k.wallets,
 		OrderRepo:      orders,
