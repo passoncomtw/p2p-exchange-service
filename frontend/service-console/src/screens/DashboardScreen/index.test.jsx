@@ -1,15 +1,17 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import 'src/i18n'
 import { cryptoWithdrawalsApi } from 'src/apis/cryptoWithdrawals'
 import { dashboardApi } from 'src/apis/dashboard'
+import { ordersApi } from 'src/apis/orders'
 import notificationReducer from 'src/slices/notificationSlice'
 import DashboardScreen from '.'
 
 vi.mock('src/apis/cryptoWithdrawals', () => ({ cryptoWithdrawalsApi: { list: vi.fn() } }))
 vi.mock('src/apis/dashboard', () => ({ dashboardApi: { summary: vi.fn() } }))
+vi.mock('src/apis/orders', () => ({ ordersApi: { list: vi.fn(), remind: vi.fn() } }))
 
 const SUMMARY = {
   username: 'admin001',
@@ -26,6 +28,11 @@ const SUMMARY = {
 const ROW = {
   id: 7, orderNo: 'CW0007', userId: 12, username: '0912345678', amount: '150', fee: '1', receiveAmount: '149',
   createdAt: '2026-12-09T03:00:00Z', status: 'pending_review',
+}
+
+const OVERDUE_ORDER = {
+  id: 21, orderNo: 'P2P0021', status: 'paid', releaseOverdue: true, sellerId: 3, buyerId: 4,
+  sellerName: '王大明商行', buyerName: '091****678', fiatAmount: '3000', remindedAt: null,
 }
 
 const renderScreen = (role, summary = SUMMARY) => {
@@ -83,5 +90,46 @@ describe('營運總覽', () => {
     const store = configureStore({ reducer: { auth: () => ({ role: 'finance' }), notification: notificationReducer } })
     render(<Provider store={store}><MemoryRouter><DashboardScreen /></MemoryRouter></Provider>)
     await screen.findByText('載入失敗，請稍後再試')
+  })
+
+  describe('需要介入的放行逾時訂單', () => {
+    const OVERDUE_SUMMARY = { ...SUMMARY, overdueReleaseCount: 1 }
+
+    it('客服看到訂單編號、狀態、商家、買家、金額與處理紀錄，並以 tab=overdue 查詢', async () => {
+      ordersApi.list.mockResolvedValue({ list: [{ ...OVERDUE_ORDER, remindedAt: '2026-12-09T02:30:00Z' }], total: 1 })
+      renderScreen('cs', OVERDUE_SUMMARY)
+      const row = (await screen.findByText(OVERDUE_ORDER.orderNo)).closest('tr')
+      expect(ordersApi.list).toHaveBeenCalledWith({ tab: 'overdue', limit: 5, offset: 0 })
+      const cells = within(row)
+      expect(cells.getByText('放行逾時')).toBeInTheDocument()
+      expect(cells.getByText('王大明商行')).toBeInTheDocument()
+      expect(cells.getByText('091****678')).toBeInTheDocument()
+      expect(cells.getByText(/3,000/)).toBeInTheDocument()
+      expect(cells.getByText(/最近催辦/)).toBeInTheDocument()
+    })
+
+    it('尚未催辦時顯示「尚未催辦」；按下通知商家放行會送出催辦並重新載入', async () => {
+      ordersApi.list.mockResolvedValue({ list: [OVERDUE_ORDER], total: 1 })
+      ordersApi.remind.mockResolvedValue({})
+      renderScreen('cs', OVERDUE_SUMMARY)
+      await screen.findByText('尚未催辦')
+      fireEvent.click(screen.getByRole('button', { name: '通知商家放行' }))
+      await waitFor(() => expect(ordersApi.remind).toHaveBeenCalledWith(OVERDUE_ORDER.id))
+      await waitFor(() => expect(ordersApi.list).toHaveBeenCalledTimes(2))
+    })
+
+    it('財務沒有訂單權限：不查訂單明細，仍顯示筆數', async () => {
+      cryptoWithdrawalsApi.list.mockResolvedValue({ list: [], total: 0 })
+      renderScreen('finance', OVERDUE_SUMMARY)
+      await screen.findByText('放行逾時訂單 1 筆')
+      expect(ordersApi.list).not.toHaveBeenCalled()
+      expect(screen.queryByRole('button', { name: '通知商家放行' })).not.toBeInTheDocument()
+    })
+
+    it('沒有逾時訂單時顯示空狀態且不查明細', async () => {
+      renderScreen('cs')
+      await screen.findByText('目前沒有放行逾時的訂單')
+      expect(ordersApi.list).not.toHaveBeenCalledWith(expect.objectContaining({ tab: 'overdue', limit: 0 }))
+    })
   })
 })

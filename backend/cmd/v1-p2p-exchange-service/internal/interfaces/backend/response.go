@@ -34,6 +34,9 @@ type DashboardResponse struct {
 // BackendOrderItem 營運訂單列表的一筆：共用訂單欄位加上最近一次催辦時間。
 type BackendOrderItem struct {
 	app_interface.OrderItem
+	// SellerName、BuyerName 賣方與買方的顯示名稱：商家為商戶名稱，其餘為帳號名；帳號名即手機號碼時遮蔽中間四碼。
+	SellerName string `json:"sellerName" example:"王大明商行"`
+	BuyerName  string `json:"buyerName" example:"091****678"`
 	// RemindedAt 最近一次營運催辦放行的時間（UTC RFC3339）；未催辦為 null。
 	RemindedAt *string `json:"remindedAt" swaggertype:"string" extensions:"x-nullable" example:"2026-12-09T02:30:00Z"`
 }
@@ -123,14 +126,20 @@ type TemporaryPasswordResponse struct {
 // MemberItem 後台會員列表單筆資料（Email 為 NULL 時輸出空字串）。
 // 未暫停下單時 OrderSuspended 為 false、OrderSuspendReason 為空字串、OrderSuspendedAt 為 null。
 type MemberItem struct {
-	ID                 int64   `json:"id" example:"1"`
-	Username           string  `json:"username" example:"testdemo001"`
-	Email              string  `json:"email" example:"testdemo001@example.com"`
-	CreatedAt          string  `json:"createdAt" example:"2026-11-21T04:30:00Z"`
-	UpdatedAt          string  `json:"updatedAt" example:"2026-11-21T04:30:00Z"`
-	OrderSuspended     bool    `json:"orderSuspended" example:"false"`
-	OrderSuspendReason string  `json:"orderSuspendReason" example:""`
-	OrderSuspendedAt   *string `json:"orderSuspendedAt" example:"2026-12-08T04:30:00Z"`
+	ID       int64  `json:"id" example:"1"`
+	Username string `json:"username" example:"testdemo001"`
+	Email    string `json:"email" example:"testdemo001@example.com"`
+	// Phone 手機號碼，中間四碼遮蔽（091****678）；以帳號名建立、沒有手機號碼的帳號為 null。帳號名即手機號碼時 username 同樣遮蔽。
+	Phone *string `json:"phone" swaggertype:"string" extensions:"x-nullable" example:"091****678"`
+	// CompletedOrderCount 身為買方或賣方且已完成的訂單數。
+	CompletedOrderCount int64 `json:"completedOrderCount" example:"12"`
+	// CancelledTodayCount 台北時間今日由本人取消或付款逾時的吃單訂單數（與下單每日取消上限同一口徑）。
+	CancelledTodayCount int64   `json:"cancelledTodayCount" example:"1"`
+	CreatedAt           string  `json:"createdAt" example:"2026-11-21T04:30:00Z"`
+	UpdatedAt           string  `json:"updatedAt" example:"2026-11-21T04:30:00Z"`
+	OrderSuspended      bool    `json:"orderSuspended" example:"false"`
+	OrderSuspendReason  string  `json:"orderSuspendReason" example:""`
+	OrderSuspendedAt    *string `json:"orderSuspendedAt" example:"2026-12-08T04:30:00Z"`
 }
 
 type BackendListMembersResponse struct {

@@ -26,6 +26,7 @@ import (
 	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/orderallocation"
 	apierrors "p2p-exchange/internal/errors"
+	"p2p-exchange/internal/mask"
 	"p2p-exchange/pkg/mq"
 )
 
@@ -111,18 +112,41 @@ func (s *backendOrderService) List(ctx context.Context, req backend_interface.Ba
 	if err != nil {
 		return nil, internal(ctx, "count orders", err)
 	}
-	items := make([]backend_interface.BackendOrderItem, 0, len(rows))
-	for _, o := range rows {
-		items = append(items, toBackendOrderItem(o))
+	items, err := s.toBackendOrderItems(ctx, rows)
+	if err != nil {
+		return nil, err
 	}
 	return &backend_interface.BackendListOrdersResponse{List: items, Total: total}, nil
 }
 
-func toBackendOrderItem(o *entity.Order) backend_interface.BackendOrderItem {
-	return backend_interface.BackendOrderItem{
-		OrderItem:  order_service.ToOrderItem(o),
-		RemindedAt: order_service.FormatOptionalTime(o.RemindedAt),
+// toBackendOrderItems 轉成後台列表項目並補上買賣雙方的顯示名稱（單一查詢）。
+func (s *backendOrderService) toBackendOrderItems(ctx context.Context, rows []*entity.Order) ([]backend_interface.BackendOrderItem, error) {
+	ids := make([]int64, 0, len(rows)*2)
+	for _, o := range rows {
+		ids = append(ids, o.SellerID, o.BuyerID)
 	}
+	names, err := s.orderRepo.UserNames(ctx, ids)
+	if err != nil {
+		return nil, internal(ctx, "load user names", err)
+	}
+	items := make([]backend_interface.BackendOrderItem, 0, len(rows))
+	for _, o := range rows {
+		items = append(items, backend_interface.BackendOrderItem{
+			OrderItem:  order_service.ToOrderItem(o),
+			SellerName: displayName(names, o.SellerID),
+			BuyerName:  displayName(names, o.BuyerID),
+			RemindedAt: order_service.FormatOptionalTime(o.RemindedAt),
+		})
+	}
+	return items, nil
+}
+
+func displayName(names map[int64]orderrepo.UserName, id int64) string {
+	u, ok := names[id]
+	if !ok {
+		return ""
+	}
+	return mask.NameOrPhone(u.Name, u.Phone)
 }
 
 func (s *backendOrderService) Get(ctx context.Context, orderID int64) (*backend_interface.BackendOrderDetailResponse, error) {
@@ -130,8 +154,12 @@ func (s *backendOrderService) Get(ctx context.Context, orderID int64) (*backend_
 	if err != nil {
 		return nil, err
 	}
+	items, err := s.toBackendOrderItems(ctx, []*entity.Order{order})
+	if err != nil {
+		return nil, err
+	}
 	resp := &backend_interface.BackendOrderDetailResponse{
-		BackendOrderItem: toBackendOrderItem(order),
+		BackendOrderItem: items[0],
 		Logs:             []backend_interface.BackendOrderLogItem{},
 		Reminders:        []backend_interface.BackendOrderReminderItem{},
 	}

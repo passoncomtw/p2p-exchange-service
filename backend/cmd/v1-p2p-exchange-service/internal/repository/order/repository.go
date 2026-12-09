@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -72,6 +73,13 @@ const (
 		  AND (cancelled_at AT TIME ZONE 'Asia/Taipei')::date = (NOW() AT TIME ZONE 'Asia/Taipei')::date`
 )
 
+// UserName 訂單列表顯示用的使用者名稱；Phone 為 NULL 時沒有手機號碼。
+type UserName struct {
+	ID    int64   `db:"id"`
+	Name  string  `db:"name"`
+	Phone *string `db:"phone"`
+}
+
 type OrderRepository interface {
 	Create(ctx context.Context, o *entity.Order) (int64, error)
 	// CreateInTx 與 Create 相同，但在呼叫端傳入的交易 session 內寫入，
@@ -94,6 +102,8 @@ type OrderRepository interface {
 	BackendList(ctx context.Context, filter BackendListFilter, limit, offset int64) ([]*entity.Order, error)
 	// BackendCount 與 BackendList 相同條件的總筆數。
 	BackendCount(ctx context.Context, filter BackendListFilter) (int64, error)
+	// UserNames 回傳指定使用者的顯示名稱（商家為商戶名稱，其餘為帳號名）與手機號碼，鍵為使用者 ID；查無的使用者不在結果內。
+	UserNames(ctx context.Context, ids []int64) (map[int64]UserName, error)
 	// CountReleaseOverdue 放行逾時（status = 'paid' 且 release_deadline < NOW()）的訂單筆數。
 	CountReleaseOverdue(ctx context.Context) (int64, error)
 	// MarkRemindedInTx 以單一條件式 UPDATE 寫入催辦時間：訂單須為放行逾時，且未催辦或上次催辦已超過 cooldown。
@@ -351,4 +361,31 @@ func buildStatusUpdateQuery(id int64, fromStatus, toStatus string, extras map[st
 	query += fmt.Sprintf(" WHERE id = $%d AND status = $%d", argIdx, argIdx+1)
 	args = append(args, id, fromStatus)
 	return query, args
+}
+
+func (r *orderRepository) UserNames(ctx context.Context, ids []int64) (map[int64]UserName, error) {
+	names := make(map[int64]UserName, len(ids))
+	if len(ids) == 0 {
+		return names, nil
+	}
+	placeholders := make([]string, len(ids))
+	args := make([]interface{}, len(ids))
+	for i, id := range ids {
+		placeholders[i] = fmt.Sprintf("$%d", i+1)
+		args[i] = id
+	}
+	var rows []UserName
+	err := r.db.QueryRowsCtx(ctx, &rows,
+		`SELECT u.id, COALESCE(m.name, u.username) AS name, u.phone
+		 FROM app_users u LEFT JOIN merchants m ON m.app_user_id = u.id
+		 WHERE u.id IN (`+strings.Join(placeholders, ", ")+`)`,
+		args...,
+	)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		names[row.ID] = row
+	}
+	return names, nil
 }

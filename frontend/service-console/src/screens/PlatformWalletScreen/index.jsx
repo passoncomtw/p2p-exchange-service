@@ -6,12 +6,12 @@ import {
   Chip,
   Divider,
   Alert,
-  CircularProgress,
   Tooltip,
   IconButton,
 } from '@mui/material'
 import { ContentCopy as CopyIcon, CheckCircle as CheckIcon } from '@mui/icons-material'
 import server from 'src/apis'
+import { PageLoading } from 'src/components/PageLoading'
 import { tokens } from 'src/theme/tokens'
 
 const BALANCE_DIFF_THRESHOLD = 0.1 // 10%
@@ -90,13 +90,7 @@ const PlatformWalletScreen = () => {
       .finally(() => setLoading(false))
   }, [])
 
-  if (loading) {
-    return (
-      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: 200 }}>
-        <CircularProgress size={28} sx={{ color: tokens.primary }} />
-      </Box>
-    )
-  }
+  if (loading) return <PageLoading />
 
   if (error) {
     return <Alert severity="error" sx={{ m: 2 }}>{error}</Alert>

@@ -193,8 +193,9 @@ type ledgerItem struct {
 }
 
 type ledgerListBody struct {
-	List  []ledgerItem `json:"list"`
-	Total int64        `json:"total"`
+	List   []ledgerItem     `json:"list"`
+	Total  int64            `json:"total"`
+	Counts map[string]int64 `json:"counts"`
 }
 
 func (h *cwHarness) ledgers(t *testing.T, query url.Values) ledgerListBody {
@@ -454,6 +455,35 @@ func TestBackendLedgers(t *testing.T) {
 		}
 		long := "P000000000000000000000000000000X"
 		h.expect(t, "ref too long", http.StatusBadRequest, http.MethodGet, "/backend/ledgers?ref="+long, h.tokens["super"], "")
+	})
+
+	t.Run("各類型筆數 counts", func(t *testing.T) {
+		all := h.ledgers(t, nil)
+		var sum int64
+		for ledgerType, got := range all.Counts {
+			if want := h.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE type = $1`, ledgerType); got != want {
+				t.Fatalf("counts[%s] = %d, want %d (database)", ledgerType, got, want)
+			}
+			sum += got
+		}
+		if len(all.Counts) != 14 || sum != all.Total {
+			t.Fatalf("counts has %d types and sums to %d, want 14 types summing to total %d", len(all.Counts), sum, all.Total)
+		}
+		// 沒有資料的類型也要回 0，畫面才能顯示每個選項的筆數。
+		if n, ok := all.Counts["fiat_withdraw"]; !ok || n != 0 {
+			t.Fatalf("counts[fiat_withdraw] = %d (present %v), want 0 present", n, ok)
+		}
+		// 類型篩選不影響 counts；單號搜尋會縮小 counts。
+		filtered := h.ledgers(t, url.Values{"type": {"fiat_dep_lock"}})
+		for ledgerType, want := range all.Counts {
+			if filtered.Counts[ledgerType] != want {
+				t.Fatalf("type filter changed counts[%s]: %d, want %d", ledgerType, filtered.Counts[ledgerType], want)
+			}
+		}
+		byRef := h.ledgers(t, url.Values{"ref": {tradeNoPaid}})
+		if byRef.Counts["fiat_dep_lock"] != 1 || byRef.Counts["fiat_dep_credit"] != 1 || byRef.Counts["fiat_dep_release"] != 1 || byRef.Counts["freeze"] != 0 {
+			t.Fatalf("ref counts = %+v, want one each of the three fiat_dep types", byRef.Counts)
+		}
 	})
 
 	t.Run("limit 上限 100、下限回預設", func(t *testing.T) {

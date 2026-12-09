@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -38,6 +39,17 @@ type UserRepository interface {
 	List(ctx context.Context, keyword string, limit, offset int64) ([]*entity.AppUser, error)
 	// Count 回傳與 List 相同過濾條件下的總筆數。
 	Count(ctx context.Context, keyword string) (int64, error)
+	// MemberOrderStats 回傳指定會員的完成訂單數與台北時間今日取消次數，鍵為會員 ID；沒有訂單的會員為 0。
+	// 完成訂單數：身為買方或賣方且狀態為 completed。今日取消次數與下單限制使用同一個口徑：
+	// 身為吃單者、由本人取消或付款逾時的訂單，以 cancelled_at 的台北日期判斷；對方取消與營運強制取消不計。
+	MemberOrderStats(ctx context.Context, ids []int64) (map[int64]MemberOrderStats, error)
+}
+
+// MemberOrderStats 會員的訂單統計。
+type MemberOrderStats struct {
+	UserID          int64 `db:"id"`
+	CompletedOrders int64 `db:"completed_orders"`
+	CancelledToday  int64 `db:"cancelled_today"`
 }
 
 // defaultMemberPageSize List 未指定（或給了非正數）limit 時的預設分頁筆數。
@@ -180,4 +192,35 @@ func (r *userRepository) FindByUsername(ctx context.Context, username string) (*
 		return nil, err
 	}
 	return &user, nil
+}
+
+func (r *userRepository) MemberOrderStats(ctx context.Context, ids []int64) (map[int64]MemberOrderStats, error) {
+	stats := make(map[int64]MemberOrderStats, len(ids))
+	if len(ids) == 0 {
+		return stats, nil
+	}
+	placeholders := make([]string, len(ids))
+	args := make([]interface{}, len(ids))
+	for i, id := range ids {
+		placeholders[i] = fmt.Sprintf("$%d", i+1)
+		args[i] = id
+	}
+	var rows []MemberOrderStats
+	err := r.db.QueryRowsCtx(ctx, &rows,
+		`SELECT u.id,
+		        (SELECT COUNT(*) FROM orders o WHERE o.status = 'completed' AND (o.buyer_id = u.id OR o.seller_id = u.id)) AS completed_orders,
+		        (SELECT COUNT(*) FROM orders o
+		          WHERE ((o.status = 'cancelled' AND o.cancelled_by_user_id = u.id) OR o.status = 'timeout')
+		            AND ((o.listing_type = 'sell' AND o.buyer_id = u.id) OR (o.listing_type = 'buy' AND o.seller_id = u.id))
+		            AND (o.cancelled_at AT TIME ZONE 'Asia/Taipei')::date = (NOW() AT TIME ZONE 'Asia/Taipei')::date) AS cancelled_today
+		 FROM app_users u WHERE u.id IN (`+strings.Join(placeholders, ", ")+`)`,
+		args...,
+	)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		stats[row.UserID] = row
+	}
+	return stats, nil
 }

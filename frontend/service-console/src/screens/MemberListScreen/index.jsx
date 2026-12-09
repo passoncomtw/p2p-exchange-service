@@ -106,9 +106,9 @@ const MemberListScreen = () => {
     { key: 'id', label: 'UID', mono: true },
     { key: 'username', label: t('member.column.username') },
     { key: 'email', label: t('member.column.email'), render: (m) => m.email || EMPTY },
-    { key: 'phone', label: t('member.column.phone'), render: () => EMPTY },
-    { key: 'completed', label: t('member.column.completed'), align: 'right', render: () => EMPTY },
-    { key: 'cancelledToday', label: t('member.column.cancelledToday'), align: 'right', render: () => EMPTY },
+    { key: 'phone', label: t('member.column.phone'), mono: true, render: (m) => m.phone || EMPTY },
+    { key: 'completed', label: t('member.column.completed'), align: 'right', mono: true, render: (m) => m.completedOrderCount },
+    { key: 'cancelledToday', label: t('member.column.cancelledToday'), align: 'right', mono: true, render: (m) => m.cancelledTodayCount },
     { key: 'createdAt', label: t('member.column.createdAt'), mono: true, render: (m) => formatDateTime(m.createdAt) },
     { key: 'status', label: t('member.column.status'), render: (m) => <OrderingStatus member={m} /> },
     ...(canOperate ? [{

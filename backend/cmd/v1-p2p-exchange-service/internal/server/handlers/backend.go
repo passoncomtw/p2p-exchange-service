@@ -183,6 +183,8 @@ func (h *BackendHandler) ForceCancelListing(w http.ResponseWriter, r *http.Reque
 // ListMembers 後台查詢會員列表。
 //
 //	@Summary		後台查詢會員列表
+//	@Description	每筆附手機號碼 phone（中間四碼遮蔽，例如 091****678；沒有手機號碼為 null）、完成訂單數 completedOrderCount、
+//	@Description	台北時間今日取消次數 cancelledTodayCount（與下單每日取消上限同一口徑）。帳號名即手機號碼時 username 同樣遮蔽；關鍵字搜尋仍可輸入完整號碼。
 //	@Tags			backend-members
 //	@Security		ApiKeyAuth
 //	@Produce		json

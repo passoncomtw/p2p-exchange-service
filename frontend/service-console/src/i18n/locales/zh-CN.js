@@ -63,6 +63,7 @@ export default {
     close: '关闭',
     cancel: '取消',
     empty: '暂无数据',
+    loading: '加载中',
     loadFailed: '加载失败，请稍后再试',
     page: '第 {{page}} 页',
     prevPage: '上一页',
@@ -81,6 +82,11 @@ export default {
     viewOverdue: '查看放行超时订单',
     pendingWithdrawals: '待审核下发',
     goReview: '前往审核',
+    remind: '通知商家放行',
+    reminded: '已通知商家放行',
+    lastReminded: '最近催办 {{time}}',
+    notReminded: '尚未催办',
+    overdueColumn: { record: '处理记录' },
     kpi: {
       turnover: { label: '今日成交额（TWD）', note: '台北时间今日完成的订单' },
       completed: { label: '今日成交笔数', note: '台北时间今日完成的订单' },
@@ -393,6 +399,7 @@ export default {
   ledger: {
     summary: '第 {{from}}–{{to}} 条，共 {{total}} 条・每页 {{size}} 条',
     column: { time: '时间', user: '用户', type: '类型', amount: '金额', balanceAfter: '变动后余额', ref: '关联单号' },
+    typeWithCount: '{{type}}（{{count}}）',
     search: '关联单号（前缀搜索）',
     searchSubmit: '搜索',
     empty: '没有符合条件的流水',

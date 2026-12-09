@@ -24,6 +24,7 @@ func NewBackendLedgerHandler(svc backendledger_service.LedgerAdminService) *Back
 //	@Description	全部使用者與商家錢包的可用與鎖定餘額變動，依時間新到舊分頁（limit 預設 20、上限 100），回傳 total。
 //	@Description	type 為流水類型精確篩選（含信用卡充值的 fiat_dep_lock 建立鎖定、fiat_dep_credit 入帳、fiat_dep_release 移除鎖定）；
 //	@Description	ref 為關聯單號前綴搜尋（輸入完整單號即精確），至多 30 字元。
+//	@Description	counts 為各流水類型的筆數（含沒有資料的類型為 0），只受 ref 搜尋影響、不受 type 篩選影響，供畫面顯示各類筆數。
 //	@Description	每筆含 ref 與 refKind（fiat_deposit、crypto_deposit、withdrawal、order、listing、none、unknown），
 //	@Description	信用卡充值的三種流水 ref 皆為該充值訂單的 merchantTradeNo，與 GET /backend/fiat-deposits 的 merchantTradeNo 相同。
 //	@Description	amount 與 balanceAfter 針對 balanceKind 指定的餘額（available 可用、locked 鎖定）。權限同後台錢包模組 view（超級管理員、財務）。

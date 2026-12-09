@@ -40,4 +40,7 @@ type LedgerItem struct {
 type ListLedgersResponse struct {
 	List  []LedgerItem `json:"list"`
 	Total int64        `json:"total" example:"120"`
+	// Counts 各流水類型的筆數：鍵為全部合法的流水類型（沒有資料為 0），只受 ref 搜尋影響、不受 type 篩選影響，
+	// 供畫面在類型選單顯示各類筆數；所有類型的筆數加總等於不帶 type 時的 total。
+	Counts map[string]int64 `json:"counts"`
 }

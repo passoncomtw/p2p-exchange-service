@@ -72,7 +72,9 @@ const LedgerScreen = () => {
         >
           <MenuItem value="">{t('common.all')}</MenuItem>
           {LEDGER_TYPES.map((value) => (
-            <MenuItem key={value} value={value}>{t(`ledger.type.${value}`)}</MenuItem>
+            <MenuItem key={value} value={value}>
+              {t('ledger.typeWithCount', { type: t(`ledger.type.${value}`), count: data?.counts?.[value] ?? 0 })}
+            </MenuItem>
           ))}
         </TextField>
         <TextField

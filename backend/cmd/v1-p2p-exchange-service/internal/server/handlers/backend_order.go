@@ -23,7 +23,7 @@ func NewBackendOrderHandler(svc backend_order_service.BackendOrderService) *Back
 //	@Summary		後台查詢訂單列表
 //	@Description	依 tab 與 status 篩選並分頁（新到舊，total 為總筆數），兩者同時指定時皆須符合。
 //	@Description	tab：matched、paid（不含放行逾時）、overdue（已付款且超過放行期限）、completed、cancelled、timeout；其他值回 400。
-//	@Description	limit 為 1-100、offset 不可為負，否則回 400。每筆附放行期限、是否放行逾時與最近一次催辦時間。
+//	@Description	limit 為 1-100、offset 不可為負，否則回 400。每筆附放行期限、是否放行逾時與最近一次催辦時間，以及賣方、買方顯示名稱 sellerName、buyerName（商家為商戶名稱，帳號名即手機號碼時遮蔽中間四碼）。
 //	@Tags			backend-orders
 //	@Security		ApiKeyAuth
 //	@Produce		json

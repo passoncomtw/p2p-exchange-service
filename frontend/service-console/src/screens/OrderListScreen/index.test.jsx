@@ -82,6 +82,26 @@ describe('營運訂單管理', () => {
     await waitFor(() => expect(ordersApi.list).toHaveBeenLastCalledWith({ tab: 'timeout', limit: 20, offset: 20 }))
   })
 
+  it('列表顯示後端的賣方與買方名稱與實付金額，缺少名稱時退回使用者 ID', async () => {
+    ordersApi.list.mockResolvedValue({
+      list: [
+        { ...OVERDUE, sellerName: '王大明商行', buyerName: '091****678', paidAmount: '299' },
+        { ...MATCHED, id: 8, orderNo: 'P2P0008' },
+      ],
+      total: 2,
+    })
+    ordersApi.detail.mockResolvedValue({})
+    const store = configureStore({ reducer: { auth: () => ({ role: 'cs' }), notification: notificationReducer } })
+    render(<Provider store={store}><MemoryRouter><OrderListScreen /></MemoryRouter></Provider>)
+    const named = (await screen.findByText(OVERDUE.orderNo)).closest('tr')
+    expect(within(named).getByText('王大明商行')).toBeInTheDocument()
+    expect(within(named).getByText('091****678')).toBeInTheDocument()
+    expect(within(named).getByText(/299/)).toBeInTheDocument()
+    const fallback = screen.getByText('P2P0008').closest('tr')
+    expect(within(fallback).getByText('#3')).toBeInTheDocument()
+    expect(within(fallback).getByText('#4')).toBeInTheDocument()
+  })
+
   it('網址帶 tab=overdue 時直接查放行逾時', async () => {
     renderScreen({ path: '/orders?tab=overdue' })
     await waitFor(() => expect(ordersApi.list).toHaveBeenCalledWith({ tab: 'overdue', limit: 20, offset: 0 }))

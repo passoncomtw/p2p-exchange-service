@@ -1,9 +1,15 @@
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { Alert, Box, Button, Paper, Skeleton, Typography } from '@mui/material'
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
+import { useDispatch } from 'react-redux'
 import { dashboardApi } from 'src/apis/dashboard'
 import { cryptoWithdrawalsApi } from 'src/apis/cryptoWithdrawals'
+import { ordersApi } from 'src/apis/orders'
+import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
+import { pushNotification } from 'src/slices/notificationSlice'
+import { StatusChip } from 'src/components/StatusChip'
+import { ORDER_STATUS_TONE } from 'src/constants/status'
 import { useRequest } from 'src/hooks/useRequest'
 import { DataTable } from 'src/components/DataTable'
 import { ViewOnlyNotice } from 'src/components/ViewOnlyNotice'
@@ -13,6 +19,7 @@ import { formatDateTime, formatTwd, formatUsdt } from 'src/utils/format'
 import { tokens, fontFamily } from 'src/theme/tokens'
 
 const PENDING_PREVIEW_COUNT = 5
+const OVERDUE_PREVIEW_COUNT = 5
 
 const KpiCard = ({ label, value, note, alert }) => (
   <Paper variant="outlined" sx={{ p: '18px 20px' }}>
@@ -30,9 +37,13 @@ const SectionTitle = ({ children }) => (
 
 const DashboardScreen = () => {
   const { t } = useTranslation()
+  const dispatch = useDispatch()
+  const [remindingId, setRemindingId] = useState(null)
   // 全部指標取自 GET /backend/dashboard，今日以台北時間計算
   const summary = useRequest(dashboardApi.summary)
-  const canOpenOrders = usePermission('orders') !== LEVEL.none
+  const ordersLevel = usePermission('orders')
+  const canOpenOrders = ordersLevel !== LEVEL.none
+  const canRemind = ordersLevel === LEVEL.full
   const canOpenWallet = usePermission('wallet') !== LEVEL.none
   // 待審核下發的明細需錢包檢視權限；無權限（客服）不呼叫，只顯示指標數量
   const fetchPendingWithdrawals = useCallback(
@@ -42,6 +53,27 @@ const DashboardScreen = () => {
     [canOpenWallet],
   )
   const pendingWithdrawals = useRequest(fetchPendingWithdrawals)
+  // 需要介入的訂單：放行逾時（已付款且超過放行期限）；明細需訂單檢視權限，財務角色只看筆數
+  const fetchOverdueOrders = useCallback(
+    () => (canOpenOrders
+      ? ordersApi.list({ tab: 'overdue', limit: OVERDUE_PREVIEW_COUNT, offset: 0 })
+      : Promise.resolve({ list: [], total: 0 })),
+    [canOpenOrders],
+  )
+  const overdueOrders = useRequest(fetchOverdueOrders)
+
+  const remind = async (order) => {
+    setRemindingId(order.id)
+    try {
+      await ordersApi.remind(order.id)
+      dispatch(pushNotification({ type: 'success', message: t('dashboard.reminded') }))
+    } catch (requestError) {
+      if (!isHandledGlobally(requestError)) dispatch(pushNotification({ type: 'error', message: apiErrorMessage(requestError, t('common.loadFailed')) }))
+    } finally {
+      setRemindingId(null)
+      overdueOrders.reload()
+    }
+  }
 
   if (summary.error) return <Alert severity="error">{t('common.loadFailed')}</Alert>
   if (!summary.data) return <Skeleton variant="rounded" height={160} />
@@ -56,6 +88,29 @@ const DashboardScreen = () => {
     { id: 'pendingKyc', value: data.pendingKycCount },
   ]
   const overdueCount = data.overdueReleaseCount
+
+  const overdueColumns = [
+    { key: 'orderNo', label: t('order.column.orderNo'), mono: true },
+    { key: 'status', label: t('order.column.status'), render: () => <StatusChip tone={ORDER_STATUS_TONE.overdue} label={t('order.status.overdue')} /> },
+    { key: 'merchant', label: t('order.column.merchant'), render: (o) => o.sellerName || `#${o.sellerId}` },
+    { key: 'buyer', label: t('order.column.buyer'), render: (o) => o.buyerName || `#${o.buyerId}` },
+    { key: 'fiatAmount', label: t('order.column.fiatAmount'), align: 'right', mono: true, render: (o) => formatTwd(o.fiatAmount) },
+    {
+      key: 'record',
+      label: t('dashboard.overdueColumn.record'),
+      render: (o) => (o.remindedAt ? t('dashboard.lastReminded', { time: formatDateTime(o.remindedAt) }) : t('dashboard.notReminded')),
+    },
+    ...(canRemind ? [{
+      key: 'action',
+      label: t('common.action'),
+      align: 'right',
+      render: (o) => (
+        <Button variant="outlined" color="inherit" size="small" disabled={remindingId === o.id} onClick={() => remind(o)}>
+          {t('dashboard.remind')}
+        </Button>
+      ),
+    }] : []),
+  ]
 
   const withdrawalColumns = [
     { key: 'orderNo', label: t('wallet.column.withdrawalNo'), mono: true },
@@ -74,17 +129,24 @@ const DashboardScreen = () => {
       </Box>
 
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        <SectionTitle>{t('dashboard.overdueOrders')}</SectionTitle>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <SectionTitle>{t('dashboard.overdueOrders')}</SectionTitle>
+          {canOpenOrders && overdueCount > 0 && <Button component={Link} to="/orders?tab=overdue">{t('dashboard.viewOverdue')}</Button>}
+        </Box>
         {overdueCount === 0 && (
           <Paper variant="outlined" sx={{ p: '24px', textAlign: 'center', color: tokens.textMuted }}>{t('dashboard.noOverdue')}</Paper>
         )}
         {overdueCount > 0 && (
-          <Paper variant="outlined" sx={{ p: '14px 18px', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
-            <Typography sx={{ fontSize: 14, color: tokens.danger }}>{t('dashboard.overdueCount', { count: overdueCount })}</Typography>
-            {canOpenOrders && (
-              <Button component={Link} to="/orders?tab=overdue" variant="outlined" color="inherit">{t('dashboard.viewOverdue')}</Button>
-            )}
-          </Paper>
+          <Typography sx={{ fontSize: 14, color: tokens.danger }}>{t('dashboard.overdueCount', { count: overdueCount })}</Typography>
+        )}
+        {overdueCount > 0 && canOpenOrders && (
+          <DataTable
+            columns={overdueColumns}
+            rows={overdueOrders.data?.list}
+            loading={overdueOrders.loading}
+            error={overdueOrders.error}
+            emptyText={t('dashboard.noOverdue')}
+          />
         )}
       </Box>
 

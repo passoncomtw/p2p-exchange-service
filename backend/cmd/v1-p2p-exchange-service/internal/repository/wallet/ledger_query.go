@@ -110,3 +110,22 @@ func (r *walletRepository) CountLedgersForAdmin(ctx context.Context, filter Admi
 	err := r.db.QueryRowCtx(ctx, &total, `SELECT COUNT(*) FROM wallet_ledgers l WHERE `+where, args...)
 	return total, err
 }
+
+func (r *walletRepository) CountLedgersByTypeForAdmin(ctx context.Context, refPrefix string) (map[string]int64, error) {
+	// 各類型筆數只受關聯單號搜尋影響，不受類型篩選影響：切換類型時其他類型的筆數維持可見。
+	where, args := adminLedgerWhere(AdminLedgerFilter{RefPrefix: refPrefix})
+	var rows []struct {
+		Type  string `db:"type"`
+		Count int64  `db:"count"`
+	}
+	err := r.db.QueryRowsCtx(ctx, &rows,
+		`SELECT l.type, COUNT(*) AS count FROM wallet_ledgers l WHERE `+where+` GROUP BY l.type`, args...)
+	if err != nil {
+		return nil, err
+	}
+	counts := make(map[string]int64, len(rows))
+	for _, row := range rows {
+		counts[row.Type] = row.Count
+	}
+	return counts, nil
+}

@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { Navigate } from 'react-router'
-import { Box, CircularProgress } from '@mui/material'
+import { PageLoading } from 'src/components/PageLoading'
 import { loadProfile, selectIsAuthenticated } from 'src/slices/authSlice'
 
 export const CHANGE_PASSWORD_PATH = '/change-password'
@@ -21,13 +21,7 @@ const ProtectedRoute = ({ children, forPasswordChange = false }) => {
   if (!isAuthenticated) return <Navigate to="/login" replace />
   if (forPasswordChange) return mustChangePassword ? children : <Navigate to="/" replace />
   if (mustChangePassword) return <Navigate to={CHANGE_PASSWORD_PATH} replace />
-  if (!role) {
-    return (
-      <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <CircularProgress aria-label="loading" />
-      </Box>
-    )
-  }
+  if (!role) return <PageLoading fullScreen />
   return children
 }
 

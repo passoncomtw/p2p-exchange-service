@@ -100,11 +100,21 @@ func (s *ledgerAdminService) List(ctx context.Context, req backend_interface.Lis
 		return nil, apierrors.ErrInternal
 	}
 
+	typeCounts, err := s.wallets.CountLedgersByTypeForAdmin(ctx, ref)
+	if err != nil {
+		logx.WithContext(ctx).Errorf("[backend-ledger] count by type ref=%q: %v", ref, err)
+		return nil, apierrors.ErrInternal
+	}
+	counts := make(map[string]int64, len(balanceKindByType))
+	for ledgerType := range balanceKindByType {
+		counts[ledgerType] = typeCounts[ledgerType]
+	}
+
 	items := make([]backend_interface.LedgerItem, 0, len(rows))
 	for _, r := range rows {
 		items = append(items, toItem(r))
 	}
-	return &backend_interface.ListLedgersResponse{List: items, Total: total}, nil
+	return &backend_interface.ListLedgersResponse{List: items, Total: total, Counts: counts}, nil
 }
 
 func normalizePage(limit, offset int64) (int64, int64) {

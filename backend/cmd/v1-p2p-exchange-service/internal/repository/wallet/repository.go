@@ -83,6 +83,9 @@ type WalletRepository interface {
 	ListLedgersForAdmin(ctx context.Context, filter AdminLedgerFilter, limit, offset int64) ([]*entity.WalletLedgerAdminRow, error)
 	// CountLedgersForAdmin 回傳營運帳務流水在該篩選下的總筆數。
 	CountLedgersForAdmin(ctx context.Context, filter AdminLedgerFilter) (int64, error)
+	// CountLedgersByTypeForAdmin 營運帳務流水依類型的筆數（鍵為 wallet_ledgers.type，沒有資料的類型不在結果內）；
+	// 只套用關聯單號前綴，不套用類型篩選。
+	CountLedgersByTypeForAdmin(ctx context.Context, refPrefix string) (map[string]int64, error)
 	// Deposit 將金額入帳到 available_balance（錢包不存在則建立），並寫入 type='deposit' 帳本，
 	// 回傳異動後的可用餘額與凍結餘額。
 	Deposit(ctx context.Context, userID int64, currency string, amount string) (availableBalance string, frozenBalance string, err error)
