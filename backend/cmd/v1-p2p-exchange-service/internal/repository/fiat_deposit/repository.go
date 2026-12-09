@@ -4,33 +4,60 @@ import (
 	"context"
 	"time"
 
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 )
 
 // fiatDepositColumns 查詢共用欄位；amount 以 ::text 取出避免浮點誤差。
-const fiatDepositColumns = `id, user_id, currency, amount::text, ecpay_order_no, merchant_trade_no, status, payment_type, paid_at, created_at, updated_at`
+const fiatDepositColumns = `id, user_id, currency, amount::text, ecpay_order_no, merchant_trade_no, status, payment_type, paid_at,
+	exchange_rate, rate_record_id, rate_source, locked_usdt, credited_usdt, paid_amount, expires_at, notified_at, created_at, updated_at`
 
-// FiatDepositRepository 存取 fiat_deposits 表（ECPay TWD 入金記錄）。
+// ExpiredDeposit 已逾付款期限的 pending 充值訂單。PastGrace 為逾期已超過寬限時間（以資料庫時間判斷）。
+type ExpiredDeposit struct {
+	entity.FiatDeposit
+	PastGrace bool `db:"past_grace"`
+}
+
+// SettlePayment 綠界查詢確認的付款內容，寫入充值訂單。
+type SettlePayment struct {
+	GatewayTradeNo string
+	PaymentType    string
+	PaidAmount     int64
+	CreditedUSDT   decimal.Decimal // 只在轉為 paid 時寫入
+	PaidAt         time.Time       // 只在轉為 paid 時寫入
+}
+
+// FiatDepositRepository 存取 fiat_deposits 表（綠界信用卡充值訂單）。
+//
+// 狀態轉換一律為條件式 UPDATE（WHERE status = 'pending'），回傳異動筆數：0 代表已被其他流程結案，
+// 呼叫端必須在同一交易內重讀並不再異動錢包。
 type FiatDepositRepository interface {
-	// Create 新增一筆 pending 入金記錄，回傳新的主鍵 ID。
-	Create(ctx context.Context, d *entity.FiatDeposit) (int64, error)
-	// ListByUserID 分頁查詢使用者的入金記錄，依建立時間新到舊排序。
-	ListByUserID(ctx context.Context, userID int64, limit, offset int64) ([]*entity.FiatDeposit, error)
-	// CountByUserID 回傳使用者入金記錄總筆數。
-	CountByUserID(ctx context.Context, userID int64) (int64, error)
+	// CreateInTx 新增一筆 pending 充值訂單，expires_at 為資料庫時間加 ttlMinutes 分鐘；回填 ID、CreatedAt 與 ExpiresAt。
+	// 同一使用者已有 pending 時違反唯一索引 uq_fiat_deposits_one_pending。
+	CreateInTx(ctx context.Context, session sqlx.Session, d *entity.FiatDeposit, ttlMinutes int) error
+	// HasPendingInTx 回傳使用者是否已有 pending 充值訂單。
+	HasPendingInTx(ctx context.Context, session sqlx.Session, userID int64) (bool, error)
+	// FindByID 依主鍵查詢；查無資料時回傳 sqlx.ErrNotFound。
+	FindByID(ctx context.Context, id int64) (*entity.FiatDeposit, error)
+	// FindByIDInTx 在交易內依主鍵重讀（不加鎖）。
+	FindByIDInTx(ctx context.Context, session sqlx.Session, id int64) (*entity.FiatDeposit, error)
 	// FindByMerchantTradeNo 依平台產生的交易號查詢；查無資料時回傳 sqlx.ErrNotFound。
-	// merchant_trade_no 有 UNIQUE 約束，最多只會有一筆。
 	FindByMerchantTradeNo(ctx context.Context, tradeNo string) (*entity.FiatDeposit, error)
-	// ConfirmPaidInTx 在呼叫端傳入的交易 session 內把狀態由 pending 轉為 paid，
-	// 同時記錄 ECPay 回傳的訂單編號、付款方式與付款時間，回傳異動筆數。
-	// 回傳 0 代表該筆已被處理過（ECPay 重送通知），呼叫端必須視為冪等成功並「不再入帳」，
-	// 否則同一筆入金會被重複計入餘額。
-	ConfirmPaidInTx(ctx context.Context, session sqlx.Session, id int64, ecpayOrderNo, paymentType string, paidAt time.Time) (int64, error)
-	// UpdateFailed 把 pending 記錄轉為 failed（ECPay 回報付款失敗）。
-	// 不涉及資金異動所以不需要交易；仍帶 WHERE status='pending' 守衛，
-	// 避免已入帳（paid）的記錄被延遲抵達的失敗通知覆寫成 failed。
-	UpdateFailed(ctx context.Context, id int64) error
+	// ListByUserID 分頁查詢使用者的充值訂單，依建立時間新到舊排序。
+	ListByUserID(ctx context.Context, userID int64, limit, offset int64) ([]*entity.FiatDeposit, error)
+	// CountByUserID 回傳使用者充值訂單總筆數。
+	CountByUserID(ctx context.Context, userID int64) (int64, error)
+	// MarkPaidInTx pending → paid，寫入綠界交易編號、付款方式、實付金額、入帳數量與付款時間。
+	MarkPaidInTx(ctx context.Context, session sqlx.Session, id int64, p SettlePayment) (int64, error)
+	// MarkFailedInTx pending → failed（已確認付款但不入帳），寫入綠界交易編號、付款方式與實付金額。
+	MarkFailedInTx(ctx context.Context, session sqlx.Session, id int64, p SettlePayment) (int64, error)
+	// ExpireInTx pending → expired，只在 expires_at 已到（資料庫時間）時成立。
+	ExpireInTx(ctx context.Context, session sqlx.Session, id int64) (int64, error)
+	// MarkNotified 記錄收到付款未成功通知的時間；只更新 pending，不結案。
+	MarkNotified(ctx context.Context, id int64) error
+	// ListExpiredPending 依付款期限由舊到新取最多 limit 筆已逾期的 pending 充值訂單。
+	ListExpiredPending(ctx context.Context, grace time.Duration, limit int) ([]*ExpiredDeposit, error)
 }
 
 type fiatDepositRepository struct {
@@ -41,23 +68,65 @@ func New(db sqlx.SqlConn) FiatDepositRepository {
 	return &fiatDepositRepository{db: db}
 }
 
-func (r *fiatDepositRepository) Create(ctx context.Context, d *entity.FiatDeposit) (int64, error) {
-	var id int64
-	err := r.db.QueryRowCtx(ctx, &id,
-		`INSERT INTO fiat_deposits (user_id, currency, amount, merchant_trade_no, status)
-		 VALUES ($1, $2, $3, $4, $5)
-		 RETURNING id`,
-		d.UserID, d.Currency, d.Amount, d.MerchantTradeNo, d.Status,
+func (r *fiatDepositRepository) CreateInTx(ctx context.Context, session sqlx.Session, d *entity.FiatDeposit, ttlMinutes int) error {
+	var row struct {
+		ID        int64     `db:"id"`
+		CreatedAt time.Time `db:"created_at"`
+		ExpiresAt time.Time `db:"expires_at"`
+	}
+	err := session.QueryRowCtx(ctx, &row,
+		`INSERT INTO fiat_deposits (user_id, currency, amount, merchant_trade_no, status,
+		   exchange_rate, rate_record_id, rate_source, locked_usdt, expires_at)
+		 VALUES ($1, $2, $3, $4, 'pending', $5, $6, $7, $8, NOW() + make_interval(mins => $9))
+		 RETURNING id, created_at, expires_at`,
+		d.UserID, d.Currency, d.Amount, d.MerchantTradeNo,
+		d.ExchangeRate, d.RateRecordID, d.RateSource, d.LockedUSDT, ttlMinutes,
 	)
-	return id, err
+	if err != nil {
+		return err
+	}
+	d.ID, d.Status, d.CreatedAt, d.UpdatedAt = row.ID, entity.FiatDepositStatusPending, row.CreatedAt, row.CreatedAt
+	d.ExpiresAt = &row.ExpiresAt
+	return nil
+}
+
+func (r *fiatDepositRepository) HasPendingInTx(ctx context.Context, session sqlx.Session, userID int64) (bool, error) {
+	var exists bool
+	err := session.QueryRowCtx(ctx, &exists,
+		`SELECT EXISTS (SELECT 1 FROM fiat_deposits WHERE user_id = $1 AND status = 'pending')`, userID)
+	return exists, err
+}
+
+func (r *fiatDepositRepository) FindByID(ctx context.Context, id int64) (*entity.FiatDeposit, error) {
+	return r.FindByIDInTx(ctx, r.db, id)
+}
+
+func (r *fiatDepositRepository) FindByIDInTx(ctx context.Context, session sqlx.Session, id int64) (*entity.FiatDeposit, error) {
+	var d entity.FiatDeposit
+	if err := session.QueryRowCtx(ctx, &d, `SELECT `+fiatDepositColumns+` FROM fiat_deposits WHERE id = $1`, id); err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
+
+func (r *fiatDepositRepository) FindByMerchantTradeNo(ctx context.Context, tradeNo string) (*entity.FiatDeposit, error) {
+	var d entity.FiatDeposit
+	err := r.db.QueryRowCtx(ctx, &d,
+		`SELECT `+fiatDepositColumns+` FROM fiat_deposits WHERE merchant_trade_no = $1`,
+		tradeNo,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &d, nil
 }
 
 func (r *fiatDepositRepository) ListByUserID(ctx context.Context, userID int64, limit, offset int64) ([]*entity.FiatDeposit, error) {
 	var rows []*entity.FiatDeposit
 	err := r.db.QueryRowsCtx(ctx, &rows,
-		`SELECT id, user_id, currency, amount::text, ecpay_order_no, merchant_trade_no, status, payment_type, paid_at, created_at, updated_at
+		`SELECT `+fiatDepositColumns+`
 		 FROM fiat_deposits WHERE user_id = $1
-		 ORDER BY created_at DESC
+		 ORDER BY created_at DESC, id DESC
 		 LIMIT $2 OFFSET $3`,
 		userID, limit, offset,
 	)
@@ -73,38 +142,53 @@ func (r *fiatDepositRepository) CountByUserID(ctx context.Context, userID int64)
 	return count, err
 }
 
-func (r *fiatDepositRepository) FindByMerchantTradeNo(ctx context.Context, tradeNo string) (*entity.FiatDeposit, error) {
-	var d entity.FiatDeposit
-	err := r.db.QueryRowCtx(ctx, &d,
-		`SELECT `+fiatDepositColumns+` FROM fiat_deposits WHERE merchant_trade_no = $1`,
-		tradeNo,
-	)
-	if err != nil {
-		return nil, err
-	}
-	return &d, nil
+func (r *fiatDepositRepository) MarkPaidInTx(ctx context.Context, session sqlx.Session, id int64, p SettlePayment) (int64, error) {
+	return affected(session.ExecCtx(ctx,
+		`UPDATE fiat_deposits SET status = 'paid', ecpay_order_no = $2, payment_type = $3, paid_amount = $4,
+		   credited_usdt = $5, paid_at = $6, updated_at = NOW()
+		 WHERE id = $1 AND status = 'pending'`,
+		id, p.GatewayTradeNo, p.PaymentType, p.PaidAmount, p.CreditedUSDT, p.PaidAt,
+	))
 }
 
-func (r *fiatDepositRepository) ConfirmPaidInTx(ctx context.Context, session sqlx.Session, id int64, ecpayOrderNo, paymentType string, paidAt time.Time) (int64, error) {
-	// 條件式 UPDATE：WHERE 帶 status = 'pending'，ECPay 重送通知時不會異動任何列，
-	// 由 RowsAffected 讓呼叫端判斷是否真的完成了 pending → paid 的狀態轉換。
-	// legacy 的 UpdatePaid 沒有這道守衛（且入帳在交易外），兩個幾乎同時抵達的通知會重複入帳。
-	res, err := session.ExecCtx(ctx,
-		`UPDATE fiat_deposits SET status = 'paid', ecpay_order_no = $2, payment_type = $3, paid_at = $4, updated_at = NOW()
+func (r *fiatDepositRepository) MarkFailedInTx(ctx context.Context, session sqlx.Session, id int64, p SettlePayment) (int64, error) {
+	return affected(session.ExecCtx(ctx,
+		`UPDATE fiat_deposits SET status = 'failed', ecpay_order_no = $2, payment_type = $3, paid_amount = $4, updated_at = NOW()
 		 WHERE id = $1 AND status = 'pending'`,
-		id, ecpayOrderNo, paymentType, paidAt,
+		id, p.GatewayTradeNo, p.PaymentType, p.PaidAmount,
+	))
+}
+
+func (r *fiatDepositRepository) ExpireInTx(ctx context.Context, session sqlx.Session, id int64) (int64, error) {
+	return affected(session.ExecCtx(ctx,
+		`UPDATE fiat_deposits SET status = 'expired', updated_at = NOW()
+		 WHERE id = $1 AND status = 'pending' AND expires_at <= NOW()`,
+		id,
+	))
+}
+
+func (r *fiatDepositRepository) MarkNotified(ctx context.Context, id int64) error {
+	_, err := r.db.ExecCtx(ctx,
+		`UPDATE fiat_deposits SET notified_at = NOW(), updated_at = NOW() WHERE id = $1 AND status = 'pending'`, id)
+	return err
+}
+
+func (r *fiatDepositRepository) ListExpiredPending(ctx context.Context, grace time.Duration, limit int) ([]*ExpiredDeposit, error) {
+	var rows []*ExpiredDeposit
+	err := r.db.QueryRowsCtx(ctx, &rows,
+		`SELECT `+fiatDepositColumns+`, expires_at <= NOW() - make_interval(secs => $1) AS past_grace
+		 FROM fiat_deposits
+		 WHERE status = 'pending' AND expires_at <= NOW()
+		 ORDER BY expires_at, id
+		 LIMIT $2`,
+		grace.Seconds(), limit,
 	)
+	return rows, err
+}
+
+func affected(res interface{ RowsAffected() (int64, error) }, err error) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
 	return res.RowsAffected()
-}
-
-func (r *fiatDepositRepository) UpdateFailed(ctx context.Context, id int64) error {
-	_, err := r.db.ExecCtx(ctx,
-		`UPDATE fiat_deposits SET status = 'failed', updated_at = NOW()
-		 WHERE id = $1 AND status = 'pending'`,
-		id,
-	)
-	return err
 }

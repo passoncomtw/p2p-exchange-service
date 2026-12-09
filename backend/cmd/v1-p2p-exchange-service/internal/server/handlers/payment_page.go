@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"github.com/zeromicro/go-zero/core/logx"
 
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
+	fiatdeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/fiat_deposit"
 	orderpayment_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order_payment"
 )
 
@@ -38,8 +40,11 @@ const (
 `
 )
 
-// paymentPageNotice 付款頁上的付款規則說明。
-const paymentPageNotice = "請轉入與訂單完全相同的金額；少付依實付金額計算放行數量，多付部分由客服人工處理；逾時後付款不會成交，以人工退款處理。"
+// 付款頁上的付款規則說明：訂單付款與信用卡充值各一。
+const (
+	paymentPageNotice = "請轉入與訂單完全相同的金額；少付依實付金額計算放行數量，多付部分由客服人工處理；逾時後付款不會成交，以人工退款處理。"
+	depositPageNotice = "信用卡充值：付款成功後依實付金額與建立訂單時的匯率換算 USDT 入帳；逾期後付款不會入帳，以人工處理。"
+)
 
 // formActionOrigin CSP form-action 只接受 scheme://host[:port]，避免設定值把其他指令帶進 CSP。
 var formActionOrigin = regexp.MustCompile(`^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
@@ -80,15 +85,18 @@ type paymentPageView struct {
 
 var paymentMethodLabels = map[string]string{"atm": "ATM 轉帳", "credit": "信用卡"}
 
-// PaymentPageHandler 綠界付款頁（GET /pay/ecpay/<token>，不需 JWT）：以一次性連結代碼取出付款表單，
-// 輸出自動送往綠界的 POST 表單。不記錄請求路徑與表單內容。
+// PaymentPageHandler 綠界付款頁（不需 JWT）：以一次性連結代碼取出付款表單，輸出自動送往綠界的 POST 表單。
+// 訂單付款頁為 GET /pay/ecpay/<token>、信用卡充值付款頁為 GET /pay/ecpay/deposit/<token>，兩者的代碼各自存放、互不相通。
+// 不記錄請求路徑與表單內容。
 type PaymentPageHandler struct {
-	cfg *config.Config
-	svc orderpayment_service.OrderPaymentService
+	cfg      *config.Config
+	svc      orderpayment_service.OrderPaymentService
+	deposits fiatdeposit_service.FiatDepositService
 }
 
-func NewPaymentPageHandler(cfg *config.Config, svc orderpayment_service.OrderPaymentService) *PaymentPageHandler {
-	return &PaymentPageHandler{cfg: cfg, svc: svc}
+// NewPaymentPageHandler deposits 為 nil 時充值付款頁一律 404。
+func NewPaymentPageHandler(cfg *config.Config, svc orderpayment_service.OrderPaymentService, deposits fiatdeposit_service.FiatDepositService) *PaymentPageHandler {
+	return &PaymentPageHandler{cfg: cfg, svc: svc, deposits: deposits}
 }
 
 // SetPaymentPageBaseHeaders 設定付款頁所有回應（含錯誤、逾時與 panic）共用的標頭，並移除跨來源存取標頭。
@@ -125,7 +133,7 @@ func WritePaymentPageError(w http.ResponseWriter, status int, body string) {
 //	@Failure		503	{string}	string	"暫時無法開啟付款頁"
 //	@Router			/pay/ecpay/{token} [get]
 func (h *PaymentPageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	token, ok := paymentPageToken(r)
+	kind, token, ok := paymentPageToken(r)
 	if !ok {
 		WritePaymentPageError(w, http.StatusNotFound, PaymentPageNotFoundBody)
 		return
@@ -136,7 +144,7 @@ func (h *PaymentPageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		WritePaymentPageError(w, http.StatusServiceUnavailable, PaymentPageUnavailableBody)
 		return
 	}
-	page, err := h.svc.RedeemPaymentPage(r.Context(), token)
+	page, notice, err := h.redeem(r.Context(), kind, token)
 	if err != nil {
 		if errors.Is(err, orderpayment_service.ErrPaymentPageNotFound) {
 			WritePaymentPageError(w, http.StatusNotFound, PaymentPageNotFoundBody)
@@ -157,7 +165,7 @@ func (h *PaymentPageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err := paymentPageTemplate.Execute(&body, paymentPageView{
 		MethodLabel: paymentMethodLabels[page.Method],
 		Amount:      page.Amount,
-		Notice:      paymentPageNotice,
+		Notice:      notice,
 		Action:      page.Action,
 		Fields:      sortedFields(page.Fields),
 		Nonce:       nonce,
@@ -172,16 +180,61 @@ func (h *PaymentPageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(body.String()))
 }
 
-// paymentPageToken 只接受 GET /pay/ecpay/<token>（路徑正規化後恰好一段）。
-func paymentPageToken(r *http.Request) (string, bool) {
+// DepositPage 信用卡充值付款頁（GET /pay/ecpay/deposit/{token}）。實際請求由 paymentPageRouter 交給 ServeHTTP，
+// 與訂單付款頁共用標頭、CSP、逾時與不記錄請求的復原；本方法只為 API 文件標示路由。
+//
+//	@Summary		綠界信用卡充值付款頁
+//	@Description	App 以瀏覽器開啟 POST /app/wallets/fiat/deposit 回傳的 paymentUrl。不需 JWT；連結 5 分鐘內有效且只能開啟一次。
+//	@Description	回傳 HTML：自動以 POST 表單導向綠界信用卡付款頁（ChoosePayment=Credit），另有可手動點擊的送出鈕。
+//	@Description	連結無效、已使用、已過期，或充值訂單已非待付款、已逾付款期限時一律回相同的 404 頁面；訂單付款頁的連結代碼在此無效。
+//	@Tags			app-fiat-deposit
+//	@Produce		html
+//	@Param			token	path	string	true	"充值付款頁連結代碼"
+//	@Success		200	{string}	string	"付款頁"
+//	@Failure		404	{string}	string	"付款連結無效"
+//	@Failure		503	{string}	string	"暫時無法開啟付款頁"
+//	@Router			/pay/ecpay/deposit/{token} [get]
+func (h *PaymentPageHandler) DepositPage(w http.ResponseWriter, r *http.Request) {
+	h.ServeHTTP(w, r)
+}
+
+// 付款頁種類。
+const (
+	pageKindOrder = iota
+	pageKindDeposit
+)
+
+// redeem 依付款頁種類取出付款表單與說明文字。
+func (h *PaymentPageHandler) redeem(ctx context.Context, kind int, token string) (*orderpayment_service.PaymentPage, string, error) {
+	if kind == pageKindDeposit {
+		if h.deposits == nil {
+			return nil, "", orderpayment_service.ErrPaymentPageNotFound
+		}
+		page, err := h.deposits.RedeemDepositPage(ctx, token)
+		return page, depositPageNotice, err
+	}
+	page, err := h.svc.RedeemPaymentPage(ctx, token)
+	return page, paymentPageNotice, err
+}
+
+// paymentPageToken 只接受 GET /pay/ecpay/<token>（訂單付款）與 GET /pay/ecpay/deposit/<token>（信用卡充值），
+// 路徑正規化後代碼恰好一段。
+func paymentPageToken(r *http.Request) (int, string, bool) {
 	if r.Method != http.MethodGet {
-		return "", false
+		return 0, "", false
 	}
-	rest, ok := strings.CutPrefix(path.Clean("/"+r.URL.Path), orderpayment_service.PaymentPagePathPrefix)
+	cleaned := path.Clean("/" + r.URL.Path)
+	kind := pageKindOrder
+	rest, ok := strings.CutPrefix(cleaned, fiatdeposit_service.DepositPagePathPrefix)
+	if ok {
+		kind = pageKindDeposit
+	} else {
+		rest, ok = strings.CutPrefix(cleaned, orderpayment_service.PaymentPagePathPrefix)
+	}
 	if !ok || rest == "" || strings.Contains(rest, "/") {
-		return "", false
+		return 0, "", false
 	}
-	return rest, true
+	return kind, rest, true
 }
 
 // ecpayFormOrigin 由綠界 BaseURL 取出 scheme://host[:port]。

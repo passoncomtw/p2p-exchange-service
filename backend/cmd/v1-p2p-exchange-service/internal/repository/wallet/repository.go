@@ -60,6 +60,14 @@ type WalletRepository interface {
 	// 每一筆都以條件式 UPDATE（frozen_balance >= 金額）扣除，不足時回傳 400，呼叫端的整筆交易必須回滾。
 	// 不自行取 Redis 鎖：需要鎖時由呼叫端負責；餘額檢查由 SELECT ... FOR UPDATE 的列鎖保證原子性。
 	DeductFrozenForWithdrawalInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, receive, fee decimal.Decimal, refOrderNo, txHash string) error
+	// LockIncreaseInTx 只增加鎖定額度（可用額度不變），寫一筆 amount=+amount、balance_after=異動後鎖定額度的帳本。
+	// 用於尚未收款的信用卡充值訂單：鎖定的數量不可用於掛單、訂單或提幣。
+	// 錢包不存在時回傳 400；呼叫端須先建立錢包列。不自行取 Redis 鎖，以 SELECT ... FOR UPDATE 的列鎖序列化。
+	LockIncreaseInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, amount decimal.Decimal, ledgerType, refOrderNo string) error
+	// LockReleaseInTx 只減少鎖定額度（不增加可用額度），寫一筆 amount=-amount、balance_after=異動後鎖定額度的帳本。
+	// 以條件式 UPDATE（frozen_balance >= amount）扣除，不足時回傳 400，呼叫端的整筆交易必須回滾。
+	// 與 UnfreezeInTx 不同：被移除的鎖定不會轉回可用額度。
+	LockReleaseInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, amount decimal.Decimal, ledgerType, refOrderNo string) error
 
 	// FindByUserID 查詢使用者所有幣種的錢包，依幣別排序。
 	FindByUserID(ctx context.Context, userID int64) ([]*entity.Wallet, error)
@@ -205,6 +213,49 @@ func (r *walletRepository) DeductFrozenForWithdrawalInTx(ctx context.Context, se
 		return nil
 	}
 	return deductFrozenWithLedgerInTx(ctx, session, w.ID, amountString(fee), ledgerTypeFeeDeduct, refOrderNo, txHash)
+}
+
+func (r *walletRepository) LockIncreaseInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, amount decimal.Decimal, ledgerType, refOrderNo string) error {
+	amountStr, err := storableAmountString(amount)
+	if err != nil {
+		return err
+	}
+	if ledgerType == "" {
+		return apierrors.New(400, "ledger type required")
+	}
+	w, err := lockWalletRow(ctx, session, userID, currency)
+	if err != nil {
+		return err
+	}
+	var newFrozen string
+	if err := session.QueryRowCtx(ctx, &newFrozen,
+		`UPDATE wallets SET frozen_balance = frozen_balance + $2, updated_at = NOW()
+		 WHERE id = $1 RETURNING frozen_balance::text`,
+		w.ID, amountStr,
+	); err != nil {
+		return err
+	}
+	_, err = session.ExecCtx(ctx,
+		`INSERT INTO wallet_ledgers (wallet_id, type, amount, balance_after, ref_order_no)
+		 VALUES ($1, $2, $3, $4, NULLIF($5, ''))`,
+		w.ID, ledgerType, amountStr, newFrozen, refOrderNo,
+	)
+	return err
+}
+
+func (r *walletRepository) LockReleaseInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, amount decimal.Decimal, ledgerType, refOrderNo string) error {
+	amountStr, err := storableAmountString(amount)
+	if err != nil {
+		return err
+	}
+	if ledgerType == "" {
+		return apierrors.New(400, "ledger type required")
+	}
+	w, err := lockWalletRow(ctx, session, userID, currency)
+	if err != nil {
+		return err
+	}
+	return deductFrozenWithLedgerInTx(ctx, session, w.ID, amountStr, ledgerType, refOrderNo, "")
 }
 
 // deductFrozenWithLedgerInTx 以條件式 UPDATE 自已鎖定的錢包列扣除鎖定額度，並寫入帶 ref_order_no 與 tx_hash 的帳本。

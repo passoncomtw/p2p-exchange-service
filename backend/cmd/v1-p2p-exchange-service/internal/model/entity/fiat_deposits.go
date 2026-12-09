@@ -1,20 +1,40 @@
 package entity
 
-import "time"
+import (
+	"time"
 
-// FiatDeposit 對應 fiat_deposits 表（ECPay TWD 入金記錄）。
-// MerchantTradeNo 為平台產生的唯一交易號（送給 ECPay）；EcpayOrderNo 為 ECPay 回傳的訂單編號。
-// Status: pending（等待付款）/ paid（Webhook 確認付款成功）/ failed（付款失敗或 RtnCode != 1）。
+	"github.com/shopspring/decimal"
+)
+
+// 充值訂單狀態（fiat_deposits.status）。
+const (
+	FiatDepositStatusPending = "pending" // 待付款，鎖定 LockedUSDT
+	FiatDepositStatusPaid    = "paid"    // 已入帳
+	FiatDepositStatusFailed  = "failed"  // 未完成：付款方式不符、實付換算為 0，或改版前未完成的舊單
+	FiatDepositStatusExpired = "expired" // 未完成：逾期且綠界確認未付款
+)
+
+// FiatDeposit 對應 fiat_deposits 表（綠界信用卡充值訂單）。
+// Amount 為訂單新台幣整數元；MerchantTradeNo 為平台產生的唯一交易號（送給綠界），EcpayOrderNo 為綠界交易編號。
+// 改版前的舊列沒有匯率與鎖定欄位（皆為 NULL）。
 type FiatDeposit struct {
-	ID              int64      `db:"id"`
-	UserID          int64      `db:"user_id"`
-	Currency        string     `db:"currency"`
-	Amount          string     `db:"amount"`
-	EcpayOrderNo    *string    `db:"ecpay_order_no"`
-	MerchantTradeNo string     `db:"merchant_trade_no"`
-	Status          string     `db:"status"`
-	PaymentType     *string    `db:"payment_type"`
-	PaidAt          *time.Time `db:"paid_at"`
-	CreatedAt       time.Time  `db:"created_at"`
-	UpdatedAt       time.Time  `db:"updated_at"`
+	ID              int64               `db:"id"`
+	UserID          int64               `db:"user_id"`
+	Currency        string              `db:"currency"`
+	Amount          string              `db:"amount"`
+	EcpayOrderNo    *string             `db:"ecpay_order_no"`
+	MerchantTradeNo string              `db:"merchant_trade_no"`
+	Status          string              `db:"status"`
+	PaymentType     *string             `db:"payment_type"`
+	PaidAt          *time.Time          `db:"paid_at"`
+	ExchangeRate    decimal.NullDecimal `db:"exchange_rate"`
+	RateRecordID    *int64              `db:"rate_record_id"`
+	RateSource      *string             `db:"rate_source"`
+	LockedUSDT      decimal.NullDecimal `db:"locked_usdt"`
+	CreditedUSDT    decimal.NullDecimal `db:"credited_usdt"`
+	PaidAmount      decimal.NullDecimal `db:"paid_amount"`
+	ExpiresAt       *time.Time          `db:"expires_at"`
+	NotifiedAt      *time.Time          `db:"notified_at"`
+	CreatedAt       time.Time           `db:"created_at"`
+	UpdatedAt       time.Time           `db:"updated_at"`
 }

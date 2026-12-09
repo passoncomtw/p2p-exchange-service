@@ -38,6 +38,7 @@ import (
 	cryptodepositrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_deposit"
 	cryptowithdrawrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_withdraw"
 	escrowrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/escrow_record"
+	exchangeraterepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/exchange_rate"
 	fiatdepositrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/fiat_deposit"
 	fiatwithdrawrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/fiat_withdraw"
 	kycrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/kyc"
@@ -55,12 +56,14 @@ import (
 	backend_order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_order"
 	cryptodeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_deposit"
 	cryptowithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_withdraw"
+	exchangerate_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/exchange_rate"
 	fiatdeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/fiat_deposit"
 	fiatwithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/fiat_withdraw"
 	kyc_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/kyc"
 	listing_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/listing"
 	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	apierrors "p2p-exchange/internal/errors"
+	"p2p-exchange/internal/infra/rdb"
 	"p2p-exchange/internal/response"
 	"p2p-exchange/migrations"
 )
@@ -76,6 +79,8 @@ type kycHarness struct {
 	handler  http.Handler
 	admins   map[string]int64
 	tokens   map[string]string
+	// fiatDepositReady 有 TEST_REDIS_ADDR 時信用卡充值可產生付款頁連結（通過實名後回 200）；否則回 503（仍非 403）。
+	fiatDepositReady bool
 }
 
 type kycUser struct {
@@ -156,6 +161,17 @@ func newKYCHarness(t *testing.T, keyEnabled bool) *kycHarness {
 	cfg.ECPay.HashKey = "testplaceholder1"
 	cfg.ECPay.HashIV = "testplaceholder2"
 	cfg.ECPay.BaseURL = "https://payment-stage.ecpay.com.tw"
+	cfg.ECPay.PublicBaseURL = "https://api.example.test"
+	// 信用卡充值需要使用中匯率：寫入一筆使用中來源的成功同步紀錄。
+	if _, err := scratch.Exec(ctx, `INSERT INTO exchange_rate_syncs (source, success, rate, raw_rate)
+		SELECT rate_source, TRUE, 32, 32 FROM system_settings WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	var depositRedis *rdb.Client
+	if addr := os.Getenv("TEST_REDIS_ADDR"); addr != "" {
+		depositRedis = rdb.NewFromConfig(rdb.Config{Addr: addr})
+		t.Cleanup(func() { _ = depositRedis.Close() })
+	}
 
 	wallets := walletrepo.New(conn, nil)
 	listings := listingrepo.New(conn)
@@ -178,7 +194,15 @@ func newKYCHarness(t *testing.T, keyEnabled bool) *kycHarness {
 	kycHandler := handlers.NewKYCHandler(kycSvc)
 	cryptoDeposit := handlers.NewCryptoDepositHandler(cryptodeposit_service.New(cfg, cryptodepositrepo.New(conn), nil, kycSvc), kycSvc)
 	cryptoWithdraw := handlers.NewCryptoWithdrawHandler(cryptowithdraw_service.New(conn, wallets, cryptowithdrawrepo.New(conn), systemsettingrepo.New(conn)), kycSvc)
-	fiatDeposit := handlers.NewFiatDepositHandler(fiatdeposit_service.New(cfg, fiatdepositrepo.New(conn)), kycSvc)
+	fiatDeposit := handlers.NewFiatDepositHandler(fiatdeposit_service.New(fiatdeposit_service.Params{
+		Config:      cfg,
+		DB:          conn,
+		Repo:        fiatdepositrepo.New(conn),
+		WalletRepo:  wallets,
+		SettingRepo: systemsettingrepo.New(conn),
+		Rates:       exchangerate_service.New(conn, exchangeraterepo.New(conn)),
+		RDB:         depositRedis,
+	}), kycSvc)
 	fiatWithdraw := handlers.NewFiatWithdrawHandler(fiatwithdraw_service.New(conn, wallets, fiatwithdrawrepo.New(conn), nil), kycSvc)
 	orders := handlers.NewOrderHandler(orderSvc)
 
@@ -231,6 +255,8 @@ func newKYCHarness(t *testing.T, keyEnabled bool) *kycHarness {
 		handler:  newKYCSubmitRouter(rt, newKYCSubmitHandler(testAppSecret, kycSubmitTimeout, kycHandler.Submit)),
 		admins:   map[string]int64{},
 		tokens:   map[string]string{},
+
+		fiatDepositReady: depositRedis != nil,
 	}
 	for _, role := range []string{"super", "cs", "finance"} {
 		var id int64
@@ -601,7 +627,11 @@ func TestKYCIntegrationRestrictionsAndReview(t *testing.T) {
 		t.Fatalf("approved status = %v", st)
 	}
 	for _, e := range restricted(listingID) {
-		h.expect(t, "approved "+e.path, http.StatusOK, e.method, e.path, u.token, e.body)
+		want := http.StatusOK
+		if e.path == "/app/wallets/fiat/deposit" && !h.fiatDepositReady {
+			want = http.StatusServiceUnavailable
+		}
+		h.expect(t, "approved "+e.path, want, e.method, e.path, u.token, e.body)
 	}
 	h.expect(t, "resubmit after approve", http.StatusConflict, http.MethodPost, "/app/kyc", u.token, submitBody(name, idNumber, front, back))
 	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE buyer_id = $1`, u.id); n != 1 {

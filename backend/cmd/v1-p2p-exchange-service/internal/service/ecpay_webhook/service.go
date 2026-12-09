@@ -1,4 +1,4 @@
-// Package ecpaywebhook_service 處理 ECPay 的伺服器端通知（Webhook）：法幣入金付款結果、
+// Package ecpaywebhook_service 處理 ECPay 的伺服器端通知（Webhook）：信用卡充值付款結果、
 // 購買訂單付款結果與 ATM 取號結果。
 //
 // 這些端點沒有 JWT 保護，呼叫方身分完全靠 ECPay 的 CheckMacValue 簽章驗證。任何寫入之前依序確認：
@@ -10,7 +10,7 @@
 // 付款成功（RtnCode=1）的通知只是付款的線索：本服務另以綠界「查詢訂單」確認已付款
 // （回應驗章通過、商店代號與交易號相符、TradeStatus=1），查詢失敗或未確認時回 0| 讓綠界重送。
 // 一律只採用查詢確認的金額：
-//   - 法幣入金：必須與入金記錄的金額完全相同；不符時不入帳，記一筆金額不符異常供人工處理。
+//   - 信用卡充值：入帳數量依實付金額與建立時固定的匯率換算，不超過建立時鎖定的數量（見 fiatdeposit_service.Settler）。
 //   - 購買訂單：實付金額寫入訂單，少付與多付都轉為已付款（放行數量依實付金額換算，不超過訂單數量）；
 //     多付另記金額不符異常供人工處理。實付金額不為正或換算放行數量為 0 時不轉狀態，記金額不符異常，訂單照常逾時。
 package ecpaywebhook_service
@@ -36,6 +36,7 @@ import (
 	paymentanomalyrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_anomaly"
 	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
+	fiatdeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/fiat_deposit"
 	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/orderallocation"
 	"p2p-exchange/pkg/ecpay"
@@ -43,8 +44,6 @@ import (
 )
 
 const (
-	// ledgerTypeFiatDeposit TWD 入金的帳本類型（與 legacy 相同）。
-	ledgerTypeFiatDeposit = "fiat_deposit"
 	// rtnCodeSuccess 付款結果通知的成功回傳碼，其餘一律視為付款未成功。
 	rtnCodeSuccess = "1"
 	// rtnCodeATMIssued ATM 取號結果通知的取號成功回傳碼。
@@ -63,7 +62,7 @@ var errNotConfirmed = errors.New("payment not confirmed by gateway")
 // 回傳的 ok/message 直接對應 ECPay 通知協定的回應內容（"1|OK" / "0|<message>"）：
 // ok=true 代表本次通知已處理完畢、ECPay 不需再重送；ok=false 代表未被接受，ECPay 會依其重送機制再送一次。
 type ECPayWebhookService interface {
-	// HandleNotify 處理法幣入金的付款結果通知：確認付款且金額相符後，入金記錄由 pending 轉為 paid 並入帳。
+	// HandleNotify 處理信用卡充值的付款結果通知：確認付款後依實付金額入帳（或不入帳並記異常）；付款未成功只記錄通知時間。
 	HandleNotify(ctx context.Context, params map[string]string) (ok bool, message string)
 	// HandleOrderNotify 處理購買訂單的付款結果通知：確認付款後記錄實付金額，訂單由 matched 轉為 paid。
 	HandleOrderNotify(ctx context.Context, params map[string]string) (ok bool, message string)
@@ -85,23 +84,26 @@ type Params struct {
 	StatusLogRepo orderstatuslogrepo.OrderStatusLogRepository
 	// SettingRepo 付款確認的交易內讀取放行逾時分鐘數，寫入訂單的放行期限。
 	SettingRepo systemsettingrepo.SystemSettingRepository
-	MQPublisher mq.Publisher           `optional:"true"`
-	Querier     ecpay.TradeInfoQuerier `optional:"true"`
+	// DepositSettler 充值訂單付款確認後的入帳或不入帳（與逾期共用鎖序與狀態轉換）。
+	DepositSettler fiatdeposit_service.Settler
+	MQPublisher    mq.Publisher           `optional:"true"`
+	Querier        ecpay.TradeInfoQuerier `optional:"true"`
 }
 
 type ecpayWebhookService struct {
-	cfg           *config.Config
-	db            sqlx.SqlConn
-	repo          fiatdepositrepo.FiatDepositRepository
-	walletRepo    walletrepo.WalletRepository
-	orderRepo     orderrepo.OrderRepository
-	paymentRepo   orderpaymentrepo.OrderPaymentRepository
-	anomalyRepo   paymentanomalyrepo.PaymentAnomalyRepository
-	statusLogRepo orderstatuslogrepo.OrderStatusLogRepository
-	settingRepo   systemsettingrepo.SystemSettingRepository
-	publisher     mq.Publisher
-	querier       ecpay.TradeInfoQuerier
-	now           func() time.Time
+	cfg            *config.Config
+	db             sqlx.SqlConn
+	repo           fiatdepositrepo.FiatDepositRepository
+	walletRepo     walletrepo.WalletRepository
+	orderRepo      orderrepo.OrderRepository
+	paymentRepo    orderpaymentrepo.OrderPaymentRepository
+	anomalyRepo    paymentanomalyrepo.PaymentAnomalyRepository
+	statusLogRepo  orderstatuslogrepo.OrderStatusLogRepository
+	settingRepo    systemsettingrepo.SystemSettingRepository
+	depositSettler fiatdeposit_service.Settler
+	publisher      mq.Publisher
+	querier        ecpay.TradeInfoQuerier
+	now            func() time.Time
 }
 
 func New(p Params) ECPayWebhookService {
@@ -120,18 +122,19 @@ func New(p Params) ECPayWebhookService {
 		}
 	}
 	return &ecpayWebhookService{
-		cfg:           p.Config,
-		db:            p.DB,
-		repo:          p.DepositRepo,
-		walletRepo:    p.WalletRepo,
-		orderRepo:     p.OrderRepo,
-		paymentRepo:   p.PaymentRepo,
-		anomalyRepo:   p.AnomalyRepo,
-		statusLogRepo: p.StatusLogRepo,
-		settingRepo:   p.SettingRepo,
-		publisher:     p.MQPublisher,
-		querier:       querier,
-		now:           time.Now,
+		cfg:            p.Config,
+		db:             p.DB,
+		repo:           p.DepositRepo,
+		walletRepo:     p.WalletRepo,
+		orderRepo:      p.OrderRepo,
+		paymentRepo:    p.PaymentRepo,
+		anomalyRepo:    p.AnomalyRepo,
+		statusLogRepo:  p.StatusLogRepo,
+		settingRepo:    p.SettingRepo,
+		depositSettler: p.DepositSettler,
+		publisher:      p.MQPublisher,
+		querier:        querier,
+		now:            time.Now,
 	}
 }
 
@@ -197,11 +200,10 @@ func (s *ecpayWebhookService) HandleNotify(ctx context.Context, params map[strin
 		return false, "internal error"
 	}
 
-	// 付款失敗：標記 failed 後仍回 1|OK，避免 ECPay 對一筆已成定局的失敗通知無限重送。
-	// UpdateFailed 自帶 WHERE status='pending'，已入帳的記錄不會被改成 failed。
+	// 付款未成功：不結案，只記錄通知時間後回 1|OK；鎖定留到逾期移除，之後同一訂單付款成功仍可入帳。
 	if params["RtnCode"] != rtnCodeSuccess {
-		if err := s.repo.UpdateFailed(ctx, deposit.ID); err != nil {
-			logx.WithContext(ctx).Errorf("[%s] UpdateFailed deposit %d: %v", tag, deposit.ID, err)
+		if err := s.repo.MarkNotified(ctx, deposit.ID); err != nil {
+			logx.WithContext(ctx).Errorf("[%s] MarkNotified deposit %d: %v", tag, deposit.ID, err)
 		}
 		return true, "OK"
 	}
@@ -210,65 +212,27 @@ func (s *ecpayWebhookService) HandleNotify(ctx context.Context, params map[strin
 		return true, "OK"
 	}
 
+	// 查詢綠界在交易外進行，不在持有錢包列鎖時等待外部回應。
 	info, err := s.confirmPaid(ctx, tradeNo, params["TradeNo"])
 	if err != nil {
 		logx.WithContext(ctx).Errorf("[%s] payment not confirmed: tradeNo=%s: %v", tag, tradeNo, err)
 		return false, "payment not confirmed"
 	}
 
-	expected, err := decimal.NewFromString(deposit.Amount)
+	outcome, err := s.depositSettler.SettleConfirmedPayment(ctx, deposit, info)
 	if err != nil {
-		logx.WithContext(ctx).Errorf("[%s] deposit %d amount unreadable", tag, deposit.ID)
+		logx.WithContext(ctx).Errorf("[%s] settle deposit %d: %v", tag, deposit.ID, err)
 		return false, "internal error"
 	}
-	if !expected.Equal(decimal.NewFromInt(info.TradeAmt)) {
-		if err := s.anomalyRepo.Create(ctx, s.db, &entity.PaymentAnomaly{
-			MerchantTradeNo: tradeNo,
-			GatewayTradeNo:  info.TradeNo,
-			Type:            entity.PaymentAnomalyAmountMismatch,
-			Amount:          info.TradeAmt,
-		}); err != nil {
-			logx.WithContext(ctx).Errorf("[%s] record amount mismatch: tradeNo=%s: %v", tag, tradeNo, err)
-			return false, "internal error"
-		}
-		logx.WithContext(ctx).Errorf("[%s] amount mismatch recorded: tradeNo=%s", tag, tradeNo)
-		return true, "OK"
+	switch outcome {
+	case fiatdeposit_service.OutcomeCredited:
+		logx.WithContext(ctx).Infof("[%s] deposit credited: id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
+	case fiatdeposit_service.OutcomeRejected:
+		logx.WithContext(ctx).Errorf("[%s] deposit not credited, anomaly recorded: id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
+	case fiatdeposit_service.OutcomeLatePayment:
+		logx.WithContext(ctx).Errorf("[%s] late deposit payment recorded: id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
 	}
-
-	// 入帳金額取自 DB 記錄（已確認與綠界查詢金額相同）。
-	if err := s.confirmAndCredit(ctx, deposit.ID, deposit.UserID, deposit.Currency, deposit.Amount,
-		info.TradeNo, info.PaymentType, s.now()); err != nil {
-		logx.WithContext(ctx).Errorf("[%s] confirm+credit deposit %d: %v", tag, deposit.ID, err)
-		return false, "internal error"
-	}
-
-	logx.WithContext(ctx).Infof("[%s] paid deposit id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
 	return true, "OK"
-}
-
-// confirmAndCredit 在同一個交易內完成 pending → paid 的狀態轉換與入帳。
-//
-// 條件式 UPDATE（WHERE status='pending'）的 RowsAffected 是唯一的入帳依據：
-// ECPay 在收到 1|OK 前會重送通知，兩個幾乎同時抵達的通知只有一個能讓 affected=1，
-// 另一個直接冪等結束，不會重複入帳；狀態轉換與入帳同屬一個交易。
-func (s *ecpayWebhookService) confirmAndCredit(
-	ctx context.Context,
-	depositID, userID int64,
-	currency, amount string,
-	ecpayOrderNo, paymentType string,
-	paidAt time.Time,
-) error {
-	return s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
-		affected, err := s.repo.ConfirmPaidInTx(ctx, session, depositID, ecpayOrderNo, paymentType, paidAt)
-		if err != nil {
-			return err
-		}
-		if affected == 0 {
-			// 已被其他通知處理過，冪等結束，絕對不能再入帳一次。
-			return nil
-		}
-		return s.walletRepo.DepositWithLedgerTypeInTx(ctx, session, userID, currency, amount, ledgerTypeFiatDeposit, "")
-	})
 }
 
 // findOrderPayment 依通知的交易號查付款嘗試；查不到或查詢失敗回 ok=false。

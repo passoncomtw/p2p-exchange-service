@@ -12,7 +12,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/rest"
 	"github.com/zeromicro/go-zero/rest/handler"
 	"github.com/zeromicro/go-zero/rest/httpx"
@@ -21,6 +20,7 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
 	backenduserrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/backend_user"
 	escrowrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/escrow_record"
+	exchangeraterepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/exchange_rate"
 	fiatdepositrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/fiat_deposit"
 	kycrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/kyc"
 	listingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/listing"
@@ -36,6 +36,8 @@ import (
 	backend_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_auth"
 	backend_order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_order"
 	ecpaywebhook_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/ecpay_webhook"
+	exchangerate_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/exchange_rate"
+	fiatdeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/fiat_deposit"
 	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	orderpayment_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order_payment"
 	paymentanomaly_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/payment_anomaly"
@@ -64,6 +66,9 @@ type payHarness struct {
 	router  http.Handler
 	expired order_service.ExpiredOrderConsumerDeps
 	orders  order_service.OrderService
+	// deposits 信用卡充值；settler 為充值結案元件（付款確認與逾期共用）。
+	deposits fiatdeposit_service.FiatDepositService
+	settler  fiatdeposit_service.Settler
 }
 
 func newPayHarness(t *testing.T) *payHarness {
@@ -108,23 +113,36 @@ func newPayHarness(t *testing.T) *payHarness {
 		KYCRepo:        kycrepo.New(conn),
 		Config:         cfg,
 	})
+	depositRepo := fiatdepositrepo.New(conn)
+	settler := fiatdeposit_service.NewSettler(conn, depositRepo, k.wallets, anomalies)
+	depositSvc := fiatdeposit_service.New(fiatdeposit_service.Params{
+		Config:      cfg,
+		DB:          conn,
+		Repo:        depositRepo,
+		WalletRepo:  k.wallets,
+		SettingRepo: systemsettingrepo.New(conn),
+		Rates:       exchangerate_service.New(conn, exchangeraterepo.New(conn)),
+		RDB:         redisClient,
+	})
 	webhook := ecpaywebhook_service.New(ecpaywebhook_service.Params{
-		Config:        cfg,
-		DB:            conn,
-		DepositRepo:   fiatdepositrepo.New(conn),
-		WalletRepo:    k.wallets,
-		OrderRepo:     orders,
-		PaymentRepo:   payments,
-		AnomalyRepo:   anomalies,
-		StatusLogRepo: statusLogs,
-		SettingRepo:   systemsettingrepo.New(conn),
-		Querier:       gateway.Client(t),
+		Config:         cfg,
+		DB:             conn,
+		DepositRepo:    depositRepo,
+		WalletRepo:     k.wallets,
+		OrderRepo:      orders,
+		PaymentRepo:    payments,
+		AnomalyRepo:    anomalies,
+		StatusLogRepo:  statusLogs,
+		SettingRepo:    systemsettingrepo.New(conn),
+		DepositSettler: settler,
+		Querier:        gateway.Client(t),
 	})
 
 	orderHandler := handlers.NewOrderHandler(orderSvc)
 	paymentSvc := orderpayment_service.New(cfg, conn, orders, payments, redisClient)
 	paymentHandler := handlers.NewOrderPaymentHandler(paymentSvc)
 	webhookHandler := handlers.NewECPayWebhookHandler(webhook)
+	depositHandler := handlers.NewFiatDepositHandler(depositSvc, k.svc)
 
 	unauthorized := handler.WithUnauthorizedCallback(func(w http.ResponseWriter, r *http.Request, _ error) {
 		httpx.WriteJsonCtx(r.Context(), w, http.StatusUnauthorized, response.Fail(http.StatusUnauthorized, "Unauthorized"))
@@ -141,6 +159,8 @@ func newPayHarness(t *testing.T) *payHarness {
 		{Method: http.MethodPut, Path: "/app/orders/:id/confirm", Handler: orderHandler.Confirm},
 		{Method: http.MethodPost, Path: "/app/orders/:id/payment", Handler: paymentHandler.Create},
 		{Method: http.MethodGet, Path: "/app/orders/:id/payment", Handler: paymentHandler.Get},
+		{Method: http.MethodPost, Path: "/app/wallets/fiat/deposit", Handler: depositHandler.Create},
+		{Method: http.MethodGet, Path: "/app/wallets/fiat/deposits", Handler: depositHandler.List},
 	} {
 		if err := rt.Handle(r.Method, r.Path, appJWT(r.Handler)); err != nil {
 			t.Fatal(err)
@@ -174,7 +194,7 @@ func newPayHarness(t *testing.T) *payHarness {
 		rdb:        redisClient,
 		router: newPaymentPageRouter(
 			newECPayWebhookRouter(rt, newECPayWebhookRoutes(webhookHandler, 1<<20, ecpayWebhookTimeout)),
-			newPaymentPageRoute(handlers.NewPaymentPageHandler(cfg, paymentSvc), paymentPageTimeout)),
+			newPaymentPageRoute(handlers.NewPaymentPageHandler(cfg, paymentSvc, depositSvc), paymentPageTimeout)),
 		expired: order_service.ExpiredOrderConsumerDeps{
 			DB:            conn,
 			OrderRepo:     orders,
@@ -182,7 +202,9 @@ func newPayHarness(t *testing.T) *payHarness {
 			WalletRepo:    k.wallets,
 			StatusLogRepo: statusLogs,
 		},
-		orders: orderSvc,
+		orders:   orderSvc,
+		deposits: depositSvc,
+		settler:  settler,
 	}
 }
 
@@ -748,82 +770,4 @@ func TestOrderPaymentAnomalies(t *testing.T) {
 	h.want(t, "finance list", http.StatusForbidden, http.MethodGet, "/backend/payment-anomalies", h.tokens["finance"], "")
 	h.want(t, "app token", http.StatusUnauthorized, http.MethodGet, "/backend/payment-anomalies", p.buyer.token, "")
 	h.assertListingConserved(t, p)
-}
-
-// TestFiatDepositNotifyRequiresConfirmation 法幣入金回調：商店代號、綠界查詢確認與金額相符才入帳；
-// 金額不符不入帳並記 order_id 為空的異常；模擬付款規則相同；重送與並發只入帳一次。
-func TestFiatDepositNotifyRequiresConfirmation(t *testing.T) {
-	h := newPayHarness(t)
-	u := h.newUser(t)
-	ctx := context.Background()
-	newDeposit := func(tradeNo string) {
-		if _, err := h.db.Exec(ctx, `INSERT INTO fiat_deposits (user_id, currency, amount, merchant_trade_no, status)
-			VALUES ($1, 'TWD', 1000, $2, 'pending')`, u.id, tradeNo); err != nil {
-			t.Fatal(err)
-		}
-	}
-	balance := func() decimal.Decimal {
-		var b decimal.Decimal
-		if err := h.db.QueryRow(ctx, `SELECT available_balance FROM wallets WHERE user_id = $1 AND currency = 'TWD'`, u.id).Scan(&b); err != nil {
-			t.Fatal(err)
-		}
-		return b
-	}
-	initial := balance()
-
-	newDeposit("P000000000000001")
-	other := paidNotify("P000000000000001", "2612091200000001", 1000)
-	other["MerchantID"] = "3002607"
-	if body := h.postWebhook(t, "/webhook/ecpay/notify", other, true); body != "0|merchant mismatch" {
-		t.Fatalf("merchant mismatch = %q", body)
-	}
-	if body := h.postWebhook(t, "/webhook/ecpay/notify", paidNotify("P000000000000001", "2612091200000001", 1000), true); body != "0|payment not confirmed" {
-		t.Fatalf("unconfirmed = %q", body)
-	}
-	simulated := paidNotify("P000000000000001", "2612091200000001", 1000)
-	simulated["SimulatePaid"] = "1"
-	if body := h.postWebhook(t, "/webhook/ecpay/notify", simulated, true); body != "1|OK" {
-		t.Fatalf("simulated = %q", body)
-	}
-	h.gateway.SetTrade("P000000000000001", ecpaytest.Trade{TradeNo: "2612091200000001", TradeAmt: 999, TradeStatus: ecpay.TradeStatusPaid})
-	for i := 0; i < 2; i++ {
-		if body := h.postWebhook(t, "/webhook/ecpay/notify", paidNotify("P000000000000001", "2612091200000001", 1000), true); body != "1|OK" {
-			t.Fatalf("mismatch = %q", body)
-		}
-	}
-	if !balance().Equal(initial) {
-		t.Fatalf("balance changed to %s", balance())
-	}
-	if n := h.count(t, `SELECT COUNT(*) FROM payment_anomalies WHERE merchant_trade_no = 'P000000000000001'
-		AND type = 'amount_mismatch' AND order_id IS NULL AND amount = 999`); n != 1 {
-		t.Fatalf("deposit mismatch anomalies = %d", n)
-	}
-	if n := h.count(t, `SELECT COUNT(*) FROM fiat_deposits WHERE merchant_trade_no = 'P000000000000001' AND status = 'pending'`); n != 1 {
-		t.Fatal("mismatched deposit must stay pending")
-	}
-
-	newDeposit("P000000000000002")
-	h.gateway.SetTrade("P000000000000002", ecpaytest.Trade{TradeNo: "2612091200000002", TradeAmt: 1000, TradeStatus: ecpay.TradeStatusPaid, PaymentType: "Credit_CreditCard"})
-	var wg sync.WaitGroup
-	bodies := make([]string, 5)
-	for i := range bodies {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			bodies[i] = h.postWebhook(t, "/webhook/ecpay/notify", paidNotify("P000000000000002", "2612091200000002", 1000), true)
-		}(i)
-	}
-	wg.Wait()
-	for _, b := range bodies {
-		if b != "1|OK" {
-			t.Fatalf("deposit notify = %q", b)
-		}
-	}
-	if want := initial.Add(decimal.NewFromInt(1000)); !balance().Equal(want) {
-		t.Fatalf("balance = %s, want %s", balance(), want)
-	}
-	if n := h.count(t, `SELECT COUNT(*) FROM fiat_deposits WHERE merchant_trade_no = 'P000000000000002' AND status = 'paid'
-		AND ecpay_order_no = '2612091200000002'`); n != 1 {
-		t.Fatal("deposit not marked paid with gateway trade no")
-	}
 }

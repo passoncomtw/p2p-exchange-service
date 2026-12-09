@@ -11,8 +11,7 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	fiatdepositrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/fiat_deposit"
-	paymentanomalyrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_anomaly"
-	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
+	fiatdeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/fiat_deposit"
 	"p2p-exchange/pkg/ecpay"
 )
 
@@ -28,33 +27,17 @@ const (
 	testAmount         = "1000"
 )
 
-// fakeConn 只實作 TransactCtx（直接執行 fn），其餘方法沿用內嵌的 nil 介面：
+// fakeDepositRepo 模擬 fiat_deposits 的查詢與付款未成功通知的記錄；其餘方法沿用內嵌的 nil 介面，
 // 測試若走到未預期的 DB 路徑會直接 panic，不會靜默通過。
-type fakeConn struct {
-	sqlx.SqlConn
-}
-
-func (c fakeConn) TransactCtx(ctx context.Context, fn func(context.Context, sqlx.Session) error) error {
-	return fn(ctx, fakeSession{})
-}
-
-type fakeSession struct {
-	sqlx.Session
-}
-
-// fakeDepositRepo 模擬 fiat_deposits：以 status 欄位模擬條件式 UPDATE 的 RowsAffected 語意。
-// mu 讓併發測試可以真正模擬「兩個通知同時進來」——只有第一個能把 pending 轉成 paid。
 type fakeDepositRepo struct {
 	fiatdepositrepo.FiatDepositRepository
 
 	mu sync.Mutex
 
-	deposit  *entity.FiatDeposit
-	findErr  error
-	statusDB string
+	deposit *entity.FiatDeposit
+	findErr error
 
-	confirmCalls int
-	failedCalls  int
+	notifiedCalls int
 }
 
 func (r *fakeDepositRepo) FindByMerchantTradeNo(_ context.Context, tradeNo string) (*entity.FiatDeposit, error) {
@@ -68,47 +51,34 @@ func (r *fakeDepositRepo) FindByMerchantTradeNo(_ context.Context, tradeNo strin
 	return &d, nil
 }
 
-// ConfirmPaidInTx 模擬 `UPDATE ... WHERE id=$1 AND status='pending'`：
-// 只有目前狀態確實是 pending 才回傳 1，其餘回 0（代表已被處理過）。
-func (r *fakeDepositRepo) ConfirmPaidInTx(_ context.Context, _ sqlx.Session, _ int64, _, _ string, _ time.Time) (int64, error) {
+func (r *fakeDepositRepo) MarkNotified(_ context.Context, _ int64) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.confirmCalls++
-	if r.statusDB != "pending" {
-		return 0, nil
-	}
-	r.statusDB = "paid"
-	return 1, nil
-}
-
-func (r *fakeDepositRepo) UpdateFailed(_ context.Context, _ int64) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.failedCalls++
-	if r.statusDB == "pending" {
-		r.statusDB = "failed"
-	}
+	r.notifiedCalls++
 	return nil
 }
 
-// fakeWalletRepo 記錄入帳次數與金額，用來驗證「不重複入帳」與「金額取自 DB」。
-type fakeWalletRepo struct {
-	walletrepo.WalletRepository
-
-	mu sync.Mutex
-
-	creditCalls   int
-	creditAmounts []string
-	ledgerTypes   []string
+// fakeSettler 記錄交給入帳元件的綠界確認內容（入帳、冪等與鎖序由整合測試以真實資料庫驗證）。
+type fakeSettler struct {
+	mu    sync.Mutex
+	infos []ecpay.TradeInfo
 }
 
-func (w *fakeWalletRepo) DepositWithLedgerTypeInTx(_ context.Context, _ sqlx.Session, _ int64, _ string, amount string, ledgerType string, _ string) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.creditCalls++
-	w.creditAmounts = append(w.creditAmounts, amount)
-	w.ledgerTypes = append(w.ledgerTypes, ledgerType)
-	return nil
+func (f *fakeSettler) SettleConfirmedPayment(_ context.Context, _ *entity.FiatDeposit, info *ecpay.TradeInfo) (fiatdeposit_service.SettleOutcome, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.infos = append(f.infos, *info)
+	return fiatdeposit_service.OutcomeCredited, nil
+}
+
+func (f *fakeSettler) ExpireUnpaid(context.Context, *entity.FiatDeposit) (bool, error) {
+	panic("webhook must never expire deposits")
+}
+
+func (f *fakeSettler) calls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.infos)
 }
 
 // fakeQuerier 模擬綠界查詢訂單：預設回已付款、金額 testAmount、交易編號與 signedNotify 相同。
@@ -141,26 +111,6 @@ func paidQuerier() *fakeQuerier {
 	}}
 }
 
-// fakeAnomalyRepo 記錄寫入的付款異常（同 key 只記一筆，模擬 ON CONFLICT DO NOTHING）。
-type fakeAnomalyRepo struct {
-	paymentanomalyrepo.PaymentAnomalyRepository
-	mu   sync.Mutex
-	rows map[string]entity.PaymentAnomaly
-}
-
-func (r *fakeAnomalyRepo) Create(_ context.Context, _ sqlx.Session, a *entity.PaymentAnomaly) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.rows == nil {
-		r.rows = map[string]entity.PaymentAnomaly{}
-	}
-	key := a.MerchantTradeNo + "|" + a.Type + "|" + a.GatewayTradeNo
-	if _, ok := r.rows[key]; !ok {
-		r.rows[key] = *a
-	}
-	return nil
-}
-
 func testDeposit() *entity.FiatDeposit {
 	return &entity.FiatDeposit{
 		ID:              7,
@@ -172,14 +122,14 @@ func testDeposit() *entity.FiatDeposit {
 	}
 }
 
-func newTestService(cfg config.ECPayConf, repo *fakeDepositRepo, wallet *fakeWalletRepo) *ecpayWebhookService {
-	return newTestServiceWith(cfg, repo, wallet, paidQuerier(), &fakeAnomalyRepo{})
+func newTestService(cfg config.ECPayConf, repo *fakeDepositRepo, settler *fakeSettler) *ecpayWebhookService {
+	return newTestServiceWith(cfg, repo, settler, paidQuerier())
 }
 
-func newTestServiceWith(cfg config.ECPayConf, repo *fakeDepositRepo, wallet *fakeWalletRepo, q *fakeQuerier, anomalies *fakeAnomalyRepo) *ecpayWebhookService {
+func newTestServiceWith(cfg config.ECPayConf, repo *fakeDepositRepo, settler *fakeSettler, q *fakeQuerier) *ecpayWebhookService {
 	full := &config.Config{}
 	full.ECPay = cfg
-	return &ecpayWebhookService{cfg: full, db: fakeConn{}, repo: repo, walletRepo: wallet, querier: q, anomalyRepo: anomalies, now: time.Now}
+	return &ecpayWebhookService{cfg: full, repo: repo, depositSettler: settler, querier: q, now: time.Now}
 }
 
 func enabledConf() config.ECPayConf {
@@ -207,72 +157,37 @@ func signedNotify(rtnCode string) map[string]string {
 	return params
 }
 
-// TestHandleNotifySignedVectorCreditsOnce 端到端正常路徑：
-// 以官方演算法產生的合法簽章通過驗證後，pending → paid 轉換成功才入帳一次。
-func TestHandleNotifySignedVectorCreditsOnce(t *testing.T) {
-	repo := &fakeDepositRepo{deposit: testDeposit(), statusDB: "pending"}
-	wallet := &fakeWalletRepo{}
-	svc := newTestService(enabledConf(), repo, wallet)
+// TestHandleNotifySignedVectorSettlesConfirmedPayment 端到端正常路徑：以官方演算法產生的合法簽章通過驗證、
+// 綠界查詢確認已付款後，交給入帳元件一次，內容為查詢確認的交易。
+func TestHandleNotifySignedVectorSettlesConfirmedPayment(t *testing.T) {
+	repo := &fakeDepositRepo{deposit: testDeposit()}
+	settler := &fakeSettler{}
+	svc := newTestService(enabledConf(), repo, settler)
 
 	ok, msg := svc.HandleNotify(context.Background(), signedNotify("1"))
 	if !ok || msg != "OK" {
 		t.Fatalf("expected (true, OK), got (%v, %q)", ok, msg)
 	}
-	if wallet.creditCalls != 1 {
-		t.Fatalf("expected exactly 1 credit, got %d", wallet.creditCalls)
-	}
-	if wallet.ledgerTypes[0] != ledgerTypeFiatDeposit {
-		t.Fatalf("expected ledger type %q, got %q", ledgerTypeFiatDeposit, wallet.ledgerTypes[0])
+	if settler.calls() != 1 || settler.infos[0].TradeNo != testGatewayTradeNo || settler.infos[0].PaymentType != "Credit_CreditCard" {
+		t.Fatalf("settle calls = %+v", settler.infos)
 	}
 }
 
-// TestHandleNotifyIgnoresNotifiedAmount 通知帶的 TradeAmt 不參與入帳：綠界查詢金額與記錄相同時，
-// 即使通知的 TradeAmt 不同，仍以 DB 記錄金額入帳一次。
+// TestHandleNotifyIgnoresNotifiedAmount 通知帶的 TradeAmt 不參與入帳：交給入帳元件的是綠界查詢確認的金額。
 func TestHandleNotifyIgnoresNotifiedAmount(t *testing.T) {
-	repo := &fakeDepositRepo{deposit: testDeposit(), statusDB: "pending"}
-	wallet := &fakeWalletRepo{}
-	svc := newTestService(enabledConf(), repo, wallet)
+	repo := &fakeDepositRepo{deposit: testDeposit()}
+	settler := &fakeSettler{}
+	svc := newTestService(enabledConf(), repo, settler)
 
 	params := signedNotify("1")
 	params["TradeAmt"] = "999999"
 	params["CheckMacValue"] = ecpay.CheckMacValue(params, testHashKey, testHashIV)
 
-	ok, _ := svc.HandleNotify(context.Background(), params)
-	if !ok {
+	if ok, _ := svc.HandleNotify(context.Background(), params); !ok {
 		t.Fatal("expected notify to be accepted")
 	}
-	if len(wallet.creditAmounts) != 1 || wallet.creditAmounts[0] != testAmount {
-		t.Fatalf("expected credit of DB amount %q, got %v", testAmount, wallet.creditAmounts)
-	}
-}
-
-// TestHandleNotifyAmountMismatchRecordsAnomaly 綠界查詢確認的金額與入金記錄不同：不入帳、狀態不變，
-// 記一筆 order_id 為空的金額不符異常並回 1|OK；重送不重複記錄。
-func TestHandleNotifyAmountMismatchRecordsAnomaly(t *testing.T) {
-	repo := &fakeDepositRepo{deposit: testDeposit(), statusDB: "pending"}
-	wallet := &fakeWalletRepo{}
-	q := paidQuerier()
-	q.info.TradeAmt = 999
-	anomalies := &fakeAnomalyRepo{}
-	svc := newTestServiceWith(enabledConf(), repo, wallet, q, anomalies)
-
-	for i := 0; i < 2; i++ {
-		ok, msg := svc.HandleNotify(context.Background(), signedNotify("1"))
-		if !ok || msg != "OK" {
-			t.Fatalf("expected (true, OK), got (%v, %q)", ok, msg)
-		}
-	}
-	if wallet.creditCalls != 0 || repo.confirmCalls != 0 || repo.statusDB != "pending" {
-		t.Fatalf("mismatch must not credit: credit=%d confirm=%d status=%s", wallet.creditCalls, repo.confirmCalls, repo.statusDB)
-	}
-	if len(anomalies.rows) != 1 {
-		t.Fatalf("anomalies = %v", anomalies.rows)
-	}
-	for _, a := range anomalies.rows {
-		if a.OrderID != nil || a.Type != entity.PaymentAnomalyAmountMismatch || a.Amount != 999 ||
-			a.MerchantTradeNo != testTradeNo || a.GatewayTradeNo != testGatewayTradeNo {
-			t.Fatalf("anomaly = %+v", a)
-		}
+	if settler.calls() != 1 || settler.infos[0].TradeAmt != 1000 {
+		t.Fatalf("expected the queried amount 1000, got %+v", settler.infos)
 	}
 }
 
@@ -291,18 +206,18 @@ func TestHandleNotifyRequiresGatewayConfirmation(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := &fakeDepositRepo{deposit: testDeposit(), statusDB: "pending"}
-			wallet := &fakeWalletRepo{}
+			repo := &fakeDepositRepo{deposit: testDeposit()}
+			settler := &fakeSettler{}
 			q := paidQuerier()
 			tt.mutate(q)
-			svc := newTestServiceWith(enabledConf(), repo, wallet, q, &fakeAnomalyRepo{})
+			svc := newTestServiceWith(enabledConf(), repo, settler, q)
 
 			ok, msg := svc.HandleNotify(context.Background(), signedNotify("1"))
 			if ok || msg != "payment not confirmed" {
 				t.Fatalf("expected (false, payment not confirmed), got (%v, %q)", ok, msg)
 			}
-			if wallet.creditCalls != 0 || repo.confirmCalls != 0 {
-				t.Fatalf("unconfirmed payment credited: credit=%d confirm=%d", wallet.creditCalls, repo.confirmCalls)
+			if settler.calls() != 0 {
+				t.Fatalf("unconfirmed payment settled: %+v", settler.infos)
 			}
 		})
 	}
@@ -310,10 +225,10 @@ func TestHandleNotifyRequiresGatewayConfirmation(t *testing.T) {
 
 // TestHandleNotifyMerchantMismatch 簽章正確但 MerchantID 不是本服務：不查詢、不入帳。
 func TestHandleNotifyMerchantMismatch(t *testing.T) {
-	repo := &fakeDepositRepo{deposit: testDeposit(), statusDB: "pending"}
-	wallet := &fakeWalletRepo{}
+	repo := &fakeDepositRepo{deposit: testDeposit()}
+	settler := &fakeSettler{}
 	q := paidQuerier()
-	svc := newTestServiceWith(enabledConf(), repo, wallet, q, &fakeAnomalyRepo{})
+	svc := newTestServiceWith(enabledConf(), repo, settler, q)
 
 	params := signedNotify("1")
 	params["MerchantID"] = "3002607"
@@ -323,8 +238,8 @@ func TestHandleNotifyMerchantMismatch(t *testing.T) {
 	if ok || msg != "merchant mismatch" {
 		t.Fatalf("expected (false, merchant mismatch), got (%v, %q)", ok, msg)
 	}
-	if q.calls != 0 || wallet.creditCalls != 0 {
-		t.Fatalf("queries=%d credit=%d", q.calls, wallet.creditCalls)
+	if q.calls != 0 || settler.calls() != 0 {
+		t.Fatalf("queries=%d settle=%d", q.calls, settler.calls())
 	}
 }
 
@@ -335,26 +250,26 @@ func TestHandleNotifySimulatedPayment(t *testing.T) {
 	simulated["SimulatePaid"] = "1"
 	simulated["CheckMacValue"] = ecpay.CheckMacValue(simulated, testHashKey, testHashIV)
 
-	repo := &fakeDepositRepo{deposit: testDeposit(), statusDB: "pending"}
-	wallet := &fakeWalletRepo{}
+	repo := &fakeDepositRepo{deposit: testDeposit()}
+	settler := &fakeSettler{}
 	q := paidQuerier()
-	svc := newTestServiceWith(enabledConf(), repo, wallet, q, &fakeAnomalyRepo{})
+	svc := newTestServiceWith(enabledConf(), repo, settler, q)
 	ok, msg := svc.HandleNotify(context.Background(), simulated)
-	if !ok || msg != "OK" || q.calls != 0 || wallet.creditCalls != 0 || repo.statusDB != "pending" {
-		t.Fatalf("flag off: ok=%v msg=%q queries=%d credit=%d status=%s", ok, msg, q.calls, wallet.creditCalls, repo.statusDB)
+	if !ok || msg != "OK" || q.calls != 0 || settler.calls() != 0 {
+		t.Fatalf("flag off: ok=%v msg=%q queries=%d settle=%d", ok, msg, q.calls, settler.calls())
 	}
 
 	conf := enabledConf()
 	conf.AllowSimulatedPaid = true
 	q = paidQuerier()
 	q.info.TradeStatus = "0"
-	svc = newTestServiceWith(conf, repo, wallet, q, &fakeAnomalyRepo{})
-	if ok, _ := svc.HandleNotify(context.Background(), simulated); ok || q.calls != 1 || wallet.creditCalls != 0 {
-		t.Fatalf("flag on, unconfirmed: ok=%v queries=%d credit=%d", ok, q.calls, wallet.creditCalls)
+	svc = newTestServiceWith(conf, repo, settler, q)
+	if ok, _ := svc.HandleNotify(context.Background(), simulated); ok || q.calls != 1 || settler.calls() != 0 {
+		t.Fatalf("flag on, unconfirmed: ok=%v queries=%d settle=%d", ok, q.calls, settler.calls())
 	}
 	q.info.TradeStatus = ecpay.TradeStatusPaid
-	if ok, _ := svc.HandleNotify(context.Background(), simulated); !ok || wallet.creditCalls != 1 {
-		t.Fatalf("flag on, confirmed: ok=%v credit=%d", ok, wallet.creditCalls)
+	if ok, _ := svc.HandleNotify(context.Background(), simulated); !ok || settler.calls() != 1 {
+		t.Fatalf("flag on, confirmed: ok=%v settle=%d", ok, settler.calls())
 	}
 }
 
@@ -374,9 +289,9 @@ func TestHandleNotifyRejectsWhenECPayDisabled(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := &fakeDepositRepo{deposit: testDeposit(), statusDB: "pending"}
-			wallet := &fakeWalletRepo{}
-			svc := newTestService(tt.conf, repo, wallet)
+			repo := &fakeDepositRepo{deposit: testDeposit()}
+			settler := &fakeSettler{}
+			svc := newTestService(tt.conf, repo, settler)
 
 			// 以「空金鑰」自算簽章：未設定時這組簽章對空 HashKey/HashIV 是合法的。
 			params := map[string]string{
@@ -394,8 +309,8 @@ func TestHandleNotifyRejectsWhenECPayDisabled(t *testing.T) {
 			if msg != "ECPay not configured" {
 				t.Fatalf("expected %q, got %q", "ECPay not configured", msg)
 			}
-			if repo.confirmCalls != 0 || wallet.creditCalls != 0 {
-				t.Fatalf("expected no DB/credit activity, got confirm=%d credit=%d", repo.confirmCalls, wallet.creditCalls)
+			if settler.calls() != 0 || repo.notifiedCalls != 0 {
+				t.Fatalf("expected no DB/settle activity, got settle=%d notified=%d", settler.calls(), repo.notifiedCalls)
 			}
 		})
 	}
@@ -414,9 +329,9 @@ func TestHandleNotifyRejectsBadSignature(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := &fakeDepositRepo{deposit: testDeposit(), statusDB: "pending"}
-			wallet := &fakeWalletRepo{}
-			svc := newTestService(enabledConf(), repo, wallet)
+			repo := &fakeDepositRepo{deposit: testDeposit()}
+			settler := &fakeSettler{}
+			svc := newTestService(enabledConf(), repo, settler)
 
 			params := signedNotify("1")
 			tt.mutate(params)
@@ -425,96 +340,40 @@ func TestHandleNotifyRejectsBadSignature(t *testing.T) {
 			if ok || msg != "signature mismatch" {
 				t.Fatalf("expected (false, signature mismatch), got (%v, %q)", ok, msg)
 			}
-			if wallet.creditCalls != 0 {
-				t.Fatalf("expected no credit on signature mismatch, got %d", wallet.creditCalls)
+			if settler.calls() != 0 {
+				t.Fatalf("expected no settle on signature mismatch, got %d", settler.calls())
 			}
 		})
 	}
 }
 
-// TestHandleNotifyDepositNotFound 查無對應入金記錄時回 0|deposit not found，不入帳。
+// TestHandleNotifyDepositNotFound 查無對應充值訂單時回 0|deposit not found，不入帳。
 func TestHandleNotifyDepositNotFound(t *testing.T) {
 	repo := &fakeDepositRepo{} // 沒有任何記錄
-	wallet := &fakeWalletRepo{}
-	svc := newTestService(enabledConf(), repo, wallet)
+	settler := &fakeSettler{}
+	svc := newTestService(enabledConf(), repo, settler)
 
 	ok, msg := svc.HandleNotify(context.Background(), signedNotify("1"))
 	if ok || msg != "deposit not found" {
 		t.Fatalf("expected (false, deposit not found), got (%v, %q)", ok, msg)
 	}
-	if wallet.creditCalls != 0 {
-		t.Fatalf("expected no credit, got %d", wallet.creditCalls)
+	if settler.calls() != 0 {
+		t.Fatalf("expected no settle, got %d", settler.calls())
 	}
 }
 
-// TestHandleNotifyPaymentFailed 付款失敗：標記 failed 但仍回 1|OK（避免 ECPay 無限重送），且不入帳。
+// TestHandleNotifyPaymentFailed 付款未成功：只記錄通知時間並回 1|OK（避免 ECPay 無限重送），不查詢、不結案、不入帳。
 func TestHandleNotifyPaymentFailed(t *testing.T) {
-	repo := &fakeDepositRepo{deposit: testDeposit(), statusDB: "pending"}
-	wallet := &fakeWalletRepo{}
-	svc := newTestService(enabledConf(), repo, wallet)
+	repo := &fakeDepositRepo{deposit: testDeposit()}
+	settler := &fakeSettler{}
+	q := paidQuerier()
+	svc := newTestServiceWith(enabledConf(), repo, settler, q)
 
 	ok, msg := svc.HandleNotify(context.Background(), signedNotify("0"))
 	if !ok || msg != "OK" {
 		t.Fatalf("expected (true, OK) for failed payment, got (%v, %q)", ok, msg)
 	}
-	if repo.failedCalls != 1 {
-		t.Fatalf("expected UpdateFailed once, got %d", repo.failedCalls)
-	}
-	if wallet.creditCalls != 0 {
-		t.Fatalf("expected no credit on failed payment, got %d", wallet.creditCalls)
-	}
-}
-
-// TestHandleNotifyIsIdempotentOnResend 重複通知（序列）：第二次的條件式 UPDATE 影響 0 列，
-// 必須冪等回 1|OK 且不再入帳。legacy 的 check-then-act + 交易外入帳在這裡會重複入帳。
-func TestHandleNotifyIsIdempotentOnResend(t *testing.T) {
-	repo := &fakeDepositRepo{deposit: testDeposit(), statusDB: "pending"}
-	wallet := &fakeWalletRepo{}
-	svc := newTestService(enabledConf(), repo, wallet)
-
-	for i := 0; i < 3; i++ {
-		ok, msg := svc.HandleNotify(context.Background(), signedNotify("1"))
-		if !ok || msg != "OK" {
-			t.Fatalf("resend #%d: expected (true, OK), got (%v, %q)", i, ok, msg)
-		}
-	}
-	if wallet.creditCalls != 1 {
-		t.Fatalf("double credit on resend: expected 1 credit, got %d", wallet.creditCalls)
-	}
-}
-
-// TestHandleNotifyConcurrentResendCreditsOnce 是 P0-2 的併發迴歸測試。
-//
-// 重現場景：ECPay 在收到 1|OK 前重送通知，兩份通知幾乎同時抵達。
-// legacy 先無鎖讀狀態再 check-then-act，兩邊都會讀到 pending 而各入帳一次；
-// 修正後入帳依據只有條件式 UPDATE 的 RowsAffected，兩個併發呼叫合計只能入帳一次。
-func TestHandleNotifyConcurrentResendCreditsOnce(t *testing.T) {
-	repo := &fakeDepositRepo{deposit: testDeposit(), statusDB: "pending"}
-	wallet := &fakeWalletRepo{}
-	svc := newTestService(enabledConf(), repo, wallet)
-
-	var wg sync.WaitGroup
-	start := make(chan struct{})
-	results := make([]bool, 2)
-	for i := 0; i < 2; i++ {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
-			<-start
-			ok, _ := svc.HandleNotify(context.Background(), signedNotify("1"))
-			results[idx] = ok
-		}(i)
-	}
-	close(start)
-	wg.Wait()
-
-	if !results[0] || !results[1] {
-		t.Fatalf("both concurrent notifies should be acknowledged, got %v", results)
-	}
-	if wallet.creditCalls != 1 {
-		t.Fatalf("double credit under concurrent resend: expected exactly 1 credit, got %d", wallet.creditCalls)
-	}
-	if repo.confirmCalls != 2 {
-		t.Fatalf("expected both notifies to attempt the guarded UPDATE, got %d", repo.confirmCalls)
+	if repo.notifiedCalls != 1 || q.calls != 0 || settler.calls() != 0 {
+		t.Fatalf("notified=%d queries=%d settle=%d", repo.notifiedCalls, q.calls, settler.calls())
 	}
 }

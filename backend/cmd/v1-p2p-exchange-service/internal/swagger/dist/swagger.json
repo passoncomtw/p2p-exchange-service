@@ -1888,7 +1888,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "前端以 POST form 將 formParams 送往 paymentUrl。金額 100 ~ 50000 TWD。",
+                "description": "以使用中匯率（GET /app/exchange-rate 的來源）固定匯率，鎖定預計取得的 USDT（金額 ÷ 匯率，18 位小數無條件捨去）；\n鎖定數量不可用於掛單、訂單或提幣。金額為新台幣整數元字串，範圍取自系統設定（預設 100 ~ 50000）。\n回應的 paymentUrl 為一次性付款頁（5 分鐘內有效、只能開啟一次），以瀏覽器開啟後導向綠界信用卡付款。\n訂單 30 分鐘內未付款即逾期並移除鎖定；付款成功後依綠界確認的實付金額換算入帳（不超過鎖定數量）。每人同時只能有一筆待付款訂單。",
                 "consumes": [
                     "application/json"
                 ],
@@ -1898,7 +1898,7 @@
                 "tags": [
                     "app-fiat-deposit"
                 ],
-                "summary": "建立 TWD 入金訂單（導轉 ECPay）",
+                "summary": "建立信用卡充值訂單（新台幣換 USDT）",
                 "parameters": [
                     {
                         "description": "請求內容",
@@ -1930,13 +1930,19 @@
                         }
                     },
                     "400": {
-                        "description": "請求格式錯誤或驗證失敗",
+                        "description": "請求格式錯誤、金額非整數或超出範圍",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
                     },
                     "403": {
                         "description": "未通過實名認證（body code 40303）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "已有待付款的充值訂單",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -1948,7 +1954,7 @@
                         }
                     },
                     "503": {
-                        "description": "ECPay 未啟用",
+                        "description": "ECPay 未啟用、匯率不可用或付款頁暫時無法使用",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -1969,7 +1975,7 @@
                 "tags": [
                     "app-fiat-deposit"
                 ],
-                "summary": "查詢 TWD 入金紀錄",
+                "summary": "查詢信用卡充值訂單",
                 "parameters": [
                     {
                         "type": "integer",
@@ -4957,7 +4963,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "需人工處理的付款紀錄，依建立時間新到舊。late_payment：訂單已不在待付款或付款嘗試已非有效時收到付款；\namount_mismatch：綠界確認的付款金額與應付金額不符。orderId 為空代表法幣入金。權限同後台訂單查詢。",
+                "description": "需人工處理的付款紀錄，依建立時間新到舊。late_payment：訂單已不在待付款或付款嘗試已非有效時收到付款；\namount_mismatch：綠界確認的付款金額與應付金額不符（充值訂單為多付或實付換算為 0）；\nwrong_payment_type：充值訂單的付款方式不是信用卡；callback_missing：充值訂單逾期後綠界查詢為已付款，但寬限時間內未收到付款通知。\norderId 為空代表信用卡充值訂單。權限同後台訂單查詢。",
                 "produces": [
                     "application/json"
                 ],
@@ -7037,6 +7043,47 @@
                 }
             }
         },
+        "/pay/ecpay/deposit/{token}": {
+            "get": {
+                "description": "App 以瀏覽器開啟 POST /app/wallets/fiat/deposit 回傳的 paymentUrl。不需 JWT；連結 5 分鐘內有效且只能開啟一次。\n回傳 HTML：自動以 POST 表單導向綠界信用卡付款頁（ChoosePayment=Credit），另有可手動點擊的送出鈕。\n連結無效、已使用、已過期，或充值訂單已非待付款、已逾付款期限時一律回相同的 404 頁面；訂單付款頁的連結代碼在此無效。",
+                "produces": [
+                    "text/html"
+                ],
+                "tags": [
+                    "app-fiat-deposit"
+                ],
+                "summary": "綠界信用卡充值付款頁",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "充值付款頁連結代碼",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "付款頁",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "付款連結無效",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "503": {
+                        "description": "暫時無法開啟付款頁",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/pay/ecpay/{token}": {
             "get": {
                 "description": "App 以瀏覽器開啟 POST /app/orders/{id}/payment 回傳的 pageUrl。不需 JWT；連結 5 分鐘內有效且只能開啟一次。\n回傳 HTML：自動以 POST 表單導向綠界，另有可手動點擊的送出鈕。連結無效、已使用、已過期，或付款嘗試與訂單已不可付款時一律回相同的 404 頁面。",
@@ -7784,26 +7831,49 @@
             "properties": {
                 "amount": {
                     "type": "string",
-                    "example": "1000.00"
+                    "example": "1000"
                 },
                 "createdAt": {
                     "type": "string",
                     "example": "2026-11-21T04:30:00Z"
                 },
+                "creditedUsdt": {
+                    "description": "入帳的 USDT；尚未入帳時為 null",
+                    "type": "string",
+                    "example": "31.104199066874027993"
+                },
                 "currency": {
                     "type": "string",
                     "example": "TWD"
+                },
+                "exchangeRate": {
+                    "type": "string",
+                    "example": "32.15"
+                },
+                "expiresAt": {
+                    "type": "string",
+                    "example": "2026-12-09T03:30:00Z"
                 },
                 "id": {
                     "type": "integer",
                     "example": 1
                 },
+                "lockedUsdt": {
+                    "description": "建立時鎖定（預計取得）的 USDT",
+                    "type": "string",
+                    "example": "31.104199066874027993"
+                },
                 "merchantTradeNo": {
                     "type": "string",
                     "example": "P178495360000000"
                 },
+                "paidAmount": {
+                    "description": "綠界確認的實付新台幣；尚未付款時為 null",
+                    "type": "string",
+                    "example": "1000"
+                },
                 "paidAt": {
-                    "description": "尚未付款時為 null",
+                    "description": "尚未入帳時為 null",
                     "type": "string",
                     "example": "2026-11-21T04:30:00Z"
                 },
@@ -7813,12 +7883,12 @@
                     "example": "Credit_CreditCard"
                 },
                 "status": {
-                    "description": "pending / paid / failed",
                     "type": "string",
                     "enum": [
                         "pending",
                         "paid",
-                        "failed"
+                        "failed",
+                        "expired"
                     ],
                     "example": "paid"
                 }
@@ -7828,7 +7898,7 @@
             "type": "object",
             "properties": {
                 "amount": {
-                    "description": "整數 TWD，範圍 100 ~ 50000",
+                    "description": "新台幣整數元字串，範圍取自系統設定（預設 100 ~ 50000）",
                     "type": "string",
                     "example": "1000"
                 }
@@ -7837,16 +7907,29 @@
         "app_interface.FiatDepositResponse": {
             "type": "object",
             "properties": {
-                "formParams": {
-                    "description": "已含 CheckMacValue，前端以 POST form 送往 paymentUrl",
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    },
-                    "example": {
-                        "MerchantID": "2000132",
-                        "TotalAmount": "1000"
-                    }
+                "amount": {
+                    "description": "新台幣整數元",
+                    "type": "string",
+                    "example": "1000"
+                },
+                "exchangeRate": {
+                    "description": "建立時固定的匯率（1 USDT 可換多少 TWD）",
+                    "type": "string",
+                    "example": "32.15"
+                },
+                "expectedUsdt": {
+                    "description": "預計取得（已鎖定）的 USDT，18 位小數無條件捨去",
+                    "type": "string",
+                    "example": "31.104199066874027993"
+                },
+                "expiresAt": {
+                    "description": "付款期限",
+                    "type": "string",
+                    "example": "2026-12-09T03:30:00Z"
+                },
+                "id": {
+                    "type": "integer",
+                    "example": 1
                 },
                 "merchantTradeNo": {
                     "type": "string",
@@ -7854,7 +7937,21 @@
                 },
                 "paymentUrl": {
                     "type": "string",
-                    "example": "https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5"
+                    "example": "https://api.example.com/pay/ecpay/deposit/3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+                },
+                "rateSource": {
+                    "description": "匯率來源",
+                    "type": "string",
+                    "example": "binance_fiat_price"
+                },
+                "rateUpdatedAt": {
+                    "description": "匯率同步時間",
+                    "type": "string",
+                    "example": "2026-12-09T03:00:00Z"
+                },
+                "status": {
+                    "type": "string",
+                    "example": "pending"
                 }
             }
         },
@@ -8630,7 +8727,7 @@
                     "example": "P2P20261121123456"
                 },
                 "type": {
-                    "description": "deposit / withdraw / freeze / unfreeze / transfer_in / transfer_out / fee_deduct / crypto_deposit / crypto_withdraw / fiat_deposit / fiat_withdraw",
+                    "description": "deposit / withdraw / freeze / unfreeze / transfer_in / transfer_out / fee_deduct / crypto_deposit / crypto_withdraw / fiat_deposit / fiat_withdraw / fiat_dep_lock（信用卡充值建立：鎖定增加）/ fiat_dep_credit（充值入帳：可用增加）/ fiat_dep_release（充值鎖定移除）",
                     "type": "string",
                     "enum": [
                         "deposit",
@@ -8643,7 +8740,10 @@
                         "crypto_deposit",
                         "crypto_withdraw",
                         "fiat_deposit",
-                        "fiat_withdraw"
+                        "fiat_withdraw",
+                        "fiat_dep_lock",
+                        "fiat_dep_credit",
+                        "fiat_dep_release"
                     ],
                     "example": "deposit"
                 }
@@ -10246,16 +10346,18 @@
                     "example": "O3K9ZQ2M7X1B8C4D6E0F"
                 },
                 "orderId": {
-                    "description": "法幣入金時不回傳",
+                    "description": "充值訂單時不回傳",
                     "type": "integer",
                     "example": 12
                 },
                 "type": {
-                    "description": "late_payment：逾期或非有效付款；amount_mismatch：金額不符",
+                    "description": "late_payment：逾期或非有效付款；amount_mismatch：金額不符；wrong_payment_type：充值付款方式不是信用卡；callback_missing：充值逾期後綠界為已付款但未收到通知",
                     "type": "string",
                     "enum": [
                         "late_payment",
-                        "amount_mismatch"
+                        "amount_mismatch",
+                        "wrong_payment_type",
+                        "callback_missing"
                     ],
                     "example": "late_payment"
                 }

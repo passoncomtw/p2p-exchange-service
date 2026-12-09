@@ -92,8 +92,14 @@ func assertPageHeaders(t *testing.T, label string, res pageResult) string {
 	return res.header.Get("Content-Security-Policy")
 }
 
-// parsePageForm 檢查付款頁內容（CSP nonce、表單網址、說明文字）並回傳解跳脫後的表單欄位。
+// parsePageForm 檢查訂單付款頁內容（CSP nonce、表單網址、說明文字）並回傳解跳脫後的表單欄位。
 func (h *payHarness) parsePageForm(t *testing.T, res pageResult) map[string]string {
+	t.Helper()
+	return h.parsePageFormWith(t, res, pageNotice)
+}
+
+// parsePageFormWith 同 parsePageForm，說明文字由呼叫端指定（訂單付款頁或信用卡充值付款頁）。
+func (h *payHarness) parsePageFormWith(t *testing.T, res pageResult, notice string) map[string]string {
 	t.Helper()
 	if res.status != http.StatusOK {
 		t.Fatalf("page status %d: %s", res.status, res.body)
@@ -112,7 +118,7 @@ func (h *payHarness) parsePageForm(t *testing.T, res pageResult) map[string]stri
 	if action == nil || html.UnescapeString(action[1]) != h.gateway.URL+"/Cashier/AioCheckOut/V5" {
 		t.Fatalf("form action = %v", action)
 	}
-	if !strings.Contains(res.body, pageNotice) || !strings.Contains(res.body, `<button type="submit">`) {
+	if !strings.Contains(res.body, notice) || !strings.Contains(res.body, `<button type="submit">`) {
 		t.Fatalf("page text or submit button missing:\n%s", res.body)
 	}
 	fields := map[string]string{}
@@ -296,7 +302,7 @@ func TestPaymentPageRedisFailure(t *testing.T) {
 		t.Fatalf("got %d %s", rec.Code, rec.Body.String())
 	}
 
-	page := newPaymentPageRoute(handlers.NewPaymentPageHandler(h.cfg, svc), paymentPageTimeout)
+	page := newPaymentPageRoute(handlers.NewPaymentPageHandler(h.cfg, svc, nil), paymentPageTimeout)
 	rec = httptest.NewRecorder()
 	page.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/pay/ecpay/"+strings.Repeat("A", 43), nil))
 	if rec.Code != http.StatusServiceUnavailable || rec.Body.String() != handlers.PaymentPageUnavailableBody {
@@ -352,7 +358,7 @@ func TestPaymentPageNeverLogsToken(t *testing.T) {
 	behaviour := &webhookBehaviour{}
 	cfg := &config.Config{}
 	cfg.ECPay = config.ECPayConf{BaseURL: "https://ecpay.example.test"}
-	page := newPaymentPageRoute(handlers.NewPaymentPageHandler(cfg, fakePageService{b: behaviour, knownToken: token}), 300*time.Millisecond)
+	page := newPaymentPageRoute(handlers.NewPaymentPageHandler(cfg, fakePageService{b: behaviour, knownToken: token}, nil), 300*time.Millisecond)
 
 	port := freePort(t)
 	var c rest.RestConf

@@ -6,47 +6,84 @@
 
 | 渠道 | 幣種 | 觸發方式 |
 |------|------|---------|
-| 法幣入金（ECPay） | TWD | 用戶在 ECPay 付款，Webhook 回呼確認 |
+| 信用卡充值（ECPay） | 新台幣付款、入帳 USDT | 用戶在 ECPay 以信用卡付款，Webhook 回呼並經查詢確認 |
 | 加密貨幣入金（Tron 鏈上） | TRX / USDT | 鏈上掃描 Scanner Job 自動偵測 |
 
 ---
 
-## 法幣入金（ECPay）
+## 信用卡充值（ECPay，新台幣換 USDT）
+
+用戶以新台幣信用卡付款，依建立時固定的匯率取得 USDT。鎖定與入帳的 USDT 沒有鏈上支撐：本版沿用手動入金的增發做法，
+入帳時直接增加可用額度。
 
 ### 狀態機
 
 | 狀態 | 說明 |
 |------|------|
-| `pending` | 已建立入金單，等待用戶付款 |
-| `paid` | ECPay Webhook 確認付款成功，餘額已增加 |
-| `failed` | 付款失敗或逾時 |
+| `pending` | 已建立充值訂單並鎖定 L（預計取得的 USDT），等待付款；付款期限 30 分鐘 |
+| `paid` | 綠界確認付款，已移除鎖定 L 並入帳 min(C, L) |
+| `failed` | 綠界確認付款但不入帳（付款方式不是信用卡、實付換算為 0），已移除鎖定 L，記付款異常；或改版前未完成的舊單（migration 025 轉入，無匯率與鎖定） |
+| `expired` | 逾期且綠界確認未付款或查無交易，已移除鎖定 L，可用不變 |
 
 ```
-pending → paid     (ECPay Webhook 通知付款成功)
-pending → failed   (付款失敗/逾時)
+pending → paid     (付款通知 + 查詢確認，入帳)
+pending → failed   (付款通知 + 查詢確認，但不可入帳)
+pending → expired  (逾期處理程序：綠界確認未付款或查無交易)
 ```
+
+`paid`、`failed`、`expired` 為終態。付款未成功的通知（`RtnCode≠1`）不改變狀態，只記錄 `notified_at`。
+
+### 數量定義
+
+- 匯率：建立時取 `GET /app/exchange-rate` 的使用中來源（期限內最近一筆成功同步），保存 `exchange_rate`、`rate_record_id`、`rate_source`；匯率不可用時回 503，不建立。
+- L（`locked_usdt`）= 金額 ÷ 匯率，18 位小數無條件捨去。
+- C = 綠界查詢確認的實付金額（`TradeAmt`）÷ 建立時匯率，18 位小數無條件捨去；入帳數量 = min(C, L)，寫入 `credited_usdt`。
 
 ### 不變式
 
 1. **Webhook 驗簽**：ECPay 回呼必須驗證 HashKey/HashIV 簽名（固定時間比對），簽名錯誤一律拒絕；MerchantID 必須為本服務特店代號。
-2. **冪等**：同一筆 ECPay MerchantTradeNo 的 Webhook 可能重複回呼，系統需先查詢 fiat_deposits 狀態，已處理過的跳過。
-3. **原子性**：Webhook 收到後，更新 fiat_deposit.status + wallet.available_balance 必須在同一事務中完成。
-4. **實名認證**：App 建立法幣充值（`POST /app/wallets/fiat/deposit`）須已通過實名，否則回 HTTP 403、body `code` 為 `40303`，不建立紀錄（見 [`app/kyc`](../../app/kyc/spec.md)）。商家路由不受影響。
-5. **查詢確認**：`RtnCode=1` 的通知須經綠界 QueryTradeInfo 確認（TradeStatus=1、MerchantID 與 MerchantTradeNo 相符、TradeNo 與通知相符）才入帳；查詢失敗或未確認回 `0|` 讓綠界重送，不入帳。
-6. **金額相符**：查詢確認的金額必須等於入金單金額才入帳；不符時不入帳、入金單維持 `pending`，記一筆 `amount_mismatch` 付款異常（order_id 為空，見 [`order/payment`](../../order/payment/spec.md)）並回 `1|OK`。
-7. **模擬付款**：`SimulatePaid=1` 且 `ECPAY_ALLOW_SIMULATED_PAID` 未開啟時回 `1|OK`，不入帳。
+2. **查詢確認**：`RtnCode=1` 的通知須經綠界 QueryTradeInfo 確認（TradeStatus=1、MerchantID 與 MerchantTradeNo 相符、TradeNo 與通知相符）才結案；查詢失敗或未確認回 `0|` 讓綠界重送。金額只採查詢確認的 `TradeAmt`，通知內容不參與入帳。
+3. **原子性與鎖序**：建立、付款確認、逾期都在單一交易內完成狀態轉換、錢包異動與流水；鎖序固定為「使用者 USDT 錢包列 → 充值訂單條件式 UPDATE（`WHERE status = 'pending'`）」，只有一個流程能讓訂單離開 `pending`。
+4. **冪等**：條件式 UPDATE 影響 0 列時於同一交易重讀：已由同一綠界交易編號結案（`paid` 或 `failed`）視為重送，不再異動；其餘（已逾期、已由其他交易結案）記 `late_payment` 異常，不動錢包，回 `1|OK`。
+5. **實名認證**：App 建立充值（`POST /app/wallets/fiat/deposit`）須已通過實名，否則回 HTTP 403、body `code` 為 `40303`，不建立紀錄（見 [`app/kyc`](../../app/kyc/spec.md)）。
+6. **一筆待付款**：每位使用者同時最多一筆 `pending`（部分唯一索引），重複建立回 409。
+7. **金額**：只接受新台幣整數元字串，範圍取自系統設定 `card_deposit_min_fiat` ~ `card_deposit_max_fiat`；客戶端不可指定匯率或 USDT 數量。
+8. **鎖定不可動用**：L 計入 `frozen_balance`，不可用於掛單、訂單或提幣；USDT 錢包的鎖定額度 = 進行中掛單 + 賣方進行中訂單 + 未結案提幣 + 待付款充值的 L。
+9. **多付與異常**：C > L 只入帳 L，記 `amount_mismatch`；C = 0 不入帳、轉 `failed`、移除鎖定，記 `amount_mismatch`；付款方式不是信用卡（`PaymentType` 不以 `Credit_` 開頭）不入帳、轉 `failed`、移除鎖定，記 `wrong_payment_type`。異常的 `order_id` 為空，沿用後台付款異常列表（見 [`order/payment`](../../order/payment/spec.md)）。
+10. **模擬付款**：`SimulatePaid=1` 且 `ECPAY_ALLOW_SIMULATED_PAID` 未開啟時回 `1|OK`，不查詢、不入帳。
+11. **逾期處理程序不入帳**：每 60 秒處理逾期的 `pending`，先在交易外查詢綠界：確認未付款（TradeStatus 0）或查無交易（10200095）才轉 `expired` 並移除 L；查詢錯誤、回應不符或狀態不明保持原狀；查詢為已付款時不逾期、等待通知，逾期超過 10 分鐘仍未收到通知記 `callback_missing`，不入帳也不移除鎖定，交人工處理。
+12. **舊單**：migration 025 將既有 `pending` 轉為 `failed`（新欄位為 NULL）；舊單收到付款確認不入帳，記 `late_payment`。
+
+### 付款頁
+
+- 建立回應的 `paymentUrl` 為一次性付款頁 `GET /pay/ecpay/deposit/<token>`：5 分鐘內有效、開啟一次即失效，與訂單付款頁 `/pay/ecpay/<token>` 的代碼分開存放（Redis 鍵前綴 `fiat_deposit:page:`，值為 `fiat_deposits.id`），互不相通。
+- 表單只由充值訂單組出（`ChoosePayment=Credit`）；訂單非 `pending` 或已逾付款期限時一律 404。標頭、CSP、逾時與不記錄請求的處理與訂單付款頁相同。
+
+### 流水
+
+| 類型 | 時機 | 金額 | `balance_after` |
+|------|------|------|-----------------|
+| `fiat_dep_lock` | 建立 | +L | 鎖定額度 |
+| `fiat_dep_release` | 付款確認（含不入帳）或逾期 | −L | 鎖定額度 |
+| `fiat_dep_credit` | 付款確認且入帳 | +min(C, L) | 可用額度 |
+
+`ref_order_no` 皆為充值訂單的 `merchant_trade_no`。
 
 ### 邊界條件
 
-**BC-1：Webhook 重複回呼**
-- ECPay 可能在付款後多次發送 Webhook（如網路重試）。
-- 規則：SELECT fiat_deposit WHERE merchant_trade_no 若狀態已為 `paid`，直接回傳 OK，不重複加帳。
+**BC-1：Webhook 重複或並發回呼**
+- 規則：只有條件式 UPDATE 成功的那次入帳；其餘依不變式 4 判斷為冪等，回 `1|OK`。
 
 **BC-2：Webhook 到達時系統維護**
-- 情境：DB 連線中斷，Webhook 處理失敗。
-- 規則：回傳非 200 讓 ECPay 重試；系統恢復後重新處理。
+- 規則：回傳 `0|` 讓 ECPay 重試；系統恢復後重新處理。
 
-**BC-3：HashKey/HashIV 洩漏**
+**BC-3：付款失敗後再付款**
+- 規則：失敗通知只記錄 `notified_at`，鎖定保留到逾期；期限內同一訂單付款成功仍正常入帳。
+
+**BC-4：逾期後才付款**
+- 規則：不入帳、記 `late_payment`，回 `1|OK`，人工處理退款。
+
+**BC-5：HashKey/HashIV 洩漏**
 - 安全規則：HashKey 與 HashIV 僅存於環境變數，不 commit 至 git。
 
 ---
@@ -146,11 +183,17 @@ pending → confirmed  (固化收據驗證通過，且使用者與金額與記�
 
 ## API 摘要
 
-### 法幣入金建立
+### 信用卡充值建立
 `POST /app/wallets/fiat/deposit`
 
-請求：`{ amount: string, currency: "TWD" }`
-回應：`{ paymentUrl: "https://ecpay..." }`
+請求：`{ amount: "1000" }`（新台幣整數元）
+回應：`{ id, merchantTradeNo, status: "pending", amount, exchangeRate, rateSource, rateUpdatedAt, expectedUsdt, expiresAt, paymentUrl }`
+錯誤：400 金額不合法、403（`40303`）未通過實名、409 已有待付款、503 ECPay 未啟用／匯率不可用／付款頁無法使用。
+
+### 信用卡充值記錄
+`GET /app/wallets/fiat/deposits`
+
+每筆含 `merchantTradeNo`、`amount`、`status`（`pending`／`paid`／`failed`／`expired`）、`exchangeRate`、`lockedUsdt`、`creditedUsdt`、`paidAmount`、`paymentType`、`expiresAt`、`paidAt`、`createdAt`。
 
 ### 加密貨幣入金地址查詢
 `GET /app/wallets/crypto/deposit-info`（商家：`GET /merchant/wallets/crypto/deposit-info`）
@@ -170,7 +213,7 @@ pending → confirmed  (固化收據驗證通過，且使用者與金額與記�
 `POST /webhook/ecpay/notify`
 
 - 由 ECPay 主動呼叫，不需 JWT
-- 驗簽後更新 fiat_deposit.status → paid 並增加 TWD 餘額
+- 驗簽並經查詢確認後依上述規則結案（入帳 USDT 或不入帳並記異常）
 
 ---
 
@@ -178,10 +221,11 @@ pending → confirmed  (固化收據驗證通過，且使用者與金額與記�
 
 | 層級 | 路徑 |
 |------|------|
-| ECPay Webhook | `backend/internal/handler/webhookhandler.go` |
-| Fiat Deposit Logic | `backend/internal/logic/appwalletlogic.go` |
+| ECPay Webhook | `backend/cmd/v1-p2p-exchange-service/internal/service/ecpay_webhook/service.go` |
+| 信用卡充值（建立、付款頁、結案、逾期） | `backend/cmd/v1-p2p-exchange-service/internal/service/fiat_deposit/` |
+| 信用卡充值資料表變更 | `backend/migrations/025_fiat_deposit_card_usdt.sql` |
 | Tron Scanner | `backend/cmd/v1-p2p-exchange-service/internal/service/crypto_deposit/scanner_runner.go` |
-| Model | `backend/internal/model/fiatdeposit.go`, `backend/cmd/v1-p2p-exchange-service/internal/model/entity/crypto_deposits.go` |
+| Model | `backend/cmd/v1-p2p-exchange-service/internal/model/entity/fiat_deposits.go`, `backend/cmd/v1-p2p-exchange-service/internal/model/entity/crypto_deposits.go` |
 | Tron 節點用戶端 | `backend/pkg/tron/` |
 | xpub 解析與派生 | `backend/pkg/tron/bip32.go` |
 | 充值地址配發 | `backend/cmd/v1-p2p-exchange-service/internal/service/crypto_deposit/address_allocator.go` |

@@ -34,7 +34,8 @@ total_balance = available_balance + frozen_balance
 4. **分散式鎖**：任何修改 wallet 的操作（Freeze/Unfreeze/Transfer）必須先 AcquireLock（per user per currency）。多用戶操作按固定順序鎖定（小 ID 先鎖）防止死鎖。
 5. **帳本一致性**：每次 wallet 變動必須同步寫入 wallet_ledger 表，ledger 總和應等於 wallet 當前餘額（審計用）。
 6. **幣種隔離**：不同幣種的錢包完全獨立，不共享餘額或鎖。
-7. **流水來源**：鎖定相關流水以「type + ref_order_no」分辨來源，不另設欄位或流水類型：
+7. **流水來源**：鎖定相關流水以「type + ref_order_no」分辨來源；信用卡充值另有專用流水類型（不使用 freeze / unfreeze，
+   也不經 Freeze／Unfreeze 方法，因為充值鎖定不從可用額度轉入、移除時也不退回可用）：
 
    | 來源 | type | ref_order_no |
    |------|------|--------------|
@@ -43,6 +44,12 @@ total_balance = available_balance + frozen_balance
    | 法幣提領申請、駁回 | freeze / unfreeze | NULL |
    | USDT 提幣申請、駁回或失敗 | freeze / unfreeze | 提幣訂單編號 `CW...` |
    | USDT 提幣完成 | crypto_withdraw（`amount - fee`）／fee_deduct（`fee`，為 0 時不寫） | 提幣訂單編號 `CW...`，另帶 `tx_hash` |
+   | 信用卡充值建立（鎖定 +L，只增加 frozen_balance） | fiat_dep_lock | 充值訂單編號 merchant_trade_no |
+   | 信用卡充值結案或逾期（移除鎖定 −L，只減少 frozen_balance，不退回可用） | fiat_dep_release | 充值訂單編號 merchant_trade_no |
+   | 信用卡充值入帳（可用 +min(C, L)） | fiat_dep_credit | 充值訂單編號 merchant_trade_no |
+
+   信用卡充值的 USDT 沒有鏈上支撐：鎖定與入帳皆為增發（與手動入金相同），平台須自行確保鏈上準備足以支應提幣。
+   完整規則見 [`wallet/deposit`](../../wallet/deposit/spec.md)。
 
 ---
 
