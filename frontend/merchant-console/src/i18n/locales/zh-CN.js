@@ -119,6 +119,7 @@ export default {
       createdAt: '创建时间',
     },
     empty: '目前没有此状态的订单',
+    reminded: '运营已催办',
     timelineTitle: '处理记录',
     method: { atm: 'ATM 虚拟账号', credit: '信用卡', manual: '买方自行转账', ecpay: '绿界' },
     log: {

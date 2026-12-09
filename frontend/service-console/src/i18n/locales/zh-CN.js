@@ -69,7 +69,6 @@ export default {
     currency: '币种',
     currencyClosed: '{{currency}}（未开放）',
     mockNotice: '本页为示意数据，操作不会发送到后端，刷新即还原。',
-    actionUnavailable: '后端尚未提供此操作。',
     forbidden: '没有执行此操作的权限',
     noPermissionPage: '您的角色没有此页面的权限',
     viewOnly: '此角色仅可查看',
@@ -78,11 +77,11 @@ export default {
   dashboard: {
     abnormalOrders: '待处理异常',
     noAbnormal: '目前没有待处理的异常订单',
-    handle: '处理',
+    overdueCount: '放行超时订单 {{count}} 笔',
+    viewOverdue: '查看放行超时订单',
     pendingWithdrawals: '待审核下发',
     goReview: '前往审核',
-    notified: '已再次通知商家（模拟）',
-    partialMockNotice: '本页除「待审核实名」外为示意数据，操作不会发送到后端，刷新即还原。',
+    partialMockNotice: '本页除「待处理异常」与「待审核实名」外为示意数据，操作不会发送到后端，刷新即还原。',
     kpi: {
       turnover: { label: '今日成交额（TWD）', note: '已完成订单' },
       completed: { label: '今日成交笔数', note: '已完成订单' },
@@ -94,7 +93,7 @@ export default {
   },
 
   order: {
-    overdueUnavailable: '后端尚未提供放行超时判断',
+    summary: '共 {{total}} 笔・第 {{page}} 页',
     column: {
       orderNo: '订单编号',
       merchant: '商家',
@@ -123,14 +122,29 @@ export default {
       listing: '挂单',
       cancelReason: '取消原因',
       timeline: '处理记录',
+      releasableQuantity: '预计放行数量',
+      releaseDeadline: '放行期限',
+      remindedAt: '最后催办时间',
+      reminders: '催办记录',
+      reminderBy: '{{name}} 催办放行',
     },
-    event: {
-      created: '买家创建订单',
-      paid: '确认买家付款',
-      released: '商家放行，USDT 已转入买家钱包',
-      cancelled: '订单取消',
-      overdue: '放行超时，系统通知商家',
-      renotified: '运营再次通知商家放行',
+    log: {
+      matched: '创建订单',
+      paid: '确认付款',
+      releasing: '开始放行',
+      completed: '放行完成',
+      cancelled: '取消订单',
+      timeout: '付款超时取消',
+    },
+    operator: { buyer: '买家', seller: '商家', admin: '运营', system: '系统' },
+    reminded: '已记录催办',
+    forceCancel: {
+      title: '强制取消订单 {{orderNo}}',
+      body: '订单取消后数量退回挂单，无法恢复。',
+      reason: '取消原因',
+      reasonHint: '买卖双方可见，请勿填写内部信息；1 至 {{max}} 字',
+      confirm: '确认强制取消',
+      done: '订单 {{orderNo}} 已取消',
     },
     action: {
       notifyMerchant: '再次通知商家',

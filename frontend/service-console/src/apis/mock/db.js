@@ -44,14 +44,4 @@ export const db = {
     { id: 'D7', time: '10/15 16:30', owner: '晨光資產（商家）', method: 'chain', usdt: 60000, txHash: '8b07…5cd4', status: 'done' },
   ],
   orderStats: { turnoverTwd: 97550, completedCount: 2, inProgressCount: 4 },
-  abnormalOrders: [
-    {
-      orderNo: 'P20261017-3277', status: 'overdue', merchant: '海港數位', buyer: 'U****6610（ATM）', fiatAmount: 48720, paidAmount: 48720, cryptoAmount: 1500, listing: 'AD-10237',
-      timeline: [{ at: '2026-10-17T13:02:00', event: 'created' }, { at: '2026-10-17T13:09:00', event: 'paid' }, { at: '2026-10-17T13:24:00', event: 'overdue' }],
-    },
-    {
-      orderNo: 'P20261017-3388', status: 'overdue', merchant: '金穗兌換', buyer: 'U****1407（ATM）', fiatAmount: 9735, paidAmount: 9735, cryptoAmount: 300, listing: 'AD-10241',
-      timeline: [{ at: '2026-10-17T14:12:00', event: 'created' }, { at: '2026-10-17T14:19:00', event: 'paid' }, { at: '2026-10-17T14:34:00', event: 'overdue' }],
-    },
-  ],
 }

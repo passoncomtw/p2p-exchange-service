@@ -119,6 +119,7 @@ export default {
       createdAt: '建立時間',
     },
     empty: '目前沒有此狀態的訂單',
+    reminded: '營運已催辦',
     timelineTitle: '處理紀錄',
     method: { atm: 'ATM 虛擬帳號', credit: '信用卡', manual: '買方自行轉帳', ecpay: '綠界' },
     log: {

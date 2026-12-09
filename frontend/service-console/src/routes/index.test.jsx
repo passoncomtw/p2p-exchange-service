@@ -14,6 +14,10 @@ vi.mock('src/apis/me', () => ({
   },
 }))
 
+vi.mock('src/apis/dashboard', () => ({
+  dashboardApi: { summary: vi.fn(async () => ({ pendingKycCount: 0, overdueReleaseCount: 2 })) },
+}))
+
 const renderAt = (path, auth) => {
   const store = configureStore({
     reducer: { auth: authReducer, notification: notificationReducer },
@@ -67,11 +71,10 @@ describe('依角色控管選單、路由與僅可檢視提示', () => {
     expect(screen.queryByText(NO_PERMISSION)).not.toBeInTheDocument()
   })
 
-  it.each(['cs', 'finance'])('%s 的總覽顯示僅可檢視且不提供處理按鈕', async (role) => {
+  it.each(['cs', 'finance'])('%s 的總覽顯示僅可檢視', async (role) => {
     renderAt('/', { role })
     expect(await screen.findByText(VIEW_ONLY)).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: '待處理異常' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '處理' })).not.toBeInTheDocument()
   })
 
   it('cs 的總覽不顯示前往充值審核的連結；finance 顯示', async () => {
@@ -85,9 +88,21 @@ describe('依角色控管選單、路由與僅可檢視提示', () => {
     expect(await screen.findByRole('link', { name: '前往審核' })).toBeInTheDocument()
   })
 
-  it('super 的總覽可操作且不顯示僅可檢視', async () => {
+  it.each(['super', 'cs'])('%s 的總覽異常區顯示放行逾時筆數並可前往放行逾時分頁', async (role) => {
+    renderAt('/', { role })
+    expect(await screen.findByText('放行逾時訂單 2 筆')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '查看放行逾時訂單' })).toHaveAttribute('href', '/orders?tab=overdue')
+  })
+
+  it('finance 沒有訂單權限，只顯示筆數不提供連結', async () => {
+    renderAt('/', { role: 'finance' })
+    expect(await screen.findByText('放行逾時訂單 2 筆')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '查看放行逾時訂單' })).not.toBeInTheDocument()
+  })
+
+  it('super 的總覽不顯示僅可檢視', async () => {
     renderAt('/', { role: 'super' })
-    expect((await screen.findAllByRole('button', { name: '處理' })).length).toBeGreaterThan(0)
+    await screen.findByRole('heading', { name: '待處理異常' })
     expect(screen.queryByText(VIEW_ONLY)).not.toBeInTheDocument()
   })
 

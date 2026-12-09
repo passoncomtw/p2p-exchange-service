@@ -1,6 +1,5 @@
 import { EMPTY, sumUnits, toUnits } from './money'
 
-const RELEASE_OVERDUE_MS = 15 * 60 * 1000
 const OPEN_ORDER_STATUSES = ['matched', 'paid', 'releasing']
 
 export const formatTime = (iso) => {
@@ -10,11 +9,8 @@ export const formatTime = (iso) => {
   }).replace(',', '')
 }
 
-// 逾時由前端依標記付款時間判定，後端沒有放行時限狀態
-export const orderStatus = (order, now = Date.now()) => {
-  const overdue = order.status === 'paid' && order.paidAt && now - Date.parse(order.paidAt) > RELEASE_OVERDUE_MS
-  return overdue ? 'overdue' : order.status
-}
+// 放行逾時由後端判定，不是訂單狀態，僅供顯示與分頁
+export const orderStatus = (order) => (order.releaseOverdue ? 'overdue' : order.status)
 
 export const maskUid = (id) => `U****${String(id).padStart(4, '0').slice(-4)}`
 

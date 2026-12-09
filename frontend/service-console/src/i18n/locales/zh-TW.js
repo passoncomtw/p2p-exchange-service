@@ -69,7 +69,6 @@ export default {
     currency: '幣別',
     currencyClosed: '{{currency}}（未開放）',
     mockNotice: '本頁為示意資料，操作不會送到後端，重新整理即還原。',
-    actionUnavailable: '後端尚未提供此操作。',
     forbidden: '沒有執行此操作的權限',
     noPermissionPage: '您的角色沒有此頁面的權限',
     viewOnly: '此角色僅可檢視',
@@ -78,11 +77,11 @@ export default {
   dashboard: {
     abnormalOrders: '待處理異常',
     noAbnormal: '目前沒有待處理的異常訂單',
-    handle: '處理',
+    overdueCount: '放行逾時訂單 {{count}} 筆',
+    viewOverdue: '查看放行逾時訂單',
     pendingWithdrawals: '待審核下發',
     goReview: '前往審核',
-    notified: '已再次通知商家（模擬）',
-    partialMockNotice: '本頁除「待審核實名」外為示意資料，操作不會送到後端，重新整理即還原。',
+    partialMockNotice: '本頁除「待處理異常」與「待審核實名」外為示意資料，操作不會送到後端，重新整理即還原。',
     kpi: {
       turnover: { label: '今日成交額（TWD）', note: '已完成訂單' },
       completed: { label: '今日成交筆數', note: '已完成訂單' },
@@ -94,7 +93,7 @@ export default {
   },
 
   order: {
-    overdueUnavailable: '後端尚未提供放行逾時判斷',
+    summary: '共 {{total}} 筆・第 {{page}} 頁',
     column: {
       orderNo: '訂單編號',
       merchant: '商家',
@@ -123,14 +122,29 @@ export default {
       listing: '掛單',
       cancelReason: '取消原因',
       timeline: '處理紀錄',
+      releasableQuantity: '預計放行數量',
+      releaseDeadline: '放行期限',
+      remindedAt: '最後催辦時間',
+      reminders: '催辦紀錄',
+      reminderBy: '{{name}} 催辦放行',
     },
-    event: {
-      created: '買家建立訂單',
-      paid: '確認買家付款',
-      released: '商家放行，USDT 已轉入買家錢包',
-      cancelled: '訂單取消',
-      overdue: '放行逾時，系統通知商家',
-      renotified: '營運再次通知商家放行',
+    log: {
+      matched: '建立訂單',
+      paid: '確認付款',
+      releasing: '開始放行',
+      completed: '放行完成',
+      cancelled: '取消訂單',
+      timeout: '付款逾時取消',
+    },
+    operator: { buyer: '買家', seller: '商家', admin: '營運', system: '系統' },
+    reminded: '已記錄催辦',
+    forceCancel: {
+      title: '強制取消訂單 {{orderNo}}',
+      body: '訂單取消後數量退回掛單，無法恢復。',
+      reason: '取消原因',
+      reasonHint: '買賣雙方可見，請勿填寫內部資訊；1 至 {{max}} 字',
+      confirm: '確認強制取消',
+      done: '訂單 {{orderNo}} 已取消',
     },
     action: {
       notifyMerchant: '再次通知商家',

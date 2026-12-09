@@ -9,6 +9,13 @@ export const isSuspendReason = (value) => {
   return length > 0 && length <= SUSPEND_REASON_MAX_LENGTH
 }
 
+// 訂單強制取消原因：規則同為去除前後空白後 1-100 字（與後端 service/backend_order 一致）
+export const ORDER_CANCEL_REASON_MAX_LENGTH = 100
+export const isOrderCancelReason = (value) => {
+  const length = [...value.trim()].length
+  return length > 0 && length <= ORDER_CANCEL_REASON_MAX_LENGTH
+}
+
 // 系統設定：範圍與後端 service/system_setting 一致（後端仍會再驗證）
 export const SETTINGS_RULES = {
   paymentTimeLimitMinutes: { kind: 'integer', min: 5, max: 60 },

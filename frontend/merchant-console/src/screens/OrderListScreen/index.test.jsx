@@ -119,4 +119,18 @@ describe('商戶訂單放行', () => {
       expect(drawer.getByText(label).nextSibling).toHaveTextContent('—')
     }
   })
+
+  it('後端標記逾時者顯示「待放行・已逾時」，有催辦時間顯示「營運已催辦」', () => {
+    renderScreen({ ...ORDER, releaseOverdue: true, remindedAt: '2026-12-09T02:30:00Z' })
+
+    expect(screen.getByText('待放行・已逾時')).toBeInTheDocument()
+    expect(screen.getByText('營運已催辦')).toBeInTheDocument()
+  })
+
+  it('未逾時且未催辦不顯示逾時與催辦標示', () => {
+    renderScreen({ ...ORDER, paidAt: '2020-01-01T00:00:00Z', releaseOverdue: false, remindedAt: null })
+
+    expect(screen.queryByText('待放行・已逾時')).not.toBeInTheDocument()
+    expect(screen.queryByText('營運已催辦')).not.toBeInTheDocument()
+  })
 })

@@ -1,20 +1,14 @@
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useDispatch } from 'react-redux'
 import { Link } from 'react-router'
 import { Alert, Box, Button, Paper, Skeleton, Typography } from '@mui/material'
 import { dashboardApi } from 'src/apis/dashboard'
 import { dashboardApi as mockDashboardApi } from 'src/apis/mock/dashboard'
 import { useRequest } from 'src/hooks/useRequest'
-import { pushNotification } from 'src/slices/notificationSlice'
 import { DataTable } from 'src/components/DataTable'
 import { MockNotice } from 'src/components/MockNotice'
 import { ViewOnlyNotice } from 'src/components/ViewOnlyNotice'
 import { usePermission } from 'src/hooks/usePermission'
 import { LEVEL } from 'src/utils/permissions'
-import { OrderDrawer } from 'src/components/OrderDrawer'
-import { StatusChip } from 'src/components/StatusChip'
-import { ORDER_STATUS_TONE } from 'src/constants/status'
 import { formatTwd, formatUsdt, EMPTY } from 'src/utils/format'
 import { tokens, fontFamily } from 'src/theme/tokens'
 
@@ -34,32 +28,25 @@ const SectionTitle = ({ children }) => (
 
 const DashboardScreen = () => {
   const { t } = useTranslation()
-  const dispatch = useDispatch()
-  const { data, loading, error, reload } = useRequest(mockDashboardApi.summary)
-  // 待審核實名數取自後端，其餘仍為示意資料
+  const { data, loading, error } = useRequest(mockDashboardApi.summary)
+  // 放行逾時筆數與待審核實名數取自後端，其餘仍為示意資料
   const summary = useRequest(dashboardApi.summary)
-  const [openOrderNo, setOpenOrderNo] = useState(null)
-  const canOperate = usePermission('dashboard') === LEVEL.full
+  const canOpenOrders = usePermission('orders') !== LEVEL.none
   const canOpenWallet = usePermission('wallet') !== LEVEL.none
 
   if (error) return <Alert severity="error">{t('common.loadFailed')}</Alert>
   if (!data) return <Skeleton variant="rounded" height={160} />
 
-  const { abnormalOrders, pendingWithdrawals } = data
+  const { pendingWithdrawals } = data
+  const overdueCount = summary.data?.overdueReleaseCount
   const kpis = [
     { id: 'turnover', value: formatTwd(data.turnoverTwd) },
     { id: 'completed', value: data.completedCount },
     { id: 'inProgress', value: data.inProgressCount },
-    { id: 'abnormal', value: abnormalOrders.length, alert: abnormalOrders.length > 0 },
+    { id: 'abnormal', value: overdueCount ?? EMPTY, alert: overdueCount > 0 },
     { id: 'pendingWithdrawals', value: pendingWithdrawals.length },
     { id: 'pendingKyc', value: summary.data?.pendingKycCount ?? EMPTY },
   ]
-
-  const notifyMerchant = async (orderNo) => {
-    await mockDashboardApi.notifyMerchant(orderNo)
-    dispatch(pushNotification({ type: 'success', message: t('dashboard.notified') }))
-    reload()
-  }
 
   const withdrawalColumns = [
     { key: 'id', label: t('wallet.column.withdrawalNo'), mono: true },
@@ -80,22 +67,18 @@ const DashboardScreen = () => {
 
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         <SectionTitle>{t('dashboard.abnormalOrders')}</SectionTitle>
-        {abnormalOrders.length === 0 && (
+        {summary.error && <Alert severity="error">{t('common.loadFailed')}</Alert>}
+        {overdueCount === 0 && (
           <Paper variant="outlined" sx={{ p: '24px', textAlign: 'center', color: tokens.textMuted }}>{t('dashboard.noAbnormal')}</Paper>
         )}
-        {abnormalOrders.map((order) => (
-          <Paper key={order.orderNo} variant="outlined" sx={{ p: '14px 18px', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px', fontSize: 14 }}>
-              <StatusChip tone={ORDER_STATUS_TONE[order.status]} label={t(`order.status.${order.status}`)} />
-              <Box component="span" sx={{ fontFamily: fontFamily.mono }}>{order.orderNo}</Box>
-              <span>{order.merchant} · {order.buyer}</span>
-              <Box component="span" sx={{ fontWeight: 600 }}>NT$ {formatTwd(order.fiatAmount)}</Box>
-            </Box>
-            {canOperate && (
-              <Button variant="outlined" color="inherit" onClick={() => setOpenOrderNo(order.orderNo)}>{t('dashboard.handle')}</Button>
+        {overdueCount > 0 && (
+          <Paper variant="outlined" sx={{ p: '14px 18px', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+            <Typography sx={{ fontSize: 14, color: tokens.danger }}>{t('dashboard.overdueCount', { count: overdueCount })}</Typography>
+            {canOpenOrders && (
+              <Button component={Link} to="/orders?tab=overdue" variant="outlined" color="inherit">{t('dashboard.viewOverdue')}</Button>
             )}
           </Paper>
-        ))}
+        )}
       </Box>
 
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -105,14 +88,6 @@ const DashboardScreen = () => {
         </Box>
         <DataTable columns={withdrawalColumns} rows={pendingWithdrawals} loading={loading} />
       </Box>
-
-      {canOperate && (
-        <OrderDrawer order={abnormalOrders.find((o) => o.orderNo === openOrderNo)} onClose={() => setOpenOrderNo(null)}>
-          <Button variant="outlined" color="inherit" onClick={() => notifyMerchant(openOrderNo)}>
-            {t('order.action.notifyMerchant')}
-          </Button>
-        </OrderDrawer>
-      )}
     </Box>
   )
 }
