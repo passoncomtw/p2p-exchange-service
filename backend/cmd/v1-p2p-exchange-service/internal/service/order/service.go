@@ -271,6 +271,13 @@ func (s *orderService) requireTakerWithinLimitsInTx(ctx context.Context, session
 	return nil
 }
 
+// orderNoSuffixRange 讓同一天的訂單編號後綴有 12 位，總長 23 字元（欄位上限 30）。
+const orderNoSuffixRange = 1_000_000_000_000
+
+func newOrderNo(now time.Time) string {
+	return fmt.Sprintf("P2P%s%012d", now.Format("20060102"), rand.Int63n(orderNoSuffixRange))
+}
+
 // buildOrder 以鎖內讀到的掛單與系統設定再驗證吃單條件並組出訂單（尚未寫入）。
 // 吃單者輸入法幣金額（新台幣元），加密貨幣數量依掛單單價以 money.FiatToCrypto 換算（無條件捨去，乘回單價不大於法幣金額）；
 // 換算量超過掛單剩餘量時拒絕，不自動調整金額。
@@ -336,7 +343,7 @@ func buildOrder(uid int64, listing *entity.Listing, fiatAmount decimal.Decimal, 
 	}
 
 	return &entity.Order{
-		OrderNo:           fmt.Sprintf("P2P%s%06d", time.Now().Format("20060102"), rand.Intn(1000000)),
+		OrderNo:           newOrderNo(time.Now()),
 		ListingID:         listing.ID,
 		ListingType:       listing.Type,
 		SellerID:          sellerID,
