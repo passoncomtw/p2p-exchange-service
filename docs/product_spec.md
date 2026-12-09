@@ -322,7 +322,6 @@ Append-only，記錄每次狀態轉換。
 | GET | /backend/members | 會員列表（支援 keyword 搜尋、分頁） |
 | GET | /backend/listings | 掛單列表 |
 | GET | /backend/orders | 訂單列表（支援 keyword/status 搜尋、分頁、total） |
-| PUT | /backend/orders/:id/resolve | 訂單爭議處理（complete / refund） |
 
 ### 3.3 v1 掛單（免登入，沿用 listings 表）
 
@@ -429,7 +428,7 @@ App 已完成從 v1 API 遷移至 P2P API，所有訂單/掛單操作透過 Redu
 | authApi | /app/auth/login | 登入、登出 |
 | userApi | /app/profile | 個人資料 |
 | listingsApi | /app/listings, /app/listings/mine, /app/listings/:id, /app/listings/:id/cancel | 掛單 CRUD |
-| p2pOrdersApi | /app/orders, /app/orders/:id/pay, /app/orders/:id/confirm, /app/orders/:id/cancel, /app/orders/:id/dispute | 訂單 CRUD 與狀態操作 |
+| p2pOrdersApi | /app/orders, /app/orders/:id/pay, /app/orders/:id/confirm, /app/orders/:id/cancel | 訂單 CRUD 與狀態操作 |
 | paymentMethodsApi | /app/payment-methods | 收款方式 CRUD |
 | bankCardsApi | — | 銀行卡（前端 store 定義，資料來自登入回傳） |
 
@@ -452,7 +451,7 @@ App 已完成從 v1 API 遷移至 P2P API，所有訂單/掛單操作透過 Redu
 | fiatAmount | number | 法幣金額 |
 | totalFee | number | 手續費合計 |
 | totalAmount | number | 買家實付金額 |
-| status | string | matched / paid / releasing / completed / cancelled / timeout / disputed |
+| status | string | matched / paid / releasing / completed / cancelled / timeout |
 | paymentDeadline | string | 付款截止時間 |
 
 **ListingItem（掛單）：**

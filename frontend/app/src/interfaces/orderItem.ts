@@ -63,7 +63,7 @@ export interface OrderItem {
   createdAt: string;
   finishAt?: string;
   pendingOrder: PendingOrder;
-  status: number; // 訂單狀態：0=待付款, 1=待放行, 2=已完成, 3=已取消, 4=申訴中
+  status: number; // 訂單狀態：0=待付款, 1=待放行, 2=已完成, 3=已取消
   user: User;
 }
 
