@@ -7146,6 +7146,67 @@
                 }
             }
         },
+        "/merchant/wallets/crypto/withdraw-info": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "回傳目前的平台手續費與單筆最低數量；預估到帳 = 輸入數量 - 手續費（鏈上網路費由平台負擔）。送出時以 expectedFee 帶入此處的手續費，已變更時回 409。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant-wallets"
+                ],
+                "summary": "商家 USDT 下發費用資訊",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.CryptoWithdrawInfoResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效（含停權）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "尚未完成首次設定（code 40302）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "商家功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
         "/merchant/wallets/crypto/withdrawals": {
             "get": {
                 "security": [

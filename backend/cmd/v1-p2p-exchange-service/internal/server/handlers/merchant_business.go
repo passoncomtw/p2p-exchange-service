@@ -190,6 +190,27 @@ func (h *MerchantBusinessHandler) ListWithdrawals(w http.ResponseWriter, r *http
 	writeMerchantResult(w, r, resp, err)
 }
 
+// GetWithdrawInfo 商家 USDT 下發費用資訊。
+//
+//	@Summary		商家 USDT 下發費用資訊
+//	@Description	回傳目前的平台手續費與單筆最低數量；預估到帳 = 輸入數量 - 手續費（鏈上網路費由平台負擔）。送出時以 expectedFee 帶入此處的手續費，已變更時回 409。
+//	@Tags			merchant-wallets
+//	@Security		ApiKeyAuth
+//	@Produce		json
+//	@Success		200	{object}	response.Body{data=app_interface.CryptoWithdrawInfoResponse}
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
+//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302）"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Failure		503	{object}	response.ErrorBody	"商家功能暫不開放"
+//	@Router			/merchant/wallets/crypto/withdraw-info [get]
+func (h *MerchantBusinessHandler) GetWithdrawInfo(w http.ResponseWriter, r *http.Request) {
+	if _, ok := requireMerchant(w, r); !ok {
+		return
+	}
+	resp, err := h.withdrawSvc.GetWithdrawInfo(r.Context())
+	writeMerchantResult(w, r, resp, err)
+}
+
 // Withdraw 商家 USDT 下發（提領）申請。
 //
 //	@Summary		商家 USDT 下發申請

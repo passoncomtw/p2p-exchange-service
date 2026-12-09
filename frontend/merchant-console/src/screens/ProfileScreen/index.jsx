@@ -162,7 +162,10 @@ const ProfileScreen = () => {
       key: 'status',
       label: t('common.status'),
       render: (r) => (
-        <StatusChip tone={RECORD_STATUS_TONE[r.kind][r.status]} label={t(`profile.record.status.${r.kind}.${r.status}`, { defaultValue: r.status })} />
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+          <StatusChip tone={RECORD_STATUS_TONE[r.kind][r.status]} label={t(`profile.record.status.${r.kind}.${r.status}`, { defaultValue: r.status })} />
+          {r.rejectReason && <Typography sx={{ fontSize: 12, color: tokens.textMuted }}>{t('profile.record.rejectReason', { reason: r.rejectReason })}</Typography>}
+        </Box>
       ),
     },
   ]

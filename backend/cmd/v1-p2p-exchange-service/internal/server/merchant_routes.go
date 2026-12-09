@@ -33,6 +33,7 @@ func merchantRoutes(h *handlers.MerchantHandler, b *handlers.MerchantBusinessHan
 		{Method: http.MethodGet, Path: "/merchant/wallets/crypto/deposit-info", Handler: b.GetDepositInfo},
 		{Method: http.MethodGet, Path: "/merchant/wallets/crypto/deposits", Handler: b.ListDeposits},
 		{Method: http.MethodGet, Path: "/merchant/wallets/crypto/withdrawals", Handler: b.ListWithdrawals},
+		{Method: http.MethodGet, Path: "/merchant/wallets/crypto/withdraw-info", Handler: b.GetWithdrawInfo},
 		{Method: http.MethodPost, Path: "/merchant/wallets/crypto/withdraw", Handler: b.Withdraw},
 		{Method: http.MethodGet, Path: "/merchant/payment-methods", Handler: b.ListPaymentMethods},
 		{Method: http.MethodPost, Path: "/merchant/payment-methods", Handler: b.CreatePaymentMethod},
