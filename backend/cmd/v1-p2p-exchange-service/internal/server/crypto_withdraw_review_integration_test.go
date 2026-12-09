@@ -25,13 +25,16 @@ import (
 	"github.com/zeromicro/go-zero/rest/router"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
 	backenduserrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/backend_user"
+	cryptodepositrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_deposit"
 	cryptowithdrawrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_withdraw"
+	fiatdepositrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/fiat_deposit"
 	kycrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/kyc"
 	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/handlers"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/middleware"
 	backend_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_auth"
+	backenddeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_deposit"
 	cryptowithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_withdraw"
 	kyc_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/kyc"
 	"p2p-exchange/internal/response"
@@ -108,6 +111,7 @@ func newCWHarness(t *testing.T) *cwHarness {
 	kycSvc := kyc_service.New(config.KYCSettings{DisabledReason: "test: key unset"}, kycrepo.New(conn))
 	appHandler := handlers.NewCryptoWithdrawHandler(cryptowithdraw_service.New(conn, wallets, repo, systemsettingrepo.New(conn)), kycSvc)
 	backendHandler := handlers.NewBackendCryptoWithdrawHandler(cryptowithdraw_service.NewReviewService(conn, wallets, repo))
+	depositHandler := handlers.NewBackendDepositHandler(backenddeposit_service.New(cryptodepositrepo.New(conn), fiatdepositrepo.New(conn)))
 
 	unauthorized := handler.WithUnauthorizedCallback(func(w http.ResponseWriter, r *http.Request, _ error) {
 		httpx.WriteJsonCtx(r.Context(), w, http.StatusUnauthorized, response.Fail(http.StatusUnauthorized, "Unauthorized"))
@@ -129,8 +133,8 @@ func newCWHarness(t *testing.T) *cwHarness {
 		}
 	}
 	authz := middleware.NewBackendAuthz(backend_auth_service.New(cfg, backenduserrepo.New(conn), nil))
-	for _, r := range wrapBackendRoutes(backendRoutes(nil, nil, nil, nil, nil, nil, backendHandler), authz) {
-		if !strings.HasPrefix(r.Path, "/backend/crypto-withdrawals") {
+	for _, r := range wrapBackendRoutes(backendRoutes(nil, nil, nil, nil, nil, nil, backendHandler, depositHandler), authz) {
+		if !strings.HasPrefix(r.Path, "/backend/crypto-withdrawals") && !strings.HasSuffix(r.Path, "-deposits") {
 			continue
 		}
 		if err := rt.Handle(r.Method, r.Path, backendJWT(r.Handler)); err != nil {

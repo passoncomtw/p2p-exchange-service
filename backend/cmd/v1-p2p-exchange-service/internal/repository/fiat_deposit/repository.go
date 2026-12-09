@@ -56,6 +56,10 @@ type FiatDepositRepository interface {
 	ExpireInTx(ctx context.Context, session sqlx.Session, id int64) (int64, error)
 	// MarkNotified 記錄收到付款未成功通知的時間；只更新 pending，不結案。
 	MarkNotified(ctx context.Context, id int64) error
+	// ListForAdmin 後台信用卡充值列表：依對外狀態篩選（status 為空代表全部），建立時間新到舊排序，含使用者帳號與對外狀態。
+	ListForAdmin(ctx context.Context, status string, limit, offset int64) ([]*entity.FiatDepositAdminRow, error)
+	// CountForAdmin 回傳後台信用卡充值列表在該對外狀態篩選下的總筆數。
+	CountForAdmin(ctx context.Context, status string) (int64, error)
 	// ListExpiredPending 依付款期限由舊到新取最多 limit 筆已逾期的 pending 充值訂單。
 	ListExpiredPending(ctx context.Context, grace time.Duration, limit int) ([]*ExpiredDeposit, error)
 }
@@ -191,4 +195,61 @@ func affected(res interface{ RowsAffected() (int64, error) }, err error) (int64,
 		return 0, err
 	}
 	return res.RowsAffected()
+}
+
+// 後台對外狀態（與 fiat_deposits.status 不同，供營運辨識）。
+const (
+	AdminStatusWaitingPayment = "waiting_payment" // 待付款
+	AdminStatusAwaitingResult = "awaiting_result" // 等待結果
+	AdminStatusCredited       = "credited"        // 已入帳
+	AdminStatusIncomplete     = "incomplete"      // 未完成
+)
+
+// IsValidAdminStatus 是否為後台信用卡充值列表可用的對外狀態。
+func IsValidAdminStatus(status string) bool {
+	switch status {
+	case AdminStatusWaitingPayment, AdminStatusAwaitingResult, AdminStatusCredited, AdminStatusIncomplete:
+		return true
+	}
+	return false
+}
+
+// adminDisplayStatusSQL 對外狀態推導（固定字串，不含使用者輸入）：
+// pending 且已收到付款未成功通知、存在 callback_missing 異常或已逾付款期限者為等待結果，其餘 pending 為待付款。
+const adminDisplayStatusSQL = `CASE
+	WHEN d.status = 'paid' THEN 'credited'
+	WHEN d.status IN ('failed', 'expired') THEN 'incomplete'
+	WHEN d.notified_at IS NOT NULL
+		OR (d.expires_at IS NOT NULL AND d.expires_at <= NOW())
+		OR EXISTS (SELECT 1 FROM payment_anomalies pa WHERE pa.merchant_trade_no = d.merchant_trade_no AND pa.type = 'callback_missing')
+	THEN 'awaiting_result'
+	ELSE 'waiting_payment'
+END`
+
+const adminListFrom = `FROM fiat_deposits d JOIN app_users u ON u.id = d.user_id`
+
+func (r *fiatDepositRepository) ListForAdmin(ctx context.Context, status string, limit, offset int64) ([]*entity.FiatDepositAdminRow, error) {
+	var rows []*entity.FiatDepositAdminRow
+	err := r.db.QueryRowsCtx(ctx, &rows,
+		`SELECT t.* FROM (
+		   SELECT d.id, d.user_id, d.currency, d.amount::text AS amount, d.ecpay_order_no, d.merchant_trade_no, d.status, d.payment_type, d.paid_at,
+		     d.exchange_rate, d.rate_record_id, d.rate_source, d.locked_usdt, d.credited_usdt, d.paid_amount, d.expires_at, d.notified_at,
+		     d.created_at, d.updated_at, u.username, `+adminDisplayStatusSQL+` AS display_status
+		   `+adminListFrom+`
+		 ) t
+		 WHERE ($1 = '' OR t.display_status = $1)
+		 ORDER BY t.created_at DESC, t.id DESC LIMIT $2 OFFSET $3`,
+		status, limit, offset,
+	)
+	return rows, err
+}
+
+func (r *fiatDepositRepository) CountForAdmin(ctx context.Context, status string) (int64, error) {
+	var count int64
+	err := r.db.QueryRowCtx(ctx, &count,
+		`SELECT COUNT(*) FROM (SELECT `+adminDisplayStatusSQL+` AS display_status `+adminListFrom+`) t
+		 WHERE ($1 = '' OR t.display_status = $1)`,
+		status,
+	)
+	return count, err
 }

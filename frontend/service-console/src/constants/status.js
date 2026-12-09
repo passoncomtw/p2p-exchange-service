@@ -26,11 +26,12 @@ export const WITHDRAWAL_STATUS_TONE = {
   rejected: 'neutral',
 }
 
-export const DEPOSIT_STATUS_TONE = {
-  done: 'success',
-  pending: 'neutral',
-  waiting: 'warning',
-  failed: 'danger',
+// 信用卡充值對外狀態（後端推導）
+export const FIAT_DEPOSIT_STATUS_TONE = {
+  waiting_payment: 'neutral',
+  awaiting_result: 'warning',
+  credited: 'success',
+  incomplete: 'danger',
 }
 
 export const MERCHANT_STATUS_TONE = { active: 'success', pending: 'warning', suspended: 'danger' }

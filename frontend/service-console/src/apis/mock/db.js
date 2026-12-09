@@ -28,14 +28,5 @@ export const db = {
     { id: 'L5', time: '10/16 18:40', wallet: '金穗兌換（商家）', type: 'listingLock', available: -10000, locked: 10000, ref: 'AD-10255' },
     ...ledgerHistory(),
   ],
-  deposits: [
-    { id: 'D1', time: '10/17 12:40', owner: 'U****0912（使用者）', method: 'card', twd: 3250, paid: 3250, rate: 32.5, usdt: 100, ecpayNo: 'EC-TEST-0001', status: 'done' },
-    { id: 'D2', time: '10/17 11:58', owner: 'U****5530（使用者）', method: 'card', twd: 1000, paid: null, rate: 32.5, usdt: null, ecpayNo: 'EC-TEST-0003', status: 'waiting' },
-    { id: 'D3', time: '10/17 11:20', owner: 'U****2245（使用者）', method: 'card', twd: 5000, paid: null, rate: 32.5, usdt: null, ecpayNo: null, status: 'pending' },
-    { id: 'D4', time: '10/17 11:05', owner: 'U****8821（使用者）', method: 'card', twd: 3250, paid: 3000, rate: 32.5, usdt: 92.30769230, ecpayNo: 'EC-TEST-0002', status: 'done' },
-    { id: 'D5', time: '10/16 22:10', owner: 'U****1407（使用者）', method: 'card', twd: 2000, paid: null, rate: 32.5, usdt: null, ecpayNo: 'EC-TEST-0004', status: 'failed' },
-    { id: 'D6', time: '10/16 10:12', owner: '金穗兌換（商家）', method: 'chain', usdt: 20000, txHash: '3f9c…a21e', status: 'done' },
-    { id: 'D7', time: '10/15 16:30', owner: '晨光資產（商家）', method: 'chain', usdt: 60000, txHash: '8b07…5cd4', status: 'done' },
-  ],
   orderStats: { turnoverTwd: 97550, completedCount: 2, inProgressCount: 4 },
 }

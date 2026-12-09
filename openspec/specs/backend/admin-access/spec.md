@@ -43,6 +43,7 @@
 | `GET /backend/fiat-withdrawals` | wallet view |
 | `PUT /backend/fiat-withdrawals/:id/review` | wallet full |
 | `GET /backend/crypto-withdrawals` | wallet view（見 [`wallet/withdrawal`](../../wallet/withdrawal/spec.md)） |
+| `GET /backend/crypto-deposits`、`GET /backend/fiat-deposits` | wallet view（見 [`wallet/deposit`](../../wallet/deposit/spec.md)） |
 | `POST /backend/crypto-withdrawals/:id/approve`、`POST /backend/crypto-withdrawals/:id/reject` | wallet full |
 | `GET /backend/settings` | settings view（見 [`system-settings`](../system-settings/spec.md)） |
 | `PUT /backend/settings` | settings full |

@@ -50,6 +50,11 @@ type CryptoDepositRepository interface {
 	// 否則同一筆充值會被重複計入餘額。
 	ConfirmInTx(ctx context.Context, session sqlx.Session, id int64, confirmedAt time.Time) (int64, error)
 
+	// ListForAdmin 後台鏈上充值列表：依狀態篩選（status 為空代表全部），建立時間新到舊排序，含使用者帳號。
+	ListForAdmin(ctx context.Context, status string, limit, offset int64) ([]*entity.CryptoDepositAdminRow, error)
+	// CountForAdmin 回傳後台鏈上充值列表在該狀態篩選下的總筆數。
+	CountForAdmin(ctx context.Context, status string) (int64, error)
+
 	// RecordAnomaly 記錄一筆無法自動入帳的轉入；同一 (tx_hash, to_address, reason) 已存在時不重複寫入。
 	RecordAnomaly(ctx context.Context, a *entity.CryptoDepositAnomaly) error
 	// GetScanCursor 讀取指定名稱的掃描游標（區塊時間毫秒）；不存在時 found 為 false。
@@ -185,4 +190,30 @@ func (r *cryptoDepositRepository) SaveScanCursor(ctx context.Context, name strin
 		name, cursorMs,
 	)
 	return err
+}
+
+// adminListColumns 後台列表欄位：充值記錄加上使用者帳號；amount 以 ::text 取出避免浮點誤差。
+const adminListColumns = `d.id, d.order_no, d.user_id, d.currency, d.amount::text AS amount, d.tx_hash, d.deposit_address, d.from_address,
+	d.memo, d.status, d.confirmed_at, d.created_at, d.updated_at, u.username`
+
+func (r *cryptoDepositRepository) ListForAdmin(ctx context.Context, status string, limit, offset int64) ([]*entity.CryptoDepositAdminRow, error) {
+	var rows []*entity.CryptoDepositAdminRow
+	err := r.db.QueryRowsCtx(ctx, &rows,
+		`SELECT `+adminListColumns+`
+		 FROM crypto_deposits d
+		 JOIN app_users u ON u.id = d.user_id
+		 WHERE ($1 = '' OR d.status = $1)
+		 ORDER BY d.created_at DESC, d.id DESC LIMIT $2 OFFSET $3`,
+		status, limit, offset,
+	)
+	return rows, err
+}
+
+func (r *cryptoDepositRepository) CountForAdmin(ctx context.Context, status string) (int64, error) {
+	var count int64
+	err := r.db.QueryRowCtx(ctx, &count,
+		`SELECT COUNT(*) FROM crypto_deposits d WHERE ($1 = '' OR d.status = $1)`,
+		status,
+	)
+	return count, err
 }

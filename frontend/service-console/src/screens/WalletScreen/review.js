@@ -1,6 +1,11 @@
 import { isValidRejectReason } from 'src/screens/KycScreen/review'
 
 export const WITHDRAWAL_TABS = ['pending_review', 'auto', 'processed', 'all']
+export const DEPOSIT_KINDS = ['crypto', 'fiat']
+export const DEPOSIT_STATUS_FILTERS = {
+  crypto: ['all', 'pending', 'confirmed', 'failed'],
+  fiat: ['all', 'waiting_payment', 'awaiting_result', 'credited', 'incomplete'],
+}
 export const PAGE_SIZE = 20
 export const REJECT_REASON_MAX_LENGTH = 100
 

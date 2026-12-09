@@ -3,17 +3,15 @@ import { useTranslation } from 'react-i18next'
 import { useDispatch } from 'react-redux'
 import { cryptoWithdrawalsApi } from 'src/apis/cryptoWithdrawals'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
-import { walletApi } from 'src/apis/mock/wallet'
 import { useRequest } from 'src/hooks/useRequest'
 import { usePermission } from 'src/hooks/usePermission'
 import { pushNotification } from 'src/slices/notificationSlice'
 import { LEVEL } from 'src/utils/permissions'
 import { CurrencySelect } from 'src/components/CurrencySelect'
 import { FilterTabs } from 'src/components/FilterTabs'
-import { MockNotice } from 'src/components/MockNotice'
 import { PageStack } from 'src/components/PageStack'
 import { Pager } from 'src/components/Pager'
-import { DepositTable } from './DepositTable'
+import { DepositPanel } from './DepositPanel'
 import { RejectWithdrawalDialog } from './RejectWithdrawalDialog'
 import { WithdrawalTable } from './WithdrawalTable'
 import { PAGE_SIZE, WITHDRAWAL_TABS } from './review'
@@ -33,7 +31,6 @@ const WalletScreen = () => {
     [withdrawalTab, page],
   )
   const withdrawals = useRequest(fetchWithdrawals)
-  const deposits = useRequest(walletApi.listDeposits)
   const total = withdrawals.data?.total ?? 0
 
   const changeWithdrawalTab = (next) => {
@@ -94,10 +91,7 @@ const WalletScreen = () => {
           <Pager page={page} hasNext={page * PAGE_SIZE < total} onChange={setPage} summary={t('wallet.summary', { total, page })} />
         </>
       ) : (
-        <>
-          <MockNotice />
-          <DepositTable rows={deposits.data} loading={deposits.loading} />
-        </>
+        <DepositPanel />
       )}
       {rejecting && (
         <RejectWithdrawalDialog withdrawal={rejecting} busy={busyId !== null} onCancel={() => setRejecting(null)} onSubmit={reject} />

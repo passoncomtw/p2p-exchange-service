@@ -209,6 +209,24 @@ pending → confirmed  (固化收據驗證通過，且使用者與金額與記�
 
 每筆含 `orderNo`（充值訂單編號，與帳本 `ref_order_no` 相同）、`amount`、`txHash`、`status`、`confirmedAt`、`createdAt`。
 
+### 後台充值列表（唯讀）
+`GET /backend/crypto-deposits?status=&limit=&offset=`、`GET /backend/fiat-deposits?status=&limit=&offset=`（錢包模組檢視權限：超級管理員與財務；客服 403）
+
+- 依建立時間新到舊分頁（limit 預設 20、上限 100），回傳 `{ list, total }`；`status` 未帶或 `all` 為全部，不合法為 400
+- 鏈上：`status` 為 `pending`、`confirmed`、`failed`；每筆含使用者帳號、`orderNo`、專屬充值地址 `depositAddress`（熱錢包 memo 的舊資料為 null）、`amount`、`txHash`、`status`、`createdAt`、`confirmedAt`
+- 信用卡：每筆含使用者帳號、`merchantTradeNo`、`amount`（新台幣）、`paidAmount`、`exchangeRate`、`lockedUsdt`、`creditedUsdt`、`ecpayOrderNo`、`status`、`createdAt`、`expiresAt`、`paidAt`；改版前舊單的匯率與鎖定欄位為 null
+- 信用卡對外 `status`：
+
+| 對外狀態 | 條件 |
+|----------|------|
+| `waiting_payment` 待付款 | `pending`，未逾期、尚未收到付款失敗通知、無 `callback_missing` 異常 |
+| `awaiting_result` 等待結果 | `pending`，且已收到付款失敗通知，或存在 `callback_missing` 異常，或已逾付款期限尚未結案 |
+| `credited` 已入帳 | `paid` |
+| `incomplete` 未完成 | `failed` 或 `expired` |
+
+- 回應只含上列白名單欄位，不含密鑰、簽章或付款頁 token
+- 本版不提供財務人工補單，也沒有任何寫入端點（避免增發入口）
+
 ### ECPay Webhook（系統內部）
 `POST /webhook/ecpay/notify`
 
@@ -223,6 +241,7 @@ pending → confirmed  (固化收據驗證通過，且使用者與金額與記�
 |------|------|
 | ECPay Webhook | `backend/cmd/v1-p2p-exchange-service/internal/service/ecpay_webhook/service.go` |
 | 信用卡充值（建立、付款頁、結案、逾期） | `backend/cmd/v1-p2p-exchange-service/internal/service/fiat_deposit/` |
+| 後台充值列表 | `backend/cmd/v1-p2p-exchange-service/internal/service/backend_deposit/service.go` |
 | 信用卡充值資料表變更 | `backend/migrations/025_fiat_deposit_card_usdt.sql` |
 | Tron Scanner | `backend/cmd/v1-p2p-exchange-service/internal/service/crypto_deposit/scanner_runner.go` |
 | Model | `backend/cmd/v1-p2p-exchange-service/internal/model/entity/fiat_deposits.go`, `backend/cmd/v1-p2p-exchange-service/internal/model/entity/crypto_deposits.go` |
