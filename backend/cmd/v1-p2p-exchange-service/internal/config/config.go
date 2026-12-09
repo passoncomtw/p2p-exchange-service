@@ -17,15 +17,18 @@ var configFile = flag.String("f", "internal/constants/config.yaml", "the config 
 // TronConf 平台 Tron 熱錢包設定（欄位、環境變數、default 值與 legacy internal/config.TronConf 完全一致，
 // 兩邊共用同一組環境變數注入）。全部欄位皆為 optional：功能可處於關閉狀態，不納入 Validate() 必填檢查。
 type TronConf struct {
-	Network                 string `json:",default=nile"`
-	TronGridURL             string `json:",optional,env=TRON_GRID_URL"`
-	TronGridAPIKey          string `json:",optional,env=TRON_GRID_API_KEY"`
-	HotWalletAddress        string `json:",optional,env=TRON_HOT_WALLET_ADDRESS"`
-	HotWalletPrivateKey     string `json:",optional,env=TRON_HOT_WALLET_PRIVATE_KEY"`
-	USDTContractAddress     string `json:",default=TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj"`
-	ConfirmationBlocks      int    `json:",default=6"`
-	ScanIntervalSeconds     int    `json:",default=30"`
-	WithdrawIntervalSeconds int    `json:",default=10"`
+	Network             string `json:",default=nile"`
+	TronGridURL         string `json:",optional,env=TRON_GRID_URL"`
+	TronGridAPIKey      string `json:",optional,env=TRON_GRID_API_KEY"`
+	HotWalletAddress    string `json:",optional,env=TRON_HOT_WALLET_ADDRESS"`
+	HotWalletPrivateKey string `json:",optional,env=TRON_HOT_WALLET_PRIVATE_KEY"`
+	USDTContractAddress string `json:",default=TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj"`
+	ConfirmationBlocks  int    `json:",default=6"`
+	// ScanIntervalSeconds 充值掃描間隔（秒）。
+	ScanIntervalSeconds int `json:",default=60"`
+	// DepositAddressScanBatch 每輪掃描的專屬地址數上限（依最後掃描時間由舊到新輪替）。
+	DepositAddressScanBatch int `json:",default=100"`
+	WithdrawIntervalSeconds int `json:",default=10"`
 	// DepositXPub 配發使用者專屬充值地址的帳戶層擴充公鑰（機敏值，只由環境變數注入，不設預設值）。
 	// 未設定時地址配發停用；格式錯誤或與既有地址不一致時啟動失敗（見 cryptodeposit_service.NewDepositAddressAllocator）。
 	DepositXPub string `json:",optional,env=TRON_DEPOSIT_XPUB"`

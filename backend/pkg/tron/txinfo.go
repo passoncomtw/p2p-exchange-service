@@ -52,6 +52,8 @@ type TRC20Credit struct {
 	Amount *big.Int
 	// From 第一筆符合事件的轉出方（21 位元組，0x41 前綴）。
 	From []byte
+	// Senders 每一筆符合事件的轉出方（21 位元組，0x41 前綴，依事件順序，可能重複）。
+	Senders [][]byte
 	// Events 符合條件的事件筆數。
 	Events int
 }
@@ -95,9 +97,11 @@ func (i *TransactionInfo) TRC20TransfersTo(contract, to []byte) TRC20Credit {
 			continue
 		}
 		credit.Amount.Add(credit.Amount, amount)
+		sender := append([]byte{tronAddressPrefix}, from20...)
 		if credit.Events == 0 {
-			credit.From = append([]byte{tronAddressPrefix}, from20...)
+			credit.From = sender
 		}
+		credit.Senders = append(credit.Senders, sender)
 		credit.Events++
 	}
 	return credit

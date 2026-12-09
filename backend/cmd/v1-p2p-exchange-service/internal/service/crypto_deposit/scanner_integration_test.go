@@ -1,7 +1,7 @@
-// 鏈上 USDT 充值掃描的整合測試：真實 repository 接 PostgreSQL、游標存於 Redis，鏈上節點為 trontest 假節點。
+// 熱錢包 memo 充值掃描的整合測試：真實 repository 接 PostgreSQL、游標存於 DB，鏈上節點為 trontest 假節點。
 //
 // 環境變數 TEST_DATABASE_DSN 指向已套用全部 migration 的拋棄式 PostgreSQL、TEST_REDIS_ADDR 指向拋棄式 Redis；
-// 任一未設定時略過。每個情境建立自己的使用者、交易雜湊與游標 key，斷言只針對該情境的資料。
+// 任一未設定時略過。每個情境建立自己的使用者、交易雜湊、游標名稱與 Redis key，斷言只針對該情境的資料。
 package cryptodeposit_service
 
 import (
@@ -21,6 +21,7 @@ import (
 
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
 	cryptodepositrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_deposit"
+	cryptodepositaddressrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_deposit_address"
 	userrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/user"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	"p2p-exchange/internal/infra/rdb"
@@ -36,6 +37,9 @@ var (
 	strangerBytes, _            = trontest.Address(0x33)
 	scanSeq                     atomic.Int64
 )
+
+// t0 測試用的區塊時間基準（毫秒）；清單查詢起點為游標往前回看 scanOverlap。
+const t0 = int64(1_700_000_000_000)
 
 type scanHarness struct {
 	t      *testing.T
@@ -62,12 +66,17 @@ func newScanHarness(t *testing.T) *scanHarness {
 		HotWalletPrivateKey: "unused",
 		USDTContractAddress: usdtAddr,
 	}}
-	runner := NewTronScannerRunner(conn, redisClient, cryptodepositrepo.New(conn), walletrepo.New(conn, nil), userrepo.New(conn), cfg)
+	runner := NewTronScannerRunner(conn, redisClient, cryptodepositrepo.New(conn), cryptodepositaddressrepo.New(conn),
+		walletrepo.New(conn, nil), userrepo.New(conn), nil, cfg)
 	nonce := fmt.Sprintf("%d-%d", time.Now().UnixNano(), scanSeq.Add(1))
-	runner.cursorKey = "tron:scanner:test:" + nonce
+	runner.hotWalletCursor = "test:hot:" + nonce
+	runner.legacyCursorKey = "tron:scanner:test:" + nonce
+	runner.lockKey = "lock:tron-scanner:test:" + nonce
 	t.Cleanup(func() {
 		node.Close()
-		_ = redisClient.Del(context.Background(), runner.cursorKey)
+		_ = redisClient.Del(context.Background(), runner.legacyCursorKey)
+		_ = redisClient.Del(context.Background(), runner.lockKey)
+		_, _ = conn.ExecCtx(context.Background(), `DELETE FROM crypto_deposit_scan_cursors WHERE name = $1`, runner.hotWalletCursor)
 	})
 	return &scanHarness{t: t, conn: conn, redis: redisClient, node: node,
 		client: tron.NewClient(node.URL, ""), runner: runner, nonce: nonce}
@@ -90,25 +99,32 @@ func (h *scanHarness) txID(label string) string {
 
 func (h *scanHarness) setCursor(ts int64) {
 	h.t.Helper()
-	if err := h.redis.Set(context.Background(), h.runner.cursorKey, strconv.FormatInt(ts, 10), time.Hour); err != nil {
+	if err := h.runner.depositRepo.SaveScanCursor(context.Background(), h.runner.hotWalletCursor, ts); err != nil {
 		h.t.Fatal(err)
 	}
 }
 
 func (h *scanHarness) cursor() int64 {
 	h.t.Helper()
-	val, found, err := h.redis.Get(context.Background(), h.runner.cursorKey)
+	ts, found, err := h.runner.depositRepo.GetScanCursor(context.Background(), h.runner.hotWalletCursor)
 	if err != nil || !found {
 		h.t.Fatalf("cursor missing: found=%v err=%v", found, err)
-	}
-	ts, err := strconv.ParseInt(val, 10, 64)
-	if err != nil {
-		h.t.Fatal(err)
 	}
 	return ts
 }
 
-func (h *scanHarness) scan() { h.runner.scanDeposits(context.Background(), h.client) }
+func (h *scanHarness) scan() { h.runner.scanHotWallet(context.Background(), h.client) }
+
+// anomalies 回傳 txID 的無法入帳紀錄原因。
+func (h *scanHarness) anomalies(txID string) []string {
+	h.t.Helper()
+	var reasons []string
+	if err := h.conn.QueryRowsCtx(context.Background(), &reasons,
+		`SELECT reason FROM crypto_deposit_anomalies WHERE tx_hash = $1 ORDER BY reason`, txID); err != nil {
+		h.t.Fatal(err)
+	}
+	return reasons
+}
 
 // solid 讓假節點對 txID 回應已固化的成功收據與帶 memo 的交易本體。
 func (h *scanHarness) solid(txID, memo string, logs ...tron.EventLog) {
@@ -145,7 +161,8 @@ func (h *scanHarness) state(txID string, uid int64) depositState {
 		From   string `db:"from_address"`
 	}
 	if err := h.conn.QueryRowsCtx(ctx, &rows,
-		`SELECT amount::text AS amount, user_id, status, from_address FROM crypto_deposits WHERE tx_hash = $1`, txID); err != nil {
+		`SELECT amount::text AS amount, user_id, status, from_address FROM crypto_deposits
+		 WHERE tx_hash = $1 AND deposit_address = ''`, txID); err != nil {
 		h.t.Fatal(err)
 	}
 	s.rows = len(rows)
@@ -194,8 +211,8 @@ func (h *scanHarness) assertNoDepositRow(txID string, uid int64) {
 	}
 }
 
-// TestScanCreditsOnlyVerifiedReceipts Approval、錯誤合約、錯誤收款方、REVERT、無效 memo 皆不入帳且視為已處理；
-// 合法轉帳入帳一次，重複掃描不重複入帳。
+// TestScanCreditsOnlyVerifiedReceipts Approval、錯誤合約、錯誤收款方、REVERT 不入帳且視為已處理；
+// 無 memo 與查無使用者寫入無法入帳紀錄後視為已處理；合法轉帳入帳一次，重複掃描不重複入帳。
 func TestScanCreditsOnlyVerifiedReceipts(t *testing.T) {
 	h := newScanHarness(t)
 	uid := h.newUser()
@@ -203,63 +220,72 @@ func TestScanCreditsOnlyVerifiedReceipts(t *testing.T) {
 	amount := sun(5_000_000)
 
 	cases := []struct {
-		label string
-		setup func(txID string)
+		label   string
+		anomaly string
+		setup   func(txID string)
 	}{
-		{"approval", func(txID string) {
+		{"approval", "", func(txID string) {
 			h.solid(txID, memo, trontest.ApprovalLog(usdtBytes, senderBytes, platformBytes, amount))
 		}},
-		{"wrong-contract", func(txID string) {
+		{"wrong-contract", "", func(txID string) {
 			h.solid(txID, memo, trontest.TransferLog(otherContractBytes, senderBytes, platformBytes, amount))
 		}},
-		{"wrong-recipient", func(txID string) {
+		{"wrong-recipient", "", func(txID string) {
 			h.solid(txID, memo, trontest.TransferLog(usdtBytes, senderBytes, strangerBytes, amount))
 		}},
-		{"revert", func(txID string) {
+		{"revert", "", func(txID string) {
 			h.node.SetTxInfo(txID, trontest.JSON(trontest.FailedInfoJSON(txID, "REVERT")))
 			h.node.SetTx(txID, trontest.JSON(trontest.TxJSON(txID, memo)))
 		}},
-		{"no-memo", func(txID string) {
+		{"no-memo", anomalyInvalidMemo, func(txID string) {
 			h.solid(txID, "", trontest.TransferLog(usdtBytes, senderBytes, platformBytes, amount))
 		}},
-		{"unknown-user", func(txID string) {
+		{"unknown-user", anomalyUnknownUser, func(txID string) {
 			h.solid(txID, depositMemo(0x7fffffff), trontest.TransferLog(usdtBytes, senderBytes, platformBytes, amount))
 		}},
 	}
 
-	h.setCursor(1000)
+	h.setCursor(t0 + 1000)
 	var list []tron.TRC20Transfer
 	for i, c := range cases {
 		txID := h.txID(c.label)
 		c.setup(txID)
-		list = append(list, listed(txID, int64(2000+i), "5000000"))
+		list = append(list, listed(txID, t0+int64(2000+i), "5000000"))
 	}
 	valid := h.txID("valid")
 	h.solid(valid, memo, trontest.TransferLog(usdtBytes, senderBytes, platformBytes, amount))
-	list = append(list, listed(valid, 1500, "5000000"))
+	list = append(list, listed(valid, t0+1500, "5000000"))
 	h.node.SetTransferPages(list)
 
 	h.scan()
 
 	for _, c := range cases {
-		h.assertNoDepositRow(h.txID(c.label), uid)
+		txID := h.txID(c.label)
+		h.assertNoDepositRow(txID, uid)
+		got := h.anomalies(txID)
+		if c.anomaly == "" && len(got) != 0 || c.anomaly != "" && (len(got) != 1 || got[0] != c.anomaly) {
+			t.Fatalf("%s: anomalies = %v, want %q", c.label, got, c.anomaly)
+		}
 	}
 	// 帳本恰一筆、餘額 5：只有合法那筆入帳。
 	h.assertCredited(valid, uid, "5")
 	if s := h.state(valid, uid); s.from != senderAddr {
 		t.Fatalf("from_address = %q, want %q", s.from, senderAddr)
 	}
-	if got := h.cursor(); got != 2000+int64(len(cases)) {
-		t.Fatalf("cursor = %d, want %d", got, 2000+len(cases))
+	if got := h.cursor(); got != t0+2000+int64(len(cases)) {
+		t.Fatalf("cursor = %d, want %d", got, t0+2000+int64(len(cases)))
 	}
 
-	h.setCursor(1000)
+	h.setCursor(t0 + 1000)
 	h.scan()
 	h.assertCredited(valid, uid, "5")
+	if got := h.anomalies(h.txID("no-memo")); len(got) != 1 {
+		t.Fatalf("anomaly recorded %d times after rescan, want 1", len(got))
+	}
 }
 
 // TestScanRetriesUntilSolidified 收據為空物件、404、429，或交易本體查詢失敗時不入帳且游標不越過該筆；
-// 恢復後只入帳一次。
+// 恢復後只入帳一次；清單查詢起點為游標往前回看重疊區間。
 func TestScanRetriesUntilSolidified(t *testing.T) {
 	h := newScanHarness(t)
 	uid := h.newUser()
@@ -267,8 +293,8 @@ func TestScanRetriesUntilSolidified(t *testing.T) {
 	pending := h.txID("pending")
 	later := h.txID("later")
 
-	h.setCursor(1000)
-	h.node.SetTransferPages([]tron.TRC20Transfer{listed(pending, 2000, "1000000"), listed(later, 3000, "2000000")})
+	h.setCursor(t0 + 1000)
+	h.node.SetTransferPages([]tron.TRC20Transfer{listed(pending, t0+2000, "1000000"), listed(later, t0+3000, "2000000")})
 	h.solid(later, memo, trontest.TransferLog(usdtBytes, senderBytes, platformBytes, sun(2_000_000)))
 	h.node.SetTx(pending, trontest.JSON(trontest.TxJSON(pending, memo)))
 
@@ -291,8 +317,11 @@ func TestScanRetriesUntilSolidified(t *testing.T) {
 		if s := h.state(pending, uid); s.rows != 0 {
 			t.Fatalf("%s: pending tx credited", f.name)
 		}
-		if got := h.cursor(); got != 2000 {
-			t.Fatalf("%s: cursor = %d, want 2000 (not past the unprocessed tx)", f.name, got)
+		if got := h.cursor(); got != t0+2000 {
+			t.Fatalf("%s: cursor = %d, want %d (not past the unprocessed tx)", f.name, got, t0+2000)
+		}
+		if n := len(h.anomalies(pending)); n != 0 {
+			t.Fatalf("%s: transient failure recorded as anomaly", f.name)
 		}
 	}
 	// 後面已入帳的那筆不會因重掃而重複入帳。
@@ -304,15 +333,16 @@ func TestScanRetriesUntilSolidified(t *testing.T) {
 	h.scan()
 	h.scan()
 
-	if got := h.cursor(); got != 3001 {
-		t.Fatalf("cursor after recovery = %d, want 3001", got)
+	if got := h.cursor(); got != t0+3001 {
+		t.Fatalf("cursor after recovery = %d, want %d", got, t0+3001)
 	}
 	s := h.state(pending, uid)
 	if s.rows != 1 || !s.amount.Equal(decimal.RequireFromString("1")) || s.ledgers != 2 || !s.balance.Equal(decimal.RequireFromString("3")) {
 		t.Fatalf("after recovery: rows=%d amount=%s ledgers=%d balance=%s", s.rows, s.amount, s.ledgers, s.balance)
 	}
+	overlap := scanOverlap.Milliseconds()
 	mins := h.node.ListMinTimestamps()
-	if mins[0] != 1000 || mins[len(mins)-1] != 3001 {
+	if mins[0] != t0+1000-overlap || mins[len(mins)-1] != t0+3001-overlap {
 		t.Fatalf("list min_timestamp sequence = %v", mins)
 	}
 }
@@ -320,18 +350,18 @@ func TestScanRetriesUntilSolidified(t *testing.T) {
 // TestScanListErrorKeepsCursor 清單查詢失敗（429）時不處理任何一筆、游標不變。
 func TestScanListErrorKeepsCursor(t *testing.T) {
 	h := newScanHarness(t)
-	h.setCursor(1000)
+	h.setCursor(t0 + 1000)
 	h.node.SetListReply(&trontest.Reply{Status: http.StatusTooManyRequests, Body: `{}`})
 	h.scan()
-	if got := h.cursor(); got != 1000 {
-		t.Fatalf("cursor = %d, want 1000", got)
+	if got := h.cursor(); got != t0+1000 {
+		t.Fatalf("cursor = %d, want %d", got, t0+1000)
 	}
 }
 
 // TestScanProcessesAllPages 三頁清單全部處理並入帳。
 func TestScanProcessesAllPages(t *testing.T) {
 	h := newScanHarness(t)
-	h.setCursor(1000)
+	h.setCursor(t0 + 1000)
 	var pages [][]tron.TRC20Transfer
 	var users []int64
 	var txIDs []string
@@ -339,7 +369,7 @@ func TestScanProcessesAllPages(t *testing.T) {
 		uid := h.newUser()
 		txID := h.txID("page" + strconv.Itoa(i))
 		h.solid(txID, depositMemo(uid), trontest.TransferLog(usdtBytes, senderBytes, platformBytes, sun(int64(i+1)*1_000_000)))
-		pages = append(pages, []tron.TRC20Transfer{listed(txID, int64(2000+i), "0")})
+		pages = append(pages, []tron.TRC20Transfer{listed(txID, t0+int64(2000+i), "0")})
 		users = append(users, uid)
 		txIDs = append(txIDs, txID)
 	}
@@ -353,8 +383,8 @@ func TestScanProcessesAllPages(t *testing.T) {
 	if n := h.node.CallCount(trontest.PathList); n != 3 {
 		t.Fatalf("list requests = %d, want 3", n)
 	}
-	if got := h.cursor(); got != 2003 {
-		t.Fatalf("cursor = %d, want 2003", got)
+	if got := h.cursor(); got != t0+2003 {
+		t.Fatalf("cursor = %d, want %d", got, t0+2003)
 	}
 }
 
@@ -364,8 +394,8 @@ func TestScanCreditsReceiptAmountNotListValue(t *testing.T) {
 	h := newScanHarness(t)
 	uid := h.newUser()
 	txID := h.txID("amount")
-	h.setCursor(1000)
-	h.node.SetTransferPages([]tron.TRC20Transfer{listed(txID, 2000, "999000000")})
+	h.setCursor(t0 + 1000)
+	h.node.SetTransferPages([]tron.TRC20Transfer{listed(txID, t0+2000, "999000000")})
 	h.solid(txID, depositMemo(uid), trontest.TransferLog(usdtBytes, senderBytes, platformBytes, sun(12_345_678)))
 
 	h.scan()
@@ -379,21 +409,99 @@ func TestScanSumsTransferLogsInOneTx(t *testing.T) {
 	h := newScanHarness(t)
 	uid := h.newUser()
 	txID := h.txID("multi")
-	h.setCursor(1000)
+	h.setCursor(t0 + 1000)
 	// TronGrid 對同一交易的兩個事件列出兩筆。
-	h.node.SetTransferPages([]tron.TRC20Transfer{listed(txID, 2000, "1500000"), listed(txID, 2000, "2250000")})
+	h.node.SetTransferPages([]tron.TRC20Transfer{listed(txID, t0+2000, "1500000"), listed(txID, t0+2000, "2250000")})
 	h.solid(txID, depositMemo(uid),
 		trontest.TransferLog(usdtBytes, senderBytes, platformBytes, sun(1_500_000)),
 		trontest.TransferLog(usdtBytes, senderBytes, platformBytes, sun(2_250_000)))
 
 	h.scan()
-	h.setCursor(1000)
+	h.setCursor(t0 + 1000)
 	h.scan()
 
 	h.assertCredited(txID, uid, "3.75")
 }
 
-// TestConfirmPendingDepositsRevalidatesReceipt 既有 pending 記錄只有在固化收據的使用者與金額一致時才確認入帳。
+// TestScanAmountOutOfRangeRecordedAsAnomaly 金額超出可存範圍時不入帳、寫入無法入帳紀錄並推進游標。
+func TestScanAmountOutOfRangeRecordedAsAnomaly(t *testing.T) {
+	h := newScanHarness(t)
+	uid := h.newUser()
+	txID := h.txID("huge")
+	huge := new(big.Int).Add(maxDepositSun, big.NewInt(1))
+	h.setCursor(t0 + 1000)
+	h.node.SetTransferPages([]tron.TRC20Transfer{listed(txID, t0+2000, "0")})
+	h.solid(txID, depositMemo(uid), trontest.TransferLog(usdtBytes, senderBytes, platformBytes, huge))
+
+	h.scan()
+
+	h.assertNoDepositRow(txID, uid)
+	var amountRaw string
+	if err := h.conn.QueryRowCtx(context.Background(), &amountRaw,
+		`SELECT amount_raw FROM crypto_deposit_anomalies WHERE tx_hash = $1 AND reason = $2 AND to_address = $3`,
+		txID, anomalyAmountOutOfRange, platformAddr); err != nil {
+		t.Fatalf("anomaly row: %v", err)
+	}
+	if amountRaw != huge.String() {
+		t.Fatalf("amount_raw = %s, want %s", amountRaw, huge)
+	}
+	if got := h.cursor(); got != t0+2001 {
+		t.Fatalf("cursor = %d, want %d", got, t0+2001)
+	}
+}
+
+// TestHotWalletCursorStartsFromLegacyRedisCursor DB 尚無熱錢包游標時沿用先前 Redis 游標的值（之後以 DB 為準）；
+// 兩者皆無時回看 24 小時。
+func TestHotWalletCursorStartsFromLegacyRedisCursor(t *testing.T) {
+	h := newScanHarness(t)
+	overlap := scanOverlap.Milliseconds()
+
+	if err := h.redis.Set(context.Background(), h.runner.legacyCursorKey, strconv.FormatInt(t0+5000, 10), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	h.scan()
+	if got := h.cursor(); got != t0+5000 {
+		t.Fatalf("cursor = %d, want legacy value %d", got, t0+5000)
+	}
+	if err := h.redis.Set(context.Background(), h.runner.legacyCursorKey, strconv.FormatInt(t0+9000, 10), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	h.scan()
+	mins := h.node.ListMinTimestamps()
+	if len(mins) != 2 || mins[0] != t0+5000-overlap || mins[1] != t0+5000-overlap {
+		t.Fatalf("list min_timestamp = %v, want both %d (DB cursor wins after first round)", mins, t0+5000-overlap)
+	}
+
+	fresh := newScanHarness(t)
+	now := time.Now()
+	fresh.runner.now = func() time.Time { return now }
+	fresh.scan()
+	want := now.Add(-hotWalletInitialLookback).UnixMilli()
+	if got := fresh.cursor(); got != want {
+		t.Fatalf("cursor without any prior cursor = %d, want %d (24h lookback)", got, want)
+	}
+}
+
+// TestScanRoundSkippedWhileLockHeld 另一實例持有掃描鎖時本輪不查詢節點。
+func TestScanRoundSkippedWhileLockHeld(t *testing.T) {
+	h := newScanHarness(t)
+	h.setCursor(t0)
+	if _, err := h.redis.AcquireLock(context.Background(), h.runner.lockKey, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	h.runner.runRound(context.Background(), h.client)
+	if n := len(h.node.Calls()); n != 0 {
+		t.Fatalf("node calls while lock held = %d, want 0", n)
+	}
+	_ = h.redis.Del(context.Background(), h.runner.lockKey)
+	h.runner.runRound(context.Background(), h.client)
+	if n := h.node.CallCount(trontest.PathList); n != 1 {
+		t.Fatalf("list calls after lock released = %d, want 1", n)
+	}
+}
+
+// TestConfirmPendingDepositsRevalidatesReceipt 既有 pending 記錄只有在固化收據的使用者與金額一致時才確認入帳，
+// 帳本的關聯單號為該筆的充值訂單編號、交易雜湊為該筆交易。
 func TestConfirmPendingDepositsRevalidatesReceipt(t *testing.T) {
 	h := newScanHarness(t)
 	uid := h.newUser()
@@ -420,5 +528,20 @@ func TestConfirmPendingDepositsRevalidatesReceipt(t *testing.T) {
 	}
 	if s := h.state(mismatch, uid); s.status != "pending" {
 		t.Fatalf("mismatch: status=%s, want pending", s.status)
+	}
+	var trace struct {
+		Ref string `db:"ref_order_no"`
+		Tx  string `db:"tx_hash"`
+		No  string `db:"order_no"`
+	}
+	if err := h.conn.QueryRowCtx(context.Background(), &trace,
+		`SELECT l.ref_order_no, l.tx_hash, d.order_no FROM wallet_ledgers l
+		 JOIN wallets w ON w.id = l.wallet_id
+		 JOIN crypto_deposits d ON d.tx_hash = l.tx_hash AND d.order_no = l.ref_order_no
+		 WHERE w.user_id = $1 AND l.type = 'crypto_deposit'`, uid); err != nil {
+		t.Fatalf("ledger trace: %v", err)
+	}
+	if trace.Tx != match || trace.Ref != trace.No {
+		t.Fatalf("ledger trace = %+v", trace)
 	}
 }

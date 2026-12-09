@@ -115,7 +115,7 @@ func newHarness(t *testing.T, settings config.MerchantSettings) *harness {
 func newAdminService(conn sqlx.SqlConn, settings config.MerchantSettings, repo merchantrepo.MerchantRepository) MerchantAdminService {
 	wallets := walletrepo.New(conn, nil)
 	return New(settings, repo, listingrepo.New(conn), wallets,
-		cryptodeposit_service.New(&config.Config{}, cryptodepositrepo.New(conn)),
+		cryptodeposit_service.New(&config.Config{}, cryptodepositrepo.New(conn), nil, nil),
 		cryptowithdraw_service.New(conn, wallets, cryptowithdrawrepo.New(conn)))
 }
 

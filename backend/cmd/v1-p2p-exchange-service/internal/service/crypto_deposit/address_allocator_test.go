@@ -42,6 +42,18 @@ func (r *failingAddressRepo) FindIndexBounds(context.Context) (*entity.CryptoDep
 	r.calls++
 	return nil, nil, errUnexpectedQuery
 }
+func (r *failingAddressRepo) ListForScan(context.Context, int) ([]*entity.CryptoDepositAddressScan, error) {
+	r.calls++
+	return nil, errUnexpectedQuery
+}
+func (r *failingAddressRepo) MarkScanned(context.Context, int64, *int64) error {
+	r.calls++
+	return errUnexpectedQuery
+}
+func (r *failingAddressRepo) IsAllocated(context.Context, string) (bool, error) {
+	r.calls++
+	return false, errUnexpectedQuery
+}
 
 // depositTronConf 以 trontest 的固定地址作為熱錢包與 USDT 合約（皆與 xpub 帳戶無關）。
 func depositTronConf(xpub string) config.TronConf {

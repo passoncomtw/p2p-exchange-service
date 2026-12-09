@@ -1574,13 +1574,14 @@
                         "ApiKeyAuth": []
                     }
                 ],
+                "description": "專屬地址功能啟用時回傳該使用者的專屬充值地址（memo 為空字串、memoRequired 為 false，重複查詢回相同地址）；\n未啟用時回傳平台收款地址與使用者專屬 memo（memoRequired 為 true，轉帳時必須帶入 memo）。",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "app-crypto-deposit"
                 ],
-                "summary": "取得 USDT 充值地址與 memo",
+                "summary": "取得 USDT 充值地址",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -6441,7 +6442,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "回傳平台收款地址與商家專屬 memo；轉帳時必須帶入 memo 才能自動入帳。",
+                "description": "專屬地址功能啟用時回傳商家帳號的專屬充值地址（memo 為空字串、memoRequired 為 false）；\n未啟用時回傳平台收款地址與商家專屬 memo（memoRequired 為 true，轉帳時必須帶入 memo 才能自動入帳）。",
                 "produces": [
                     "application/json"
                 ],
@@ -7331,6 +7332,10 @@
                     "type": "integer",
                     "example": 1
                 },
+                "orderNo": {
+                    "type": "string",
+                    "example": "CD20261209123456789012"
+                },
                 "status": {
                     "description": "pending / confirmed / failed",
                     "type": "string",
@@ -7583,9 +7588,13 @@
                     "example": "USDT"
                 },
                 "memo": {
-                    "description": "8 位小寫十六進位的 userID；轉帳時必須帶入才能自動入帳",
-                    "type": "string",
-                    "example": "00000001"
+                    "description": "MemoRequired 為 true 時為 8 位小寫十六進位的 userID，否則為空字串",
+                    "type": "string"
+                },
+                "memoRequired": {
+                    "description": "轉帳是否必須帶 memo",
+                    "type": "boolean",
+                    "example": false
                 },
                 "network": {
                     "type": "string",

@@ -63,6 +63,9 @@ type WalletRepository interface {
 	// 讓「狀態轉換 + 入帳」可以是同一個原子交易（例如鏈上充值確認）。
 	// 不自行取 Redis 鎖（比照 UnfreezeInTx / TransferInTx）：需要鎖時由呼叫端負責。
 	DepositWithLedgerTypeInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, amount string, ledgerType string, refOrderNo string) error
+	// DepositWithTxHashInTx 與 DepositWithLedgerTypeInTx 相同（金額守衛、交易與鎖定語意皆不變），
+	// 另在帳本寫入鏈上交易雜湊 txHash，供鏈上充值由帳本追溯到交易。
+	DepositWithTxHashInTx(ctx context.Context, session sqlx.Session, userID int64, currency, amount, ledgerType, refOrderNo, txHash string) error
 	// DeductFrozenBalance 自 frozen_balance 扣除金額（提領確認），凍結餘額不足時回傳 400，
 	// 帳本類型固定為 'withdraw'。
 	DeductFrozenBalance(ctx context.Context, userID int64, currency string, amount string) error
@@ -379,7 +382,7 @@ func (r *walletRepository) DepositWithLedgerType(ctx context.Context, userID int
 
 	return r.withWalletLock(ctx, userID, currency, func(ctx context.Context) error {
 		return r.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
-			return depositWithLedgerTypeInTx(ctx, session, userID, currency, amount, ledgerType, refOrderNo)
+			return depositWithLedgerTypeInTx(ctx, session, userID, currency, amount, ledgerType, refOrderNo, "")
 		})
 	})
 }
@@ -388,12 +391,20 @@ func (r *walletRepository) DepositWithLedgerTypeInTx(ctx context.Context, sessio
 	if err := validateAmount(amount); err != nil {
 		return err
 	}
-	return depositWithLedgerTypeInTx(ctx, session, userID, currency, amount, ledgerType, refOrderNo)
+	return depositWithLedgerTypeInTx(ctx, session, userID, currency, amount, ledgerType, refOrderNo, "")
+}
+
+func (r *walletRepository) DepositWithTxHashInTx(ctx context.Context, session sqlx.Session, userID int64, currency, amount, ledgerType, refOrderNo, txHash string) error {
+	if err := validateAmount(amount); err != nil {
+		return err
+	}
+	return depositWithLedgerTypeInTx(ctx, session, userID, currency, amount, ledgerType, refOrderNo, txHash)
 }
 
 // depositWithLedgerTypeInTx 在既有交易 session 內把金額加到 available_balance（錢包不存在則建立），
-// 並寫入指定類型的帳本。呼叫端必須先通過 validateAmount，避免負數金額寫成扣款。
-func depositWithLedgerTypeInTx(ctx context.Context, session sqlx.Session, userID int64, currency, amount, ledgerType, refOrderNo string) error {
+// 並寫入指定類型的帳本（txHash 為空字串時帳本的 tx_hash 存為 NULL）。
+// 呼叫端必須先通過 validateAmount，避免負數金額寫成扣款。
+func depositWithLedgerTypeInTx(ctx context.Context, session sqlx.Session, userID int64, currency, amount, ledgerType, refOrderNo, txHash string) error {
 	var w walletRow
 	if err := session.QueryRowCtx(ctx, &w,
 		`INSERT INTO wallets (user_id, currency, available_balance, frozen_balance)
@@ -407,9 +418,9 @@ func depositWithLedgerTypeInTx(ctx context.Context, session sqlx.Session, userID
 	}
 
 	_, err := session.ExecCtx(ctx,
-		`INSERT INTO wallet_ledgers (wallet_id, type, amount, balance_after, ref_order_no)
-		 VALUES ($1, $2, $3, $4, $5)`,
-		w.ID, ledgerType, amount, w.AvailableBalance, refOrderNo,
+		`INSERT INTO wallet_ledgers (wallet_id, type, amount, balance_after, ref_order_no, tx_hash)
+		 VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''))`,
+		w.ID, ledgerType, amount, w.AvailableBalance, refOrderNo, txHash,
 	)
 	return err
 }

@@ -117,7 +117,8 @@ func (h *MerchantBusinessHandler) ListLedgers(w http.ResponseWriter, r *http.Req
 // GetDepositInfo 商家 USDT 充值資訊。
 //
 //	@Summary		商家 USDT 充值資訊
-//	@Description	回傳平台收款地址與商家專屬 memo；轉帳時必須帶入 memo 才能自動入帳。
+//	@Description	專屬地址功能啟用時回傳商家帳號的專屬充值地址（memo 為空字串、memoRequired 為 false）；
+//	@Description	未啟用時回傳平台收款地址與商家專屬 memo（memoRequired 為 true，轉帳時必須帶入 memo 才能自動入帳）。
 //	@Tags			merchant-wallets
 //	@Security		ApiKeyAuth
 //	@Produce		json

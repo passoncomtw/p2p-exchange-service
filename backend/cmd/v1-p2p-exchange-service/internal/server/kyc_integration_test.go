@@ -176,7 +176,7 @@ func newKYCHarness(t *testing.T, keyEnabled bool) *kycHarness {
 	})
 
 	kycHandler := handlers.NewKYCHandler(kycSvc)
-	cryptoDeposit := handlers.NewCryptoDepositHandler(cryptodeposit_service.New(cfg, cryptodepositrepo.New(conn)), kycSvc)
+	cryptoDeposit := handlers.NewCryptoDepositHandler(cryptodeposit_service.New(cfg, cryptodepositrepo.New(conn), nil, kycSvc), kycSvc)
 	cryptoWithdraw := handlers.NewCryptoWithdrawHandler(cryptowithdraw_service.New(conn, wallets, cryptowithdrawrepo.New(conn)), kycSvc)
 	fiatDeposit := handlers.NewFiatDepositHandler(fiatdeposit_service.New(cfg, fiatdepositrepo.New(conn)), kycSvc)
 	fiatWithdraw := handlers.NewFiatWithdrawHandler(fiatwithdraw_service.New(conn, wallets, fiatwithdrawrepo.New(conn), nil), kycSvc)

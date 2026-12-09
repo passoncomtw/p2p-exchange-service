@@ -3,6 +3,7 @@ package cryptodeposit_service
 import (
 	"context"
 	"errors"
+	"regexp"
 	"testing"
 	"time"
 
@@ -55,15 +56,18 @@ func (r *fakeDepositRepo) CreateInTx(_ context.Context, _ sqlx.Session, d *entit
 	return &created, nil
 }
 
-// fakeWalletRepo 記錄入帳被呼叫幾次，用來驗證「不重複入帳」。
+// fakeWalletRepo 記錄入帳被呼叫幾次與帶入的關聯單號、交易雜湊，用來驗證「不重複入帳」與帳本追溯。
 type fakeWalletRepo struct {
 	walletrepo.WalletRepository
 
 	creditCalls int
+	refOrderNo  string
+	txHash      string
 }
 
-func (r *fakeWalletRepo) DepositWithLedgerTypeInTx(_ context.Context, _ sqlx.Session, _ int64, _ string, _ string, _ string, _ string) error {
+func (r *fakeWalletRepo) DepositWithTxHashInTx(_ context.Context, _ sqlx.Session, _ int64, _, _, _, refOrderNo, txHash string) error {
 	r.creditCalls++
+	r.refOrderNo, r.txHash = refOrderNo, txHash
 	return nil
 }
 
@@ -78,6 +82,7 @@ func newTestRunner(depositRepo *fakeDepositRepo, walletRepo *fakeWalletRepo) *Tr
 func testDeposit() *entity.CryptoDeposit {
 	return &entity.CryptoDeposit{
 		ID:       7,
+		OrderNo:  "CD20261209000000000007",
 		UserID:   1001,
 		Currency: usdtCurrency,
 		Amount:   "12.500000000000000000",
@@ -159,15 +164,30 @@ func TestCreateConfirmedDepositCreditsInSameTx(t *testing.T) {
 	walletRepo := &fakeWalletRepo{}
 	runner := newTestRunner(depositRepo, walletRepo)
 
-	id, err := runner.createConfirmedDeposit(context.Background(), testDeposit())
+	d := testDeposit()
+	created, err := runner.createConfirmedDeposit(context.Background(), d)
 	if err != nil {
 		t.Fatalf("createConfirmedDeposit: %v", err)
 	}
-	if id != 42 {
-		t.Fatalf("expected created id 42, got %d", id)
+	if created.ID != 42 {
+		t.Fatalf("expected created id 42, got %d", created.ID)
 	}
 	if depositRepo.createCalls != 1 || walletRepo.creditCalls != 1 {
 		t.Fatalf("expected 1 create and 1 credit, got %d and %d", depositRepo.createCalls, walletRepo.creditCalls)
+	}
+	if walletRepo.refOrderNo != d.OrderNo || walletRepo.txHash != d.TxHash {
+		t.Fatalf("ledger ref=%q tx=%q, want %q and %q", walletRepo.refOrderNo, walletRepo.txHash, d.OrderNo, d.TxHash)
+	}
+}
+
+// TestNewDepositOrderNo 充值訂單編號為 "CD" + UTC 日期 + 12 位數字，總長 22。
+func TestNewDepositOrderNo(t *testing.T) {
+	at := time.Date(2026, 12, 9, 23, 30, 0, 0, time.FixedZone("UTC+8", 8*3600))
+	pattern := regexp.MustCompile(`^CD20261209[0-9]{12}$`)
+	for i := 0; i < 100; i++ {
+		if no := newDepositOrderNo(at); !pattern.MatchString(no) {
+			t.Fatalf("order no %q does not match %s", no, pattern)
+		}
 	}
 }
 

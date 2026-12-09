@@ -51,22 +51,28 @@ type Node struct {
 	mu        sync.Mutex
 	pages     [][]tron.TRC20Transfer
 	listReply *Reply
-	infos     map[string]Reply
-	txs       map[string]Reply
-	solidHead Reply
-	trigger   func(TriggerRequest) Reply
-	broadcast func(map[string]json.RawMessage) Reply
-	calls     []string
-	listMins  []int64
+	// addrPages / addrReplies 依清單請求路徑中的地址分別設定；未設定的地址沿用 pages / listReply。
+	addrPages   map[string][][]tron.TRC20Transfer
+	addrReplies map[string]*Reply
+	listAddrs   []string
+	infos       map[string]Reply
+	txs         map[string]Reply
+	solidHead   Reply
+	trigger     func(TriggerRequest) Reply
+	broadcast   func(map[string]json.RawMessage) Reply
+	calls       []string
+	listMins    []int64
 }
 
 // NewNode 啟動假節點；呼叫端負責 Close。
 // 預設：清單為空、交易未固化、固化區塊為目前時間、trigger 回合法交易、broadcast 回成功。
 func NewNode() *Node {
 	n := &Node{
-		infos:     map[string]Reply{},
-		txs:       map[string]Reply{},
-		solidHead: JSON(SolidHeadJSON(100, time.Now())),
+		addrPages:   map[string][][]tron.TRC20Transfer{},
+		addrReplies: map[string]*Reply{},
+		infos:       map[string]Reply{},
+		txs:         map[string]Reply{},
+		solidHead:   JSON(SolidHeadJSON(100, time.Now())),
 		trigger: func(req TriggerRequest) Reply {
 			spec := LegitSpec(req, time.Now())
 			return TriggerReply(spec, spec)
@@ -82,6 +88,31 @@ func (n *Node) SetTransferPages(pages ...[]tron.TRC20Transfer) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.pages = pages
+}
+
+// SetAddressTransferPages 設定指定地址的清單分頁內容（優先於 SetTransferPages）。
+func (n *Node) SetAddressTransferPages(address string, pages ...[]tron.TRC20Transfer) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.addrPages[address] = pages
+}
+
+// SetAddressListReply 非 nil 時指定地址的清單一律回此內容；nil 時取消設定。
+func (n *Node) SetAddressListReply(address string, r *Reply) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if r == nil {
+		delete(n.addrReplies, address)
+		return
+	}
+	n.addrReplies[address] = r
+}
+
+// ListedAddresses 依收到順序回傳每次清單請求的地址。
+func (n *Node) ListedAddresses() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return append([]string(nil), n.listAddrs...)
 }
 
 // SetListReply 非 nil 時清單一律回此內容。
@@ -163,7 +194,9 @@ const (
 func (n *Node) serve(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	path := r.URL.Path
+	listAddress := ""
 	if strings.HasPrefix(path, "/v1/accounts/") && strings.HasSuffix(path, "/transactions/trc20") {
+		listAddress = strings.TrimSuffix(strings.TrimPrefix(path, "/v1/accounts/"), "/transactions/trc20")
 		path = PathList
 	}
 
@@ -172,7 +205,7 @@ func (n *Node) serve(w http.ResponseWriter, r *http.Request) {
 	var reply Reply
 	switch path {
 	case PathList:
-		reply = n.listLocked(r.URL.Query())
+		reply = n.listLocked(listAddress, r.URL.Query())
 	case PathInfo:
 		reply = lookup(n.infos, body)
 	case PathTx:
@@ -218,19 +251,27 @@ func lookup(m map[string]Reply, body []byte) Reply {
 	return JSON(`{}`)
 }
 
-func (n *Node) listLocked(q url.Values) Reply {
+func (n *Node) listLocked(address string, q url.Values) Reply {
 	minTs, _ := strconv.ParseInt(q.Get("min_timestamp"), 10, 64)
 	n.listMins = append(n.listMins, minTs)
-	if n.listReply != nil {
-		return *n.listReply
+	n.listAddrs = append(n.listAddrs, address)
+	if r, ok := n.addrReplies[address]; ok {
+		return *r
+	}
+	pages, ok := n.addrPages[address]
+	if !ok {
+		if n.listReply != nil {
+			return *n.listReply
+		}
+		pages = n.pages
 	}
 	page := 0
 	if fp := q.Get("fingerprint"); fp != "" {
 		page, _ = strconv.Atoi(strings.TrimPrefix(fp, "p"))
 	}
 	var data []tron.TRC20Transfer
-	if page < len(n.pages) {
-		for _, t := range n.pages[page] {
+	if page < len(pages) {
+		for _, t := range pages[page] {
 			if t.BlockTimestamp >= minTs {
 				data = append(data, t)
 			}
@@ -240,7 +281,7 @@ func (n *Node) listLocked(q url.Values) Reply {
 	if data == nil {
 		resp["data"] = []tron.TRC20Transfer{}
 	}
-	if page+1 < len(n.pages) {
+	if page+1 < len(pages) {
 		resp["meta"] = map[string]any{"fingerprint": "p" + strconv.Itoa(page+1)}
 	}
 	b, _ := json.Marshal(resp)

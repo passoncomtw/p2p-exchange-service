@@ -25,6 +25,13 @@ type CryptoDepositAddressRepository interface {
 	ListFingerprints(ctx context.Context) ([]string, error)
 	// FindIndexBounds 回傳派生索引最小與最大的地址列；表為空時兩者皆為 nil。
 	FindIndexBounds(ctx context.Context) (lowest, highest *entity.CryptoDepositAddress, err error)
+
+	// ListForScan 依最後掃描時間由舊到新（從未掃描者優先）取出最多 limit 個地址列與其掃描狀態。
+	ListForScan(ctx context.Context, limit int) ([]*entity.CryptoDepositAddressScan, error)
+	// MarkScanned 把地址列的最後掃描時間設為現在；cursorMs 非 nil 時一併更新掃描游標。
+	MarkScanned(ctx context.Context, id int64, cursorMs *int64) error
+	// IsAllocated 回傳地址是否為已配發的專屬地址。
+	IsAllocated(ctx context.Context, address string) (bool, error)
 }
 
 type cryptoDepositAddressRepository struct {
@@ -115,4 +122,33 @@ func (r *cryptoDepositAddressRepository) findFirst(ctx context.Context, orderCla
 		return nil, err
 	}
 	return &a, nil
+}
+
+const depositAddressScanColumns = depositAddressColumns + `, scan_cursor_ms, last_scanned_at`
+
+func (r *cryptoDepositAddressRepository) ListForScan(ctx context.Context, limit int) ([]*entity.CryptoDepositAddressScan, error) {
+	var rows []*entity.CryptoDepositAddressScan
+	err := r.db.QueryRowsCtx(ctx, &rows,
+		`SELECT `+depositAddressScanColumns+` FROM crypto_deposit_addresses
+		 ORDER BY last_scanned_at ASC NULLS FIRST, id ASC LIMIT $1`,
+		limit,
+	)
+	return rows, err
+}
+
+func (r *cryptoDepositAddressRepository) MarkScanned(ctx context.Context, id int64, cursorMs *int64) error {
+	_, err := r.db.ExecCtx(ctx,
+		`UPDATE crypto_deposit_addresses
+		 SET scan_cursor_ms = COALESCE($2, scan_cursor_ms), last_scanned_at = NOW()
+		 WHERE id = $1`,
+		id, cursorMs,
+	)
+	return err
+}
+
+func (r *cryptoDepositAddressRepository) IsAllocated(ctx context.Context, address string) (bool, error) {
+	var exists bool
+	err := r.db.QueryRowCtx(ctx, &exists,
+		`SELECT EXISTS (SELECT 1 FROM crypto_deposit_addresses WHERE address = $1)`, address)
+	return exists, err
 }

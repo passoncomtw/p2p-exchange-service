@@ -53,36 +53,59 @@ pending → failed   (付款失敗/逾時)
 
 ## 加密貨幣入金（Tron 鏈上）
 
+USDT（TRC20）充值有兩種收款方式，由同一個掃描 Job 處理：
+
+| 收款方式 | 對應使用者 | `crypto_deposits.deposit_address` |
+|---------|-----------|----------------------------------|
+| 專屬地址（主要） | 地址列的 `user_id` | 該專屬地址 |
+| 熱錢包 + memo（過渡） | memo（8 位十六進位的使用者 ID） | 空字串 |
+
 ### 狀態機
 
 | 狀態 | 說明 |
 |------|------|
-| `pending` | 既有的待確認記錄，以固化收據重新驗證後才入帳 |
+| `pending` | 既有的待確認記錄（熱錢包 memo 充值），以固化收據重新驗證後才入帳 |
 | `confirmed` | 固化收據驗證通過，餘額已增加 |
 | `failed` | 保留狀態值，掃描流程不產生 |
 
 ```
-（新偵測的交易）固化收據驗證通過 → confirmed（建檔與入帳同一事務）
+（新偵測的交易）固化收據驗證通過 → confirmed（建立充值訂單與入帳同一事務）
 pending → confirmed  (固化收據驗證通過，且使用者與金額與記錄一致)
 ```
 
+### 充值訂單
+
+- 每筆 `crypto_deposits` 即一張充值訂單：`order_no` 為 `CD` + 日期（UTC，YYYYMMDD）+ 12 位亂數，唯一。
+- 入帳寫一筆 `crypto_deposit` 帳本：`ref_order_no` = `order_no`、`tx_hash` = 鏈上交易雜湊、`balance_after` = 入帳後的可用餘額，可由帳本追溯到充值訂單與鏈上交易。
+- 充值記錄 API 回傳 `orderNo` 與 `status`。
+
 ### 不變式
 
-1. **入帳依據**：只依固化節點（`/walletsolidity/gettransactioninfobyid`）的交易收據入帳。條件全部成立才入帳：收據 `result` 不是 `FAILED`、`receipt.result` 為 `SUCCESS`、事件由設定的 USDT 合約發出、`topics[0]` 為 Transfer 事件、`topics[2]` 為平台收款地址；金額取事件 `data`（6 位小數）。轉帳清單的欄位只用來發現交易雜湊，不作為金額或收款方依據。
+1. **入帳依據**：只依固化節點（`/walletsolidity/gettransactioninfobyid`）的交易收據入帳。條件全部成立才入帳：收據 `result` 不是 `FAILED`、`receipt.result` 為 `SUCCESS`、事件由設定的 USDT 合約發出、`topics[0]` 為 Transfer 事件、`topics[2]` 為該收款地址（專屬地址或熱錢包）；金額取事件 `data`（6 位小數）。轉帳清單的欄位只用來發現交易雜湊，不作為金額或收款方依據。
 2. **尚未固化**：收據為空物件代表尚未固化，不入帳，下輪重試。
-3. **對應使用者**：memo 取自固化節點的交易本體（`/walletsolidity/gettransactionbyid` 的 `raw_data.data`），須為 8 位十六進位的既有使用者 ID；無法對應時不入帳、不建檔，留待人工處理。
-4. **同一交易多個事件**：同一交易中所有符合條件的 Transfer 事件金額加總為一筆充值。
-5. **防重複入帳**：`crypto_deposits.tx_hash` 唯一；寫入前先查既有記錄，重複掃描同一交易不重複入帳。
-6. **原子性**：INSERT crypto_deposits 與 wallet available_balance 增加、`crypto_deposit` 帳本在同一事務。
+3. **對應使用者**：專屬地址的轉入入帳給該地址列的使用者；熱錢包的轉入以 memo 對應，memo 取自固化節點的交易本體（`/walletsolidity/gettransactionbyid` 的 `raw_data.data`），須為 8 位十六進位的既有使用者 ID。
+4. **同一交易多個事件**：同一交易中轉入同一收款地址的所有符合 Transfer 事件金額加總為一筆充值；同一交易轉入多個專屬地址時，每個地址各一筆。
+5. **冪等**：冪等鍵為 `UNIQUE(tx_hash, deposit_address)`；寫入前先以 (tx_hash, deposit_address) 查既有記錄，已存在即視為已處理。寫入時撞唯一鍵（例如多個實例同時處理同一筆）整筆回滾、不入帳並視為已處理。
+6. **原子性**：建立充值訂單、增加 wallet available_balance、寫 `crypto_deposit` 帳本在同一事務。
 7. **節點錯誤**：TronGrid 回應非 2xx、無法解析或查詢失敗一律視為錯誤，不入帳，下輪重試。
-8. **掃描游標**：轉帳清單以 fingerprint 取完所有分頁；任何一筆因查詢錯誤、尚未固化或 DB 錯誤未處理完成時，游標不越過該筆的區塊時間。確定不入帳的交易（非 Transfer、合約或收款方不符、執行失敗、無有效 memo）視為已處理。
-9. **實名認證**：App 查詢充值地址（`GET /app/wallets/crypto/deposit-info`）須已通過實名，否則回 HTTP 403、body `code` 為 `40303`（見 [`app/kyc`](../../app/kyc/spec.md)）。商家路由不受影響。
+8. **地址列驗證**：掃描專屬地址前，以目前 xpub 重新派生核對該列的地址、派生索引與指紋；不符時不查詢、不入帳，記錄錯誤留待人工處理。
+9. **平台內部轉帳**：轉入熱錢包的事件中，轉出方為熱錢包本身或任一已配發的專屬地址時不入帳、不記錄為無法入帳。
+10. **無法入帳紀錄**：鏈上確定已發生但無法自動入帳的轉入寫入 `crypto_deposit_anomalies`（`tx_hash`、`to_address`、`reason`、`amount_raw`，`UNIQUE(tx_hash, to_address, reason)`）後視為已處理，留待人工處理。原因：`invalid_memo`（熱錢包轉入無有效 memo）、`unknown_user`（memo 對應的使用者不存在）、`amount_out_of_range`（金額超出 NUMERIC(38,18) 可存範圍）。查詢錯誤、尚未固化等暫時性錯誤不寫入，下輪重試。
+11. **實名認證**：專屬地址只在通過實名（或為商家專屬帳號）後配發與回傳；App 查詢充值地址（`GET /app/wallets/crypto/deposit-info`）未通過實名回 HTTP 403、body `code` 為 `40303`，且不配發地址（見 [`app/kyc`](../../app/kyc/spec.md)）。商家路由不受影響。
+
+### 掃描
+
+- **頻率與單一實例**：預設每 60 秒一輪（`Tron.ScanIntervalSeconds`）。每輪先取 Redis 鎖 `lock:tron-scanner`，鎖被其他實例持有時略過本輪；Redis 故障時不加鎖照常掃描，正確性由 DB 唯一鍵保證。
+- **專屬地址批次**：每輪依最後掃描時間由舊到新（從未掃描者優先）取最多 `Tron.DepositAddressScanBatch`（預設 100）個地址；地址數超過上限時數輪內輪替掃到每個地址。單一地址或單筆失敗不影響其他地址。地址配發未啟用（未設定 xpub）時不掃描專屬地址。
+- **游標**：游標（區塊時間毫秒）持久化於 DB：專屬地址各一（`crypto_deposit_addresses.scan_cursor_ms`、`last_scanned_at`），熱錢包一（`crypto_deposit_scan_cursors`）。查詢清單的起點為游標往前回看固定 10 分鐘，重疊部分以冪等鍵去重；清單以 fingerprint 取完所有分頁。
+- **游標推進**：全部處理完成時游標推進到最大區塊時間 + 1；任何一筆因查詢錯誤、尚未固化或 DB 錯誤未處理完成時，游標停在其中最小的區塊時間。確定不入帳（非 Transfer、合約或收款方不符、執行失敗、平台內部轉帳）與已寫入無法入帳紀錄的交易視為已處理。
+- **起點**：新地址的游標起點為配發時間；熱錢包首次使用 DB 游標時沿用先前 Redis 游標（`tron:scanner:last_ts`）的值，沒有則回看 24 小時。停機後依 DB 游標補掃。
 
 ### 邊界條件
 
 **BC-1：同一 txHash 掃描多次**
-- Scanner Job 定期掃描，游標未前進時會再次取到同一交易；TronGrid 對同一交易的多個事件會列出多筆。
-- 規則：同一輪內同一交易雜湊只處理一次；已有記錄的交易直接視為已處理，DB 的 tx_hash 唯一約束為最後防線。
+- 游標回看重疊區間、游標未前進或 TronGrid 對同一交易的多個事件列出多筆時，會再次取到同一交易。
+- 規則：同一輪內同一交易雜湊只處理一次；已有記錄的 (tx_hash, deposit_address) 直接視為已處理，DB 唯一鍵為最後防線。
 
 **BC-2：鏈上重組（Chain Reorg）**
 - 規則：只採用固化節點的資料，已固化的區塊不會被重組。
@@ -93,7 +116,7 @@ pending → confirmed  (固化收據驗證通過，且使用者與金額與記�
 
 ### 專屬充值地址（派生與配發）
 
-每位使用者配發一個專屬的 TRON 充值地址，由帳戶層擴充公鑰（xpub）以非硬化路徑 `xpub/0/i` 派生；服務端只持有 xpub，不持有任何對應私鑰。目前僅配發與保存，對外查詢 API 與掃描行為不變。
+每位使用者配發一個專屬的 TRON 充值地址，由帳戶層擴充公鑰（xpub）以非硬化路徑 `xpub/0/i` 派生；服務端只持有 xpub，不持有任何對應私鑰。xpub 與 Tron 掃描皆啟用時，充值地址 API 回傳專屬地址，掃描 Job 掃描所有專屬地址。
 
 **設定**
 
@@ -130,9 +153,18 @@ pending → confirmed  (固化收據驗證通過，且使用者與金額與記�
 回應：`{ paymentUrl: "https://ecpay..." }`
 
 ### 加密貨幣入金地址查詢
-`GET /app/wallets/crypto/deposit-info`
+`GET /app/wallets/crypto/deposit-info`（商家：`GET /merchant/wallets/crypto/deposit-info`）
 
-回應：`{ address: "T...", currency: "USDT", network: "TRC20" }`
+回應：`{ address: "T...", memo: "", memoRequired: false, network: "nile", currency: "USDT", contractAddress: "T..." }`
+
+- xpub 與 Tron 掃描皆啟用：`address` 為該使用者的專屬地址（重複查詢相同），`memo` 為空字串、`memoRequired` 為 `false`。
+- 地址配發未啟用：`address` 為平台熱錢包地址，`memo` 為使用者專屬 memo、`memoRequired` 為 `true`。
+- Tron 未設定：HTTP 503。
+
+### 加密貨幣入金記錄
+`GET /app/wallets/crypto/deposits`
+
+每筆含 `orderNo`（充值訂單編號，與帳本 `ref_order_no` 相同）、`amount`、`txHash`、`status`、`confirmedAt`、`createdAt`。
 
 ### ECPay Webhook（系統內部）
 `POST /webhook/ecpay/notify`
@@ -154,3 +186,4 @@ pending → confirmed  (固化收據驗證通過，且使用者與金額與記�
 | xpub 解析與派生 | `backend/pkg/tron/bip32.go` |
 | 充值地址配發 | `backend/cmd/v1-p2p-exchange-service/internal/service/crypto_deposit/address_allocator.go` |
 | 充值地址資料表 | `backend/migrations/022_crypto_deposit_addresses.sql` |
+| 充值訂單編號、掃描游標、無法入帳紀錄 | `backend/migrations/023_crypto_deposit_scan.sql` |
