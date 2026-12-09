@@ -29,7 +29,10 @@ export interface ListWalletLedgersResponse {
 
 export interface CryptoDepositInfo {
   address: string;
+  /** memoRequired 為 false 時為空字串 */
   memo: string;
+  /** false 代表 address 是使用者專屬地址；true 代表平台收款地址，轉帳必須帶 memo */
+  memoRequired: boolean;
   network: string;
   currency: string;
   contractAddress: string;
@@ -69,6 +72,7 @@ export interface FiatWithdrawResponse {
 
 export interface CryptoDepositItem {
   id: number;
+  orderNo: string;
   currency: string;
   amount: string;
   txHash: string;

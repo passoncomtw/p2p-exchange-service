@@ -7,14 +7,14 @@ import { exchangeRateApi } from '@/apis/exchangeRateApi';
 import { kycApi } from '@/apis/kycApi';
 import { walletApi } from '@/apis/walletApi';
 import CurrencySelect from '@/components/CurrencySelect';
-import { Bullets, Button, Card, ErrorText, Field, Hint, Loading, Num, Row, Screen, Segmented } from '@/components/kit';
+import { Bullets, Button, Card, Chip, ErrorText, Field, Hint, Loading, Num, Row, Screen, Segmented } from '@/components/kit';
 import { isKycApproved } from '@/constants/kyc';
 import { useFocusData } from '@/hooks/useFocusData';
 import KycScreen from '@/navigation/screens/KycScreen';
 import { useAppSelector } from '@/navigation/store/hooks';
-import type { CryptoDepositInfo } from '@/interfaces/wallet';
+import type { CryptoDepositInfo, CryptoDepositItem } from '@/interfaces/wallet';
 import { EXCHANGE_RATE_SOURCE_LABEL } from '@/interfaces/exchangeRate';
-import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
+import { colors, fonts, fontSize, radius, spacing, textStyles, type Tone } from '@/theme';
 import { formatUsdt, twdToUsdt } from '@/utils/decimal';
 import { formatShortTime } from '@/utils/format';
 
@@ -22,6 +22,12 @@ const TOPUP_MIN = 100;
 const TOPUP_MAX = 50000;
 
 type Tab = 'chain' | 'card';
+
+const DEPOSIT_STATUS: Record<CryptoDepositItem['status'], { label: string; tone: Tone }> = {
+  pending: { label: '確認中', tone: 'warning' },
+  confirmed: { label: '已入帳', tone: 'success' },
+  failed: { label: '失敗', tone: 'muted' },
+};
 
 export default function CryptoDepositScreen() {
   const navigation = useNavigation<any>();
@@ -43,6 +49,12 @@ export default function CryptoDepositScreen() {
     [passed],
   );
   const { data: info, loading: infoLoading } = useFocusData(infoLoader);
+
+  const depositsLoader = React.useCallback(
+    async () => (passed ? (await walletApi.listCryptoDeposits()).list : null),
+    [passed],
+  );
+  const { data: deposits, loading: depositsLoading } = useFocusData(depositsLoader);
 
   if (!kyc) {
     return <Screen title="充值 USDT">{loading ? <Loading /> : <Hint>無法取得充值資訊</Hint>}</Screen>;
@@ -92,13 +104,10 @@ export default function CryptoDepositScreen() {
         itemHeight={44}
       />
       {tab === 'chain' ? (
-        info ? (
-          <ChainDeposit info={info} />
-        ) : infoLoading ? (
-          <Loading />
-        ) : (
-          <Hint>無法取得充值地址</Hint>
-        )
+        <>
+          {info ? <ChainDeposit info={info} /> : infoLoading ? <Loading /> : <Hint>無法取得充值地址</Hint>}
+          <DepositRecords deposits={deposits} loading={depositsLoading} />
+        </>
       ) : (
         <>
           <Card style={styles.form}>
@@ -159,6 +168,8 @@ export default function CryptoDepositScreen() {
 
 function ChainDeposit({ info }: { info: CryptoDepositInfo }) {
   const [copied, setCopied] = React.useState('');
+  // 只有後端明確回覆不需 memo 才隱藏，欄位缺漏時漏填 memo 會無法入帳
+  const memoRequired = info.memoRequired !== false;
   const copy = (value: string, key: string) => {
     Clipboard.setString(value);
     setCopied(key);
@@ -170,34 +181,67 @@ function ChainDeposit({ info }: { info: CryptoDepositInfo }) {
           <QRCode value={info.address} size={168} backgroundColor={colors.bgCard} color={colors.textPrimary} />
         </View>
         <View style={styles.addressBox}>
-          <Text style={textStyles.caption}>TRC20 充值地址</Text>
+          <Text style={textStyles.caption}>{memoRequired ? 'TRC20 充值地址' : '您的專屬 TRC20 充值地址'}</Text>
           <Num style={styles.addressValue}>{info.address}</Num>
         </View>
-        {/* 鏈上入帳以 Memo 識別使用者，缺少會無法入帳 */}
-        <View style={styles.addressBox}>
-          <Text style={textStyles.caption}>備註 Memo（必填）</Text>
-          <Num style={styles.addressValue}>{info.memo}</Num>
+        <View style={styles.network}>
+          <Row label="網路" value={`TRC20（${info.network}）`} />
         </View>
+        {/* 共用收款地址以 Memo 識別使用者，缺少會無法入帳 */}
+        {memoRequired ? (
+          <View style={styles.addressBox}>
+            <Text style={textStyles.caption}>備註 Memo（必填）</Text>
+            <Num style={styles.addressValue}>{info.memo}</Num>
+          </View>
+        ) : null}
         <Button
           label={copied === 'address' ? '已複製地址' : '複製地址'}
           onPress={() => copy(info.address, 'address')}
           style={styles.copy}
         />
-        <Button
-          label={copied === 'memo' ? '已複製 Memo' : '複製 Memo'}
-          variant="outline"
-          onPress={() => copy(info.memo, 'memo')}
-          style={styles.copy}
-        />
+        {memoRequired ? (
+          <Button
+            label={copied === 'memo' ? '已複製 Memo' : '複製 Memo'}
+            variant="outline"
+            onPress={() => copy(info.memo, 'memo')}
+            style={styles.copy}
+          />
+        ) : null}
       </Card>
       <Bullets
         items={[
-          '轉帳時務必填寫備註 Memo，否則無法入帳',
+          ...(memoRequired ? ['轉帳時務必填寫備註 Memo，否則無法入帳'] : []),
           '只支援 TRC20 網路的 USDT，其他幣種或網路無法找回',
           '鏈上確認後自動計入可用餘額',
         ]}
       />
     </>
+  );
+}
+
+function DepositRecords({ deposits, loading }: { deposits: CryptoDepositItem[] | null; loading: boolean }) {
+  const empty = () => {
+    if (deposits) return <Hint>尚無充值記錄</Hint>;
+    return loading ? <Loading /> : <Hint>無法取得充值記錄</Hint>;
+  };
+  return (
+    <Card>
+      <Text style={textStyles.label}>鏈上充值記錄</Text>
+      {deposits?.length
+        ? deposits.map((deposit) => (
+            <View key={deposit.id} style={styles.record}>
+              <View style={styles.recordText}>
+                <Num style={styles.orderNo}>{deposit.orderNo}</Num>
+                <Num style={styles.time}>{formatShortTime(deposit.createdAt)}</Num>
+              </View>
+              <View style={styles.recordAmount}>
+                <Num>{`${formatUsdt(deposit.amount)} USDT`}</Num>
+                <Chip {...DEPOSIT_STATUS[deposit.status]} style={styles.chip} />
+              </View>
+            </View>
+          ))
+        : empty()}
+    </Card>
   );
 }
 
@@ -222,4 +266,18 @@ const styles = StyleSheet.create({
   },
   addressValue: { fontSize: fontSize.md },
   copy: { alignSelf: 'stretch', minHeight: 46, borderRadius: radius.md },
+  network: { alignSelf: 'stretch', paddingHorizontal: spacing.xl },
+  record: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.lg,
+    paddingTop: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderSoft,
+  },
+  recordText: { flex: 1, gap: spacing.xs },
+  orderNo: { fontSize: fontSize.sm },
+  time: { fontSize: fontSize.xs, color: colors.textSecondary },
+  recordAmount: { alignItems: 'flex-end', gap: spacing.xs },
+  chip: { alignSelf: 'flex-end' },
 });
