@@ -40,7 +40,17 @@ export interface CryptoDepositInfo {
 
 export interface CryptoWithdrawRequest {
   toAddress: string;
+  /** 自可用額度扣除的總額（含平台手續費） */
   amount: string;
+  /** 畫面顯示的手續費；與後端目前設定不同時回 409 */
+  expectedFee?: string;
+}
+
+export interface CryptoWithdrawInfo {
+  currency: string;
+  network: string;
+  fee: string;
+  minAmount: string;
 }
 
 export interface CryptoWithdrawResponse {
@@ -86,13 +96,18 @@ export interface ListCryptoDepositsResponse {
   total: number;
 }
 
+export type CryptoWithdrawalStatus = 'reviewing' | 'processing' | 'completed' | 'rejected' | 'failed';
+
 export interface CryptoWithdrawalItem {
   id: number;
-  currency: string;
+  orderNo: string;
   amount: string;
+  fee: string;
+  receiveAmount: string;
   toAddress: string;
+  status: CryptoWithdrawalStatus;
+  rejectReason: string | null;
   txHash: string | null;
-  status: 'pending' | 'broadcasting' | 'confirmed' | 'failed';
   confirmedAt: string | null;
   createdAt: string;
 }

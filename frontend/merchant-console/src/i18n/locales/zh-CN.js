@@ -295,7 +295,7 @@ export default {
       time: '时间',
       status: {
         deposit: { pending: '等待链上确认', confirmed: '已入账', failed: '入账失败' },
-        withdraw: { pending: '待广播', broadcasting: '等待链上确认', confirmed: '已出金', failed: '失败，退回可用' },
+        withdraw: { reviewing: '审核中', processing: '处理中', completed: '已完成', rejected: '已驳回，退回可用', failed: '失败，退回可用' },
       },
     },
     deposit: {

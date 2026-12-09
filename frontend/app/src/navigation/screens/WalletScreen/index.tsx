@@ -6,7 +6,7 @@ import { listingsApi } from '@/apis/listingsApi';
 import { walletApi } from '@/apis/walletApi';
 import CurrencySelect from '@/components/CurrencySelect';
 import { Button, Card, Chip, Hint, Num, Screen } from '@/components/kit';
-import { buildFundRecords } from '@/constants/walletRecords';
+import { buildFundRecords, sumWithdrawing } from '@/constants/walletRecords';
 import { useFocusData } from '@/hooks/useFocusData';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { fetchLedgersRequest, fetchWalletsRequest } from '@/navigation/store/actions/walletActions';
@@ -42,9 +42,7 @@ export default function WalletScreen() {
   const withdrawals = data?.withdrawals ?? [];
   const topups = data?.topups ?? [];
   const openTopups = topups.filter((t) => t.status === 'pending' || t.status === 'confirming');
-  const withdrawing = sum(
-    withdrawals.filter((w) => w.status === 'pending' || w.status === 'broadcasting').map((w) => w.amount),
-  );
+  const withdrawing = sumWithdrawing(withdrawals);
   const records = buildFundRecords(ledgers, withdrawals, topups);
 
   const cancelListing = (listing: ListingItem) => {
@@ -121,6 +119,7 @@ export default function WalletScreen() {
           <View style={styles.recordText}>
             <Text style={textStyles.body}>{record.title}</Text>
             <Num style={styles.time}>{formatShortTime(record.time)}</Num>
+            {record.detail ? <Hint>{record.detail}</Hint> : null}
           </View>
           <View style={styles.right}>
             <Num

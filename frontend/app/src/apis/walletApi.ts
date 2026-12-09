@@ -5,6 +5,7 @@ import type {
   ListWalletLedgersParams,
   ListWalletLedgersResponse,
   CryptoDepositInfo,
+  CryptoWithdrawInfo,
   CryptoWithdrawRequest,
   CryptoWithdrawResponse,
   ListCryptoDepositsResponse,
@@ -36,6 +37,13 @@ export const walletApi = {
   getCryptoDepositInfo: async (): Promise<CryptoDepositInfo> => {
     const response = await httpClientWithAuth.getWithToken<ApiResponse<CryptoDepositInfo>>(
       '/app/wallets/crypto/deposit-info'
+    );
+    return response.data.data;
+  },
+
+  getCryptoWithdrawInfo: async (): Promise<CryptoWithdrawInfo> => {
+    const response = await httpClientWithAuth.getWithToken<ApiResponse<CryptoWithdrawInfo>>(
+      '/app/wallets/crypto/withdraw-info'
     );
     return response.data.data;
   },

@@ -11,7 +11,7 @@ import { useRequest } from 'src/hooks/useRequest'
 import { tokens } from 'src/theme/tokens'
 import { walletApi } from 'src/apis/wallet'
 import { paymentMethodsApi } from 'src/apis/paymentMethods'
-import { DEPOSIT_STATUS_TONE, WITHDRAWAL_STATUS_TONE } from 'src/constants/status'
+import { DEPOSIT_STATUS_TONE, IN_PROGRESS_WITHDRAWALS, WITHDRAWAL_STATUS_TONE } from 'src/constants/status'
 import { profileApi } from 'src/apis/mock/profile'
 import { PrimaryButton, SecondaryButton, buttonSx } from 'src/components/Buttons'
 import { CurrencySelect } from 'src/components/CurrencySelect'
@@ -26,7 +26,6 @@ import { PaymentMethodDialog } from './PaymentMethodDialog'
 import { WithdrawDialog } from './WithdrawDialog'
 
 const RECORD_STATUS_TONE = { deposit: DEPOSIT_STATUS_TONE, withdraw: WITHDRAWAL_STATUS_TONE }
-const IN_PROGRESS_WITHDRAWALS = ['pending', 'broadcasting']
 const RECORD_TABS = ['all', 'deposit', 'withdraw']
 
 const fetchWallet = async () => {
@@ -156,7 +155,7 @@ const ProfileScreen = () => {
         </Box>
       ),
     },
-    { key: 'fee', label: t('profile.record.fee'), render: () => EMPTY },
+    { key: 'fee', label: t('profile.record.fee'), render: (r) => (r.kind === 'withdraw' ? formatUnits(toUnits(r.fee)) : EMPTY) },
     { key: 'reference', label: t('profile.record.reference'), render: (r) => <Box component="span" title={r.reference} sx={{ ...monoSx, fontSize: 13 }}>{r.reference ? r.reference.split('／').map(shorten).join('／') : EMPTY}</Box> },
     { key: 'createdAt', label: t('profile.record.time'), mono: true, render: (r) => formatTime(r.createdAt) },
     {

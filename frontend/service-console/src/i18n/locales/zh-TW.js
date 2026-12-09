@@ -81,7 +81,7 @@ export default {
     viewOverdue: '查看放行逾時訂單',
     pendingWithdrawals: '待審核下發',
     goReview: '前往審核',
-    partialMockNotice: '本頁除「待處理異常」與「待審核實名」外為示意資料，操作不會送到後端，重新整理即還原。',
+    partialMockNotice: '本頁除「待處理異常」、「待審核實名」與「待審核下發」外為示意資料，操作不會送到後端，重新整理即還原。',
     kpi: {
       turnover: { label: '今日成交額（TWD）', note: '已完成訂單' },
       completed: { label: '今日成交筆數', note: '已完成訂單' },
@@ -176,6 +176,9 @@ export default {
     method: { card: '信用卡', chain: '鏈上', deposit: '充值', withdraw: '下發' },
     column: {
       withdrawalNo: '下發單號',
+      fee: '手續費 USDT',
+      receive: '預估到帳 USDT',
+      reviewer: '審核人',
       applicant: '申請方',
       address: '地址（TRC20）',
       amount: '數量 USDT',
@@ -190,13 +193,28 @@ export default {
       rate: '訂單匯率',
       ecpayNo: '綠界交易編號',
     },
-    withdrawalStatus: { review: '待人工審核', auto: '小額自動通過', done: '已出金', rejected: '已駁回' },
+    withdrawalStatus: {
+      pending_review: '待人工審核', approved: '已通過，待出金', sending: '出金處理中', broadcasting: '出金處理中',
+      confirmed: '已完成', failed: '出金失敗（已退回）', rejected: '已駁回（已退回）',
+    },
+    approvalMode: { auto: '自動通過', manual: '人工通過', legacy: '升級前既有' },
+    withdrawalTabsLabel: '下發分類',
+    withdrawalTab: { pending_review: '待審核', auto: '自動通過', processed: '已處理', all: '全部' },
+    withdrawalEmpty: '目前沒有下發紀錄',
+    summary: '共 {{total}} 筆・第 {{page}} 頁',
+    rejectDialog: {
+      title: '駁回下發 {{orderNo}}',
+      body: '鎖定的全額會退回使用者可用額度，不收手續費；駁回原因會顯示給使用者。',
+      reason: '駁回原因',
+      reasonHint: '1 至 {{max}} 字',
+      confirm: '確認駁回',
+    },
     depositStatus: { done: '已入帳', pending: '待付款', waiting: '等待結果', failed: '未完成' },
     approve: '通過出金',
     reject: '駁回',
-    approved: '已通過下發申請（模擬）',
-    rejected: '已駁回下發申請（模擬）',
-    withdrawalHint: '申請下發時，金額已從可用轉為鎖定（下發中）。門檻以下自動通過；超過門檻在此人工審核。出金時扣平台手續費與鏈上網路費；駁回則全額退回可用。',
+    approved: '已通過下發 {{orderNo}}',
+    rejected: '已駁回下發 {{orderNo}}',
+    withdrawalHint: '申請下發時，全額已從可用轉為鎖定。金額在自動通過門檻以下自動通過，超過則在此人工審核；通過後由出金程序送出（鏈上網路費由平台負擔），駁回或出金失敗則全額退回可用且不收手續費。',
   },
 
   merchant: {
@@ -211,7 +229,7 @@ export default {
     recordKind: { deposit: '充值', withdraw: '下發' },
     recordStatus: {
       deposit: { pending: '等待鏈上確認', confirmed: '已入帳', failed: '入帳失敗' },
-      withdraw: { pending: '待廣播', broadcasting: '等待鏈上確認', confirmed: '已出金', failed: '失敗' },
+      withdraw: { reviewing: '審核中', processing: '處理中', completed: '已完成', rejected: '已駁回', failed: '失敗' },
     },
     column: {
       id: '商家編號',

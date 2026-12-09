@@ -81,7 +81,7 @@ export default {
     viewOverdue: '查看放行超时订单',
     pendingWithdrawals: '待审核下发',
     goReview: '前往审核',
-    partialMockNotice: '本页除「待处理异常」与「待审核实名」外为示意数据，操作不会发送到后端，刷新即还原。',
+    partialMockNotice: '本页除「待处理异常」、「待审核实名」与「待审核下发」外为示意数据，操作不会发送到后端，刷新即还原。',
     kpi: {
       turnover: { label: '今日成交额（TWD）', note: '已完成订单' },
       completed: { label: '今日成交笔数', note: '已完成订单' },
@@ -176,6 +176,9 @@ export default {
     method: { card: '信用卡', chain: '链上', deposit: '充值', withdraw: '下发' },
     column: {
       withdrawalNo: '下发单号',
+      fee: '手续费 USDT',
+      receive: '预估到账 USDT',
+      reviewer: '审核人',
       applicant: '申请方',
       address: '地址（TRC20）',
       amount: '数量 USDT',
@@ -190,13 +193,28 @@ export default {
       rate: '订单汇率',
       ecpayNo: '绿界交易编号',
     },
-    withdrawalStatus: { review: '待人工审核', auto: '小额自动通过', done: '已出金', rejected: '已驳回' },
+    withdrawalStatus: {
+      pending_review: '待人工审核', approved: '已通过，待出金', sending: '出金处理中', broadcasting: '出金处理中',
+      confirmed: '已完成', failed: '出金失败（已退回）', rejected: '已驳回（已退回）',
+    },
+    approvalMode: { auto: '自动通过', manual: '人工通过', legacy: '升级前既有' },
+    withdrawalTabsLabel: '下发分类',
+    withdrawalTab: { pending_review: '待审核', auto: '自动通过', processed: '已处理', all: '全部' },
+    withdrawalEmpty: '目前没有下发记录',
+    summary: '共 {{total}} 笔・第 {{page}} 页',
+    rejectDialog: {
+      title: '驳回下发 {{orderNo}}',
+      body: '锁定的全额会退回用户可用额度，不收手续费；驳回原因会显示给用户。',
+      reason: '驳回原因',
+      reasonHint: '1 至 {{max}} 字',
+      confirm: '确认驳回',
+    },
     depositStatus: { done: '已入账', pending: '待付款', waiting: '等待结果', failed: '未完成' },
     approve: '通过出金',
     reject: '驳回',
-    approved: '已通过下发申请（模拟）',
-    rejected: '已驳回下发申请（模拟）',
-    withdrawalHint: '申请下发时，金额已从可用转为锁定（下发中）。门槛以下自动通过；超过门槛在此人工审核。出金时扣平台手续费与链上网络费；驳回则全额退回可用。',
+    approved: '已通过下发 {{orderNo}}',
+    rejected: '已驳回下发 {{orderNo}}',
+    withdrawalHint: '申请下发时，全额已从可用转为锁定。金额在自动通过门槛以下自动通过，超过则在此人工审核；通过后由出金程序发送（链上网络费由平台承担），驳回或出金失败则全额退回可用且不收手续费。',
   },
 
   merchant: {
@@ -211,7 +229,7 @@ export default {
     recordKind: { deposit: '充值', withdraw: '下发' },
     recordStatus: {
       deposit: { pending: '等待链上确认', confirmed: '已入账', failed: '入账失败' },
-      withdraw: { pending: '待广播', broadcasting: '等待链上确认', confirmed: '已出金', failed: '失败' },
+      withdraw: { reviewing: '审核中', processing: '处理中', completed: '已完成', rejected: '已驳回', failed: '失败' },
     },
     column: {
       id: '商家编号',

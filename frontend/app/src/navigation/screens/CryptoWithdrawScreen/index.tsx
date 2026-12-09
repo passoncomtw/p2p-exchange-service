@@ -12,9 +12,9 @@ import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { fetchWalletsRequest } from '@/navigation/store/actions/walletActions';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import { colors, fonts, fontSize, spacing, textStyles } from '@/theme';
-import { compare, formatUsdt, isPositive } from '@/utils/decimal';
+import type { CryptoWithdrawInfo } from '@/interfaces/wallet';
+import { compare, formatUsdt, isPositive, sum } from '@/utils/decimal';
 
-const MIN_AMOUNT = '10';
 const TRON_ADDRESS_RE = /^T[1-9A-HJ-NP-Za-km-z]{33}$/;
 const AMOUNT_RE = /^\d+(\.\d{1,6})?$/;
 
@@ -28,22 +28,31 @@ export default function CryptoWithdrawScreen() {
   const [amount, setAmount] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
 
+  const [info, setInfo] = React.useState<CryptoWithdrawInfo | null>(null);
+
   const loader = React.useCallback(async () => {
     dispatch(fetchWalletsRequest());
-    return kycApi.getStatus();
+    const [status, withdrawInfo] = await Promise.all([kycApi.getStatus(), walletApi.getCryptoWithdrawInfo()]);
+    setInfo(withdrawInfo);
+    return status;
   }, [dispatch]);
   const { data: kyc, loading } = useFocusData(loader);
 
-  if (!kyc) return <Screen title="提幣">{loading ? <Loading /> : <Hint>無法載入</Hint>}</Screen>;
+  if (!kyc || !info) return <Screen title="提幣">{loading ? <Loading /> : <Hint>無法載入</Hint>}</Screen>;
   if (!isKycApproved(kyc.status)) return <KycScreen note="完成實名檢查後才能提幣" />;
+
+  const negate = (value: string) => `-${value}`;
+  const receive = amount !== '' && AMOUNT_RE.test(amount) ? sum([amount, negate(info.fee)]) : null;
 
   const error = (() => {
     if (address !== '' && !TRON_ADDRESS_RE.test(address)) {
       return '地址格式不正確（TRC20 地址為 T 開頭、34 碼）';
     }
     if (amount === '') return '';
+    if (/^\d+\.\d{7,}$/.test(amount)) return '最多只能輸入 6 位小數';
     if (!AMOUNT_RE.test(amount) || !isPositive(amount)) return '請輸入有效數量';
-    if (compare(amount, MIN_AMOUNT) < 0) return `最低提幣數量為 ${MIN_AMOUNT} USDT`;
+    if (compare(amount, info.minAmount) < 0) return `最低提幣數量為 ${formatUsdt(info.minAmount)} USDT（含手續費）`;
+    if (!isPositive(sum([amount, negate(info.fee)]))) return '數量須大於手續費';
     if (compare(amount, available) > 0) return '超過可用餘額';
     return '';
   })();
@@ -52,22 +61,34 @@ export default function CryptoWithdrawScreen() {
   const withdraw = async () => {
     setSubmitting(true);
     try {
-      await walletApi.cryptoWithdraw({ toAddress: address, amount });
+      await walletApi.cryptoWithdraw({ toAddress: address, amount, expectedFee: info.fee });
       dispatch(pushNotification({ type: 'success', message: '提幣申請已送出' }));
       dispatch(fetchWalletsRequest());
       navigation.goBack();
     } catch (e: any) {
       const message = e?.response?.data?.message || '提幣失敗，請稍後再試';
       dispatch(pushNotification({ type: 'error', message }));
+      if (e?.response?.status === 409) {
+        // 手續費已變更：重新取得費用，讓使用者依新費用確認
+        try {
+          setInfo(await walletApi.getCryptoWithdrawInfo());
+        } catch {
+          // 取得失敗時保留原畫面，下次進入會重新載入
+        }
+      }
       setSubmitting(false);
     }
   };
 
   const confirmWithdraw = () => {
-    Alert.alert('確認提幣', `提幣 ${amount} USDT 至\n${address}`, [
-      { text: '返回', style: 'cancel' },
-      { text: '確認', onPress: withdraw },
-    ]);
+    Alert.alert(
+      '確認提幣',
+      `扣除 ${amount} USDT（含手續費 ${formatUsdt(info.fee)}）\n預估到帳 ${formatUsdt(receive ?? '0')} USDT\n至 ${address}`,
+      [
+        { text: '返回', style: 'cancel' },
+        { text: '確認', onPress: withdraw },
+      ],
+    );
   };
 
   // 「全部」取可用餘額並捨去到鏈上 6 位
@@ -114,11 +135,10 @@ export default function CryptoWithdrawScreen() {
           </Text>
         </View>
         <View style={styles.fees}>
-          <Row label="平台手續費" value="[平台費率]" size={fontSize.md} />
-          <Row label="鏈上網路費" value="依實際（約 [金額] USDT）" size={fontSize.md} />
+          <Row label="平台手續費" value={`${formatUsdt(info.fee)} USDT`} size={fontSize.md} />
           <Row
             label="預估到帳"
-            value="數量 − 平台費 − 網路費"
+            value={receive !== null && isPositive(receive) ? `${formatUsdt(receive)} USDT` : '—'}
             size={fontSize.md}
             labelStyle={styles.estimate}
             valueStyle={styles.estimate}
@@ -127,7 +147,7 @@ export default function CryptoWithdrawScreen() {
         <ErrorText>{error}</ErrorText>
       </Card>
       <Text style={styles.note}>
-        送出後金額轉入「提幣審核中」。[門檻] USDT 以下自動通過並出金；超過門檻由營運審核，駁回時退回可用餘額。
+        送出後金額轉入「提幣審核中」，鏈上網路費由平台負擔。符合條件者自動通過並出金，其餘由營運審核；駁回或出金失敗時全額退回可用餘額。
       </Text>
     </Screen>
   );

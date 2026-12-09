@@ -28,12 +28,6 @@ export const db = {
     { id: 'L5', time: '10/16 18:40', wallet: '金穗兌換（商家）', type: 'listingLock', available: -10000, locked: 10000, ref: 'AD-10255' },
     ...ledgerHistory(),
   ],
-  withdrawals: [
-    { id: 'W20261017-021', owner: 'U****0912（使用者）', address: 'T…8f2a', amount: 1000, time: '10/17 11:20', status: 'review' },
-    { id: 'W20261017-019', owner: '海港數位（商家）', address: 'T…c41d', amount: 5000, time: '10/17 10:02', status: 'review' },
-    { id: 'W20261017-024', owner: 'U****8821（使用者）', address: 'T…07be', amount: 50, time: '10/17 12:05', status: 'auto' },
-    { id: 'W20261016-088', owner: 'U****2245（使用者）', address: 'T…9a13', amount: 300, time: '10/16 20:45', status: 'done' },
-  ],
   deposits: [
     { id: 'D1', time: '10/17 12:40', owner: 'U****0912（使用者）', method: 'card', twd: 3250, paid: 3250, rate: 32.5, usdt: 100, ecpayNo: 'EC-TEST-0001', status: 'done' },
     { id: 'D2', time: '10/17 11:58', owner: 'U****5530（使用者）', method: 'card', twd: 1000, paid: null, rate: 32.5, usdt: null, ecpayNo: 'EC-TEST-0003', status: 'waiting' },
