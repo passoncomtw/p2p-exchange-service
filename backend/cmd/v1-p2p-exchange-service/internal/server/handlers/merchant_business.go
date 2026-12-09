@@ -25,9 +25,6 @@ import (
 // merchantWalletCurrency 商家錢包唯一開放的幣別。
 const merchantWalletCurrency = "USDT"
 
-// merchantOrderRole 商家只能是賣方，訂單列表固定查詢本人為賣方的訂單。
-const merchantOrderRole = "seller"
-
 const messageBadRequest = "請求格式錯誤"
 
 // MerchantBusinessHandler 商家業務（錢包、充值與下發、收款方式、掛單、訂單）。
@@ -451,12 +448,12 @@ func (h *MerchantBusinessHandler) listingAction(w http.ResponseWriter, r *http.R
 // ListOrders 商家本人（賣方）的訂單。
 //
 //	@Summary		商家訂單
-//	@Description	只回傳本人為賣方的訂單，依建立時間新到舊。
+//	@Description	只回傳本人為賣方的訂單，依建立時間新到舊。每筆附放行期限、是否放行逾時與最近一次營運催辦時間。
 //	@Tags			merchant-orders
 //	@Security		ApiKeyAuth
 //	@Produce		json
 //	@Param			request	query	merchant_interface.ListOrdersRequest	false	"查詢條件"
-//	@Success		200	{object}	response.Body{data=app_interface.ListOrdersResponse}
+//	@Success		200	{object}	response.Body{data=merchant_interface.ListOrdersResponse}
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤"
 //	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
 //	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302）"
@@ -472,9 +469,7 @@ func (h *MerchantBusinessHandler) ListOrders(w http.ResponseWriter, r *http.Requ
 	if !parseMerchantRequest(w, r, &req) {
 		return
 	}
-	resp, err := h.orderSvc.List(r.Context(), current.AppUserID, app_interface.ListOrdersRequest{
-		Role: merchantOrderRole, Status: req.Status, Limit: req.Limit, Offset: req.Offset,
-	})
+	resp, err := h.merchantOrderSvc.List(r.Context(), current.AppUserID, req.Status, req.Limit, req.Offset)
 	writeMerchantResult(w, r, resp, err)
 }
 
@@ -482,7 +477,8 @@ func (h *MerchantBusinessHandler) ListOrders(w http.ResponseWriter, r *http.Requ
 //
 //	@Summary		商家訂單詳情
 //	@Description	只回本人為賣方的訂單；不是本人的訂單與不存在的訂單回相同的 404。
-//	@Description	訂單欄位另含付款方式（paymentMethod）與綠界交易編號（gatewayTradeNo），不含虛擬帳號、銀行代碼與付款連結。
+//	@Description	訂單欄位另含最近一次營運催辦時間（remindedAt）、付款方式（paymentMethod）與綠界交易編號（gatewayTradeNo），
+//	@Description	不含虛擬帳號、銀行代碼與付款連結。
 //	@Tags			merchant-orders
 //	@Security		ApiKeyAuth
 //	@Produce		json

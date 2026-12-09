@@ -43,6 +43,7 @@ import (
 	kycrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/kyc"
 	listingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/listing"
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
+	orderpaymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_payment"
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
 	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
 	paymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_method"
@@ -51,6 +52,7 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/handlers"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/middleware"
 	backend_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_auth"
+	backend_order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_order"
 	cryptodeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_deposit"
 	cryptowithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_withdraw"
 	fiatdeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/fiat_deposit"
@@ -202,8 +204,16 @@ func newKYCHarness(t *testing.T, keyEnabled bool) *kycHarness {
 		}
 	}
 	authz := middleware.NewBackendAuthz(backend_auth_service.New(cfg, backenduserrepo.New(conn), nil))
-	for _, r := range wrapBackendRoutes(backendRoutes(handlers.NewBackendHandler(nil, nil, nil, kycSvc), nil, nil,
-		handlers.NewBackendKYCHandler(kycSvc), nil), authz) {
+	backendOrders := backend_order_service.New(backend_order_service.Params{
+		DB:            conn,
+		OrderRepo:     orderrepo.New(conn),
+		ListingRepo:   listings,
+		WalletRepo:    wallets,
+		PaymentRepo:   orderpaymentrepo.New(conn),
+		StatusLogRepo: orderstatuslogrepo.New(conn),
+	})
+	for _, r := range wrapBackendRoutes(backendRoutes(handlers.NewBackendHandler(nil, nil, nil, kycSvc, backendOrders), nil, nil,
+		handlers.NewBackendKYCHandler(kycSvc), nil, nil), authz) {
 		if r.Path != "/backend/dashboard" && !strings.HasPrefix(r.Path, "/backend/kyc") {
 			continue
 		}

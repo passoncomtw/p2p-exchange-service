@@ -30,10 +30,14 @@ const (
 // expectedAccess 為已核准的路由權限表（執行合約文末），true 為允許、false 為拒絕（403）。
 // 新增或修改 /backend/* 路由時必須同步更新此表，否則測試失敗。
 var expectedAccess = map[string]map[perm.Role]bool{
-	"GET /backend/dashboard":                   {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: true},
-	"GET /backend/listings":                    {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
-	"POST /backend/listings/:id/force-cancel":  {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
-	"GET /backend/orders":                      {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
+	"GET /backend/dashboard":                  {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: true},
+	"GET /backend/listings":                   {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
+	"POST /backend/listings/:id/force-cancel": {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
+	"GET /backend/orders":                     {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
+	// 營運訂單管理（issue #43）：查詢與催辦為 super、cs；強制取消只給 super。
+	"GET /backend/orders/:id":                  {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
+	"POST /backend/orders/:id/remind":          {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
+	"POST /backend/orders/:id/force-cancel":    {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
 	"GET /backend/payment-anomalies":           {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
 	"GET /backend/members":                     {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
 	"POST /backend/members/:id/deposit":        {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
@@ -145,7 +149,7 @@ func buildRoutes(t *testing.T, users *fakeBackendUsers) map[string]http.Handler 
 	cfg.Backend.AccessSecret = testBackendSecret
 	authz := middleware.NewBackendAuthz(backend_auth_service.New(cfg, users, nil))
 
-	routes := backendRoutes(nil, nil, nil, nil, nil)
+	routes := backendRoutes(nil, nil, nil, nil, nil, nil)
 	for i := range routes {
 		routes[i].Handler = reachedHandler
 	}
@@ -180,7 +184,7 @@ func methodOf(key string) string {
 
 // TestEveryBackendRouteDeclaresPermission 已註冊的 /backend/* 路由與期望表完全一致，且每條都有權限宣告。
 func TestEveryBackendRouteDeclaresPermission(t *testing.T) {
-	routes := backendRoutes(nil, nil, nil, nil, nil)
+	routes := backendRoutes(nil, nil, nil, nil, nil, nil)
 	seen := make(map[string]bool)
 	for _, r := range routes {
 		key := r.Method + " " + r.Path

@@ -31,6 +31,14 @@ type OrderStatusLogRepository interface {
 	AppendInTx(ctx context.Context, session sqlx.Session, log *OrderStatusLog) error
 	// ListByOrder 依寫入順序（舊到新）回傳訂單的狀態紀錄，不含操作人 ID。
 	ListByOrder(ctx context.Context, orderID int64) ([]OrderStatusLogEntry, error)
+	// ListByOrderWithAdmin 與 ListByOrder 相同，另附操作管理員名稱（只有 operator_type = 'admin' 的紀錄有值）。
+	ListByOrderWithAdmin(ctx context.Context, orderID int64) ([]OrderStatusLogAdminEntry, error)
+}
+
+// OrderStatusLogAdminEntry 後台查詢用的狀態紀錄，附操作管理員名稱。
+type OrderStatusLogAdminEntry struct {
+	OrderStatusLogEntry
+	AdminName *string `db:"admin_name"`
 }
 
 type orderStatusLogRepository struct {
@@ -64,6 +72,19 @@ func (r *orderStatusLogRepository) ListByOrder(ctx context.Context, orderID int6
 	err := r.db.QueryRowsCtx(ctx, &rows,
 		`SELECT id, from_status, to_status, operator_type, remark, created_at
 		 FROM order_status_logs WHERE order_id = $1 ORDER BY created_at, id`,
+		orderID,
+	)
+	return rows, err
+}
+
+func (r *orderStatusLogRepository) ListByOrderWithAdmin(ctx context.Context, orderID int64) ([]OrderStatusLogAdminEntry, error) {
+	var rows []OrderStatusLogAdminEntry
+	err := r.db.QueryRowsCtx(ctx, &rows,
+		`SELECT l.id, l.from_status, l.to_status, l.operator_type, l.remark, l.created_at,
+		        COALESCE(NULLIF(b.name, ''), b.username) AS admin_name
+		 FROM order_status_logs l
+		 LEFT JOIN backend_users b ON l.operator_type = 'admin' AND b.id = l.operator_id
+		 WHERE l.order_id = $1 ORDER BY l.created_at, l.id`,
 		orderID,
 	)
 	return rows, err

@@ -20,6 +20,7 @@
 | settings | full | none | none |
 | manual_deposit（手動入金，後端獨立權限） | full | none | none |
 | listing_force_cancel（強制下架掛單，後端獨立權限） | full | none | none |
+| order_force_cancel（強制取消訂單，後端獨立權限） | full | none | none |
 
 - 前端權限表：`frontend/service-console/src/screens/AdminListScreen/roles.js`；後端：`service/backend_permission`。兩者須一致（`go test` 逐格比對）。
 - 後端路由：查詢需 `view` 以上，寫入需 `full`。
@@ -27,10 +28,12 @@
 | 路由 | 權限 |
 |------|------|
 | `POST /backend/auth/login` | 公開 |
-| `GET /backend/dashboard` | dashboard view（回應含 `pendingKycCount`） |
+| `GET /backend/dashboard` | dashboard view（回應含 `pendingKycCount`、`overdueReleaseCount`） |
 | `GET /backend/listings` | listings view |
 | `POST /backend/listings/:id/force-cancel` | listing_force_cancel（見 [`trade-lifecycle`](../../core/trade-lifecycle/spec.md)） |
-| `GET /backend/orders` | orders view |
+| `GET /backend/orders`、`GET /backend/orders/:id` | orders view（見 [`order-lifecycle`](../../core/order-lifecycle/spec.md)） |
+| `POST /backend/orders/:id/remind` | orders full |
+| `POST /backend/orders/:id/force-cancel` | order_force_cancel |
 | `GET /backend/members` | members view |
 | `POST /backend/members/:id/deposit` | manual_deposit |
 | `POST /backend/members/:id/suspend`、`POST /backend/members/:id/resume` | members full（見 [`member-order-suspension`](../member-order-suspension/spec.md)） |

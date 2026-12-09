@@ -21,7 +21,8 @@
 金額為十進位字串、小數最多 4 位。預設值為示意值。
 
 本版套用於下單的項目：付款時限、單筆上下限、進行中訂單上限、每日取消上限。
-放行逾時、提幣手續費與自動通過門檻、信用卡充值上下限目前只儲存與顯示，由對應功能另行套用。
+放行逾時套用於訂單轉為 `paid` 時寫入的放行期限（見不變式 8）。
+提幣手續費與自動通過門檻、信用卡充值上下限目前只儲存與顯示，由對應功能另行套用。
 匯率來源決定 `GET /app/exchange-rate` 與匯率服務回傳的匯率，切換後立即生效。
 
 ## 不變式
@@ -37,6 +38,7 @@
    - 每日取消上限：只計吃單者本人為吃單者的訂單中，`status = cancelled` 且 `cancelled_by_user_id` 為本人、或 `status = timeout` 者，以 `cancelled_at`（取消與逾時轉換都會寫入）的台北日期（`Asia/Taipei`）為準。對方取消不計。
 6. **取消人**：使用者取消訂單時，`orders.cancelled_by_user_id` 與狀態在同一條件式 UPDATE 寫入；付款逾時不寫。
 7. **並發**：吃單交易依 user id 升冪鎖定使用者列，吃單者為 `FOR NO KEY UPDATE`、掛單者為 `FOR SHARE`；筆數在鎖之後、寫入訂單之前查詢，同一吃單者並發下單不會超過上限。兩種鎖都不阻擋外鍵檢查，與提幣等寫入參照使用者的交易並發時不互相等待。
+8. **放行期限**：訂單由 `matched` 轉為 `paid` 時（買方手動標記付款、綠界付款確認兩條路徑）寫入 `orders.release_deadline` = 付款時間 + 當下的 `release_timeout_minutes`；讀不到設定時不轉換（手動標記付款回 500，綠界付款確認回 `0|` 讓綠界重送）。修改設定只影響之後轉為 `paid` 的訂單。`020` migration 對既有 `paid` 且有付款時間的訂單以套用當下的設定回填。放行逾時的定義與用途見 [`order-lifecycle`](../../core/order-lifecycle/spec.md)。
 
 ## API 摘要
 
@@ -49,8 +51,9 @@
 
 | 層級 | 路徑 |
 |------|------|
-| Migration | `backend/migrations/011_system_settings.sql`、`016_exchange_rates.sql`（`rate_source`） |
+| Migration | `backend/migrations/011_system_settings.sql`、`016_exchange_rates.sql`（`rate_source`）、`020_order_release_deadline.sql`（放行期限） |
 | Repository | `backend/cmd/v1-p2p-exchange-service/internal/repository/system_setting` |
 | 後台服務 | `backend/cmd/v1-p2p-exchange-service/internal/service/system_setting` |
 | 下單套用 | `backend/cmd/v1-p2p-exchange-service/internal/service/order/service.go` |
+| 放行期限 | `service/order/service.go`（`ReleaseDeadlineFor`、手動標記付款）、`service/ecpay_webhook/service.go`（綠界付款確認） |
 | 營運後台 | `frontend/service-console/src/screens/SettingsScreen` |

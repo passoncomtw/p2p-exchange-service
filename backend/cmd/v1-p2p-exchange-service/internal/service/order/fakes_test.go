@@ -8,6 +8,7 @@ import (
 	"github.com/shopspring/decimal"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 
@@ -255,11 +256,22 @@ func (r *fakeOrderRepo) CreateInTx(_ context.Context, session sqlx.Session, o *e
 	return id, nil
 }
 
-func (r *fakeOrderRepo) UpdateStatus(_ context.Context, id int64, fromStatus, toStatus string, _ map[string]interface{}) (int64, error) {
+func (r *fakeOrderRepo) UpdateStatus(_ context.Context, id int64, fromStatus, toStatus string, extras map[string]interface{}) (int64, error) {
 	if err := r.store.step("updateOrder:" + fromStatus + "->" + toStatus); err != nil {
 		return 0, err
 	}
-	return r.store.conditionalOrderUpdate(id, fromStatus, toStatus), nil
+	n := r.store.conditionalOrderUpdate(id, fromStatus, toStatus)
+	if n == 1 {
+		o := r.store.state.orders[id]
+		if paidAt, ok := extras["paid_at"].(time.Time); ok {
+			o.PaidAt = &paidAt
+		}
+		if deadline, ok := extras["release_deadline"].(time.Time); ok {
+			o.ReleaseDeadline = &deadline
+		}
+		r.store.state.orders[id] = o
+	}
+	return n, nil
 }
 
 func (r *fakeOrderRepo) UpdateStatusInTx(_ context.Context, session sqlx.Session, id int64, fromStatus, toStatus string, extras map[string]interface{}) (int64, error) {
@@ -612,6 +624,7 @@ type fakeSettingRepo struct {
 	systemsettingrepo.SystemSettingRepository
 	store    *fakeStore
 	settings entity.SystemSettings
+	getErr   error
 }
 
 func permissiveSettings() entity.SystemSettings {
@@ -623,6 +636,15 @@ func permissiveSettings() entity.SystemSettings {
 		MaxActiveOrders:         100,
 		MaxDailyCancellations:   100,
 	}
+}
+
+// Get 交易外讀取（手動標記付款寫入放行期限）；getErr 模擬讀不到設定。
+func (r *fakeSettingRepo) Get(context.Context) (*entity.SystemSettings, error) {
+	if r.getErr != nil {
+		return nil, r.getErr
+	}
+	s := r.settings
+	return &s, nil
 }
 
 func (r *fakeSettingRepo) GetInTx(_ context.Context, session sqlx.Session) (*entity.SystemSettings, error) {

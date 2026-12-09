@@ -17,6 +17,50 @@ type DashboardResponse struct {
 	Username        string `json:"username" example:"admin001"`
 	Role            string `json:"role" example:"super" enums:"super,cs,finance"`
 	PendingKYCCount int64  `json:"pendingKycCount" example:"3"`
+	// OverdueReleaseCount 放行逾時（已付款且超過放行期限）的訂單數。
+	OverdueReleaseCount int64 `json:"overdueReleaseCount" example:"2"`
+}
+
+// BackendOrderItem 營運訂單列表的一筆：共用訂單欄位加上最近一次催辦時間。
+type BackendOrderItem struct {
+	app_interface.OrderItem
+	// RemindedAt 最近一次營運催辦放行的時間（UTC RFC3339）；未催辦為 null。
+	RemindedAt *string `json:"remindedAt" swaggertype:"string" extensions:"x-nullable" example:"2026-12-09T02:30:00Z"`
+}
+
+// BackendListOrdersResponse 營運訂單列表；total 為符合條件的總筆數。
+type BackendListOrdersResponse struct {
+	List  []BackendOrderItem `json:"list"`
+	Total int64              `json:"total" example:"35"`
+}
+
+// BackendOrderLogItem 訂單處理紀錄（狀態轉換）。
+type BackendOrderLogItem struct {
+	FromStatus   *string `json:"fromStatus" swaggertype:"string" extensions:"x-nullable" example:"matched"` // 建立訂單的第一筆為 null
+	ToStatus     string  `json:"toStatus" example:"cancelled"`
+	OperatorType string  `json:"operatorType" enums:"buyer,seller,admin,system" example:"admin"`
+	// AdminName 操作管理員名稱，只有 operatorType 為 admin 的紀錄有值。
+	AdminName *string `json:"adminName" swaggertype:"string" extensions:"x-nullable" example:"客服小明"`
+	Remark    *string `json:"remark" swaggertype:"string" extensions:"x-nullable" example:"買方聯繫客服表示無法付款"`
+	CreatedAt string  `json:"createdAt" example:"2026-12-09T02:00:00Z"` // UTC RFC3339
+}
+
+// BackendOrderReminderItem 催辦放行紀錄。
+type BackendOrderReminderItem struct {
+	AdminName string `json:"adminName" example:"客服小明"`
+	CreatedAt string `json:"createdAt" example:"2026-12-09T02:30:00Z"` // UTC RFC3339
+}
+
+// BackendOrderDetailResponse 營運訂單詳情：訂單欄位、付款方式、綠界交易編號、處理紀錄與催辦紀錄。
+// 不含虛擬帳號、銀行代碼、付款連結、收款帳號與實名資料。
+type BackendOrderDetailResponse struct {
+	BackendOrderItem
+	// PaymentMethod 綠界付款方式：已確認付款的付款嘗試，沒有時為最新的付款嘗試；manual 訂單或尚未選擇付款方式為 null。
+	PaymentMethod *string `json:"paymentMethod" enums:"atm,credit" swaggertype:"string" extensions:"x-nullable" example:"atm"`
+	// GatewayTradeNo 綠界交易編號，只有已確認付款的訂單有值，其餘為 null。
+	GatewayTradeNo *string                    `json:"gatewayTradeNo" swaggertype:"string" extensions:"x-nullable" example:"2612091000000001"`
+	Logs           []BackendOrderLogItem      `json:"logs"`      // 依時間舊到新
+	Reminders      []BackendOrderReminderItem `json:"reminders"` // 依時間舊到新
 }
 
 // LoginRecord 單筆登入紀錄。IP 為連線來源位址，經由代理時可能是代理位址。

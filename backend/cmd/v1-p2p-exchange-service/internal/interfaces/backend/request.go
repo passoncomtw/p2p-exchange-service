@@ -18,10 +18,25 @@ type ForceCancelListingRequest struct {
 	ID int64 `path:"id" swaggerignore:"true"`
 }
 
+// BackendListOrdersRequest 營運訂單列表查詢；tab、status 為空時不過濾，同時指定時皆須符合。
+// tab 的 paid 不含放行逾時的訂單，放行逾時另列於 overdue。limit 為 1-100、offset 不可為負。
 type BackendListOrdersRequest struct {
+	Tab    string `form:"tab,optional" example:"overdue" enums:"matched,paid,overdue,completed,cancelled,timeout"`
 	Status string `form:"status,optional" example:"matched" enums:"matched,paid,releasing,completed,cancelled,timeout"`
-	Limit  int64  `form:"limit,optional,default=20" default:"20" example:"20"`
-	Offset int64  `form:"offset,optional,default=0" default:"0" example:"0"`
+	Limit  int64  `form:"limit,optional,default=20" default:"20" minimum:"1" maximum:"100" example:"20"`
+	Offset int64  `form:"offset,optional,default=0" default:"0" minimum:"0" example:"0"`
+}
+
+// OrderIDRequest 只帶路徑參數 id（訂單 ID）的請求。
+type OrderIDRequest struct {
+	ID int64 `path:"id" swaggerignore:"true"`
+}
+
+// ForceCancelOrderRequest 營運強制取消待付款訂單。
+// Reason 去除前後空白後須為 1-100 字，買賣雙方可見；操作人一律取自授權中介層，不在此結構出現。
+type ForceCancelOrderRequest struct {
+	ID     int64  `path:"id" swaggerignore:"true"`
+	Reason string `json:"reason" example:"買方聯繫客服表示無法付款"`
 }
 
 type BackendListMembersRequest struct {

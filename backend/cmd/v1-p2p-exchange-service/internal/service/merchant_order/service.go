@@ -21,6 +21,8 @@ import (
 )
 
 type MerchantOrderService interface {
+	// List 本人為賣方的訂單（新到舊）；status 為空時不過濾。
+	List(ctx context.Context, sellerID int64, status string, limit, offset int64) (*merchant_interface.ListOrdersResponse, error)
 	// Get 本人為賣方的訂單詳情。
 	Get(ctx context.Context, sellerID, orderID int64) (*merchant_interface.OrderDetailResponse, error)
 	// ListLogs 本人為賣方的訂單處理紀錄。
@@ -59,12 +61,37 @@ func (s *merchantOrderService) ownOrder(ctx context.Context, sellerID, orderID i
 	return order, nil
 }
 
+// sellerRole 商家只能是賣方，訂單列表固定查詢本人為賣方的訂單。
+const sellerRole = "seller"
+
+func (s *merchantOrderService) List(ctx context.Context, sellerID int64, status string, limit, offset int64) (*merchant_interface.ListOrdersResponse, error) {
+	if sellerID <= 0 {
+		return nil, apierrors.ErrUnauthorized
+	}
+	rows, err := s.orderRepo.List(ctx, sellerID, sellerRole, status, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	list := make([]merchant_interface.OrderListItem, 0, len(rows))
+	for _, o := range rows {
+		list = append(list, toListItem(o))
+	}
+	return &merchant_interface.ListOrdersResponse{List: list}, nil
+}
+
+func toListItem(o *entity.Order) merchant_interface.OrderListItem {
+	return merchant_interface.OrderListItem{
+		OrderItem:  order_service.ToOrderItem(o),
+		RemindedAt: order_service.FormatOptionalTime(o.RemindedAt),
+	}
+}
+
 func (s *merchantOrderService) Get(ctx context.Context, sellerID, orderID int64) (*merchant_interface.OrderDetailResponse, error) {
 	order, err := s.ownOrder(ctx, sellerID, orderID)
 	if err != nil {
 		return nil, err
 	}
-	resp := &merchant_interface.OrderDetailResponse{OrderItem: order_service.ToOrderItem(order)}
+	resp := &merchant_interface.OrderDetailResponse{OrderListItem: toListItem(order)}
 	if order.PaymentChannel != entity.PaymentChannelECPay {
 		return resp, nil
 	}

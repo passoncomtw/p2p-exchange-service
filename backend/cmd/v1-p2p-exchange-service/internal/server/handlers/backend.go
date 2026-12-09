@@ -9,6 +9,7 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/middleware"
 	backend_admin_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_admin"
 	backend_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_auth"
+	backend_order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_order"
 	kyc_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/kyc"
 	systemsetting_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/system_setting"
 	"p2p-exchange/internal/response"
@@ -19,10 +20,11 @@ type BackendHandler struct {
 	adminSvc   backend_admin_service.BackendAdminService
 	settingSvc systemsetting_service.SystemSettingService
 	kycSvc     kyc_service.KYCService
+	orderSvc   backend_order_service.BackendOrderService
 }
 
-func NewBackendHandler(authSvc backend_auth_service.BackendAuthService, adminSvc backend_admin_service.BackendAdminService, settingSvc systemsetting_service.SystemSettingService, kycSvc kyc_service.KYCService) *BackendHandler {
-	return &BackendHandler{authSvc: authSvc, adminSvc: adminSvc, settingSvc: settingSvc, kycSvc: kycSvc}
+func NewBackendHandler(authSvc backend_auth_service.BackendAuthService, adminSvc backend_admin_service.BackendAdminService, settingSvc systemsetting_service.SystemSettingService, kycSvc kyc_service.KYCService, orderSvc backend_order_service.BackendOrderService) *BackendHandler {
+	return &BackendHandler{authSvc: authSvc, adminSvc: adminSvc, settingSvc: settingSvc, kycSvc: kycSvc, orderSvc: orderSvc}
 }
 
 // Login 後台管理員登入。
@@ -68,7 +70,8 @@ func (h *BackendHandler) Login(w http.ResponseWriter, r *http.Request) {
 // Dashboard 後台 Dashboard。
 //
 //	@Summary		後台 Dashboard
-//	@Description	回傳目前登入的管理員帳號與角色（取自 DB），以及審核中的實名申請數 pendingKycCount（不含商家專屬帳號）。
+//	@Description	回傳目前登入的管理員帳號與角色（取自 DB）、審核中的實名申請數 pendingKycCount（不含商家專屬帳號），
+//	@Description	以及放行逾時（已付款且超過放行期限）的訂單數 overdueReleaseCount。
 //	@Tags			backend-admin
 //	@Security		ApiKeyAuth
 //	@Produce		json
@@ -85,14 +88,19 @@ func (h *BackendHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	pendingKYC, err := h.kycSvc.CountPending(r.Context())
 	if err != nil {
-		code := appErrCode(err)
-		httpx.WriteJsonCtx(r.Context(), w, code, response.Fail(code, err.Error()))
+		writeResult(w, r, nil, err)
+		return
+	}
+	overdueRelease, err := h.orderSvc.CountReleaseOverdue(r.Context())
+	if err != nil {
+		writeResult(w, r, nil, err)
 		return
 	}
 	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(backend_interface.DashboardResponse{
-		Username:        admin.User.Username,
-		Role:            admin.User.Role,
-		PendingKYCCount: pendingKYC,
+		Username:            admin.User.Username,
+		Role:                admin.User.Role,
+		PendingKYCCount:     pendingKYC,
+		OverdueReleaseCount: overdueRelease,
 	}))
 }
 
@@ -155,34 +163,6 @@ func (h *BackendHandler) ForceCancelListing(w http.ResponseWriter, r *http.Reque
 	}
 	err := h.adminSvc.ForceCancelListing(r.Context(), admin.User.ID, req.ID)
 	writeResult(w, r, nil, err)
-}
-
-// ListOrders 後台查詢訂單列表。
-//
-//	@Summary		後台查詢訂單列表
-//	@Tags			backend-admin
-//	@Security		ApiKeyAuth
-//	@Produce		json
-//	@Param			request	query	backend_interface.BackendListOrdersRequest	false	"查詢條件"
-//	@Success		200	{object}	response.Body{data=app_interface.ListOrdersResponse}
-//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
-//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效"
-//	@Failure		403	{object}	response.ErrorBody	"無權限或須先修改密碼（code 40301）"
-//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
-//	@Router			/backend/orders [get]
-func (h *BackendHandler) ListOrders(w http.ResponseWriter, r *http.Request) {
-	var req backend_interface.BackendListOrdersRequest
-	if err := httpx.Parse(r, &req); err != nil {
-		httpx.WriteJsonCtx(r.Context(), w, http.StatusBadRequest, response.Fail(http.StatusBadRequest, err.Error()))
-		return
-	}
-	resp, err := h.adminSvc.ListOrders(r.Context(), req)
-	if err != nil {
-		code := appErrCode(err)
-		httpx.WriteJsonCtx(r.Context(), w, code, response.Fail(code, err.Error()))
-		return
-	}
-	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(resp))
 }
 
 // ListMembers 後台查詢會員列表。

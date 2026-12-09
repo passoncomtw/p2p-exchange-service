@@ -34,6 +34,7 @@ import (
 	orderpaymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_payment"
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
 	paymentanomalyrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_anomaly"
+	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/orderallocation"
@@ -82,8 +83,10 @@ type Params struct {
 	PaymentRepo   orderpaymentrepo.OrderPaymentRepository
 	AnomalyRepo   paymentanomalyrepo.PaymentAnomalyRepository
 	StatusLogRepo orderstatuslogrepo.OrderStatusLogRepository
-	MQPublisher   mq.Publisher           `optional:"true"`
-	Querier       ecpay.TradeInfoQuerier `optional:"true"`
+	// SettingRepo 付款確認的交易內讀取放行逾時分鐘數，寫入訂單的放行期限。
+	SettingRepo systemsettingrepo.SystemSettingRepository
+	MQPublisher mq.Publisher           `optional:"true"`
+	Querier     ecpay.TradeInfoQuerier `optional:"true"`
 }
 
 type ecpayWebhookService struct {
@@ -95,6 +98,7 @@ type ecpayWebhookService struct {
 	paymentRepo   orderpaymentrepo.OrderPaymentRepository
 	anomalyRepo   paymentanomalyrepo.PaymentAnomalyRepository
 	statusLogRepo orderstatuslogrepo.OrderStatusLogRepository
+	settingRepo   systemsettingrepo.SystemSettingRepository
 	publisher     mq.Publisher
 	querier       ecpay.TradeInfoQuerier
 	now           func() time.Time
@@ -124,6 +128,7 @@ func New(p Params) ECPayWebhookService {
 		paymentRepo:   p.PaymentRepo,
 		anomalyRepo:   p.AnomalyRepo,
 		statusLogRepo: p.StatusLogRepo,
+		settingRepo:   p.SettingRepo,
 		publisher:     p.MQPublisher,
 		querier:       querier,
 		now:           time.Now,
@@ -362,9 +367,15 @@ func (s *ecpayWebhookService) HandleOrderNotify(ctx context.Context, params map[
 			}
 		}
 
+		// 放行期限取自交易內讀到的系統設定；讀不到時整筆回滾，回 0| 讓綠界重送。
+		settings, err := s.settingRepo.GetInTx(ctx, session)
+		if err != nil {
+			return err
+		}
 		n, err := s.orderRepo.UpdateStatusInTx(ctx, session, order.ID, "matched", "paid", map[string]interface{}{
-			"paid_at":     now,
-			"paid_amount": paidAmount,
+			"paid_at":          now,
+			"paid_amount":      paidAmount,
+			"release_deadline": order_service.ReleaseDeadlineFor(now, settings),
 		})
 		if err != nil {
 			return err

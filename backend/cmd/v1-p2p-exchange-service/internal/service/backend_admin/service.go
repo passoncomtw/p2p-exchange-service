@@ -8,7 +8,6 @@ import (
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
-	app_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/app"
 	backend_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/backend"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	fiatwithdrawrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/fiat_withdraw"
@@ -18,7 +17,6 @@ import (
 	userrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/user"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	listing_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/listing"
-	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	apierrors "p2p-exchange/internal/errors"
 )
 
@@ -31,7 +29,6 @@ type BackendAdminService interface {
 	// ForceCancelListing 營運強制下架 active / paused 掛單，與操作紀錄同一交易寫入。
 	// operatorID 必須由 handler 從授權中介層取得；絕不可來自 request body。
 	ForceCancelListing(ctx context.Context, operatorID, listingID int64) error
-	ListOrders(ctx context.Context, req backend_interface.BackendListOrdersRequest) (*app_interface.ListOrdersResponse, error)
 	// ListMembers 分頁查詢 App 會員。
 	ListMembers(ctx context.Context, keyword string, limit, offset int64) (*backend_interface.BackendListMembersResponse, error)
 	// DepositToMember 後台手動為會員入金。
@@ -148,17 +145,4 @@ func (s *backendAdminService) ForceCancelListing(ctx context.Context, operatorID
 	}
 	logx.WithContext(ctx).Infof("[backend-admin] operator=%d action=force_cancel listing=%d", operatorID, listingID)
 	return nil
-}
-
-func (s *backendAdminService) ListOrders(ctx context.Context, req backend_interface.BackendListOrdersRequest) (*app_interface.ListOrdersResponse, error) {
-	orders, err := s.orderRepo.BackendList(ctx, req.Status, req.Limit, req.Offset)
-	if err != nil {
-		return nil, apierrors.ErrInternal
-	}
-
-	items := make([]app_interface.OrderItem, 0, len(orders))
-	for _, o := range orders {
-		items = append(items, order_service.ToOrderItem(o))
-	}
-	return &app_interface.ListOrdersResponse{List: items}, nil
 }

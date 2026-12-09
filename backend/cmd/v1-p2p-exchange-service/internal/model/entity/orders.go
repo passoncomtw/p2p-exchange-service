@@ -45,6 +45,24 @@ type Order struct {
 	CompletedAt    *time.Time          `db:"completed_at"`
 	CancelledAt    *time.Time          `db:"cancelled_at"`
 	CancelReason   *string             `db:"cancel_reason"`
-	CreatedAt      time.Time           `db:"created_at"`
-	UpdatedAt      time.Time           `db:"updated_at"`
+	// ReleaseDeadline 放行期限：轉為 paid 時寫入（付款時間 + 當下系統設定的放行逾時分鐘數）；尚未付款為 NULL。
+	ReleaseDeadline *time.Time `db:"release_deadline"`
+	// RemindedAt 最近一次營運催辦放行的時間；未催辦為 NULL。
+	RemindedAt *time.Time `db:"reminded_at"`
+	CreatedAt  time.Time  `db:"created_at"`
+	UpdatedAt  time.Time  `db:"updated_at"`
+}
+
+// IsReleaseOverdue 訂單是否放行逾時：status 為 paid 且已超過放行期限。放行逾時不是訂單狀態，不影響放行。
+func (o *Order) IsReleaseOverdue(now time.Time) bool {
+	return o.Status == "paid" && o.ReleaseDeadline != nil && o.ReleaseDeadline.Before(now)
+}
+
+// OrderReminder 營運催辦放行的紀錄（order_reminders），附操作管理員名稱。
+type OrderReminder struct {
+	ID        int64     `db:"id"`
+	OrderID   int64     `db:"order_id"`
+	AdminID   int64     `db:"admin_id"`
+	AdminName string    `db:"admin_name"`
+	CreatedAt time.Time `db:"created_at"`
 }

@@ -11,7 +11,7 @@ const frontendRolesFile = "../../../../../../frontend/service-console/src/screen
 
 var levelByName = map[string]Level{"full": LevelFull, "view": LevelView, "none": LevelNone}
 
-// TestPermissionTableMatchesFrontend 後端靜態權限表與前端 roles.js 逐格一致（手動入金與強制下架掛單為後端獨立權限，前端表不列）。
+// TestPermissionTableMatchesFrontend 後端靜態權限表與前端 roles.js 逐格一致（手動入金、強制下架掛單與強制取消訂單為後端獨立權限，前端表不列）。
 func TestPermissionTableMatchesFrontend(t *testing.T) {
 	src, err := os.ReadFile(frontendRolesFile)
 	if err != nil {
@@ -38,15 +38,22 @@ func TestPermissionTableMatchesFrontend(t *testing.T) {
 	}
 	for role, modules := range rolePermissions {
 		for module := range modules {
-			if module != ModuleManualDeposit && module != ModuleListingForceCancel && !seen[module] {
+			if !backendOnlyModules[module] && !seen[module] {
 				t.Errorf("%s/%s exists in backend table but not in roles.js", role, module)
 			}
 		}
 	}
 }
 
+// backendOnlyModules 後端獨立權限，前端 roles.js 不列。
+var backendOnlyModules = map[Module]bool{
+	ModuleManualDeposit:      true,
+	ModuleListingForceCancel: true,
+	ModuleOrderForceCancel:   true,
+}
+
 func TestSuperOnlyModules(t *testing.T) {
-	for _, module := range []Module{ModuleManualDeposit, ModuleListingForceCancel} {
+	for module := range backendOnlyModules {
 		req := Require(module, LevelFull)
 		for _, role := range Roles {
 			if got := req.Allows(role); got != (role == RoleSuper) {

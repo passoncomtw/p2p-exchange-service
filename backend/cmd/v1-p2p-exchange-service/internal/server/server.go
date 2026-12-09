@@ -42,6 +42,7 @@ type Params struct {
 	BackendMerchant       *handlers.BackendMerchantHandler
 	BackendKYC            *handlers.BackendKYCHandler
 	BackendPaymentAnomaly *handlers.BackendPaymentAnomalyHandler
+	BackendOrder          *handlers.BackendOrderHandler
 	KYCHandler            *handlers.KYCHandler
 	MerchantHandler       *handlers.MerchantHandler
 	MerchantBusiness      *handlers.MerchantBusinessHandler
@@ -271,7 +272,7 @@ func NewServer(p Params) *rest.Server {
 	// backend admin routes (JWT: Backend.AccessSecret)
 	// 每條路由都必須宣告權限，由 BackendAuthz 以 DB 現況授權；未宣告者一律 403。
 	server.AddRoutes(
-		wrapBackendRoutes(backendRoutes(p.BackendHandler, p.BackendAccountHandler, p.BackendMerchant, p.BackendKYC, p.BackendPaymentAnomaly), p.BackendAuthz),
+		wrapBackendRoutes(backendRoutes(p.BackendHandler, p.BackendAccountHandler, p.BackendMerchant, p.BackendKYC, p.BackendPaymentAnomaly, p.BackendOrder), p.BackendAuthz),
 		rest.WithJwt(p.Config.Backend.AccessSecret),
 	)
 

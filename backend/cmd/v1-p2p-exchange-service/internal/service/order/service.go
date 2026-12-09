@@ -408,9 +408,18 @@ func (s *orderService) Pay(ctx context.Context, uid, id int64) error {
 		return apierrors.New(400, "order is not in matched status")
 	}
 
+	// 放行期限取自當下的系統設定，讀不到一律拒絕，不轉換狀態。
+	settings, err := s.settingRepo.Get(ctx)
+	if err != nil {
+		return apierrors.ErrInternal
+	}
+
 	fromStatus := "matched"
 	now := time.Now()
-	n, err := s.orderRepo.UpdateStatus(ctx, id, fromStatus, "paid", map[string]interface{}{"paid_at": now})
+	n, err := s.orderRepo.UpdateStatus(ctx, id, fromStatus, "paid", map[string]interface{}{
+		"paid_at":          now,
+		"release_deadline": ReleaseDeadlineFor(now, settings),
+	})
 	if err != nil {
 		return apierrors.ErrInternal
 	}
@@ -708,5 +717,22 @@ func ToOrderItem(o *entity.Order) app_interface.OrderItem {
 		s := o.CancelledAt.Format(time.RFC3339)
 		item.CancelledAt = &s
 	}
+	item.ReleaseDeadline = FormatOptionalTime(o.ReleaseDeadline)
+	item.ReleaseOverdue = o.IsReleaseOverdue(time.Now())
 	return item
+}
+
+// FormatOptionalTime 可空時間的回應格式（UTC RFC3339）；nil 回 nil。
+func FormatOptionalTime(t *time.Time) *string {
+	if t == nil {
+		return nil
+	}
+	s := t.UTC().Format(time.RFC3339)
+	return &s
+}
+
+// ReleaseDeadlineFor 訂單轉為 paid 時的放行期限：付款時間 + 系統設定的放行逾時分鐘數。
+// 兩條轉為 paid 的路徑（手動標記付款、綠界付款確認）共用；修改設定只影響之後轉為 paid 的訂單。
+func ReleaseDeadlineFor(paidAt time.Time, settings *entity.SystemSettings) time.Time {
+	return paidAt.Add(time.Duration(settings.ReleaseTimeoutMinutes) * time.Minute)
 }

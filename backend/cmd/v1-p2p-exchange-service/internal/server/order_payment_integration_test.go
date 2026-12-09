@@ -34,6 +34,7 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/handlers"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/middleware"
 	backend_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_auth"
+	backend_order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_order"
 	ecpaywebhook_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/ecpay_webhook"
 	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	orderpayment_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order_payment"
@@ -116,6 +117,7 @@ func newPayHarness(t *testing.T) *payHarness {
 		PaymentRepo:   payments,
 		AnomalyRepo:   anomalies,
 		StatusLogRepo: statusLogs,
+		SettingRepo:   systemsettingrepo.New(conn),
 		Querier:       gateway.Client(t),
 	})
 
@@ -146,8 +148,18 @@ func newPayHarness(t *testing.T) *payHarness {
 	}
 	authz := middleware.NewBackendAuthz(backend_auth_service.New(cfg, backenduserrepo.New(conn), nil))
 	anomalyHandler := handlers.NewBackendPaymentAnomalyHandler(paymentanomaly_service.New(anomalies))
-	for _, r := range wrapBackendRoutes(backendRoutes(nil, nil, nil, nil, anomalyHandler), authz) {
-		if r.Path != "/backend/payment-anomalies" {
+	backendOrders := backend_order_service.New(backend_order_service.Params{
+		DB:            conn,
+		OrderRepo:     orders,
+		ListingRepo:   listings,
+		WalletRepo:    k.wallets,
+		PaymentRepo:   payments,
+		StatusLogRepo: statusLogs,
+	})
+	backendHandler := handlers.NewBackendHandler(nil, nil, nil, k.svc, backendOrders)
+	for _, r := range wrapBackendRoutes(backendRoutes(backendHandler, nil, nil, nil, anomalyHandler,
+		handlers.NewBackendOrderHandler(backendOrders)), authz) {
+		if r.Path != "/backend/payment-anomalies" && r.Path != "/backend/dashboard" && !strings.HasPrefix(r.Path, "/backend/orders") {
 			continue
 		}
 		if err := rt.Handle(r.Method, r.Path, backendJWT(r.Handler)); err != nil {
