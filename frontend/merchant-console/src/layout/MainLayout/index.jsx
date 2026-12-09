@@ -8,7 +8,6 @@ import Sidebar from 'src/layout/Sidebar'
 import { PAGES } from 'src/layout/navItems'
 import { signOut } from 'src/slices/authSlice'
 import { ordersApi } from 'src/apis/orders'
-import { MERCHANT_NAME } from 'src/apis/mock/profile'
 import { useRequest } from 'src/hooks/useRequest'
 import { ORDER_STATUS } from 'src/constants/status'
 import { orderStatus } from 'src/utils/records'
@@ -20,7 +19,7 @@ const PAGE_GUTTER = 'clamp(16px, 3vw, 40px)'
 const AccountMenu = () => {
   const dispatch = useDispatch()
   const { t, i18n } = useTranslation()
-  const username = useSelector((state) => state.auth.username)
+  const { name, email } = useSelector((state) => state.auth)
   const [anchorEl, setAnchorEl] = useState(null)
   const close = () => setAnchorEl(null)
 
@@ -44,8 +43,8 @@ const AccountMenu = () => {
         anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
       >
         <Box sx={{ p: '4px 12px 12px' }}>
-          <Typography sx={{ fontSize: 14, fontWeight: 600 }}>{MERCHANT_NAME}</Typography>
-          <Typography sx={{ fontSize: 12, color: tokens.textMuted, wordBreak: 'break-all' }}>{username}</Typography>
+          <Typography sx={{ fontSize: 14, fontWeight: 600 }}>{name}</Typography>
+          <Typography sx={{ fontSize: 12, color: tokens.textMuted, wordBreak: 'break-all' }}>{email}</Typography>
         </Box>
         <Divider />
         <MenuItem component={Link} to="/profile" onClick={close}>{t('header.me')}</MenuItem>
@@ -91,7 +90,7 @@ const Header = () => {
         <Typography component="h1" sx={{ fontSize: 20, fontWeight: 700 }}>
           {current && t(`pages.${current.id}.title`)}
         </Typography>
-        <Chip label="Demo" size="small" sx={{ bgcolor: tokens.warningBg, color: tokens.warning }} />
+        <Chip label={t('header.demoBadge')} size="small" sx={{ bgcolor: tokens.warningBg, color: tokens.warning }} />
       </Box>
       <AccountMenu />
     </Box>

@@ -1,20 +1,11 @@
 import { EMPTY } from 'src/utils/format'
 
-const TIMELINE_FIELDS = [
-  ['createdAt', 'created'],
-  ['paidAt', 'paid'],
-  ['confirmedAt', 'released'],
-  ['cancelledAt', 'cancelled'],
-]
-
-// 後端未提供商家名稱與實付金額：以使用者 ID 代替名稱，實付金額顯示空值
+// 後端回賣方、買方的顯示名稱（商家為商戶名稱，手機號碼帳號已遮蔽）；缺少時退回使用者 ID
 export const toOrderView = (order) => ({
   ...order,
-  merchant: order.sellerId ? `#${order.sellerId}` : EMPTY,
-  buyer: order.buyerId ? `#${order.buyerId}` : EMPTY,
-  paidAmount: null,
+  merchant: order.sellerName || (order.sellerId ? `#${order.sellerId}` : EMPTY),
+  buyer: order.buyerName || (order.buyerId ? `#${order.buyerId}` : EMPTY),
   listing: order.listingId ? `#${order.listingId}` : EMPTY,
-  timeline: TIMELINE_FIELDS
-    .filter(([field]) => order[field])
-    .map(([field, event]) => ({ at: order[field], event })),
+  // 放行逾時不是訂單狀態，僅供顯示
+  displayStatus: order.releaseOverdue ? 'overdue' : order.status,
 })

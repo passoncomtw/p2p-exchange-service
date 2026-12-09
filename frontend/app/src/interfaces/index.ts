@@ -7,9 +7,9 @@ export {
   type LoginCredentials,
   type RegisterCredentials,
   type LoginData,
-  type RegisterData,
   type ApiResponse,
   type User as FullUser,
 } from './store';
 export * from './listing';
 export * from './order';
+export * from './exchangeRate';

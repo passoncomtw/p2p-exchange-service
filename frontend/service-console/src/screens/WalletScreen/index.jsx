@@ -1,47 +1,101 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch } from 'react-redux'
-import { walletApi } from 'src/apis/mock/wallet'
+import { cryptoWithdrawalsApi } from 'src/apis/cryptoWithdrawals'
+import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
 import { useRequest } from 'src/hooks/useRequest'
+import { usePermission } from 'src/hooks/usePermission'
 import { pushNotification } from 'src/slices/notificationSlice'
+import { LEVEL } from 'src/utils/permissions'
 import { CurrencySelect } from 'src/components/CurrencySelect'
 import { FilterTabs } from 'src/components/FilterTabs'
-import { MockNotice } from 'src/components/MockNotice'
 import { PageStack } from 'src/components/PageStack'
-import { DepositTable } from './DepositTable'
+import { Pager } from 'src/components/Pager'
+import { DepositPanel } from './DepositPanel'
+import { RejectWithdrawalDialog } from './RejectWithdrawalDialog'
 import { WithdrawalTable } from './WithdrawalTable'
+import { PAGE_SIZE, WITHDRAWAL_TABS } from './review'
 
 const WalletScreen = () => {
   const { t } = useTranslation()
   const dispatch = useDispatch()
+  const canOperate = usePermission('wallet') === LEVEL.full
   const [tab, setTab] = useState('withdraw')
-  const withdrawals = useRequest(walletApi.listWithdrawals)
-  const deposits = useRequest(walletApi.listDeposits)
+  const [withdrawalTab, setWithdrawalTab] = useState('pending_review')
+  const [page, setPage] = useState(1)
+  const [busyId, setBusyId] = useState(null)
+  const [rejecting, setRejecting] = useState(null)
 
-  const review = async (withdrawal, approved) => {
-    await walletApi.review(withdrawal.id, approved)
-    dispatch(pushNotification({ type: 'success', message: t(approved ? 'wallet.approved' : 'wallet.rejected') }))
-    withdrawals.reload()
+  const fetchWithdrawals = useCallback(
+    () => cryptoWithdrawalsApi.list({ tab: withdrawalTab, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),
+    [withdrawalTab, page],
+  )
+  const withdrawals = useRequest(fetchWithdrawals)
+  const total = withdrawals.data?.total ?? 0
+
+  const changeWithdrawalTab = (next) => {
+    setWithdrawalTab(next)
+    setPage(1)
   }
 
-  const pendingCount = withdrawals.data?.filter((w) => w.status === 'review').length
+  const notify = (type, message) => dispatch(pushNotification({ type, message }))
+
+  // 失敗多半代表他人已先審核（409）：顯示後端訊息，不論成敗都重新載入最新狀態
+  const review = async (withdrawal, request, successKey) => {
+    if (busyId !== null) return
+    setBusyId(withdrawal.id)
+    try {
+      await request()
+      notify('success', t(successKey, { orderNo: withdrawal.orderNo }))
+    } catch (requestError) {
+      if (!isHandledGlobally(requestError)) notify('error', apiErrorMessage(requestError, t('common.loadFailed')))
+    } finally {
+      setBusyId(null)
+      setRejecting(null)
+      withdrawals.reload()
+    }
+  }
+
+  const approve = (withdrawal) => review(withdrawal, () => cryptoWithdrawalsApi.approve(withdrawal.id), 'wallet.approved')
+  const reject = (reason) => review(rejecting, () => cryptoWithdrawalsApi.reject(rejecting.id, reason), 'wallet.rejected')
 
   return (
     <PageStack>
-      <MockNotice />
       <CurrencySelect />
       <FilterTabs
         label={t('wallet.tabsLabel')}
         value={tab}
         onChange={setTab}
         options={[
-          { value: 'deposit', label: t('wallet.tab.deposit'), count: deposits.data?.length },
-          { value: 'withdraw', label: t('wallet.tab.withdraw'), count: pendingCount },
+          { value: 'deposit', label: t('wallet.tab.deposit') },
+          { value: 'withdraw', label: t('wallet.tab.withdraw') },
         ]}
       />
-      {tab === 'withdraw'
-        ? <WithdrawalTable rows={withdrawals.data} loading={withdrawals.loading} onReview={review} />
-        : <DepositTable rows={deposits.data} loading={deposits.loading} />}
+      {tab === 'withdraw' ? (
+        <>
+          <FilterTabs
+            label={t('wallet.withdrawalTabsLabel')}
+            value={withdrawalTab}
+            onChange={changeWithdrawalTab}
+            options={WITHDRAWAL_TABS.map((value) => ({ value, label: t(`wallet.withdrawalTab.${value}`) }))}
+          />
+          <WithdrawalTable
+            rows={withdrawals.data?.list}
+            loading={withdrawals.loading}
+            error={withdrawals.error}
+            canOperate={canOperate}
+            busyId={busyId}
+            onApprove={approve}
+            onReject={setRejecting}
+          />
+          <Pager page={page} hasNext={page * PAGE_SIZE < total} onChange={setPage} summary={t('wallet.summary', { total, page })} />
+        </>
+      ) : (
+        <DepositPanel />
+      )}
+      {rejecting && (
+        <RejectWithdrawalDialog withdrawal={rejecting} busy={busyId !== null} onCancel={() => setRejecting(null)} onSubmit={reject} />
+      )}
     </PageStack>
   )
 }

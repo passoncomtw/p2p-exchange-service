@@ -22,9 +22,14 @@ export const DEPOSIT_STATUS_TONE = {
   failed: 'danger',
 }
 
+// 後端對外提幣狀態：審核中、處理中、已完成、已駁回、失敗
 export const WITHDRAWAL_STATUS_TONE = {
-  pending: 'warning',
-  broadcasting: 'warning',
-  confirmed: 'success',
+  reviewing: 'warning',
+  processing: 'warning',
+  completed: 'success',
+  rejected: 'neutral',
   failed: 'neutral',
 }
+
+// 仍佔用額度（尚未完成或退回）的提幣狀態
+export const IN_PROGRESS_WITHDRAWALS = ['reviewing', 'processing']

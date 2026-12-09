@@ -109,3 +109,34 @@ func TestCancelInTxIsConditional(t *testing.T) {
 		t.Fatalf("cancel must be a conditional update on active/paused, got %q", q)
 	}
 }
+
+// TestRestoreAmountInTxIsBounded 還原剩餘量必須是條件式 UPDATE（還原後不超過總量）；影響 0 列時回錯誤，
+// 呼叫端整筆回滾，剩餘量因此不會超出範圍。
+func TestRestoreAmountInTxIsBounded(t *testing.T) {
+	for _, tc := range []struct {
+		rows    int64
+		wantErr error
+	}{{rows: 1}, {rows: 0, wantErr: ErrRestoreOutOfRange}} {
+		s := &recordingSession{rowsAffected: tc.rows}
+		err := New(nil).RestoreAmountInTx(context.Background(), s, 10, decimal.RequireFromString("2.5"))
+		if err != tc.wantErr {
+			t.Fatalf("rows=%d: err = %v, want %v", tc.rows, err, tc.wantErr)
+		}
+		q := normalizeSQL(s.queries[0])
+		if !strings.Contains(q, "WHERE id = $2 AND remaining_amount + $1 <= total_amount") {
+			t.Fatalf("restore must be bounded by total_amount, got %q", q)
+		}
+	}
+}
+
+// TestCompleteIfDrainedInTxIsConditional 完成轉換只在剩餘量為 0 且仍為 active / paused 時生效。
+func TestCompleteIfDrainedInTxIsConditional(t *testing.T) {
+	s := &recordingSession{rowsAffected: 1}
+	if _, err := New(nil).CompleteIfDrainedInTx(context.Background(), s, 10); err != nil {
+		t.Fatal(err)
+	}
+	q := normalizeSQL(s.queries[0])
+	if !strings.Contains(q, "SET status = 'completed'") || !strings.Contains(q, "status IN ('active', 'paused') AND remaining_amount = 0") {
+		t.Fatalf("complete must be conditional on drained open listing, got %q", q)
+	}
+}

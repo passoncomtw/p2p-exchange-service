@@ -1,0 +1,165 @@
+# 商家身分與營運開通（Merchant Access）
+
+營運後台開通商家，商家以獨立的登入流程（`/merchant/*`）完成首次設定：改密碼、綁定二次驗證後轉為正常。本規格涵蓋 issue #37 第一階段（身分、開通與管理）、第二階段（商家業務路由、停權對掛單的處理、後台詳情統計）與 issue #40（商家掛單管理、單一收款方式、停權下架掛單）。
+
+## 身分模型
+
+- 每個商家對應一筆專屬的 `app_users` 列（`merchants.app_user_id`，唯一且必填），開通時新建，不連結任何既有帳號（即使已有相同 email 的一般使用者）。該列的密碼雜湊為不可用值，且 App 登入（`POST /app/auth/login`）會明確拒絕商家帳號，商家無法取得 App token。
+- 商家的密碼、狀態、`token_version`、須改密碼、二次驗證資料只存在 `merchants` 表。
+- 開通交易內同時建立該 `app_users` 列的 USDT 錢包（餘額為零）；`013_merchant_wallets.sql` 為既有商家補建，重複執行結果相同。
+- 商家專屬的 `app_users` 列不屬於會員：營運的會員列表（`GET /backend/members`）不列出；會員的暫停下單、恢復下單、手動入金對其回 404。商家一律由商家管理端點處理。
+- 登入 Email 以 `lower(btrim())` 正規化後儲存且唯一；商戶名稱以 `lower(btrim())` 唯一。
+
+## 設定
+
+| 設定 | 環境變數 | 規則 |
+|------|----------|------|
+| `Merchant.AccessSecret` | `MERCHANT_JWT_ACCESS_SECRET` | 至少 32 字元，不得與 App、後台 JWT 密鑰相同 |
+| `Merchant.TOTPEncryptionKey` | `MERCHANT_TOTP_ENCRYPTION_KEY` | base64 編碼的 32 bytes（AES-256） |
+| `Merchant.AccessExpire` | - | 秒數，預設 86400 |
+
+任一未設定或不合法時服務照常啟動並於啟動 log 說明原因；此時所有 `/merchant/*` 路由（含登入）與營運的開通、重設密碼、重設二次驗證端點回 503，且不以任何密鑰建立商家 JWT 的驗證或簽發。營運的列表、詳情、停權、復權不受影響。`config.yaml` 只放空字串佔位。
+
+## 狀態機
+
+| 狀態 | 說明 |
+|------|------|
+| `pending` | 待啟用：須改密碼或尚未完成二次驗證綁定 |
+| `active` | 正常：已改密碼且已綁定二次驗證 |
+| `suspended` | 停權：無法登入，既有 token 失效；`status_before_suspend` 記錄停權前狀態 |
+
+```
+（開通）              → pending
+pending  → active     (商家完成改密碼與二次驗證綁定；最後完成的那一步轉換狀態)
+pending  → suspended  (營運停權，status_before_suspend = pending)
+active   → suspended  (營運停權，status_before_suspend = active)
+suspended → pending | active  (營運復權，回到 status_before_suspend)
+active   → pending    (營運重設密碼或重設二次驗證)
+suspended → suspended (營運重設密碼或重設二次驗證：狀態不變，status_before_suspend 改為 pending)
+```
+
+- 重設密碼：產生臨時密碼、須改密碼；已綁定的二次驗證保留，登入仍須驗證碼，改密碼後即轉正常。
+- 重設二次驗證：清除綁定；密碼不變，重新綁定後即轉正常。
+- 資料庫約束：`active`（含停權前為 `active`）必須已改密碼且已綁定二次驗證；`suspended` 時 `status_before_suspend` 必填，其他狀態必為 NULL。
+
+## 商家 token 與授權
+
+- JWT 以 `Merchant.AccessSecret` 簽發（僅 HS256），claims：`mid`（商家 ID）、`platform = merchant`、`tv`（token_version）、`iat`、`exp`；不帶 `uid`。
+- 授權中介層每次請求自行驗證簽章與效期，再以 DB 現況驗證：商家存在、未停權、`tv` 相符、`platform = merchant`；任一不符回 401。Token 只接受 `Authorization` header（可帶或不帶 `Bearer` 前綴）。
+- 通過後把商家專屬 `app_users.id`（`app_user_id`）放入 request context，後續商家業務只能以此作為使用者身分。
+- App、後台、商家三組密鑰不同，三種 token 互打另外兩組路由皆回 401。
+- `pending` 商家只能呼叫 `GET /merchant/me`、`PUT /merchant/me/password`、`POST /merchant/me/totp`、`POST /merchant/me/totp/confirm`；其他商家路由回 403、body `code = 40302`。
+- `token_version + 1` 的時機：停權、復權、重設密碼、重設二次驗證、商家改密碼、完成二次驗證綁定。
+
+## 二次驗證（TOTP）
+
+- RFC 6238：HMAC-SHA1、6 位數、30 秒一步，驗證時接受前後各一步；以 Go 標準函式庫實作，測試以 RFC 4226 / RFC 6238 附錄向量驗證。
+- 秘密 160 位元，以 AES-256-GCM 加密後存入 `merchants.totp_secret_enc`（附加資料綁定商家 ID）；明文秘密與 otpauth URI 只在產生的回應出現一次，不寫入 log，營運端看不到。
+- 記錄最後接受的時間步（`totp_last_step`），同一或更早時間步的驗證碼不可再用。
+- 須先改密碼才能產生秘密；尚未確認前可重新產生（換成新秘密）；已綁定時回 409。
+
+## 商家業務
+
+正常（`active`）商家以本人的商家專屬使用者身分使用下列業務；處理邏輯沿用 App 的錢包、掛單、訂單與 USDT 提領服務（同一套交易、餘額鎖定與守衛），商家路由只負責身分與以下額外規則。
+
+- **身分**：使用者身分只取自授權中介層放入 context 的 `app_user_id`，不接受 path、query 或 body 指定；查詢只回本人資料，對他人的掛單或訂單操作由既有服務拒絕（403）。
+- **收款方式**：每個商家最多一筆啟用中的收款方式。新增時先 `FOR UPDATE` 鎖定商家列並確認仍為 `active` 且 token 版本相符，已有啟用中的收款方式回 409；新增的收款方式記錄所屬商家（`payment_methods.merchant_id`），部分唯一索引 `payment_methods_merchant_active_key` 為資料庫層的最後防線。
+- **掛單**：只能建立賣出掛單（`type` 省略或為 `sell`，其他值 400）；收款方式固定為本人唯一啟用中的收款方式（請求中的 `paymentMethodId`、`paymentTimeLimit` 不採用），沒有時 400。可修改單價與單筆上下限、暫停、恢復、下架本人掛單。建立、修改、暫停、恢復、下架的交易開頭都以 `FOR SHARE` 讀取商家列，要求仍為 `active` 且 token 版本相符，否則 401 且不異動掛單與額度。規則詳見 [`order/posting`](../../order/posting/spec.md) 與 [`core/trade-lifecycle`](../../core/trade-lifecycle/spec.md)。
+- **訂單**：列表固定為本人作為賣方的訂單（可依 `status` 篩選）；可查詢本人為賣方的訂單詳情與處理紀錄；可放行（確認收款）本人的已付款訂單（與 App 放行同一流程，依實付金額放行）。
+- **訂單詳情與處理紀錄**：只認訂單的賣方為本人的 `app_user_id`；不是本人的訂單與不存在的訂單回相同的 404。詳情為訂單欄位加上付款方式（`paymentMethod`：已確認付款的付款嘗試，沒有時為最新一筆；`manual` 訂單或尚未選擇為 null）與綠界交易編號（`gatewayTradeNo`：只有已確認付款時有值）；不回虛擬帳號、銀行代碼與付款連結。處理紀錄為狀態轉換（`fromStatus`、`toStatus`、`operatorType`、`remark`、`createdAt`），依時間舊到新，不含操作人 ID。
+- **提領（下發）**：USDT 提領申請須帶 `totpCode`。先以獨立交易鎖定商家列驗證驗證碼（與登入共用 `totp_last_step` 與失敗計數、鎖定），通過後才建立提領申請並凍結餘額；驗證未通過時不建立申請、不凍結。缺碼、錯碼或已使用過的驗證碼回 400（不使 token 失效），鎖定期間回 429。
+- **不開放**：付款、吃單、取消訂單、公開掛單列表、法幣入出金。
+
+## 停權與進行中的掛單、訂單
+
+- 停權交易先 `FOR UPDATE` 鎖定商家列，再依 id 一次以 `FOR UPDATE` 鎖定該商家全部 `active` / `paused` 掛單，逐張改為 `cancelled` 並解除剩餘量的鎖定（流水 ref `L{listingID}`）；任一張失敗整筆回滾。商家掛單操作的交易以 `FOR SHARE` 讀取同一商家列，因此兩者互斥：停權後不會留下 `active` 或 `paused` 掛單。
+- 停權期間所有商家路由回 401；商家的掛單已下架，且停權商家的掛單不符合可成交條件。
+- 停權前已成立的訂單不受停權影響，付款、放行與逾時規則照常：訂單取消或逾時時以訂單編號解除該訂單保留的鎖定（已下架掛單的剩餘量不還原），放行時由鎖定轉出。
+- 復權不恢復掛單，商家需重新建立。
+- 營運程序：停權期間的進行中訂單於復權後由商家處理（放行或依規則逾時）；若停權原因涉及帳號安全，先重設密碼與二次驗證再復權。
+
+## 不變式
+
+1. **權限**：營運端點需 `merchants` 模組權限（只有 `super`）：查詢需 `view`，寫入需 `full`。
+2. **操作人**：一律取自已驗證的後台 token，不接受 request body 指定。
+3. **操作紀錄**：開通、停權、復權、重設密碼、重設二次驗證，各與其變更在同一交易內寫入一筆 `merchant_operation_logs`（`action`、`status_before`、`status_after`、`operator_id`），只新增不修改。
+4. **列鎖**：營運寫入、登入、改密碼、二次驗證產生與確認，皆先 `SELECT ... FOR UPDATE` 鎖定商家列，再以鎖定後的現況判斷。
+5. **臨時密碼**：crypto/rand 產生 16 字元，只在開通或重設的回應中出現一次，伺服器只存 bcrypt 雜湊，不寫入 log。目前沒有寄信功能，由營運轉交商家。
+6. **禁止快取**：含臨時密碼、二次驗證秘密或 token 的回應帶 `Cache-Control: no-store`。
+7. **密碼政策**：與後台管理員相同（8 字元以上、不超過 72 bytes、不得與目前密碼或系統預設密碼相同）。
+8. **失敗鎖定**：以帳號計數，存於 `merchants.failed_attempts` / `locked_until`（不依賴 Redis）。登入的密碼或驗證碼錯誤、二次驗證確認失敗、提領驗證碼錯誤共用計數，連續 5 次鎖定 15 分鐘（429，鎖定期間正確密碼也拒絕）；成功清除計數；營運重設密碼或二次驗證解除鎖定。
+9. **帳號不存在的登入**：仍執行一次 bcrypt 比對，回應與密碼錯誤相同（401）。
+
+## 邊界條件
+
+**BC-1：正常商家登入未帶驗證碼**
+- 規則：密碼正確時回 401、body `code = 40111`，不計入失敗次數；密碼錯誤時與一般錯誤相同。
+
+**BC-2：停權商家以正確密碼登入**
+- 規則：401「帳號已停權」，不計入失敗次數。
+
+**BC-3：同一驗證碼並發登入**
+- 規則：列鎖使請求依序執行，只有一個成功，其餘因時間步已使用而失敗。
+
+**BC-4：停權時的進行中訂單與掛單**
+- 規則：見「停權與進行中的掛單、訂單」。掛單於停權交易內下架（`cancelled`），復權不恢復；進行中訂單照常付款、放行或逾時。
+
+**BC-5：停權與商家建立掛單並發**
+- 規則：商家列鎖使兩者依序執行；停權先完成時建立掛單回 401，建立先完成時新掛單於停權交易內一併下架。
+
+**BC-7：停權與訂單取消、逾時、放行並發**
+- 規則：停權的鎖序為商家列 → 掛單列（依 id）→ 錢包列，訂單路徑為訂單列 → 掛單列 → 錢包列，不形成相反鎖序；每筆數量只解除或轉出一次。
+
+**BC-8：並發新增收款方式**
+- 規則：商家列鎖使請求依序執行，只有一筆成功，其餘 409。
+
+**BC-6：提領驗證碼重複使用**
+- 規則：已被登入、綁定或前一次提領接受的時間步不可再用，回 400 並計入失敗次數。
+
+## API 摘要
+
+| Method | Path | 權限 | 說明 |
+|--------|------|------|------|
+| POST | `/backend/merchants` | merchants full | `name`、`legalEntity`、`taxId`（8 位數字）、`contactName`、`contactPhone`、`loginEmail`；回臨時密碼（一次）；名稱或 Email 重複 409 |
+| GET | `/backend/merchants` | merchants view | `status`（選填）、`limit`（上限 100）、`offset`；回 `list`、`total` |
+| GET | `/backend/merchants/:id` | merchants view | 基本資料、狀態、`statusBeforeSuspend`、`mustChangePassword`、`totpBound`；`stats`（`activeListings`、`pausedListings`、`lockedAmount`（USDT 鎖定額度）、`matchedOrders`、`paidOrders`（該商家為買方或賣方的進行中訂單數））；`recentDeposits`、`recentWithdrawals`（各最近 20 筆，以 DB 中的 `app_user_id` 查詢） |
+| POST | `/backend/merchants/:id/suspend` | merchants full | 已停權 409；同一交易下架 `active` / `paused` 掛單並解除剩餘量的鎖定 |
+| POST | `/backend/merchants/:id/resume` | merchants full | 未停權 409；不恢復掛單 |
+| POST | `/backend/merchants/:id/reset-password` | merchants full | 回臨時密碼（一次） |
+| POST | `/backend/merchants/:id/reset-totp` | merchants full | 清除二次驗證綁定 |
+| POST | `/merchant/auth/login` | 公開 | `email`、`password`、`code`（已綁定時必填）；回 `token`、`expiresIn`、`status`、`mustChangePassword`、`totpBound` |
+| GET | `/merchant/me` | 商家（含待啟用） | 本人資料與設定進度 |
+| PUT | `/merchant/me/password` | 商家（含待啟用） | `currentPassword`、`newPassword`；回新 token |
+| POST | `/merchant/me/totp` | 商家（含待啟用） | 回 `secret`、`otpauthUri`（一次） |
+| POST | `/merchant/me/totp/confirm` | 商家（含待啟用） | `code`；成功轉正常並回新 token |
+| GET | `/merchant/wallets` | 正常商家 | 本人錢包列表（同 App） |
+| GET | `/merchant/wallets/USDT/ledgers` | 正常商家 | `limit`、`offset`；本人 USDT 流水 |
+| GET | `/merchant/wallets/crypto/deposit-info` | 正常商家 | 充值地址資訊（同 App） |
+| GET | `/merchant/wallets/crypto/deposits` | 正常商家 | `limit`、`offset`；本人充值紀錄 |
+| GET | `/merchant/wallets/crypto/withdrawals` | 正常商家 | `limit`、`offset`；本人提領紀錄 |
+| POST | `/merchant/wallets/crypto/withdraw` | 正常商家 | `toAddress`、`amount`、`totpCode`；回提領申請 |
+| GET | `/merchant/payment-methods` | 正常商家 | 本人收款方式 |
+| POST | `/merchant/payment-methods` | 正常商家 | 欄位同 App 新增收款方式；已有啟用中的收款方式 409 |
+| GET | `/merchant/listings` | 正常商家 | `status`、`limit`、`offset`；本人掛單 |
+| POST | `/merchant/listings` | 正常商家 | `type`（僅 `sell`，可省略）、`cryptoCurrency`、`fiatCurrency`、`totalAmount`、`price`、`minOrderFiat`、`maxOrderFiat`；沒有收款方式 400 |
+| PUT | `/merchant/listings/:id` | 正常商家 | `price`、`minOrderFiat`、`maxOrderFiat`；只限 `active` / `paused` 的本人掛單，既有訂單不受影響 |
+| PUT | `/merchant/listings/:id/pause` | 正常商家 | 暫停本人 `active` 掛單 |
+| PUT | `/merchant/listings/:id/resume` | 正常商家 | 恢復本人 `paused` 掛單 |
+| PUT | `/merchant/listings/:id/cancel` | 正常商家 | 下架本人掛單（有進行中訂單也可下架，只解除剩餘量） |
+| GET | `/merchant/orders` | 正常商家 | `status`、`limit`、`offset`；本人為賣方的訂單 |
+| GET | `/merchant/orders/:id` | 正常商家 | 本人為賣方的訂單詳情（含 `paidAmount`、`releasableAmount`、`releasedAmount`、`paymentMethod`、`gatewayTradeNo`）；非本人與不存在回相同 404 |
+| GET | `/merchant/orders/:id/logs` | 正常商家 | 本人為賣方的訂單處理紀錄；非本人與不存在回相同 404 |
+| PUT | `/merchant/orders/:id/confirm` | 正常商家 | 放行本人已付款的訂單（依實付金額，未放行數量退回） |
+
+## 相關檔案
+
+| 層級 | 路徑 |
+|------|------|
+| Migration | `backend/migrations/012_merchants.sql`、`backend/migrations/013_merchant_wallets.sql`、`backend/migrations/015_merchant_listings.sql` |
+| 設定 | `backend/cmd/v1-p2p-exchange-service/internal/config/merchant.go` |
+| Repository | `backend/cmd/v1-p2p-exchange-service/internal/repository/merchant` |
+| Service | `backend/cmd/v1-p2p-exchange-service/internal/service/merchant_auth`、`service/merchant_admin`、`service/merchant_trade` |
+| 授權中介層 | `backend/cmd/v1-p2p-exchange-service/internal/server/middleware/merchant_authz.go` |
+| Handler | `backend/cmd/v1-p2p-exchange-service/internal/server/handlers/merchant.go`、`handlers/merchant_business.go`、`handlers/backend_merchant.go` |
+| 路由 | `backend/cmd/v1-p2p-exchange-service/internal/server/merchant_routes.go`、`server/backend_routes.go` |
+| 整合測試 | `backend/cmd/v1-p2p-exchange-service/internal/server/merchant_business_integration_test.go`、`service/merchant_admin/integration_test.go`、`service/walletflow/merchant_listing_integration_test.go` |

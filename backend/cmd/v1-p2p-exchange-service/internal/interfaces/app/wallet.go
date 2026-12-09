@@ -23,8 +23,8 @@ type ListWalletsResponse struct {
 // WalletLedgerItem 單筆錢包帳本流水。
 // Amount 正數為增加、負數為減少；CreatedAt 為 UTC RFC3339。
 type WalletLedgerItem struct {
-	Type         string  `json:"type" example:"deposit" enums:"deposit,withdraw,freeze,unfreeze,transfer_in,transfer_out,fee_deduct,crypto_deposit,crypto_withdraw,fiat_deposit,fiat_withdraw"` // deposit / withdraw / freeze / unfreeze / transfer_in / transfer_out / fee_deduct / crypto_deposit / crypto_withdraw / fiat_deposit / fiat_withdraw
-	Amount       string  `json:"amount" example:"1000.000000000000000000"`                                                                                                                      // 字串；正數為增加、負數為減少
+	Type         string  `json:"type" example:"deposit" enums:"deposit,withdraw,freeze,unfreeze,transfer_in,transfer_out,fee_deduct,crypto_deposit,crypto_withdraw,fiat_deposit,fiat_withdraw,fiat_dep_lock,fiat_dep_credit,fiat_dep_release"` // deposit / withdraw / freeze / unfreeze / transfer_in / transfer_out / fee_deduct / crypto_deposit / crypto_withdraw / fiat_deposit / fiat_withdraw / fiat_dep_lock（信用卡充值建立：鎖定增加）/ fiat_dep_credit（充值入帳：可用增加）/ fiat_dep_release（充值鎖定移除）
+	Amount       string  `json:"amount" example:"1000.000000000000000000"`                                                                                                                                                                     // 字串；正數為增加、負數為減少
 	BalanceAfter string  `json:"balanceAfter" example:"1000.000000000000000000"`
 	RefOrderNo   *string `json:"refOrderNo" example:"P2P20261121123456"`   // 關聯訂單編號，無關聯時為 null
 	CreatedAt    string  `json:"createdAt" example:"2026-11-21T04:30:00Z"` // UTC RFC3339

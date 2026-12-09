@@ -1,6 +1,8 @@
 import { useState } from 'react'
-import { Alert, Box, Typography } from '@mui/material'
+import { Box, Typography } from '@mui/material'
 import { useTranslation } from 'react-i18next'
+import { listingsApi } from 'src/apis/listings'
+import { SUBMIT_RESULT, useSubmit } from 'src/hooks/useSubmit'
 import { tokens } from 'src/theme/tokens'
 import { PrimaryButton, SecondaryButton } from 'src/components/Buttons'
 import { Field } from 'src/components/Field'
@@ -10,8 +12,7 @@ import { toUnits, truncateUnits } from 'src/utils/money'
 
 const asInput = (value) => truncateUnits(toUnits(value), 18)
 
-// 後端沒有修改掛單的 API，儲存停用，避免讓商家誤以為單價已變更
-export const EditListingDialog = ({ listing, onClose }) => {
+export const EditListingDialog = ({ listing, onClose, onDone }) => {
   const { t } = useTranslation()
   const [form, setForm] = useState({
     price: asInput(listing.price),
@@ -19,6 +20,16 @@ export const EditListingDialog = ({ listing, onClose }) => {
     max: asInput(listing.maxOrderFiat),
   })
   const error = listingTermsError(form)
+  const { busy, submit } = useSubmit()
+
+  // 後端拒絕時保留表單供修改
+  const save = async () => {
+    const result = await submit(
+      () => listingsApi.update(listing.id, { price: form.price, minOrderFiat: form.min, maxOrderFiat: form.max }),
+      t('listing.edit.done'),
+    )
+    if (result === SUBMIT_RESULT.done || result === SUBMIT_RESULT.unknown) onDone()
+  }
 
   const bind = (name) => ({
     value: form[name],
@@ -27,7 +38,7 @@ export const EditListingDialog = ({ listing, onClose }) => {
   })
 
   return (
-    <Modal title={t('listing.edit.title', { id: listing.id })} onClose={onClose}>
+    <Modal title={t('listing.edit.title', { id: listing.id })} onClose={busy ? undefined : onClose}>
       <Field id="ed-price" label={t('listing.field.price')} {...bind('price')} />
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
         <Field id="ed-min" label={t('listing.field.min')} {...bind('min')} />
@@ -37,10 +48,9 @@ export const EditListingDialog = ({ listing, onClose }) => {
         {t('listing.edit.note')}
       </Typography>
       {error && <Typography role="alert" sx={{ fontSize: 13, color: tokens.danger }}>{t(error)}</Typography>}
-      <Alert severity="info">{t('listing.edit.unavailable')}</Alert>
       <ModalActions>
-        <SecondaryButton onClick={onClose}>{t('common.cancel')}</SecondaryButton>
-        <PrimaryButton disabled>{t('common.save')}</PrimaryButton>
+        <SecondaryButton disabled={busy} onClick={onClose}>{t('common.cancel')}</SecondaryButton>
+        <PrimaryButton disabled={busy || Boolean(error)} onClick={save}>{t('common.save')}</PrimaryButton>
       </ModalActions>
     </Modal>
   )

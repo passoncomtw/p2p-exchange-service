@@ -9,7 +9,7 @@ import { registerRequest } from '@/navigation/store/actions/authActions';
 import { clearError } from '@/navigation/store/slices/authSlices';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import { colors, fontSize, radius, spacing, textStyles } from '@/theme';
-import { normalizePhone } from '@/utils/format';
+import { normalizePhone } from '@/shared/validation/phone';
 
 const PASSWORD_RE = /^(?=.*[A-Za-z])(?=.*\d).{8,}$/;
 
@@ -38,13 +38,13 @@ export default function RegisterScreen() {
   }, [loading, apiError, navigation, dispatch]);
 
   const handleRegister = () => {
-    const account = normalizePhone(phone);
-    if (!account) return setError('請輸入 09 開頭的 10 碼手機號碼');
+    const normalizedPhone = normalizePhone(phone);
+    if (!normalizedPhone) return setError('請輸入 09 開頭的 10 碼手機號碼');
     if (!PASSWORD_RE.test(password)) return setError('密碼至少 8 碼，需含英文與數字');
     if (!agreed) return setError('請先同意服務條款與隱私權政策');
     setError('');
     submittingRef.current = true;
-    dispatch(registerRequest({ account, password, nickname: '', email: '', transactionPassword: '' }));
+    dispatch(registerRequest({ phone: normalizedPhone, password, agreedTerms: agreed }));
   };
 
   return (

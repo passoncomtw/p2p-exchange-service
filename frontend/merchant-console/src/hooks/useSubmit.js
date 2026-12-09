@@ -1,9 +1,13 @@
 import { useRef, useState } from 'react'
 import { useDispatch } from 'react-redux'
 import { useTranslation } from 'react-i18next'
+import { apiErrorMessage, isHandledGlobally } from 'src/apis/index'
 import { pushNotification } from 'src/slices/notificationSlice'
 
-// 資金操作送出：進行中忽略重複觸發
+// done：成功；rejected：後端明確拒絕（未執行）；unknown：沒有收到回應，無法確認是否已執行
+export const SUBMIT_RESULT = { done: 'done', rejected: 'rejected', unknown: 'unknown', ignored: 'ignored' }
+
+// 資金操作送出：進行中忽略重複觸發。401 與 403 code 40302 由全域處理，不重複提示
 export const useSubmit = () => {
   const dispatch = useDispatch()
   const { t } = useTranslation()
@@ -11,17 +15,22 @@ export const useSubmit = () => {
   const inFlight = useRef(false)
 
   const submit = async (action, successMessage) => {
-    if (inFlight.current) return false
+    if (inFlight.current) return SUBMIT_RESULT.ignored
     inFlight.current = true
     setBusy(true)
     try {
       await action()
       dispatch(pushNotification({ type: 'success', message: successMessage }))
-      return true
+      return SUBMIT_RESULT.done
     } catch (error) {
-      const message = error.response ? error.response.data?.message ?? t('common.actionFailed') : t('common.unknownResult')
-      dispatch(pushNotification({ type: 'error', message }))
-      return false
+      if (!error.response) {
+        dispatch(pushNotification({ type: 'error', message: t('common.unknownResult') }))
+        return SUBMIT_RESULT.unknown
+      }
+      if (!isHandledGlobally(error)) {
+        dispatch(pushNotification({ type: 'error', message: apiErrorMessage(error, t('common.actionFailed')) }))
+      }
+      return SUBMIT_RESULT.rejected
     } finally {
       inFlight.current = false
       setBusy(false)

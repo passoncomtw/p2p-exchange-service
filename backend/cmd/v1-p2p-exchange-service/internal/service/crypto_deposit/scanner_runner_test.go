@@ -3,8 +3,11 @@ package cryptodeposit_service
 import (
 	"context"
 	"errors"
+	"regexp"
 	"testing"
 	"time"
+
+	"p2p-exchange/pkg/tron"
 
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
@@ -53,15 +56,18 @@ func (r *fakeDepositRepo) CreateInTx(_ context.Context, _ sqlx.Session, d *entit
 	return &created, nil
 }
 
-// fakeWalletRepo 記錄入帳被呼叫幾次，用來驗證「不重複入帳」。
+// fakeWalletRepo 記錄入帳被呼叫幾次與帶入的關聯單號、交易雜湊，用來驗證「不重複入帳」與帳本追溯。
 type fakeWalletRepo struct {
 	walletrepo.WalletRepository
 
 	creditCalls int
+	refOrderNo  string
+	txHash      string
 }
 
-func (r *fakeWalletRepo) DepositWithLedgerTypeInTx(_ context.Context, _ sqlx.Session, _ int64, _ string, _ string, _ string, _ string) error {
+func (r *fakeWalletRepo) DepositWithTxHashInTx(_ context.Context, _ sqlx.Session, _ int64, _, _, _, refOrderNo, txHash string) error {
 	r.creditCalls++
+	r.refOrderNo, r.txHash = refOrderNo, txHash
 	return nil
 }
 
@@ -76,11 +82,12 @@ func newTestRunner(depositRepo *fakeDepositRepo, walletRepo *fakeWalletRepo) *Tr
 func testDeposit() *entity.CryptoDeposit {
 	return &entity.CryptoDeposit{
 		ID:       7,
+		OrderNo:  "CD20261209000000000007",
 		UserID:   1001,
 		Currency: usdtCurrency,
 		Amount:   "12.500000000000000000",
 		TxHash:   "0xdeadbeef",
-		Status:   statusPending,
+		Status:   "pending",
 	}
 }
 
@@ -157,15 +164,30 @@ func TestCreateConfirmedDepositCreditsInSameTx(t *testing.T) {
 	walletRepo := &fakeWalletRepo{}
 	runner := newTestRunner(depositRepo, walletRepo)
 
-	id, err := runner.createConfirmedDeposit(context.Background(), testDeposit())
+	d := testDeposit()
+	created, err := runner.createConfirmedDeposit(context.Background(), d)
 	if err != nil {
 		t.Fatalf("createConfirmedDeposit: %v", err)
 	}
-	if id != 42 {
-		t.Fatalf("expected created id 42, got %d", id)
+	if created.ID != 42 {
+		t.Fatalf("expected created id 42, got %d", created.ID)
 	}
 	if depositRepo.createCalls != 1 || walletRepo.creditCalls != 1 {
 		t.Fatalf("expected 1 create and 1 credit, got %d and %d", depositRepo.createCalls, walletRepo.creditCalls)
+	}
+	if walletRepo.refOrderNo != d.OrderNo || walletRepo.txHash != d.TxHash {
+		t.Fatalf("ledger ref=%q tx=%q, want %q and %q", walletRepo.refOrderNo, walletRepo.txHash, d.OrderNo, d.TxHash)
+	}
+}
+
+// TestNewDepositOrderNo 充值訂單編號為 "CD" + UTC 日期 + 12 位數字，總長 22。
+func TestNewDepositOrderNo(t *testing.T) {
+	at := time.Date(2026, 12, 9, 23, 30, 0, 0, time.FixedZone("UTC+8", 8*3600))
+	pattern := regexp.MustCompile(`^CD20261209[0-9]{12}$`)
+	for i := 0; i < 100; i++ {
+		if no := newDepositOrderNo(at); !pattern.MatchString(no) {
+			t.Fatalf("order no %q does not match %s", no, pattern)
+		}
 	}
 }
 
@@ -212,5 +234,46 @@ func TestDepositMemoRoundTrip(t *testing.T) {
 		if got != uid {
 			t.Fatalf("round trip uid %d got %d", uid, got)
 		}
+	}
+}
+
+// TestNextScanCursor 游標只在全部處理完成時越過最大區塊時間；有未完成的筆時停在其中最小的區塊時間，
+// 同一交易雜湊只處理一次。
+func TestNextScanCursor(t *testing.T) {
+	list := []tron.TRC20Transfer{
+		{TransactionID: "a", BlockTimestamp: 2000},
+		{TransactionID: "b", BlockTimestamp: 3000},
+		{TransactionID: "c", BlockTimestamp: 4000},
+		{TransactionID: "b", BlockTimestamp: 3000},
+	}
+	tests := []struct {
+		name    string
+		failing map[string]bool
+		want    int64
+	}{
+		{"全部完成", nil, 4001},
+		{"中間一筆未完成", map[string]bool{"b": true}, 3000},
+		{"多筆未完成取最小", map[string]bool{"c": true, "a": true}, 2000},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := map[string]int{}
+			got := nextScanCursor(1000, list, func(tx tron.TRC20Transfer) error {
+				calls[tx.TransactionID]++
+				if tt.failing[tx.TransactionID] {
+					return errors.New("retry")
+				}
+				return nil
+			})
+			if got != tt.want {
+				t.Fatalf("cursor = %d, want %d", got, tt.want)
+			}
+			if calls["b"] != 1 {
+				t.Fatalf("tx b processed %d times, want 1", calls["b"])
+			}
+		})
+	}
+	if got := nextScanCursor(1000, nil, nil); got != 1000 {
+		t.Fatalf("empty list cursor = %d, want unchanged 1000", got)
 	}
 }

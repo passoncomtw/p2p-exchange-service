@@ -1,6 +1,7 @@
 export const ROLES = ['super', 'cs', 'finance']
 
-// 欄位順序對應 ROLES；僅供顯示，前端目前不做權限控管
+// 欄位順序對應 ROLES。前端選單、路由與僅可檢視提示皆由此表驅動（src/utils/permissions.js）；
+// 後端 service/backend_permission 以 go test 逐格比對本表，修改時兩邊須一致。實際授權以後端為準。
 export const PERMISSIONS = [
   ['dashboard', 'full', 'view', 'view'],
   ['orders', 'full', 'full', 'none'],

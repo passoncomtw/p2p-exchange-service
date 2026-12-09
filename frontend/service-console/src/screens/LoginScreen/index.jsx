@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { Navigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import { signIn } from 'src/slices/authSlice'
+import { selectIsAuthenticated, signIn } from 'src/slices/authSlice'
 import { tokens } from 'src/theme/tokens'
 import { AuthCard, AuthError, AuthField, AuthNote, AuthSubmit } from 'src/components/AuthCard'
 
@@ -15,13 +15,13 @@ const findFormError = (username, password) => {
 const LoginScreen = () => {
   const dispatch = useDispatch()
   const { t } = useTranslation()
-  const { isAuth } = useSelector((state) => state.auth)
+  const isAuthenticated = useSelector(selectIsAuthenticated)
 
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [errorKey, setErrorKey] = useState(null)
 
-  if (isAuth) return <Navigate to="/" replace />
+  if (isAuthenticated) return <Navigate to="/" replace />
 
   const handleSubmit = (e) => {
     e.preventDefault()

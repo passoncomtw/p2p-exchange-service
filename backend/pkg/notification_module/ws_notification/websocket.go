@@ -21,7 +21,8 @@ func NewWebsocket(hub *Hub) *Websocket {
 	return &Websocket{hub: hub}
 }
 
-func (ws *Websocket) ServeWS(w http.ResponseWriter, r *http.Request, userID int64, platform string) {
+// ServeWS 升級連線並交給 Hub。revalidate 不為 nil 時，每個 ping 週期重查一次，回傳 false 即關閉連線。
+func (ws *Websocket) ServeWS(w http.ResponseWriter, r *http.Request, userID int64, platform string, revalidate func() bool) {
 	wsConn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		logx.Errorf("ws: upgrade failed: %v", err)
@@ -29,11 +30,12 @@ func (ws *Websocket) ServeWS(w http.ResponseWriter, r *http.Request, userID int6
 	}
 
 	conn := &Conn{
-		UserID:   userID,
-		Platform: platform,
-		conn:     wsConn,
-		send:     make(chan []byte, 256),
-		hub:      ws.hub,
+		UserID:     userID,
+		Platform:   platform,
+		conn:       wsConn,
+		send:       make(chan []byte, 256),
+		hub:        ws.hub,
+		revalidate: revalidate,
 	}
 
 	ws.hub.Serve(conn)

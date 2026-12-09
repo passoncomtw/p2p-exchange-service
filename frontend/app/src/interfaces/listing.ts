@@ -19,14 +19,20 @@ export interface ListingItem {
   createdAt: string;
 }
 
+/** 市場列表與掛單詳情：附商戶名稱與該商家已完成訂單數 */
+export interface MarketListingItem extends ListingItem {
+  merchantName: string;
+  completedOrders: number;
+}
+
 export interface CreateListingParams {
   type: 'buy' | 'sell';
   cryptoCurrency?: string;
   fiatCurrency?: string;
-  totalAmount: number;
-  price: number;
-  minOrderFiat: number;
-  maxOrderFiat: number;
+  totalAmount: string | number;
+  price: string | number;
+  minOrderFiat: string | number;
+  maxOrderFiat: string | number;
   paymentTimeLimit?: number;
   paymentMethodId?: number | null;
 }
@@ -38,6 +44,6 @@ export interface ListListingsParams {
   offset?: number;
 }
 
-export interface ListListingsResponse {
-  list: ListingItem[];
+export interface ListListingsResponse<T extends ListingItem = ListingItem> {
+  list: T[];
 }

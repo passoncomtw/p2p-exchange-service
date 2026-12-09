@@ -8,6 +8,7 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 	backend_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/backend"
 	apierrors "p2p-exchange/internal/errors"
+	"p2p-exchange/internal/mask"
 	"p2p-exchange/internal/money"
 )
 
@@ -24,19 +25,45 @@ func (s *backendAdminService) ListMembers(ctx context.Context, keyword string, l
 		return nil, apierrors.ErrInternal
 	}
 
+	ids := make([]int64, 0, len(rows))
+	for _, u := range rows {
+		ids = append(ids, u.ID)
+	}
+	stats, err := s.userRepo.MemberOrderStats(ctx, ids)
+	if err != nil {
+		logx.WithContext(ctx).Errorf("[backend-members] order stats failed: %v", err)
+		return nil, apierrors.ErrInternal
+	}
+
 	items := make([]backend_interface.MemberItem, 0, len(rows))
 	for _, u := range rows {
 		email := ""
 		if u.Email != nil {
 			email = *u.Email
 		}
-		items = append(items, backend_interface.MemberItem{
+		item := backend_interface.MemberItem{
 			ID:        u.ID,
-			Username:  u.Username,
+			Username:  mask.NameOrPhone(u.Username, u.Phone),
 			Email:     email,
 			CreatedAt: u.CreatedAt.Format(time.RFC3339),
 			UpdatedAt: u.UpdatedAt.Format(time.RFC3339),
-		})
+
+			CompletedOrderCount: stats[u.ID].CompletedOrders,
+			CancelledTodayCount: stats[u.ID].CancelledToday,
+		}
+		if u.Phone != nil {
+			masked := mask.Phone(*u.Phone)
+			item.Phone = &masked
+		}
+		if u.OrderSuspendedAt != nil {
+			suspendedAt := u.OrderSuspendedAt.UTC().Format(time.RFC3339)
+			item.OrderSuspended = true
+			item.OrderSuspendedAt = &suspendedAt
+			if u.OrderSuspendReason != nil {
+				item.OrderSuspendReason = *u.OrderSuspendReason
+			}
+		}
+		items = append(items, item)
 	}
 
 	return &backend_interface.BackendListMembersResponse{List: items, Total: total}, nil
@@ -64,7 +91,8 @@ func (s *backendAdminService) DepositToMember(ctx context.Context, adminUID int6
 		return nil, apierrors.New(400, "unsupported currency")
 	}
 
-	if _, err := s.userRepo.FindByID(ctx, id); err != nil {
+	// 只接受 App 會員；商家專屬帳號回 404（商家不適用營運的會員入金）。
+	if _, err := s.userRepo.FindMemberByID(ctx, id); err != nil {
 		if err == sqlx.ErrNotFound {
 			return nil, apierrors.ErrNotFound
 		}

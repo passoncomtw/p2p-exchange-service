@@ -1,7 +1,10 @@
 import { NavLink } from 'react-router'
+import { useSelector } from 'react-redux'
 import { useTranslation } from 'react-i18next'
 import { Box, Typography } from '@mui/material'
 import { NAV_ITEMS } from 'src/layout/navItems'
+import { selectRole } from 'src/hooks/usePermission'
+import { canView } from 'src/utils/permissions'
 import { tokens, radius } from 'src/theme/tokens'
 
 const navLinkSx = {
@@ -19,6 +22,8 @@ const navLinkSx = {
 
 const Sidebar = () => {
   const { t } = useTranslation()
+  const role = useSelector(selectRole)
+  const visibleItems = NAV_ITEMS.filter((item) => canView(role, item.module))
 
   return (
     <Box
@@ -40,7 +45,7 @@ const Sidebar = () => {
         <Typography sx={{ fontSize: 18, fontWeight: 700 }}>{t('sidebar.brand')}</Typography>
       </Box>
       <Box component="nav" aria-label={t('sidebar.brand')} sx={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-        {NAV_ITEMS.map((item) => (
+        {visibleItems.map((item) => (
           <Box key={item.path} component={NavLink} to={item.path} end={item.path === '/'} sx={navLinkSx}>
             {t(`sidebar.menu.${item.id}`)}
           </Box>

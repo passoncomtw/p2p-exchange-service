@@ -9,7 +9,7 @@ import { useFocusData } from '@/hooks/useFocusData';
 import { useAppSelector } from '@/navigation/store/hooks';
 import type { Order } from '@/interfaces/order';
 import { colors, fontSize, spacing, textStyles } from '@/theme';
-import { formatTwd, formatUsdt } from '@/utils/decimal';
+import { formatOptionalUsdt, formatTwd, formatUsdt } from '@/utils/decimal';
 import { formatShortTime } from '@/utils/format';
 
 type Tab = 'active' | 'done' | 'closed';
@@ -53,7 +53,10 @@ export default function V1OrdersTabScreen() {
             <View style={styles.between}>
               <Text style={textStyles.itemTitle}>
                 {order.sellerId === userId ? '出售' : '購買'}{' '}
-                <Text style={textStyles.num}>{formatUsdt(order.cryptoAmount)}</Text> USDT
+                <Text style={textStyles.num}>
+                  {order.status === 'completed' ? formatOptionalUsdt(order.releasedAmount) : formatUsdt(order.cryptoAmount)}
+                </Text>{' '}
+                USDT
               </Text>
               <Chip {...ORDER_STATUS_META[order.status]} />
             </View>

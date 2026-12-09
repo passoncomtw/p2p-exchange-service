@@ -5,12 +5,14 @@ import type {
   ListWalletLedgersParams,
   ListWalletLedgersResponse,
   CryptoDepositInfo,
+  CryptoWithdrawInfo,
   CryptoWithdrawRequest,
   CryptoWithdrawResponse,
   ListCryptoDepositsResponse,
   ListCryptoWithdrawalsResponse,
   FiatDepositRequest,
   FiatDepositResponse,
+  ListFiatDepositsResponse,
   FiatWithdrawRequest,
   FiatWithdrawResponse,
 } from '@/interfaces/wallet';
@@ -35,6 +37,13 @@ export const walletApi = {
   getCryptoDepositInfo: async (): Promise<CryptoDepositInfo> => {
     const response = await httpClientWithAuth.getWithToken<ApiResponse<CryptoDepositInfo>>(
       '/app/wallets/crypto/deposit-info'
+    );
+    return response.data.data;
+  },
+
+  getCryptoWithdrawInfo: async (): Promise<CryptoWithdrawInfo> => {
+    const response = await httpClientWithAuth.getWithToken<ApiResponse<CryptoWithdrawInfo>>(
+      '/app/wallets/crypto/withdraw-info'
     );
     return response.data.data;
   },
@@ -67,6 +76,14 @@ export const walletApi = {
     const response = await httpClientWithAuth.postWithToken<ApiResponse<FiatDepositResponse>>(
       '/app/wallets/fiat/deposit',
       req
+    );
+    return response.data.data;
+  },
+
+  listFiatDeposits: async (limit = 20, offset = 0): Promise<ListFiatDepositsResponse> => {
+    const response = await httpClientWithAuth.getWithToken<ApiResponse<ListFiatDepositsResponse>>(
+      '/app/wallets/fiat/deposits',
+      { params: { limit, offset } }
     );
     return response.data.data;
   },

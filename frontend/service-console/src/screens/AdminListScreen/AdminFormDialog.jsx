@@ -4,47 +4,56 @@ import {
   Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle,
   FormControl, FormControlLabel, FormLabel, Radio, RadioGroup, TextField, Typography,
 } from '@mui/material'
-import { adminsApi } from 'src/apis/mock/admins'
-import { isEmail } from 'src/utils/validators'
+import { adminsApi } from 'src/apis/admins'
+import { apiErrorMessage } from 'src/apis/errors'
+import { isAdminUsername } from 'src/utils/validators'
 import { tokens } from 'src/theme/tokens'
 import { ROLES } from './roles'
 
-const EMPTY_FORM = { account: '', name: '', role: 'cs' }
+const EMPTY_FORM = { username: '', name: '', role: 'cs' }
+const NAME_MAX_LENGTH = 100
 
+const findFormError = ({ username, name }) => {
+  if (!isAdminUsername(username)) return 'usernameInvalid'
+  if (!name) return 'nameRequired'
+  if ([...name].length > NAME_MAX_LENGTH) return 'nameTooLong'
+  return null
+}
+
+// 建立成功後把後端回傳的臨時密碼交給 onCreated 顯示一次
 export const AdminFormDialog = ({ onClose, onCreated }) => {
   const { t } = useTranslation()
   const [form, setForm] = useState(EMPTY_FORM)
-  const [errorKey, setErrorKey] = useState(null)
+  const [error, setError] = useState(null)
+  const [submitting, setSubmitting] = useState(false)
 
   const change = (field) => (event) => {
     setForm({ ...form, [field]: event.target.value })
-    setErrorKey(null)
-  }
-
-  const findFormError = async ({ account, name }) => {
-    if (!isEmail(account)) return 'emailInvalid'
-    if (await adminsApi.exists(account)) return 'accountTaken'
-    if (!name) return 'nameRequired'
-    return null
+    setError(null)
   }
 
   const submit = async (event) => {
     event.preventDefault()
-    const values = { ...form, account: form.account.trim(), name: form.name.trim() }
-    const error = await findFormError(values)
-    if (error) {
-      setErrorKey(error)
+    const values = { ...form, username: form.username.trim(), name: form.name.trim() }
+    const errorKey = findFormError(values)
+    if (errorKey) {
+      setError(t(`admin.error.${errorKey}`))
       return
     }
-    await adminsApi.create(values)
-    onCreated()
+    setSubmitting(true)
+    try {
+      onCreated(await adminsApi.create(values))
+    } catch (requestError) {
+      setError(apiErrorMessage(requestError, t('common.loadFailed')))
+      setSubmitting(false)
+    }
   }
 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="xs" slotProps={{ paper: { component: 'form', noValidate: true, onSubmit: submit } }}>
       <DialogTitle>{t('admin.create')}</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-        <TextField sx={{ mt: '6px' }} label={t('admin.form.account')} value={form.account} onChange={change('account')} autoComplete="off" />
+        <TextField sx={{ mt: '6px' }} label={t('admin.column.account')} helperText={t('admin.form.usernameRule')} value={form.username} onChange={change('username')} autoComplete="off" />
         <TextField label={t('admin.column.name')} value={form.name} onChange={change('name')} />
         <FormControl>
           <FormLabel>{t('admin.column.role')}</FormLabel>
@@ -65,11 +74,11 @@ export const AdminFormDialog = ({ onClose, onCreated }) => {
           </RadioGroup>
         </FormControl>
         <Typography sx={{ fontSize: 12, color: tokens.textMuted }}>{t('admin.createHint')}</Typography>
-        {errorKey && <Alert severity="error">{t(`admin.error.${errorKey}`)}</Alert>}
+        {error && <Alert severity="error">{error}</Alert>}
       </DialogContent>
       <DialogActions>
         <Button color="inherit" onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="contained" type="submit">{t('admin.submit')}</Button>
+        <Button variant="contained" type="submit" disabled={submitting}>{t('admin.submit')}</Button>
       </DialogActions>
     </Dialog>
   )

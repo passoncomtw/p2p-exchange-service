@@ -10,7 +10,8 @@ import { StatusChip } from 'src/components/StatusChip'
 import { useRequest } from 'src/hooks/useRequest'
 import { tokens } from 'src/theme/tokens'
 import { walletApi } from 'src/apis/wallet'
-import { DEPOSIT_STATUS_TONE, WITHDRAWAL_STATUS_TONE } from 'src/constants/status'
+import { paymentMethodsApi } from 'src/apis/paymentMethods'
+import { DEPOSIT_STATUS_TONE, IN_PROGRESS_WITHDRAWALS, WITHDRAWAL_STATUS_TONE } from 'src/constants/status'
 import { profileApi } from 'src/apis/mock/profile'
 import { PrimaryButton, SecondaryButton, buttonSx } from 'src/components/Buttons'
 import { CurrencySelect } from 'src/components/CurrencySelect'
@@ -21,10 +22,10 @@ import { EMPTY, formatFiat, formatUnits, sumUnits, toUnits } from 'src/utils/mon
 import { formatTime } from 'src/utils/records'
 import { monoSx, mutedSx } from 'src/theme/sx'
 import { DepositDialog } from './DepositDialog'
+import { PaymentMethodDialog } from './PaymentMethodDialog'
 import { WithdrawDialog } from './WithdrawDialog'
 
 const RECORD_STATUS_TONE = { deposit: DEPOSIT_STATUS_TONE, withdraw: WITHDRAWAL_STATUS_TONE }
-const IN_PROGRESS_WITHDRAWALS = ['pending', 'broadcasting']
 const RECORD_TABS = ['all', 'deposit', 'withdraw']
 
 const fetchWallet = async () => {
@@ -54,16 +55,15 @@ const Section = ({ children }) => (
 
 const Heading = ({ children }) => <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600 }}>{children}</Typography>
 
-const MerchantInfo = ({ merchant }) => {
+// 商戶資料取自 GET /merchant/me（登入後由 ProtectedRoute 載入）
+const MerchantInfo = () => {
   const { t } = useTranslation()
-  const username = useSelector((state) => state.auth.username)
+  const { merchantId, name, email, totpBound } = useSelector((state) => state.auth)
   const items = [
-    [t('profile.info.name'), merchant?.name],
-    [t('profile.info.code'), merchant?.code],
-    [t('profile.info.username'), username],
-    [t('profile.info.entity'), merchant?.entity],
-    [t('profile.info.twoFactor'), merchant?.twoFactor],
-    [t('profile.info.since'), merchant?.since],
+    [t('profile.info.name'), name],
+    [t('profile.info.code'), merchantId],
+    [t('profile.info.username'), email],
+    [t('profile.info.twoFactor'), t(totpBound ? 'profile.info.twoFactorBound' : 'profile.info.twoFactorUnbound')],
   ]
   return (
     <SectionCard title={t('profile.info.title')}>
@@ -76,6 +76,30 @@ const MerchantInfo = ({ merchant }) => {
         ))}
       </Grid>
     </SectionCard>
+  )
+}
+
+const PaymentMethods = () => {
+  const { t } = useTranslation()
+  const methods = useRequest(useCallback(() => paymentMethodsApi.list(), []))
+  const [adding, setAdding] = useState(false)
+  // 商家只能有一個啟用中的收款帳戶（列表只回啟用中的）
+  const canAdd = methods.data?.length === 0
+  const close = () => { setAdding(false); methods.reload() }
+  const columns = [
+    { key: 'bankName', label: t('profile.paymentMethod.bankName') },
+    { key: 'accountName', label: t('profile.paymentMethod.accountName') },
+    { key: 'accountNumber', label: t('profile.paymentMethod.accountNumber'), mono: true },
+  ]
+  return (
+    <Section>
+      <Row>
+        <Heading>{t('profile.paymentMethod.title')}</Heading>
+        {canAdd && <SecondaryButton sx={{ px: '22px' }} onClick={() => setAdding(true)}>{t('profile.paymentMethod.add')}</SecondaryButton>}
+      </Row>
+      <DataTable columns={columns} rows={methods.data} loading={methods.loading && !methods.data} error={methods.error} emptyText={t('profile.paymentMethod.empty')} />
+      {adding && <PaymentMethodDialog onClose={close} onDone={close} />}
+    </Section>
   )
 }
 
@@ -107,7 +131,6 @@ const Settlement = ({ data, loading }) => {
 
 const ProfileScreen = () => {
   const { t } = useTranslation()
-  const merchant = useRequest(useCallback(() => profileApi.merchant(), []))
   const settlement = useRequest(useCallback(() => profileApi.settlement(), []))
   const wallet = useRequest(useCallback(fetchWallet, []))
   const [dialog, setDialog] = useState(null)
@@ -132,22 +155,26 @@ const ProfileScreen = () => {
         </Box>
       ),
     },
-    { key: 'fee', label: t('profile.record.fee'), render: () => EMPTY },
+    { key: 'fee', label: t('profile.record.fee'), render: (r) => (r.kind === 'withdraw' ? formatUnits(toUnits(r.fee)) : EMPTY) },
     { key: 'reference', label: t('profile.record.reference'), render: (r) => <Box component="span" title={r.reference} sx={{ ...monoSx, fontSize: 13 }}>{r.reference ? r.reference.split('／').map(shorten).join('／') : EMPTY}</Box> },
     { key: 'createdAt', label: t('profile.record.time'), mono: true, render: (r) => formatTime(r.createdAt) },
     {
       key: 'status',
       label: t('common.status'),
       render: (r) => (
-        <StatusChip tone={RECORD_STATUS_TONE[r.kind][r.status]} label={t(`profile.record.status.${r.kind}.${r.status}`, { defaultValue: r.status })} />
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+          <StatusChip tone={RECORD_STATUS_TONE[r.kind][r.status]} label={t(`profile.record.status.${r.kind}.${r.status}`, { defaultValue: r.status })} />
+          {r.rejectReason && <Typography sx={{ fontSize: 12, color: tokens.textMuted }}>{t('profile.record.rejectReason', { reason: r.rejectReason })}</Typography>}
+        </Box>
       ),
     },
   ]
 
   return (
     <>
+      <MerchantInfo />
+      <PaymentMethods />
       <MockNotice messageKey="profile.mockNotice" />
-      <MerchantInfo merchant={merchant.data} />
       <Settlement data={settlement.data} loading={settlement.loading} />
       <Section>
         <Row>

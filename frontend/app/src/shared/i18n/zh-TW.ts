@@ -23,7 +23,6 @@ export const zhTW = {
       trade: '交易市場',
       listingDetail: '掛單詳情',
       orderDetail: '訂單詳情',
-      addPayment: '新增收款帳戶',
     },
 
     // 類型
@@ -134,13 +133,10 @@ export const zhTW = {
       confirm: '確認',
       dismiss: '關閉',
       retry: '重新載入',
-      goCreate: '前往掛單',
-      takeBuy: '買幣',
       takeSell: '賣幣',
       markPaid: '我已付款',
       confirmReceipt: '確認收款',
       cancelOrder: '取消訂單',
-      addPayment: '新增收款帳戶',
       max: '全部',
     },
 
@@ -172,10 +168,8 @@ export const zhTW = {
       cancelOrderSuccess: '訂單已取消',
       cancelOrderConfirm: '確定要取消此訂單嗎？',
       listingUnavailable: '此掛單已被接單或不可交易',
-      noPaymentMethod: '您尚未新增收款帳戶，請先新增',
       emptyTrade: '目前沒有可交易的掛單',
       emptyOrders: '尚無訂單',
-      addPaymentSuccess: '收款帳戶新增成功',
       hintMatchedBuyer: '請完成付款並點擊「我已付款」',
       hintMatchedSeller: '等待買方付款中',
       hintPaidBuyer: '已付款，等待賣方確認收款',
@@ -199,6 +193,10 @@ export const zhTW = {
     filter: {
       status: '狀態篩選',
     },
+  },
+
+  demo: {
+    strip: 'Demo 版本：測試鏈與測試環境，不收真實款項',
   },
 } as const;
 

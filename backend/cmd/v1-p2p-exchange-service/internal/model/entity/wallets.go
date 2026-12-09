@@ -25,3 +25,16 @@ type WalletLedger struct {
 	RefOrderNo   *string   `db:"ref_order_no"`
 	CreatedAt    time.Time `db:"created_at"`
 }
+
+// WalletLedgerAdminRow 營運帳務流水的單筆：帳本加上錢包所屬使用者與幣別；OwnerName 商家為商戶名稱，其餘為使用者帳號。
+type WalletLedgerAdminRow struct {
+	ID           int64     `db:"id"`
+	UserID       int64     `db:"user_id"`
+	OwnerName    string    `db:"owner_name"`
+	Currency     string    `db:"currency"`
+	Type         string    `db:"type"`
+	Amount       string    `db:"amount"`
+	BalanceAfter string    `db:"balance_after"`
+	RefOrderNo   *string   `db:"ref_order_no"`
+	CreatedAt    time.Time `db:"created_at"`
+}

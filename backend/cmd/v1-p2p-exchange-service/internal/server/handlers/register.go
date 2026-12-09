@@ -19,17 +19,19 @@ func NewRegisterHandler(authSvc auth_service.AuthService) *RegisterHandler {
 
 // Handle 處理 POST /app/auth/register。
 // 註冊成功等同登入成功，回傳與 /app/auth/login 相同的 AppLoginResponse。
-// 錯誤狀態碼由 service 回傳的 AppError 決定：400（格式不符）/ 409（帳號已存在）/ 500（其他）。
+// 錯誤狀態碼由 service 回傳的 AppError 決定：400（格式或密碼不符、未同意條款）/ 409（號碼已註冊）/ 500（其他）。
 //
-//	@Summary		App 使用者註冊
-//	@Description	成功等同登入，回傳與登入相同的結構。
+//	@Summary		App 手機號碼註冊
+//	@Description	以台灣手機號碼與密碼註冊，帳號名由伺服器設為正規化後的號碼（09 開頭 10 碼）。
+//	@Description	密碼至少 8 字元、含英文字母與數字、不超過 72 bytes；agreedTerms 必須為 true。
+//	@Description	手機號碼未經簡訊驗證。成功等同登入，回傳與登入相同的結構。
 //	@Tags			app-auth
 //	@Accept			json
 //	@Produce		json
 //	@Param			request	body	app_interface.RegisterRequest	true	"請求內容"
 //	@Success		200	{object}	response.Body{data=app_interface.AppLoginResponse}
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
-//	@Failure		409	{object}	response.ErrorBody	"帳號已存在"
+//	@Failure		409	{object}	response.ErrorBody	"手機號碼已註冊"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
 //	@Router			/app/auth/register [post]
 func (h *RegisterHandler) Handle(w http.ResponseWriter, r *http.Request) {
@@ -39,7 +41,11 @@ func (h *RegisterHandler) Handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, err := h.authSvc.Register(r.Context(), req.Username, req.Password)
+	out, err := h.authSvc.Register(r.Context(), auth_service.RegisterInput{
+		Phone:       req.Phone,
+		Password:    req.Password,
+		AgreedTerms: req.AgreedTerms,
+	})
 	if err != nil {
 		code := appErrCode(err)
 		httpx.WriteJsonCtx(r.Context(), w, code, response.Fail(code, err.Error()))

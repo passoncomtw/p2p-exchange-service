@@ -3,38 +3,45 @@ import { useDispatch, useSelector } from 'react-redux'
 import { Navigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { tokens } from 'src/theme/tokens'
-import { signIn } from 'src/slices/authSlice'
+import { selectIsAuthenticated, signIn } from 'src/slices/authSlice'
+import { isTotpCode } from 'src/utils/totp'
 import { AuthCard, AuthError, AuthField, AuthNote, AuthSubmit } from 'src/components/AuthCard'
 
-const findFormError = (username, password) => {
-  if (!username) return 'usernameRequired'
+// 驗證碼可留空（尚未綁定二次驗證的帳號）；後端要求時會回 40111 並提示輸入
+const findFormError = ({ email, password, code }) => {
+  if (!email) return 'emailRequired'
   if (!password) return 'passwordRequired'
+  if (code && !isTotpCode(code)) return 'codeInvalid'
   return ''
 }
 
 const LoginScreen = () => {
   const dispatch = useDispatch()
   const { t } = useTranslation()
-  const { isAuth, submitting } = useSelector((state) => state.auth)
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
+  const isAuthenticated = useSelector(selectIsAuthenticated)
+  const { submitting, totpRequired } = useSelector((state) => state.auth)
+  const [form, setForm] = useState({ email: '', password: '', code: '' })
   const [error, setError] = useState('')
 
-  if (isAuth) return <Navigate to="/" replace />
+  if (isAuthenticated) return <Navigate to="/" replace />
 
   const handleSubmit = (event) => {
     event.preventDefault()
     if (submitting) return
-    const formError = findFormError(username, password)
+    const values = { email: form.email.trim(), password: form.password, code: form.code.trim() }
+    const formError = findFormError(values)
     setError(formError)
     if (formError) return
-    dispatch(signIn({ username: username.trim(), password }))
+    dispatch(signIn(values))
   }
 
-  const bind = (setValue) => (event) => {
-    setValue(event.target.value)
-    setError('')
-  }
+  const bind = (field) => ({
+    value: form[field],
+    onChange: (event) => {
+      setForm({ ...form, [field]: event.target.value })
+      setError('')
+    },
+  })
 
   return (
     <AuthCard
@@ -44,10 +51,18 @@ const LoginScreen = () => {
       description={t('login.description')}
       onSubmit={handleSubmit}
     >
-      <AuthField id="login-username" label={t('login.usernameLabel')} placeholder="name@company.com" inputMode="email" autoComplete="username" value={username} onChange={bind(setUsername)} />
-      <AuthField id="login-password" label={t('login.passwordLabel')} type="password" autoComplete="current-password" value={password} onChange={bind(setPassword)} />
-      <AuthField id="login-otp" label={t('login.otpLabel')} placeholder={t('login.otpPlaceholder')} disabled />
-      <AuthError>{error && t(`login.${error}`)}</AuthError>
+      <AuthField id="login-email" label={t('login.emailLabel')} placeholder="name@company.com" inputMode="email" autoComplete="username" {...bind('email')} />
+      <AuthField id="login-password" label={t('login.passwordLabel')} type="password" autoComplete="current-password" {...bind('password')} />
+      <AuthField
+        id="login-otp"
+        label={t('login.otpLabel')}
+        placeholder={t('login.otpPlaceholder')}
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        autoFocus={totpRequired}
+        {...bind('code')}
+      />
+      <AuthError>{error ? t(`login.${error}`) : totpRequired && t('login.otpRequired')}</AuthError>
       <AuthSubmit disabled={submitting}>{t('login.submit')}</AuthSubmit>
       <AuthNote>{t('login.note')}</AuthNote>
     </AuthCard>

@@ -7,7 +7,7 @@ import { tokens } from 'src/theme/tokens'
 import { listingsApi } from 'src/apis/listings'
 import { paymentMethodsApi } from 'src/apis/paymentMethods'
 import { walletApi } from 'src/apis/wallet'
-import { useSubmit } from 'src/hooks/useSubmit'
+import { SUBMIT_RESULT, useSubmit } from 'src/hooks/useSubmit'
 import { PrimaryButton, SecondaryButton } from 'src/components/Buttons'
 import { ConfirmDialog } from 'src/components/ConfirmDialog'
 import { Field } from 'src/components/Field'
@@ -15,16 +15,16 @@ import { SummaryList } from 'src/components/SummaryList'
 import { EMPTY, formatFiat, formatUnits, multiplyUnits, parseAmount, toUnits, truncateUnits } from 'src/utils/money'
 import { listingTermsError } from 'src/utils/listingForm'
 
-// 單位：分鐘
-const PAYMENT_TIME_LIMIT_MINUTES = 15
-
 const fetchContext = async () => {
   const [wallets, paymentMethods] = await Promise.all([walletApi.wallets(), paymentMethodsApi.list()])
   return {
     available: toUnits(wallets.find((w) => w.currency === 'USDT')?.availableBalance),
+    // 商家只有一個啟用中的收款帳戶，建立掛單時由後端指定
     account: paymentMethods.find((method) => method.isActive),
   }
 }
+
+const accountLabel = (account) => `${account.bankName} ${account.accountNumber}`
 
 // 回傳 i18n key，無錯誤時回傳空字串
 const quantityError = (form, available) => {
@@ -64,8 +64,9 @@ export const CreateListingDrawer = ({ onClose, onDone }) => {
     onChange: (event) => setForm({ ...form, [name]: event.target.value.trim() }),
   })
 
+  // 後端拒絕時保留表單供修改，並重新讀取可用餘額與收款帳戶
   const create = async () => {
-    await submit(() => listingsApi.create({
+    const result = await submit(() => listingsApi.create({
       type: 'sell',
       cryptoCurrency: 'USDT',
       fiatCurrency: 'TWD',
@@ -73,9 +74,12 @@ export const CreateListingDrawer = ({ onClose, onDone }) => {
       price: form.price,
       minOrderFiat: form.min,
       maxOrderFiat: form.max,
-      paymentTimeLimit: PAYMENT_TIME_LIMIT_MINUTES,
-      paymentMethodId: account.id,
     }), t('listing.create.done'))
+    if (result === SUBMIT_RESULT.rejected) {
+      setConfirming(false)
+      context.reload()
+      return
+    }
     onDone()
   }
 
@@ -87,13 +91,9 @@ export const CreateListingDrawer = ({ onClose, onDone }) => {
         <Field id="f-min" label={t('listing.field.min')} {...bind('min')} />
         <Field id="f-max" label={t('listing.field.max')} {...bind('max')} />
       </Box>
-      <Note title={account ? t('listing.create.accountWith', { bank: account.bankName, number: account.accountNumber }) : t('listing.create.account')}>
+      <Note title={account ? t('listing.create.accountWith', { account: accountLabel(account) }) : t('listing.create.account')}>
         {t('listing.create.accountNote')}
       </Note>
-      <Box>
-        <Typography sx={{ fontSize: 14, fontWeight: 500 }}>{t('listing.create.timeLimit')}</Typography>
-        <Typography sx={{ fontSize: 15 }}>{t('listing.create.timeLimitValue', { minutes: PAYMENT_TIME_LIMIT_MINUTES })}</Typography>
-      </Box>
       <Box component="section" aria-label={t('listing.create.preview')}>
         <SummaryList
           items={[
@@ -117,6 +117,7 @@ export const CreateListingDrawer = ({ onClose, onDone }) => {
             [t('listing.create.lockAmount'), `${form.quantity} USDT`],
             [t('listing.create.price'), `NT$ ${form.price}`],
             [t('listing.create.limit'), `NT$ ${form.min} – ${form.max}`],
+            [t('listing.create.account'), accountLabel(account)],
           ]}
           warning={t('listing.create.warning')}
           confirmLabel={t('listing.create.confirm')}

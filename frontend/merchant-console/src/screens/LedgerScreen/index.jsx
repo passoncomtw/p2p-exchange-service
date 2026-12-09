@@ -16,21 +16,32 @@ import { monoSx } from 'src/theme/sx'
 
 const PAGE_SIZE = 20
 const CATEGORIES = ['all', 'deposit', 'lock', 'release', 'withdraw']
-
-const inCategory = (row, category) => category === 'all' || row.category === category
+const REF_MAX_LENGTH = 30
 
 const LedgerScreen = () => {
   const { t } = useTranslation()
-  const ledgers = useRequest(useCallback(async () => (await walletApi.ledgers()).map(toLedgerRow), []))
   const [category, setCategory] = useState('all')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
 
-  const all = ledgers.data ?? []
-  const matched = all.filter((row) => inCategory(row, category) && row.ref.toLowerCase().includes(query.toLowerCase()))
-  const pageCount = Math.max(1, Math.ceil(matched.length / PAGE_SIZE))
-  const current = Math.min(page, pageCount)
-  const start = (current - 1) * PAGE_SIZE
+  // 類型篩選、單號搜尋與分頁都由伺服端處理
+  const ledgers = useRequest(useCallback(
+    async () => {
+      const { list, total } = await walletApi.ledgers({
+        category: category === 'all' ? '' : category,
+        ref: query,
+        limit: PAGE_SIZE,
+        offset: (page - 1) * PAGE_SIZE,
+      })
+      return { rows: list.map(toLedgerRow), total }
+    },
+    [category, query, page],
+  ))
+
+  const rows = ledgers.data?.rows ?? []
+  const total = ledgers.data?.total ?? 0
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  const start = (page - 1) * PAGE_SIZE
 
   const columns = [
     { key: 'time', label: t('ledger.column.time'), mono: true, render: (g) => <Box component="span" sx={{ color: tokens.textMuted }}>{formatTime(g.time)}</Box> },
@@ -48,11 +59,11 @@ const LedgerScreen = () => {
           label={t('ledger.tabsLabel')}
           value={category}
           onChange={(next) => { setCategory(next); setPage(1) }}
-          options={CATEGORIES.map((value) => ({ value, label: t(`ledger.category.${value}`), count: all.filter((row) => inCategory(row, value)).length }))}
+          options={CATEGORIES.map((value) => ({ value, label: t(`ledger.category.${value}`)}))}
         />
         <OutlinedInput
           placeholder={t('ledger.search')}
-          inputProps={{ 'aria-label': t('ledger.search') }}
+          inputProps={{ 'aria-label': t('ledger.search'), maxLength: REF_MAX_LENGTH }}
           value={query}
           onChange={(e) => { setQuery(e.target.value.trim()); setPage(1) }}
           startAdornment={<InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>}
@@ -61,23 +72,23 @@ const LedgerScreen = () => {
       </Row>
       <DataTable
         columns={columns}
-        rows={matched.slice(start, start + PAGE_SIZE)}
+        rows={rows}
         loading={ledgers.loading}
         error={ledgers.error}
         emptyText={t('ledger.empty')}
         minWidth={720}
       />
-      {matched.length > 0 && (
+      {total > 0 && (
         <Row>
           <Typography sx={{ fontSize: 13, color: tokens.textSecondary }}>
-            {t('ledger.summary', { from: start + 1, to: Math.min(start + PAGE_SIZE, matched.length), total: matched.length, size: PAGE_SIZE })}
+            {t('ledger.summary', { from: start + 1, to: Math.min(start + rows.length, total), total, size: PAGE_SIZE })}
           </Typography>
           <Pagination
             aria-label={t('ledger.pagination')}
             shape="rounded"
             variant="outlined"
             count={pageCount}
-            page={current}
+            page={page}
             onChange={(_event, next) => setPage(next)}
             renderItem={(item) => (
               <PaginationItem

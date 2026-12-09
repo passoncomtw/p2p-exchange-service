@@ -36,13 +36,15 @@ type ExpiredOrderConsumerDeps struct {
 // RegisterExpiredOrderConsumer 訂閱 order.timeout.check，批次取消超時訂單。
 func RegisterExpiredOrderConsumer(deps ExpiredOrderConsumerDeps) {
 	if err := deps.Subscriber.Subscribe("order.timeout.check", func(ctx context.Context, _ []byte) error {
-		return processExpiredOrders(ctx, deps)
+		return ProcessExpiredOrders(ctx, deps)
 	}); err != nil {
 		logx.Errorf("expired-order: subscribe error: %v", err)
 	}
 }
 
-func processExpiredOrders(ctx context.Context, deps ExpiredOrderConsumerDeps) error {
+// ProcessExpiredOrders 是 order.timeout.check 的處理函式：查出付款逾時的 matched 訂單並逐筆轉為 timeout。
+// 不使用 deps.Subscriber；匯出供整合測試直接觸發逾時流程。
+func ProcessExpiredOrders(ctx context.Context, deps ExpiredOrderConsumerDeps) error {
 	orders, err := deps.OrderRepo.FindExpired(ctx)
 	if err != nil {
 		return fmt.Errorf("find expired orders: %w", err)

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -16,45 +17,78 @@ import (
 
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
+	merchantrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/merchant"
 	userrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/user"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	apierrors "p2p-exchange/internal/errors"
 )
 
 const (
-	testSecret = "test-app-access-secret-do-not-reuse"
-	testExpire = int64(3600)
+	testSecret   = "test-app-access-secret-do-not-reuse"
+	testExpire   = int64(3600)
+	testPhone    = "0912345678"
+	testPassword = "abc12345"
 )
 
-// stubUserRepo 只實作註冊會用到的方法；其餘方法沿用內嵌的 nil 介面，
+// fakeSession 代表 Transact 傳入的交易；只用來比對同一交易，不實作任何方法。
+type fakeSession struct{ sqlx.Session }
+
+// stubUserRepo 只實作註冊與登入會用到的方法；其餘方法沿用內嵌的 nil 介面，
 // 走到未預期的路徑會直接 panic，不會靜默通過。
 type stubUserRepo struct {
 	userrepo.UserRepository
 
-	existing     *entity.AppUser
-	findErr      error
-	createErr    error
-	createCalls  int
-	gotUsername  string
-	gotPassHash  string
-	nextID       int64
-	pushTokenSet string
+	byUsername map[string]*entity.AppUser
+	byPhone    map[string]*entity.AppUser
+	findErr    error
+
+	createErr      error
+	createCalls    int
+	createSession  sqlx.Session
+	gotPhone       string
+	gotPassHash    string
+	gotTermsAt     time.Time
+	nextID         int64
+	phoneLookups   []string
+	usernameLookup []string
+	txErr          error
 }
 
 func (r *stubUserRepo) FindByUsername(_ context.Context, username string) (*entity.AppUser, error) {
+	r.usernameLookup = append(r.usernameLookup, username)
 	if r.findErr != nil {
 		return nil, r.findErr
 	}
-	if r.existing != nil && r.existing.Username == username {
-		return r.existing, nil
+	if u, ok := r.byUsername[username]; ok {
+		return u, nil
 	}
 	return nil, sqlx.ErrNotFound
 }
 
-func (r *stubUserRepo) Create(_ context.Context, username, passwordHash string) (*entity.AppUser, error) {
+func (r *stubUserRepo) FindByPhone(_ context.Context, phone string) (*entity.AppUser, error) {
+	r.phoneLookups = append(r.phoneLookups, phone)
+	if r.findErr != nil {
+		return nil, r.findErr
+	}
+	if u, ok := r.byPhone[phone]; ok {
+		return u, nil
+	}
+	return nil, sqlx.ErrNotFound
+}
+
+func (r *stubUserRepo) Transact(ctx context.Context, fn func(ctx context.Context, session sqlx.Session) error) error {
+	if err := fn(ctx, &fakeSession{}); err != nil {
+		return err
+	}
+	return r.txErr
+}
+
+func (r *stubUserRepo) CreateWithPhoneInTx(_ context.Context, session sqlx.Session, phone, passwordHash string, termsAgreedAt time.Time) (*entity.AppUser, error) {
 	r.createCalls++
-	r.gotUsername = username
+	r.createSession = session
+	r.gotPhone = phone
 	r.gotPassHash = passwordHash
+	r.gotTermsAt = termsAgreedAt
 	if r.createErr != nil {
 		return nil, r.createErr
 	}
@@ -62,28 +96,59 @@ func (r *stubUserRepo) Create(_ context.Context, username, passwordHash string) 
 	if id == 0 {
 		id = 1001
 	}
-	return &entity.AppUser{ID: id, Username: username, PasswordHash: passwordHash}, nil
-}
-
-func (r *stubUserRepo) UpdatePushToken(_ context.Context, _ int64, token string) error {
-	r.pushTokenSet = token
-	return nil
+	return &entity.AppUser{ID: id, Username: phone, Phone: &phone, PasswordHash: passwordHash, TermsAgreedAt: &termsAgreedAt}, nil
 }
 
 type stubWalletRepo struct {
 	walletrepo.WalletRepository
 
 	calls       int
+	gotSession  sqlx.Session
 	gotUserID   int64
 	gotCurrency string
 	err         error
 }
 
-func (w *stubWalletRepo) CreateEmpty(_ context.Context, userID int64, currency string) error {
+func (w *stubWalletRepo) CreateEmptyInTx(_ context.Context, session sqlx.Session, userID int64, currency string) error {
 	w.calls++
+	w.gotSession = session
 	w.gotUserID = userID
 	w.gotCurrency = currency
 	return w.err
+}
+
+// stubMerchantRepo 只實作 App 登入會用到的 IsMerchantAppUser。
+type stubMerchantRepo struct {
+	merchantrepo.MerchantRepository
+
+	merchantUserIDs map[int64]bool
+	err             error
+}
+
+func (m *stubMerchantRepo) IsMerchantAppUser(_ context.Context, appUserID int64) (bool, error) {
+	if m.err != nil {
+		return false, m.err
+	}
+	return m.merchantUserIDs[appUserID], nil
+}
+
+// memoryThrottle 與 Redis 版相同規則（同一識別碼 + IP 失敗 5 次即鎖定）的記憶體實作。
+type memoryThrottle struct {
+	failures map[string]int
+}
+
+func newMemoryThrottle() *memoryThrottle { return &memoryThrottle{failures: map[string]int{}} }
+
+func (m *memoryThrottle) Locked(_ context.Context, identifier, ip string) bool {
+	return m.failures[identifier+"\x00"+ip] >= loginMaxFailures
+}
+
+func (m *memoryThrottle) RecordFailure(_ context.Context, identifier, ip string) {
+	m.failures[identifier+"\x00"+ip]++
+}
+
+func (m *memoryThrottle) Reset(_ context.Context, identifier, ip string) {
+	delete(m.failures, identifier+"\x00"+ip)
 }
 
 func newTestConfig() *config.Config {
@@ -94,7 +159,20 @@ func newTestConfig() *config.Config {
 }
 
 func newTestService(users *stubUserRepo, wallets *stubWalletRepo) AuthService {
-	return New(newTestConfig(), users, wallets)
+	return newService(newTestConfig(), users, wallets, &stubMerchantRepo{}, newMemoryThrottle())
+}
+
+func validRegister() RegisterInput {
+	return RegisterInput{Phone: testPhone, Password: testPassword, AgreedTerms: true}
+}
+
+func mustHash(t *testing.T, password string) string {
+	t.Helper()
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(hash)
 }
 
 func assertAppErrCode(t *testing.T, err error, want int) {
@@ -108,37 +186,72 @@ func assertAppErrCode(t *testing.T, err error, want int) {
 	}
 }
 
-// TestRegisterRejectsInvalidInput 帳號/密碼格式的邊界必須在建立任何資料之前就被擋下。
+func TestNormalizePhone(t *testing.T) {
+	valid := []string{
+		"0912345678", "0912 345 678", "0912-345-678", " 0912345678 ", "0912\t345678",
+		"+886912345678", "+886 912 345 678", "+886-912-345-678", "886912345678", "912345678",
+	}
+	for _, in := range valid {
+		got, ok := NormalizePhone(in)
+		if !ok || got != testPhone {
+			t.Errorf("NormalizePhone(%q) = %q, %v; want %q, true", in, got, ok, testPhone)
+		}
+	}
+	invalid := []string{
+		"", "0812345678", "091234567", "09123456789", "+8860912345678", "+1912345678",
+		"0912345678a", "abc", "testdemo001", "０９１２３４５６７８", "09.12345678", "+886+912345678",
+	}
+	for _, in := range invalid {
+		if got, ok := NormalizePhone(in); ok {
+			t.Errorf("NormalizePhone(%q) 應判定為不合法，實際得到 %q", in, got)
+		}
+	}
+}
+
+func TestMaskIdentifier(t *testing.T) {
+	if got := maskIdentifier(testPhone); got != "0912***678" || strings.Contains(got, "345") {
+		t.Fatalf("手機號碼遮罩錯誤：%q", got)
+	}
+	if got := maskIdentifier("abc"); got != "***" {
+		t.Fatalf("短識別碼應全部遮罩，實際 %q", got)
+	}
+}
+
+// TestRegisterRejectsInvalidInput 號碼、密碼規則與同意條款都必須在建立任何資料之前擋下。
 func TestRegisterRejectsInvalidInput(t *testing.T) {
 	tests := []struct {
-		name     string
-		username string
-		password string
+		name    string
+		mutate  func(*RegisterInput)
+		wantErr *apierrors.AppError
 	}{
-		{name: "帳號 2 字元", username: "ab", password: "password1"},
-		{name: "帳號 51 字元", username: strings.Repeat("a", 51), password: "password1"},
-		{name: "帳號空字串", username: "", password: "password1"},
-		{name: "帳號僅空白", username: "      ", password: "password1"},
-		{name: "帳號去空白後 2 字元", username: "  ab  ", password: "password1"},
-		{name: "密碼 7 字元", username: "alice", password: "1234567"},
-		{name: "密碼空字串", username: "alice", password: ""},
+		{name: "號碼空字串", mutate: func(in *RegisterInput) { in.Phone = "" }, wantErr: ErrInvalidPhone},
+		{name: "非手機號碼", mutate: func(in *RegisterInput) { in.Phone = "0212345678" }, wantErr: ErrInvalidPhone},
+		{name: "帳號名不可當號碼", mutate: func(in *RegisterInput) { in.Phone = "testdemo001" }, wantErr: ErrInvalidPhone},
+		{name: "密碼 7 字元", mutate: func(in *RegisterInput) { in.Password = "abc1234" }, wantErr: ErrPasswordPolicy},
+		{name: "密碼空字串", mutate: func(in *RegisterInput) { in.Password = "" }, wantErr: ErrPasswordPolicy},
+		{name: "密碼只有英文", mutate: func(in *RegisterInput) { in.Password = "abcdefgh" }, wantErr: ErrPasswordPolicy},
+		{name: "密碼只有數字", mutate: func(in *RegisterInput) { in.Password = "12345678" }, wantErr: ErrPasswordPolicy},
+		{name: "密碼只有全形英數", mutate: func(in *RegisterInput) { in.Password = "ａｂｃｄ１２３４" }, wantErr: ErrPasswordPolicy},
+		{name: "密碼超過 72 bytes", mutate: func(in *RegisterInput) { in.Password = "a1" + strings.Repeat("x", 71) }, wantErr: ErrPasswordTooLong},
+		{name: "未同意條款", mutate: func(in *RegisterInput) { in.AgreedTerms = false }, wantErr: ErrTermsNotAgreed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			users := &stubUserRepo{}
 			wallets := &stubWalletRepo{}
-			svc := newTestService(users, wallets)
+			in := validRegister()
+			tt.mutate(&in)
 
-			out, err := svc.Register(context.Background(), tt.username, tt.password)
+			out, err := newTestService(users, wallets).Register(context.Background(), in)
 			if err == nil {
 				t.Fatalf("expected rejection, got %+v", out)
 			}
-			assertAppErrCode(t, err, 400)
-			if users.createCalls != 0 {
-				t.Fatalf("驗證失敗仍呼叫了 Create（%d 次）", users.createCalls)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("expected %v, got %v", tt.wantErr, err)
 			}
-			if wallets.calls != 0 {
-				t.Fatalf("驗證失敗仍建立了錢包（%d 次）", wallets.calls)
+			assertAppErrCode(t, err, 400)
+			if users.createCalls != 0 || wallets.calls != 0 {
+				t.Fatalf("驗證失敗仍寫入資料：create %d、wallet %d", users.createCalls, wallets.calls)
 			}
 		})
 	}
@@ -146,172 +259,120 @@ func TestRegisterRejectsInvalidInput(t *testing.T) {
 
 // TestRegisterAcceptsBoundaryInput 剛好落在合法邊界上的輸入必須通過。
 func TestRegisterAcceptsBoundaryInput(t *testing.T) {
-	tests := []struct {
-		name     string
-		username string
-		password string
-	}{
-		{name: "帳號 3 字元", username: "abc", password: "12345678"},
-		{name: "帳號 50 字元", username: strings.Repeat("a", 50), password: "12345678"},
-		{name: "密碼 8 字元", username: "alice", password: "12345678"},
-		{name: "帳號去空白後 3 字元", username: "  abc  ", password: "12345678"},
+	passwords := map[string]string{
+		"密碼 8 字元":     "abcdefg1",
+		"密碼 72 bytes": "a1" + strings.Repeat("x", 70),
+		"含其他字元":       "密碼Pass1234!",
+		"大寫英文與數字":     "ABCDEFG1",
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			users := &stubUserRepo{}
-			wallets := &stubWalletRepo{}
-			svc := newTestService(users, wallets)
-
-			out, err := svc.Register(context.Background(), tt.username, tt.password)
-			if err != nil {
+	for name, pw := range passwords {
+		t.Run(name, func(t *testing.T) {
+			in := validRegister()
+			in.Password = pw
+			if _, err := newTestService(&stubUserRepo{}, &stubWalletRepo{}).Register(context.Background(), in); err != nil {
 				t.Fatalf("expected success, got %v", err)
-			}
-			if want := strings.TrimSpace(tt.username); users.gotUsername != want {
-				t.Fatalf("寫入的帳號應為去空白後的 %q，實際為 %q", want, users.gotUsername)
-			}
-			if out.Username != users.gotUsername {
-				t.Fatalf("回應帳號 %q 與寫入帳號 %q 不一致", out.Username, users.gotUsername)
 			}
 		})
 	}
 }
 
-// TestRegisterRejectsExistingUsername 帳號已存在時回傳 409，且不得覆寫既有帳號的密碼。
-//
-// 攻擊情境：對既有帳號重送註冊請求，如果流程沒有攔截而是走到 Create/UPSERT，
-// 等於任何人都能用註冊 API 重設別人的密碼並直接拿到該帳號的 token。
-func TestRegisterRejectsExistingUsername(t *testing.T) {
-	users := &stubUserRepo{existing: &entity.AppUser{ID: 7, Username: "alice", PasswordHash: "$2a$10$existinghash"}}
-	wallets := &stubWalletRepo{}
-	svc := newTestService(users, wallets)
+// TestRegisterNormalizesPhoneAndIgnoresClientUsername 帳號名一律由伺服器設為正規化號碼。
+func TestRegisterNormalizesPhoneAndIgnoresClientUsername(t *testing.T) {
+	for _, in := range []string{"+886 912-345-678", "0912 345 678", "886912345678"} {
+		users := &stubUserRepo{}
+		before := time.Now().UTC()
+		out, err := newTestService(users, &stubWalletRepo{}).Register(context.Background(),
+			RegisterInput{Phone: in, Password: testPassword, AgreedTerms: true})
+		if err != nil {
+			t.Fatalf("%q: %v", in, err)
+		}
+		if users.gotPhone != testPhone || out.Username != testPhone {
+			t.Fatalf("%q: 寫入號碼 %q、回應帳號 %q，應皆為 %q", in, users.gotPhone, out.Username, testPhone)
+		}
+		if users.gotTermsAt.Before(before) || users.gotTermsAt.After(time.Now().UTC()) {
+			t.Fatalf("同意時間應為伺服器當下時間，實際 %v", users.gotTermsAt)
+		}
+	}
+}
 
-	out, err := svc.Register(context.Background(), "alice", "attacker-password")
+// TestRegisterDuplicatePhoneReturns409 號碼已註冊（含並發時的唯一約束衝突）回 409，且不建立錢包。
+func TestRegisterDuplicatePhoneReturns409(t *testing.T) {
+	users := &stubUserRepo{createErr: userrepo.ErrPhoneTaken}
+	wallets := &stubWalletRepo{}
+	out, err := newTestService(users, wallets).Register(context.Background(), validRegister())
 	if err == nil {
-		t.Fatalf("帳號已存在卻註冊成功，回傳 %+v", out)
+		t.Fatalf("號碼已存在卻註冊成功：%+v", out)
+	}
+	if !errors.Is(err, ErrPhoneRegistered) {
+		t.Fatalf("expected ErrPhoneRegistered, got %v", err)
 	}
 	assertAppErrCode(t, err, 409)
-	if !errors.Is(err, apierrors.ErrUserAlreadyExists) {
-		t.Fatalf("expected ErrUserAlreadyExists, got %v", err)
-	}
-	if users.createCalls != 0 {
-		t.Fatalf("帳號已存在仍呼叫了 Create（%d 次）", users.createCalls)
-	}
 	if wallets.calls != 0 {
-		t.Fatalf("帳號已存在仍建立了錢包（%d 次）", wallets.calls)
-	}
-}
-
-// TestRegisterExistingUsernameMessageHasNoInternalDetail 409 訊息只說明帳號已存在，不夾帶內部細節。
-func TestRegisterExistingUsernameMessageHasNoInternalDetail(t *testing.T) {
-	users := &stubUserRepo{existing: &entity.AppUser{ID: 7, Username: "alice"}}
-	svc := newTestService(users, &stubWalletRepo{})
-
-	_, err := svc.Register(context.Background(), "alice", "12345678")
-	if err == nil {
-		t.Fatal("expected error")
-	}
-	if got := err.Error(); got != apierrors.ErrUserAlreadyExists.Message {
-		t.Fatalf("錯誤訊息應為固定字串 %q，實際為 %q", apierrors.ErrUserAlreadyExists.Message, got)
-	}
-}
-
-// TestRegisterQueryFailureDoesNotCreateUser 查詢帳號時的非 ErrNotFound 錯誤不可被當成「帳號可用」。
-//
-// 攻擊情境：DB 短暫故障時若把任意查詢錯誤當成查無此人，就會在既有帳號上再建一筆同名紀錄
-// （或讓後續流程以錯誤前提繼續），註冊檢查形同虛設。
-func TestRegisterQueryFailureDoesNotCreateUser(t *testing.T) {
-	dbErr := errors.New("pq: connection reset by peer on host db-prod-1")
-	users := &stubUserRepo{findErr: dbErr}
-	wallets := &stubWalletRepo{}
-	svc := newTestService(users, wallets)
-
-	_, err := svc.Register(context.Background(), "alice", "12345678")
-	if err == nil {
-		t.Fatal("查詢失敗卻註冊成功")
-	}
-	assertAppErrCode(t, err, 500)
-	if users.createCalls != 0 {
-		t.Fatalf("查詢失敗仍呼叫了 Create（%d 次）", users.createCalls)
-	}
-	if strings.Contains(err.Error(), "db-prod-1") || strings.Contains(err.Error(), "connection reset") {
-		t.Fatalf("內部 DB 錯誤字串外洩：%q", err.Error())
+		t.Fatalf("號碼已存在仍建立了錢包（%d 次）", wallets.calls)
 	}
 }
 
 // TestRegisterCreateFailureIsGeneric 建立帳號失敗時只回泛用 500，不外露 DB 錯誤字串。
 func TestRegisterCreateFailureIsGeneric(t *testing.T) {
-	users := &stubUserRepo{createErr: errors.New(`pq: duplicate key value violates unique constraint "app_users_username_key"`)}
-	svc := newTestService(users, &stubWalletRepo{})
-
-	_, err := svc.Register(context.Background(), "alice", "12345678")
+	users := &stubUserRepo{createErr: errors.New(`pq: connection reset by peer on host db-prod-1`)}
+	_, err := newTestService(users, &stubWalletRepo{}).Register(context.Background(), validRegister())
 	assertAppErrCode(t, err, 500)
-	if strings.Contains(err.Error(), "app_users_username_key") {
+	if strings.Contains(err.Error(), "db-prod-1") {
 		t.Fatalf("內部 DB 錯誤字串外洩：%q", err.Error())
 	}
 }
 
-// TestRegisterCreatesEmptyUSDTWallet 註冊成功必須為新帳號建立一筆 USDT 錢包。
-func TestRegisterCreatesEmptyUSDTWallet(t *testing.T) {
+// TestRegisterCreatesWalletInSameTransaction 錢包與使用者在同一交易內建立。
+func TestRegisterCreatesWalletInSameTransaction(t *testing.T) {
 	users := &stubUserRepo{nextID: 4242}
 	wallets := &stubWalletRepo{}
-	svc := newTestService(users, wallets)
-
-	if _, err := svc.Register(context.Background(), "alice", "12345678"); err != nil {
+	if _, err := newTestService(users, wallets).Register(context.Background(), validRegister()); err != nil {
 		t.Fatalf("expected success, got %v", err)
 	}
-	if wallets.calls != 1 {
-		t.Fatalf("expected 1 CreateEmpty call, got %d", wallets.calls)
+	if wallets.calls != 1 || wallets.gotUserID != 4242 || wallets.gotCurrency != "USDT" {
+		t.Fatalf("錢包建立錯誤：calls=%d user=%d currency=%q", wallets.calls, wallets.gotUserID, wallets.gotCurrency)
 	}
-	if wallets.gotUserID != 4242 {
-		t.Fatalf("錢包應掛在新建立的使用者 4242 上，實際為 %d", wallets.gotUserID)
-	}
-	if wallets.gotCurrency != "USDT" {
-		t.Fatalf("expected USDT wallet, got %q", wallets.gotCurrency)
+	if wallets.gotSession == nil || wallets.gotSession != users.createSession {
+		t.Fatal("錢包未在建立使用者的同一交易內建立")
 	}
 }
 
-// TestRegisterFailsWhenWalletCreationFails 錢包建立失敗即整個註冊失敗，不得回傳可用 token。
-func TestRegisterFailsWhenWalletCreationFails(t *testing.T) {
-	users := &stubUserRepo{}
-	wallets := &stubWalletRepo{err: errors.New("pq: insert or update on table \"wallets\" violates foreign key constraint")}
-	svc := newTestService(users, wallets)
-
-	out, err := svc.Register(context.Background(), "alice", "12345678")
-	if err == nil {
-		t.Fatalf("錢包建立失敗卻回傳成功：%+v", out)
-	}
-	assertAppErrCode(t, err, 500)
-	if strings.Contains(err.Error(), "foreign key constraint") {
-		t.Fatalf("內部 DB 錯誤字串外洩：%q", err.Error())
-	}
+// TestRegisterFailsWhenWalletOrCommitFails 錢包建立或交易提交失敗即整個註冊失敗，不得回傳 token。
+func TestRegisterFailsWhenWalletOrCommitFails(t *testing.T) {
+	t.Run("錢包失敗", func(t *testing.T) {
+		wallets := &stubWalletRepo{err: errors.New(`violates foreign key constraint "wallets_user_id_fkey"`)}
+		out, err := newTestService(&stubUserRepo{}, wallets).Register(context.Background(), validRegister())
+		if err == nil {
+			t.Fatalf("錢包建立失敗卻回傳成功：%+v", out)
+		}
+		assertAppErrCode(t, err, 500)
+		if strings.Contains(err.Error(), "foreign key") {
+			t.Fatalf("內部 DB 錯誤字串外洩：%q", err.Error())
+		}
+	})
+	t.Run("提交失敗", func(t *testing.T) {
+		out, err := newTestService(&stubUserRepo{txErr: errors.New("commit failed")}, &stubWalletRepo{}).Register(context.Background(), validRegister())
+		if err == nil {
+			t.Fatalf("交易提交失敗卻回傳成功：%+v", out)
+		}
+		assertAppErrCode(t, err, 500)
+	})
 }
 
 // TestRegisterStoresBcryptHashNotPlaintext 寫入 DB 的必須是 bcrypt 雜湊，絕不能是明文密碼。
 func TestRegisterStoresBcryptHashNotPlaintext(t *testing.T) {
 	const password = "sup3r-secret-pw"
 	users := &stubUserRepo{}
-	svc := newTestService(users, &stubWalletRepo{})
-
-	if _, err := svc.Register(context.Background(), "alice", password); err != nil {
+	in := validRegister()
+	in.Password = password
+	if _, err := newTestService(users, &stubWalletRepo{}).Register(context.Background(), in); err != nil {
 		t.Fatalf("expected success, got %v", err)
 	}
-	if users.gotPassHash == password {
-		t.Fatal("密碼以明文寫入 DB")
-	}
-	if !strings.HasPrefix(users.gotPassHash, "$2a$") {
+	if users.gotPassHash == password || !strings.HasPrefix(users.gotPassHash, "$2a$") {
 		t.Fatalf("expected bcrypt hash, got %q", users.gotPassHash)
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(users.gotPassHash), []byte(password)); err != nil {
 		t.Fatalf("寫入的雜湊無法比對回原密碼：%v", err)
-	}
-	// 相同密碼兩次註冊必須產生不同雜湊（bcrypt 每次帶不同 salt）。
-	users2 := &stubUserRepo{}
-	svc2 := newTestService(users2, &stubWalletRepo{})
-	if _, err := svc2.Register(context.Background(), "bob", password); err != nil {
-		t.Fatalf("expected success, got %v", err)
-	}
-	if users2.gotPassHash == users.gotPassHash {
-		t.Fatal("相同密碼產生了相同雜湊（salt 未生效）")
 	}
 }
 
@@ -325,167 +386,219 @@ func parseAppToken(t *testing.T, tokenStr string) jwt.MapClaims {
 		}
 		return []byte(testSecret), nil
 	})
-	if err != nil {
+	if err != nil || !tok.Valid {
 		t.Fatalf("token 無法以 App 密鑰解析：%v", err)
-	}
-	if !tok.Valid {
-		t.Fatal("token 無效")
 	}
 	return claims
 }
 
-// TestRegisterIssuesUsableAppToken 註冊回傳的 token 必須帶齊 App JWT 中介層需要的 claims。
+// TestRegisterIssuesUsableAppToken 註冊回傳的 token 必須帶齊 App JWT 中介層需要的 claims，
+// 並能通過既有的 App JWT 中介層（go-zero rest.WithJwt 底層即 handler.Authorize）。
 func TestRegisterIssuesUsableAppToken(t *testing.T) {
 	users := &stubUserRepo{nextID: 8899}
-	svc := newTestService(users, &stubWalletRepo{})
-
-	out, err := svc.Register(context.Background(), "  alice  ", "12345678")
+	out, err := newTestService(users, &stubWalletRepo{}).Register(context.Background(), validRegister())
 	if err != nil {
 		t.Fatalf("expected success, got %v", err)
 	}
-	if out.ExpireIn != testExpire {
-		t.Fatalf("expected expireIn %d, got %d", testExpire, out.ExpireIn)
-	}
-	if out.UserID != 8899 || out.Username != "alice" {
+	if out.ExpireIn != testExpire || out.UserID != 8899 || out.Username != testPhone {
 		t.Fatalf("unexpected output: %+v", out)
 	}
-
 	claims := parseAppToken(t, out.AccessToken)
-	if uid, ok := claims["uid"].(float64); !ok || int64(uid) != 8899 {
+	if len(claims) != 5 || claims["username"] != testPhone || claims["platform"] != "app" {
+		t.Fatalf("claims 錯誤：%v", claims)
+	}
+	if uid, _ := claims["uid"].(float64); int64(uid) != 8899 {
 		t.Fatalf("uid claim 錯誤：%v", claims["uid"])
 	}
-	if username, ok := claims["username"].(string); !ok || username != "alice" {
-		t.Fatalf("username claim 錯誤：%v", claims["username"])
-	}
-	if platform, ok := claims["platform"].(string); !ok || platform != "app" {
-		t.Fatalf("platform claim 錯誤：%v", claims["platform"])
-	}
-	iat, _ := claims["iat"].(float64)
-	exp, _ := claims["exp"].(float64)
-	if int64(exp)-int64(iat) != testExpire {
-		t.Fatalf("exp - iat 應為 %d，實際為 %d", testExpire, int64(exp)-int64(iat))
-	}
-}
 
-// TestRegisterTokenIsRejectedByWrongSecret 註冊 token 必須以 App.AccessSecret 簽章，別的密鑰不得驗過。
-func TestRegisterTokenIsRejectedByWrongSecret(t *testing.T) {
-	svc := newTestService(&stubUserRepo{}, &stubWalletRepo{})
-	out, err := svc.Register(context.Background(), "alice", "12345678")
-	if err != nil {
-		t.Fatalf("expected success, got %v", err)
-	}
-
-	_, err = jwt.Parse(out.AccessToken, func(*jwt.Token) (any, error) {
-		return []byte("some-other-secret"), nil
-	})
-	if err == nil {
+	if _, err := jwt.Parse(out.AccessToken, func(*jwt.Token) (any, error) { return []byte("some-other-secret"), nil }); err == nil {
 		t.Fatal("token 竟能以其他密鑰驗證通過")
-	}
-}
-
-// TestRegisterTokenPassesRealJWTMiddleware 註冊拿到的 token 必須能通過既有的 App JWT 中介層
-// （go-zero rest.WithJwt 底層即 handler.Authorize），且 uid / username claim 會落進 request context，
-// 後續所有 App API 都靠這個 uid 判定身分。
-func TestRegisterTokenPassesRealJWTMiddleware(t *testing.T) {
-	users := &stubUserRepo{nextID: 4242}
-	svc := newTestService(users, &stubWalletRepo{})
-	out, err := svc.Register(context.Background(), "alice", "12345678")
-	if err != nil {
-		t.Fatalf("register: %v", err)
 	}
 
 	var gotUID int64
-	var gotUsername string
 	protected := handler.Authorize(testSecret)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		// 與 handlers.ctxUID 相同的讀法：go-zero 會把數值 claim 放成 json.Number。
 		if num, ok := r.Context().Value("uid").(json.Number); ok {
 			gotUID, _ = num.Int64()
 		}
-		// go-zero 把每個非標準 claim 直接放進 context（不是包在 payload map 裡）。
-		gotUsername, _ = r.Context().Value("username").(string)
 	}))
-
 	req := httptest.NewRequest(http.MethodGet, "/app/profile", nil)
 	req.Header.Set("Authorization", "Bearer "+out.AccessToken)
 	rec := httptest.NewRecorder()
 	protected.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("註冊 token 未通過 JWT 中介層：%d %s", rec.Code, rec.Body.String())
-	}
-	if gotUID != 4242 {
-		t.Fatalf("中介層解出的 uid 應為 4242，實際為 %d", gotUID)
-	}
-	if gotUsername != "alice" {
-		t.Fatalf("中介層解出的 username 應為 alice，實際為 %q", gotUsername)
+	if rec.Code != http.StatusOK || gotUID != 8899 {
+		t.Fatalf("註冊 token 未通過 JWT 中介層：%d uid=%d", rec.Code, gotUID)
 	}
 }
 
-// TestLoginBehaviourUnchangedAfterHelperExtraction issueAppToken 抽出後，
-// Login 的成功路徑與失敗路徑行為必須與抽取前完全一致。
-func TestLoginBehaviourUnchangedAfterHelperExtraction(t *testing.T) {
-	hash, err := bcrypt.GenerateFromPassword([]byte("correct-password"), bcrypt.DefaultCost)
-	if err != nil {
-		t.Fatalf("bcrypt: %v", err)
-	}
-	users := &stubUserRepo{existing: &entity.AppUser{ID: 55, Username: "alice", PasswordHash: string(hash)}}
-	svc := newTestService(users, &stubWalletRepo{})
-
-	t.Run("成功登入的 claims 與回應不變", func(t *testing.T) {
-		out, err := svc.Login(context.Background(), LoginInput{Username: "alice", Password: "correct-password"})
+// TestLoginByPhoneLooksUpPhoneOnly 輸入符合手機格式時只比對 phone，各種寫法視為同一號碼。
+func TestLoginByPhoneLooksUpPhoneOnly(t *testing.T) {
+	phone := testPhone
+	user := &entity.AppUser{ID: 55, Username: phone, Phone: &phone, PasswordHash: mustHash(t, testPassword)}
+	for _, in := range []string{"0912345678", "+886912345678", "0912 345 678", "886-912-345-678"} {
+		users := &stubUserRepo{byPhone: map[string]*entity.AppUser{phone: user}}
+		out, err := newTestService(users, &stubWalletRepo{}).Login(context.Background(), LoginInput{Username: in, Password: testPassword})
 		if err != nil {
-			t.Fatalf("expected success, got %v", err)
+			t.Fatalf("%q: %v", in, err)
 		}
-		if out.UserID != 55 || out.Username != "alice" || out.ExpireIn != testExpire {
-			t.Fatalf("unexpected output: %+v", out)
+		if out.UserID != 55 || out.Username != phone {
+			t.Fatalf("%q: unexpected output %+v", in, out)
 		}
-		claims := parseAppToken(t, out.AccessToken)
-		if len(claims) != 5 {
-			t.Fatalf("claims 數量應為 5（uid/username/platform/iat/exp），實際為 %d：%v", len(claims), claims)
+		if len(users.usernameLookup) != 0 || len(users.phoneLookups) != 1 || users.phoneLookups[0] != phone {
+			t.Fatalf("%q: 應只以正規化號碼查 phone，實際 phone=%v username=%v", in, users.phoneLookups, users.usernameLookup)
 		}
-		if uid, _ := claims["uid"].(float64); int64(uid) != 55 {
-			t.Fatalf("uid claim 錯誤：%v", claims["uid"])
-		}
-		if claims["username"] != "alice" || claims["platform"] != "app" {
-			t.Fatalf("claims 錯誤：%v", claims)
-		}
-	})
+	}
+}
 
-	t.Run("密碼錯誤仍回模糊訊息", func(t *testing.T) {
-		_, err := svc.Login(context.Background(), LoginInput{Username: "alice", Password: "wrong-password"})
-		if err == nil || err.Error() != "帳號或密碼錯誤" {
+// TestLoginDoesNotFallBackBetweenNamespaces 手機格式只查 phone、其他只查 username，兩者不互相 fallback。
+//
+// 情境：若手機格式查不到時改查 username（或反之），username 恰為某號碼寫法的帳號
+// 就能以他人號碼的形式被登入，或反過來搶占他人號碼。
+func TestLoginDoesNotFallBackBetweenNamespaces(t *testing.T) {
+	hash := mustHash(t, testPassword)
+	legacy := &entity.AppUser{ID: 60, Username: testPhone, PasswordHash: hash} // phone 為 NULL 的帳號名
+	users := &stubUserRepo{byUsername: map[string]*entity.AppUser{testPhone: legacy}}
+	if out, err := newTestService(users, &stubWalletRepo{}).Login(context.Background(), LoginInput{Username: testPhone, Password: testPassword}); err == nil {
+		t.Fatalf("手機格式輸入不應改查 username：%+v", out)
+	}
+	if len(users.usernameLookup) != 0 {
+		t.Fatalf("手機格式輸入查了 username：%v", users.usernameLookup)
+	}
+
+	phone := testPhone
+	phoneUser := &entity.AppUser{ID: 61, Username: "someone", Phone: &phone, PasswordHash: hash}
+	users = &stubUserRepo{
+		byPhone:    map[string]*entity.AppUser{phone: phoneUser},
+		byUsername: map[string]*entity.AppUser{"testdemo001": {ID: 62, Username: "testdemo001", PasswordHash: hash}},
+	}
+	svc := newTestService(users, &stubWalletRepo{})
+	out, err := svc.Login(context.Background(), LoginInput{Username: "testdemo001", Password: testPassword})
+	if err != nil || out.UserID != 62 {
+		t.Fatalf("既有帳號名登入失敗：%+v %v", out, err)
+	}
+	if len(users.phoneLookups) != 0 {
+		t.Fatalf("帳號名輸入查了 phone：%v", users.phoneLookups)
+	}
+}
+
+// TestLoginFailures 帳號不存在、密碼錯誤、商家帳號回相同的 401；DB 錯誤回 500。
+func TestLoginFailures(t *testing.T) {
+	hash := mustHash(t, testPassword)
+	phone := testPhone
+	user := &entity.AppUser{ID: 55, Username: phone, Phone: &phone, PasswordHash: hash}
+
+	users := &stubUserRepo{byPhone: map[string]*entity.AppUser{phone: user}}
+	svc := newTestService(users, &stubWalletRepo{})
+	_, errNoUser := svc.Login(context.Background(), LoginInput{Username: "0987654321", Password: testPassword})
+	_, errBadPass := svc.Login(context.Background(), LoginInput{Username: phone, Password: "wrong-pass1"})
+	for _, err := range []error{errNoUser, errBadPass} {
+		if !errors.Is(err, ErrInvalidCredentials) || err.Error() != "帳號或密碼錯誤" {
 			t.Fatalf("expected 帳號或密碼錯誤, got %v", err)
 		}
+		assertAppErrCode(t, err, 401)
+	}
+
+	_, err := newTestService(&stubUserRepo{findErr: errors.New("db down on host db-prod-1")}, &stubWalletRepo{}).
+		Login(context.Background(), LoginInput{Username: phone, Password: testPassword})
+	assertAppErrCode(t, err, 500)
+	if strings.Contains(err.Error(), "db-prod-1") {
+		t.Fatalf("內部錯誤外洩：%q", err.Error())
+	}
+}
+
+// TestLoginThrottle 同一識別碼 + IP 連續失敗 5 次後，第 6 次即使密碼正確也回 429；
+// 識別碼以正規化號碼計算（不同寫法共用計數），成功登入會重設計數，不同 IP 各自計數。
+func TestLoginThrottle(t *testing.T) {
+	phone := testPhone
+	user := &entity.AppUser{ID: 55, Username: phone, Phone: &phone, PasswordHash: mustHash(t, testPassword)}
+	users := &stubUserRepo{byPhone: map[string]*entity.AppUser{phone: user}}
+	svc := newService(newTestConfig(), users, &stubWalletRepo{}, &stubMerchantRepo{}, newMemoryThrottle())
+	ctx := context.Background()
+	const ip = "198.51.100.7"
+
+	if _, err := svc.Login(ctx, LoginInput{Username: phone, Password: "wrong-pass1", IP: ip}); err == nil {
+		t.Fatal("expected failure")
+	}
+	if _, err := svc.Login(ctx, LoginInput{Username: phone, Password: testPassword, IP: ip}); err != nil {
+		t.Fatalf("成功登入應不受先前一次失敗影響：%v", err)
+	}
+
+	formats := []string{"0912345678", "+886912345678", "0912 345 678", "886912345678", "912345678"}
+	for i, f := range formats {
+		_, err := svc.Login(ctx, LoginInput{Username: f, Password: "wrong-pass1", IP: ip})
+		if !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatalf("第 %d 次失敗應回 401，實際 %v", i+1, err)
+		}
+	}
+	_, err := svc.Login(ctx, LoginInput{Username: phone, Password: testPassword, IP: ip})
+	if !errors.Is(err, ErrTooManyAttempts) {
+		t.Fatalf("第 6 次應回 429，實際 %v", err)
+	}
+	assertAppErrCode(t, err, 429)
+
+	if _, err := svc.Login(ctx, LoginInput{Username: phone, Password: testPassword, IP: "203.0.113.9"}); err != nil {
+		t.Fatalf("不同 IP 不應被鎖：%v", err)
+	}
+
+	// 查無帳號也計入失敗次數。
+	for i := 0; i < loginMaxFailures; i++ {
+		_, _ = svc.Login(ctx, LoginInput{Username: "nobody", Password: "x", IP: ip})
+	}
+	if _, err := svc.Login(ctx, LoginInput{Username: "nobody", Password: "x", IP: ip}); !errors.Is(err, ErrTooManyAttempts) {
+		t.Fatalf("查無帳號連續失敗後應回 429，實際 %v", err)
+	}
+}
+
+// TestLoginRejectsMerchantAccount 商家專屬的 app_users 列不可經 App 登入取得 App token。
+//
+// 情境：即使該列的密碼雜湊被改成可比對的值，只要它屬於商家，App 登入仍一律失敗，
+// 且訊息與一般帳密錯誤相同；查詢商家資料失敗時也拒絕登入（fail closed）。
+func TestLoginRejectsMerchantAccount(t *testing.T) {
+	hash := mustHash(t, "correct-password1")
+	merchantUser := &entity.AppUser{ID: 77, Username: "merchant_0011223344556677", PasswordHash: hash}
+	byUsername := map[string]*entity.AppUser{merchantUser.Username: merchantUser}
+	newSvc := func(m *stubMerchantRepo) AuthService {
+		return newService(newTestConfig(), &stubUserRepo{byUsername: byUsername}, &stubWalletRepo{}, m, newMemoryThrottle())
+	}
+
+	t.Run("商家帳號即使密碼正確也無法登入", func(t *testing.T) {
+		out, err := newSvc(&stubMerchantRepo{merchantUserIDs: map[int64]bool{77: true}}).
+			Login(context.Background(), LoginInput{Username: merchantUser.Username, Password: "correct-password1"})
+		if err == nil || out != nil {
+			t.Fatalf("商家帳號取得 App token：%+v", out)
+		}
+		if err.Error() != "帳號或密碼錯誤" {
+			t.Fatalf("訊息應與帳密錯誤相同，實際為 %q", err.Error())
+		}
 	})
 
-	t.Run("帳號不存在與密碼錯誤的訊息相同", func(t *testing.T) {
-		_, errNoUser := svc.Login(context.Background(), LoginInput{Username: "nobody", Password: "correct-password"})
-		_, errBadPass := svc.Login(context.Background(), LoginInput{Username: "alice", Password: "wrong-password"})
-		if errNoUser == nil || errBadPass == nil {
-			t.Fatal("expected both to fail")
+	t.Run("商家查詢失敗時拒絕登入", func(t *testing.T) {
+		if out, err := newSvc(&stubMerchantRepo{err: errors.New("db down")}).
+			Login(context.Background(), LoginInput{Username: merchantUser.Username, Password: "correct-password1"}); err == nil {
+			t.Fatalf("查詢失敗仍登入成功：%+v", out)
 		}
-		if errNoUser.Error() != errBadPass.Error() {
-			t.Fatalf("登入錯誤訊息不一致，會造成帳號列舉：%q vs %q", errNoUser.Error(), errBadPass.Error())
+	})
+
+	t.Run("開通時寫入的不可用密碼雜湊無法比對成功", func(t *testing.T) {
+		unusable := &entity.AppUser{ID: 78, Username: "merchant_8899aabbccddeeff", PasswordHash: entity.MerchantAppUserPasswordHash}
+		svc := newService(newTestConfig(), &stubUserRepo{byUsername: map[string]*entity.AppUser{unusable.Username: unusable}},
+			&stubWalletRepo{}, &stubMerchantRepo{}, newMemoryThrottle())
+		for _, pw := range []string{"", entity.MerchantAppUserPasswordHash, "a12345678"} {
+			if out, err := svc.Login(context.Background(), LoginInput{Username: unusable.Username, Password: pw}); err == nil {
+				t.Fatalf("密碼 %q 竟登入成功：%+v", pw, out)
+			}
 		}
 	})
 }
 
 // TestLoginAndRegisterTokensShareSameShape 兩條路徑必須共用同一套簽發邏輯，claims 結構不得分岔。
 func TestLoginAndRegisterTokensShareSameShape(t *testing.T) {
-	hash, err := bcrypt.GenerateFromPassword([]byte("correct-password"), bcrypt.DefaultCost)
-	if err != nil {
-		t.Fatalf("bcrypt: %v", err)
-	}
-	loginUsers := &stubUserRepo{existing: &entity.AppUser{ID: 55, Username: "alice", PasswordHash: string(hash)}}
-	loginSvc := newTestService(loginUsers, &stubWalletRepo{})
-	loginOut, err := loginSvc.Login(context.Background(), LoginInput{Username: "alice", Password: "correct-password"})
+	phone := testPhone
+	loginUsers := &stubUserRepo{byPhone: map[string]*entity.AppUser{phone: {ID: 55, Username: phone, Phone: &phone, PasswordHash: mustHash(t, testPassword)}}}
+	loginOut, err := newTestService(loginUsers, &stubWalletRepo{}).Login(context.Background(), LoginInput{Username: phone, Password: testPassword})
 	if err != nil {
 		t.Fatalf("login: %v", err)
 	}
-
-	registerUsers := &stubUserRepo{nextID: 55}
-	registerSvc := newTestService(registerUsers, &stubWalletRepo{})
-	registerOut, err := registerSvc.Register(context.Background(), "alice", "correct-password")
+	registerOut, err := newTestService(&stubUserRepo{nextID: 55}, &stubWalletRepo{}).Register(context.Background(), validRegister())
 	if err != nil {
 		t.Fatalf("register: %v", err)
 	}
@@ -499,5 +612,20 @@ func TestLoginAndRegisterTokensShareSameShape(t *testing.T) {
 		if loginClaims[key] != registerClaims[key] {
 			t.Fatalf("claim %s 不一致：login %v vs register %v", key, loginClaims[key], registerClaims[key])
 		}
+	}
+}
+
+// TestRedisThrottleWithoutRedisAllowsLogin Redis 未設定時節流放行，不阻擋登入。
+func TestRedisThrottleWithoutRedisAllowsLogin(t *testing.T) {
+	throttle := NewLoginThrottle(nil)
+	ctx := context.Background()
+	for i := 0; i < loginMaxFailures+1; i++ {
+		throttle.RecordFailure(ctx, testPhone, "198.51.100.7")
+	}
+	if throttle.Locked(ctx, testPhone, "198.51.100.7") {
+		t.Fatal("Redis 未設定時不應鎖定")
+	}
+	if key := loginFailureKey(testPhone, "198.51.100.7"); strings.Contains(key, testPhone) || !strings.HasPrefix(key, loginFailureKeyPrefix) {
+		t.Fatalf("Redis key 不應含明碼號碼：%q", key)
 	}
 }

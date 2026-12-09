@@ -7,6 +7,7 @@ import { BrowserRouter } from 'react-router'
 import { ThemeProvider } from '@mui/material/styles'
 import CssBaseline from '@mui/material/CssBaseline'
 import theme from 'src/theme'
+import { PageLoading } from 'src/components/PageLoading'
 import store, { persistor } from 'src/store/index'
 import App from './App.jsx'
 import './index.css'
@@ -14,14 +15,14 @@ import './index.css'
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <Provider store={store}>
-      <PersistGate loading={null} persistor={persistor}>
-        <ThemeProvider theme={theme}>
-          <CssBaseline />
+      <ThemeProvider theme={theme}>
+        <CssBaseline />
+        <PersistGate loading={<PageLoading fullScreen />} persistor={persistor}>
           <BrowserRouter>
             <App />
           </BrowserRouter>
-        </ThemeProvider>
-      </PersistGate>
+        </PersistGate>
+      </ThemeProvider>
     </Provider>
   </StrictMode>,
 )

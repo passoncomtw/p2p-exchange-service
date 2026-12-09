@@ -1,6 +1,8 @@
 package ecpay
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 	"testing"
 )
@@ -11,43 +13,36 @@ const (
 	testHashIV  = "v77hoKGq4kWxNNIS"
 )
 
-// TestCheckMacValue_OfficialVector 使用綠界官方文件範例驗證 CheckMacValue 演算法正確性。
-//
-// 演算法參考：ECPay AioCheckOut V5 技術文件 §3.1 CheckMacValue 計算方式
-//  1. 依 key 字母序排列（排除 CheckMacValue 本身）
-//  2. 組成 HashKey=<key>&k1=v1&...&HashIV=<iv>
-//  3. URL encode（url.QueryEscape，空格→+）→ 轉小寫
-//  4. SHA256 → 轉大寫
+// TestCheckMacValue_OfficialVector 綠界「檢查碼機制」文件（developers.ecpay.com.tw/?p=2902）的官方範例：
+// 含中文、空白、網址字元，結果須與文件公布的 CheckMacValue 完全相同。
 func TestCheckMacValue_OfficialVector(t *testing.T) {
-	// 官方文件測試向量（綠界 Sandbox MerchantID=2000132）
 	params := map[string]string{
-		"MerchantID":        "2000132",
-		"MerchantTradeNo":   "thisisatest001",
-		"MerchantTradeDate": "2021/01/14 09:30:00",
+		"TradeDesc":         "促銷方案",
 		"PaymentType":       "aio",
-		"TotalAmount":       "100",
-		"TradeDesc":         "test",
-		"ItemName":          "Test001",
+		"MerchantTradeDate": "2023/03/12 15:30:23",
+		"MerchantTradeNo":   "ecpay20230312153023",
+		"MerchantID":        "3002607",
 		"ReturnURL":         "https://www.ecpay.com.tw/receive.php",
+		"ItemName":          "Apple iphone 15",
+		"TotalAmount":       "30000",
 		"ChoosePayment":     "ALL",
 		"EncryptType":       "1",
 	}
-
-	got := CheckMacValue(params, testHashKey, testHashIV)
-
-	// 預計算值：以 ECPay 官方演算法手動驗算（或首次執行後固化）
-	// 此值用於偵測演算法回歸（任何 URL encode、排序、大小寫、前後綴變化都會導致失敗）
-	if len(got) != 64 {
-		t.Errorf("CheckMacValue length = %d, want 64 (SHA256 hex)", len(got))
+	const want = "6C51C9E6888DE861FD62FB1DD17029FC742634498FD813DC43D4243B5685B840"
+	if got := CheckMacValue(params, "pwFHCqoQZGmho4w6", "EkRm7iFT261dpevs"); got != want {
+		t.Fatalf("CheckMacValue = %s, want %s", got, want)
 	}
-	if got != strings.ToUpper(got) {
-		t.Errorf("CheckMacValue should be uppercase, got %q", got)
-	}
+}
 
-	// 相同輸入必產生相同輸出（確定性）
-	got2 := CheckMacValue(params, testHashKey, testHashIV)
-	if got != got2 {
-		t.Error("CheckMacValue is not deterministic")
+// TestCheckMacValue_DotNetEncoding 依官方 URLEncode 對照表（.NET 欄）：! * ( ) - _ . 不編碼、~ 編碼為 %7e、空白為 +。
+// 以手動組出的期望編碼字串計算雜湊，與 CheckMacValue 比對。
+func TestCheckMacValue_DotNetEncoding(t *testing.T) {
+	params := map[string]string{"ItemName": "a!b*c(d)e~f g-h_i.j@k"}
+	encoded := "hashkey%3dk%26itemname%3da!b*c(d)e%7ef+g-h_i.j%40k%26hashiv%3dv"
+	sum := sha256.Sum256([]byte(encoded))
+	want := strings.ToUpper(hex.EncodeToString(sum[:]))
+	if got := CheckMacValue(params, "k", "v"); got != want {
+		t.Fatalf("CheckMacValue = %s, want %s", got, want)
 	}
 }
 
@@ -155,5 +150,48 @@ func TestAioCheckOutParams(t *testing.T) {
 	// 內嵌的 CheckMacValue 必須能通過驗證
 	if !VerifyCheckMacValue(result, testHashKey, testHashIV) {
 		t.Error("AioCheckOutParams: embedded CheckMacValue failed verification")
+	}
+}
+
+// TestBuildAioCheckOut_ATMAndCredit ATM 送出繳費期限與取號通知網址；信用卡不送 ATM 專用欄位；空的選填欄位不送出。
+func TestBuildAioCheckOut_ATMAndCredit(t *testing.T) {
+	base := CheckoutRequest{
+		MerchantID:        "2000132",
+		MerchantTradeNo:   "OABC123",
+		MerchantTradeDate: "2026/12/09 10:00:00",
+		TotalAmount:       300,
+		TradeDesc:         "desc",
+		ItemName:          "item",
+		ReturnURL:         "https://api.example.com/webhook/ecpay/order-notify",
+		ExpireDays:        1,
+		PaymentInfoURL:    "https://api.example.com/webhook/ecpay/order-payment-info",
+	}
+
+	atm := base
+	atm.ChoosePayment = ChoosePaymentATM
+	got := BuildAioCheckOut(atm, testHashKey, testHashIV)
+	if got["ChoosePayment"] != "ATM" || got["ExpireDate"] != "1" || got["PaymentInfoURL"] != base.PaymentInfoURL || got["TotalAmount"] != "300" {
+		t.Fatalf("ATM params = %v", got)
+	}
+	if _, ok := got["ClientBackURL"]; ok {
+		t.Fatal("empty ClientBackURL must not be sent")
+	}
+	if !VerifyCheckMacValue(got, testHashKey, testHashIV) {
+		t.Fatal("ATM params signature invalid")
+	}
+
+	credit := base
+	credit.ChoosePayment = ChoosePaymentCredit
+	got = BuildAioCheckOut(credit, testHashKey, testHashIV)
+	if got["ChoosePayment"] != "Credit" {
+		t.Fatalf("Credit params = %v", got)
+	}
+	for _, k := range []string{"ExpireDate", "PaymentInfoURL"} {
+		if _, ok := got[k]; ok {
+			t.Fatalf("credit params must not contain %s", k)
+		}
+	}
+	if !VerifyCheckMacValue(got, testHashKey, testHashIV) {
+		t.Fatal("Credit params signature invalid")
 	}
 }

@@ -1,42 +1,43 @@
 import * as React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { demoApi, PayMethod } from '@/apis/demo/demoApi';
+import { kycApi } from '@/apis/kycApi';
 import { listingsApi } from '@/apis/listingsApi';
 import { p2pOrdersApi } from '@/apis/p2pOrdersApi';
 import { Button, Card, ErrorText, Field, Hint, InlineButton, Loading, Num, Row, Screen } from '@/components/kit';
+import { isKycApproved } from '@/constants/kyc';
 import { ACTIVE_ORDER_STATUSES } from '@/constants/orderStatus';
+import type { OrderPaymentMethod } from '@/interfaces/order';
 import { useFocusData } from '@/hooks/useFocusData';
-import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
+import { useAppDispatch } from '@/navigation/store/hooks';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
-import { formatTwd, formatUsdt, maxOrderTwd, orderUsdtAmount, twdToUsdt } from '@/utils/decimal';
+import { formatTwd, formatUsdt, maxOrderTwd, minOrderTwd, twdToUsdt } from '@/utils/decimal';
 
 const DAILY_CANCEL_LIMIT = 3;
 
-const PAY_METHODS = [
+const PAY_METHODS: { value: OrderPaymentMethod; label: string; sub: string }[] = [
   { value: 'atm', label: 'ATM 虛擬帳號', sub: '每筆訂單專屬帳號' },
-  { value: 'card', label: '信用卡', sub: '前往綠界付款頁，3D 驗證' },
-] as const;
+  { value: 'credit', label: '信用卡', sub: '前往綠界付款頁，3D 驗證' },
+];
 
 export default function V1ListingDetailScreen() {
   const dispatch = useAppDispatch();
   const navigation = useNavigation<any>();
   const listingId: number = useRoute<any>().params?.id;
-  const userId = useAppSelector((s) => s.auth.user?.id) ?? 0;
 
   const loader = React.useCallback(async () => {
     const [listing, orders, kyc] = await Promise.all([
       listingsApi.getById(listingId),
       p2pOrdersApi.list({ role: 'buyer', limit: 100 }),
-      demoApi.getKyc(userId),
+      kycApi.getStatus(),
     ]);
     return { listing, orders, kyc };
-  }, [listingId, userId]);
+  }, [listingId]);
   const { data, loading } = useFocusData(loader);
 
   const [amount, setAmount] = React.useState('');
-  const [method, setMethod] = React.useState<PayMethod>('atm');
+  const [method, setMethod] = React.useState<OrderPaymentMethod>('atm');
   const [submitting, setSubmitting] = React.useState(false);
 
   if (!data) {
@@ -44,10 +45,10 @@ export default function V1ListingDetailScreen() {
   }
 
   const { listing, orders, kyc } = data;
-  const min = Number(listing.minOrderFiat);
+  const min = minOrderTwd(listing.minOrderFiat);
   const max = maxOrderTwd(listing.remainingAmount, listing.price, listing.maxOrderFiat);
   const twd = amount.replace(/,/g, '');
-  const kycPassed = kyc.status === 'passed';
+  const kycPassed = isKycApproved(kyc.status);
 
   const today = new Date().toDateString();
   const cancelsToday = orders.filter(
@@ -64,7 +65,7 @@ export default function V1ListingDetailScreen() {
     }
     if (cancelsToday >= DAILY_CANCEL_LIMIT) return '今日已取消 3 次，暫停下單至明日';
     if (twd === '') return '';
-    if (!/^\d+(\.\d{1,2})?$/.test(twd)) return '請輸入有效金額';
+    if (!/^\d+$/.test(twd) || Number(twd) <= 0) return '請輸入整數金額（新台幣元）';
     if (Number(twd) < min) return `低於單筆最低限額 NT$ ${formatTwd(min)}`;
     if (Number(twd) > max) return `超過可下單上限 NT$ ${formatTwd(max)}（受掛單剩餘數量限制）`;
     return '';
@@ -76,15 +77,26 @@ export default function V1ListingDetailScreen() {
     try {
       const result = await p2pOrdersApi.create({
         listingId: listing.id,
-        cryptoAmount: orderUsdtAmount(twd, listing.price, listing.minOrderFiat),
+        fiatAmount: BigInt(twd).toString(),
       });
       dispatch(pushNotification({ type: 'success', message: '訂單已建立' }));
-      await demoApi.setPayMethod(result.id, method).catch(() => {});
-      navigation.replace('EcpayDemo', { kind: 'order', orderId: result.id, method });
+      await startEcpayPayment(result.id);
+      navigation.replace('OrderDetail', { id: result.id });
     } catch (e: any) {
       const message = e?.response?.data?.message || '下單失敗，請稍後再試';
       dispatch(pushNotification({ type: 'error', message }));
       setSubmitting(false);
+    }
+  };
+
+  // 綠界付款的訂單以選擇的方式建立付款；失敗時仍進入訂單頁，可在待付款頁重新選擇並前往付款
+  const startEcpayPayment = async (orderId: number) => {
+    try {
+      const order = await p2pOrdersApi.getById(orderId);
+      if (order.paymentChannel === 'ecpay') await p2pOrdersApi.createPayment(orderId, method);
+    } catch (e: any) {
+      const message = e?.response?.data?.message || '建立付款失敗，請在訂單頁重新前往付款';
+      dispatch(pushNotification({ type: 'error', message }));
     }
   };
 
@@ -102,6 +114,8 @@ export default function V1ListingDetailScreen() {
       }
     >
       <Card style={styles.card}>
+        <Row label="商家" value={listing.merchantName} />
+        <Row label="商家成交" value={`${listing.completedOrders} 筆`} />
         <Row
           label="單價"
           mono
@@ -115,7 +129,6 @@ export default function V1ListingDetailScreen() {
         <Row label="剩餘可購" value={`${formatUsdt(listing.remainingAmount)} USDT`} mono />
         <Row label="單筆限額" value={`NT$ ${formatTwd(min)} – ${formatTwd(max)}`} mono />
         <Row label="付款方式" value="綠界 ATM 虛擬帳號／信用卡" />
-        <Row label="付款時限" value={`${listing.paymentTimeLimit} 分鐘`} />
       </Card>
 
       <Card style={styles.card}>
@@ -123,7 +136,7 @@ export default function V1ListingDetailScreen() {
           label="支付金額"
           value={amount}
           onChangeText={setAmount}
-          keyboardType="decimal-pad"
+          keyboardType="number-pad"
           placeholder={`${formatTwd(min)} – ${formatTwd(max)}`}
           invalid={!!error}
           mono
@@ -146,6 +159,7 @@ export default function V1ListingDetailScreen() {
             <Text style={styles.kycButtonText}>前往實名檢查</Text>
           </TouchableOpacity>
         ) : null}
+        <Row label="手續費" value="NT$ 0" mono />
         <View style={styles.receive}>
           <Hint>將獲得</Hint>
           <Num style={styles.receiveValue}>
@@ -182,8 +196,8 @@ export default function V1ListingDetailScreen() {
       </View>
 
       <Text style={styles.note}>
-        下單後，此數量會從掛單中為你保留 {listing.paymentTimeLimit}{' '}
-        分鐘；逾時未付款訂單將自動取消並退回掛單。當日取消（含逾時）達 3 次將暫停下單。
+        下單後，此數量會從掛單中為你保留；逾付款時限未付款，訂單將自動取消並退回掛單。當日取消（含逾時）達 3
+        次將暫停下單。
       </Text>
     </Screen>
   );

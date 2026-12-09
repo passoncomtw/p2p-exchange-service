@@ -25,12 +25,14 @@ const (
 	testSellerID  int64 = 1001
 	testBuyerID   int64 = 2002
 	testAmount          = "10"
+	testOrderNo         = "P2P20261208000001"
 )
 
 type movement struct {
 	op     string
 	userID int64
 	amount string
+	ref    string
 }
 
 // fakeListingRepo 刻意不實作 FindByID：釋放若改用不加鎖的讀取會直接 panic。
@@ -59,8 +61,8 @@ type fakeWalletRepo struct {
 	log *[]movement
 }
 
-func (r *fakeWalletRepo) UnfreezeInTx(_ context.Context, _ sqlx.Session, userID int64, _ string, amount decimal.Decimal) error {
-	*r.log = append(*r.log, movement{op: "unfreeze", userID: userID, amount: amount.String()})
+func (r *fakeWalletRepo) UnfreezeInTx(_ context.Context, _ sqlx.Session, userID int64, _ string, amount decimal.Decimal, refOrderNo string) error {
+	*r.log = append(*r.log, movement{op: "unfreeze", userID: userID, amount: amount.String(), ref: refOrderNo})
 	return nil
 }
 
@@ -71,6 +73,7 @@ type fakeSession struct {
 func orderFor(listingType string) *entity.Order {
 	return &entity.Order{
 		ID:             testOrderID,
+		OrderNo:        testOrderNo,
 		ListingID:      testListingID,
 		ListingType:    listingType,
 		SellerID:       testSellerID,
@@ -103,11 +106,11 @@ func TestReleaseInTxBranches(t *testing.T) {
 	}{
 		{
 			name: "buy listing unfreezes taker and restores remaining", listingType: "buy", listingStatus: "active",
-			want: []movement{{op: "lockListing"}, {op: "unfreeze", userID: testSellerID, amount: testAmount}, {op: "restoreListing", amount: testAmount}},
+			want: []movement{{op: "lockListing"}, {op: "unfreeze", userID: testSellerID, amount: testAmount, ref: testOrderNo}, {op: "restoreListing", amount: testAmount}},
 		},
 		{
 			name: "buy listing already cancelled still unfreezes taker", listingType: "buy", listingStatus: "cancelled",
-			want: []movement{{op: "lockListing"}, {op: "unfreeze", userID: testSellerID, amount: testAmount}, {op: "restoreListing", amount: testAmount}},
+			want: []movement{{op: "lockListing"}, {op: "unfreeze", userID: testSellerID, amount: testAmount, ref: testOrderNo}, {op: "restoreListing", amount: testAmount}},
 		},
 		{
 			name: "sell active listing only restores remaining", listingType: "sell", listingStatus: "active",
@@ -119,11 +122,11 @@ func TestReleaseInTxBranches(t *testing.T) {
 		},
 		{
 			name: "sell cancelled listing only unfreezes seller", listingType: "sell", listingStatus: "cancelled",
-			want: []movement{{op: "lockListing"}, {op: "unfreeze", userID: testSellerID, amount: testAmount}},
+			want: []movement{{op: "lockListing"}, {op: "unfreeze", userID: testSellerID, amount: testAmount, ref: testOrderNo}},
 		},
 		{
 			name: "sell completed listing only unfreezes seller", listingType: "sell", listingStatus: "completed",
-			want: []movement{{op: "lockListing"}, {op: "unfreeze", userID: testSellerID, amount: testAmount}},
+			want: []movement{{op: "lockListing"}, {op: "unfreeze", userID: testSellerID, amount: testAmount, ref: testOrderNo}},
 		},
 	}
 
@@ -216,5 +219,96 @@ func TestTransactionIsolationLevelUnchanged(t *testing.T) {
 	}
 	if scanned == 0 {
 		t.Fatalf("no source files scanned under %v", roots)
+	}
+}
+
+// TestReturnInTxPartialAmount 部分退回沿用相同分支，只異動 amount；amount 為 0 時不鎖掛單、不做任何異動；
+// 超出訂單數量或為負時回錯誤且不異動。
+func TestReturnInTxPartialAmount(t *testing.T) {
+	const part = "3.5"
+	run := func(listing *entity.Listing, order *entity.Order, amount string) ([]movement, error) {
+		var log []movement
+		err := ReturnInTx(context.Background(), fakeSession{},
+			&fakeListingRepo{listing: listing, log: &log}, &fakeWalletRepo{log: &log},
+			order, decimal.RequireFromString(amount))
+		return log, err
+	}
+	cases := []struct {
+		listingType, listingStatus string
+		want                       []movement
+	}{
+		{"buy", "active", []movement{{op: "lockListing"}, {op: "unfreeze", userID: testSellerID, amount: part, ref: testOrderNo}, {op: "restoreListing", amount: part}}},
+		{"sell", "active", []movement{{op: "lockListing"}, {op: "restoreListing", amount: part}}},
+		{"sell", "paused", []movement{{op: "lockListing"}, {op: "restoreListing", amount: part}}},
+		{"sell", "cancelled", []movement{{op: "lockListing"}, {op: "unfreeze", userID: testSellerID, amount: part, ref: testOrderNo}}},
+		{"sell", "completed", []movement{{op: "lockListing"}, {op: "unfreeze", userID: testSellerID, amount: part, ref: testOrderNo}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.listingType+"/"+tc.listingStatus, func(t *testing.T) {
+			listing := &entity.Listing{ID: testListingID, Type: tc.listingType, Status: tc.listingStatus}
+			got, err := run(listing, orderFor(tc.listingType), part)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("movements = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+
+	listing := &entity.Listing{ID: testListingID, Type: "sell", Status: "active"}
+	if got, err := run(listing, orderFor("sell"), "0"); err != nil || len(got) != 0 {
+		t.Fatalf("zero amount: movements = %+v, err = %v", got, err)
+	}
+	for _, amount := range []string{"-1", "10.000000000000000001"} {
+		if got, err := run(listing, orderFor("sell"), amount); err == nil || len(got) != 0 {
+			t.Fatalf("amount %s: movements = %+v, err = %v", amount, got, err)
+		}
+	}
+}
+
+// TestReleasableAmountFor 放行數量 = min(訂單數量, 實付金額 / 單價（無條件捨去）)；沒有實付金額時為訂單數量。
+func TestReleasableAmountFor(t *testing.T) {
+	d := decimal.RequireFromString
+	paid := func(s string) decimal.NullDecimal { return decimal.NullDecimal{Decimal: d(s), Valid: true} }
+	cases := []struct {
+		name   string
+		crypto string
+		price  string
+		paid   decimal.NullDecimal
+		want   string
+	}{
+		{"manual order", "10", "30", decimal.NullDecimal{}, "10"},
+		{"exact", "10", "30", paid("300"), "10"},
+		{"underpaid", "10", "30", paid("299"), "9.966666666666666666"},
+		{"overpaid capped", "10", "30", paid("301"), "10"},
+		{"tail order rounding down", "9.999999999999999999", "30", paid("299.99"), "9.999666666666666666"},
+		{"zero paid", "10", "30", paid("0"), "0"},
+		{"negative paid", "10", "30", paid("-5"), "0"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ReleasableAmountFor(d(tc.crypto), d(tc.price), tc.paid)
+			if !got.Equal(d(tc.want)) {
+				t.Fatalf("got %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestSettledReleasedAmount completed 訂單的放行數量：有記錄時取記錄值，沒有記錄（舊資料）時為訂單數量；其他狀態為 nil。
+func TestSettledReleasedAmount(t *testing.T) {
+	o := orderFor("sell")
+	o.Status = "paid"
+	if SettledReleasedAmount(o) != nil {
+		t.Fatal("paid order must have no settled amount")
+	}
+	o.Status = "completed"
+	if got := SettledReleasedAmount(o); got == nil || !got.Equal(o.CryptoAmount) {
+		t.Fatalf("legacy completed = %v", got)
+	}
+	o.ReleasedAmount = decimal.NullDecimal{Decimal: decimal.RequireFromString("7"), Valid: true}
+	if got := SettledReleasedAmount(o); got == nil || !got.Equal(decimal.RequireFromString("7")) {
+		t.Fatalf("recorded completed = %v", got)
 	}
 }

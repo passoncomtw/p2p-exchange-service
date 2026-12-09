@@ -25,40 +25,40 @@ func TestFreezeInTxRejectsInvalidAmount(t *testing.T) {
 
 	// 負數、零、正號、科學記號等一律在進入交易前被拒絕（測試通過的前提是完全沒有 SQL 被執行）。
 	for _, amount := range []string{"", "0", "-1", "-0.01", "+100", "1e5", "abc"} {
-		if err := r.FreezeInTx(ctx, noSQLSession{}, 1, "TWD", amount); err == nil {
+		if err := r.FreezeInTx(ctx, noSQLSession{}, 1, "TWD", amount, "L1"); err == nil {
 			t.Errorf("FreezeInTx(amount=%q) = nil, want error", amount)
 		}
 	}
 }
 
-// noDBWalletRepository 的 db 內嵌 nil 的 sqlx.SqlConn、rdb 為 nil：只要開交易或送出任何 SQL 就會 panic，
-// 用來證明 Freeze 在金額驗證失敗時完全不碰 Redis 與資料庫。
-func noDBWalletRepository() *walletRepository {
-	return &walletRepository{db: noSQLConn{}}
-}
+// invalidDecimalAmounts 為 decimal 版錢包操作必須拒絕的金額：非正數、超過 18 位小數、超出 NUMERIC(38, 18) 範圍。
+var invalidDecimalAmounts = []string{"-1", "-0.000001", "0", "-0", "0.0000000000000000001", "123456789012345678901"}
 
-type noSQLConn struct {
-	sqlx.SqlConn
-}
-
-// TestFreezeRejectsNonPositiveAmount 迴歸測試：decimal 版 Freeze 必須比照 FreezeInTx 拒絕非正數。
-// 掛單建立時直接以請求的 totalAmount 呼叫 Freeze；若少了驗證，負數金額會讓
-// `available_balance - $amount` 反向增加可用餘額，等同憑空造幣。
-// 超過 18 位小數的極小值會被四捨五入成 0 或改變數值，同樣必須被拒絕。
-func TestFreezeRejectsNonPositiveAmount(t *testing.T) {
-	r := noDBWalletRepository()
+// TestUnfreezeAndTransferRejectInvalidAmount 迴歸測試：UnfreezeInTx 與 TransferInTx 必須在送出任何 SQL 之前
+// 拒絕非正數與無法精確儲存的金額。負數金額會讓 `frozen_balance >= $amount` 的條件形同虛設，
+// 解除鎖定變成扣可用額度、加鎖定額度，轉移變成從買方扣款。
+func TestUnfreezeAndTransferRejectInvalidAmount(t *testing.T) {
+	r := &walletRepository{}
 	ctx := context.Background()
 
-	for _, input := range []string{"-1", "-0.000001", "0", "-0", "0.0000000000000000001", "123456789012345678901"} {
+	for _, input := range invalidDecimalAmounts {
 		amount := decimal.RequireFromString(input)
-		err := r.Freeze(ctx, 1, "USDT", amount)
-		if err == nil {
-			t.Errorf("Freeze(amount=%s) = nil, want error", input)
-			continue
-		}
-		var appErr *apierrors.AppError
-		if !errors.As(err, &appErr) || appErr.Code != 400 {
-			t.Errorf("Freeze(amount=%s) = %v, want 400 AppError", input, err)
-		}
+		requireBadRequest(t, "UnfreezeInTx("+input+")", r.UnfreezeInTx(ctx, noSQLSession{}, 1, "USDT", amount, "L1"))
+		requireBadRequest(t, "TransferInTx("+input+")", r.TransferInTx(ctx, noSQLSession{}, 1, 2, "USDT", amount, "P2P1"))
+	}
+}
+
+func requireBadRequest(t *testing.T, name string, err error) {
+	t.Helper()
+	var appErr *apierrors.AppError
+	if !errors.As(err, &appErr) || appErr.Code != 400 {
+		t.Errorf("%s = %v, want 400 AppError", name, err)
+	}
+}
+
+// TestListingRef 掛單造成的鎖定流水以 "L{listingID}" 標示來源，與訂單編號（P2P 開頭）不會混淆。
+func TestListingRef(t *testing.T) {
+	if got := ListingRef(42); got != "L42" {
+		t.Fatalf("ListingRef(42) = %q, want L42", got)
 	}
 }

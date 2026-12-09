@@ -14,7 +14,8 @@
     "./i18n": "./src/i18n/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test src/validation/phone.test.ts"
   },
   "devDependencies": {
     "typescript": "~5.6.0"

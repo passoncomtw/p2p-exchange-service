@@ -1,0 +1,27 @@
+appId: com.passoncomtw.p2pexchange
+# App 登入流程
+# 使用環境變數注入帳號密碼：maestro test --env APP_USERNAME=xxx --env APP_PASSWORD=yyy
+
+---
+- launchApp:
+    clearState: true
+
+- waitForAnimationToEnd
+
+- tapOn:
+    id: "login-username-input"
+
+- inputText: ${APP_USERNAME}
+
+- tapOn:
+    id: "login-password-input"
+
+- inputText: ${APP_PASSWORD}
+
+- tapOn:
+    id: "login-submit-button"
+
+- waitForAnimationToEnd
+
+- assertVisible:
+    id: "home-screen"

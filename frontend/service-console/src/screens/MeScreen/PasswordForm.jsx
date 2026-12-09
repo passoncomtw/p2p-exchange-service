@@ -1,34 +1,37 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Alert, Box, Button, TextField } from '@mui/material'
-import { meApi } from 'src/apis/mock/me'
+import { apiErrorMessage } from 'src/apis/errors'
 import { FormGrid } from 'src/components/FormGrid'
-import { isStrongPassword } from 'src/utils/validators'
+import { useChangePassword } from 'src/hooks/useChangePassword'
+import { findPasswordFormError } from 'src/utils/password'
 
 const EMPTY_FORM = { current: '', next: '', confirm: '' }
 
-const findFormError = ({ current, next, confirm }) => {
-  if (!current) return 'currentRequired'
-  if (!isStrongPassword(next)) return 'weak'
-  if (next !== confirm) return 'mismatch'
-  return null
-}
-
 export const PasswordForm = () => {
   const { t } = useTranslation()
+  const changePassword = useChangePassword()
   const [form, setForm] = useState(EMPTY_FORM)
   const [result, setResult] = useState(null)
+  const [submitting, setSubmitting] = useState(false)
 
   const submit = async (event) => {
     event.preventDefault()
-    const error = findFormError(form)
-    if (error) {
-      setResult({ severity: 'error', key: error })
+    const errorKey = findPasswordFormError(form)
+    if (errorKey) {
+      setResult({ severity: 'error', message: t(`me.password.${errorKey}`) })
       return
     }
-    await meApi.changePassword(form)
-    setForm(EMPTY_FORM)
-    setResult({ severity: 'success', key: 'updated' })
+    setSubmitting(true)
+    try {
+      await changePassword(form)
+      setForm(EMPTY_FORM)
+      setResult({ severity: 'success', message: t('me.password.updated') })
+    } catch (error) {
+      setResult({ severity: 'error', message: apiErrorMessage(error, t('common.loadFailed')) })
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -46,9 +49,9 @@ export const PasswordForm = () => {
           />
         ))}
       </FormGrid>
-      {result && <Alert severity={result.severity}>{t(`me.password.${result.key}`)}</Alert>}
+      {result && <Alert severity={result.severity}>{result.message}</Alert>}
       <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-        <Button variant="contained" type="submit">{t('me.password.submit')}</Button>
+        <Button variant="contained" type="submit" disabled={submitting}>{t('me.password.submit')}</Button>
       </Box>
     </Box>
   )

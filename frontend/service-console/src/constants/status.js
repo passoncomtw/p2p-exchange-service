@@ -15,22 +15,32 @@ export const LISTING_STATUS_TONE = {
   cancelled: 'neutral',
 }
 
+// 後台下發列表的後端狀態值
 export const WITHDRAWAL_STATUS_TONE = {
-  review: 'warning',
-  auto: 'success',
-  done: 'success',
+  pending_review: 'warning',
+  approved: 'info',
+  sending: 'info',
+  broadcasting: 'info',
+  confirmed: 'success',
+  failed: 'danger',
   rejected: 'neutral',
 }
 
-export const DEPOSIT_STATUS_TONE = {
-  done: 'success',
-  pending: 'neutral',
-  waiting: 'warning',
-  failed: 'danger',
+// 信用卡充值對外狀態（後端推導）
+export const FIAT_DEPOSIT_STATUS_TONE = {
+  waiting_payment: 'neutral',
+  awaiting_result: 'warning',
+  credited: 'success',
+  incomplete: 'danger',
 }
 
-export const MERCHANT_STATUS_TONE = { ok: 'success', pending: 'warning', banned: 'danger' }
+export const MERCHANT_STATUS_TONE = { active: 'success', pending: 'warning', suspended: 'danger' }
 
-export const KYC_STATUS_TONE = { review: 'warning', passed: 'success', rejected: 'danger' }
+// 商家詳情的鏈上充值與下發紀錄（後端狀態值）
+export const CHAIN_DEPOSIT_STATUS_TONE = { pending: 'warning', confirmed: 'success', failed: 'danger' }
+// 商家詳情的下發紀錄為對外狀態：審核中、處理中、已完成、已駁回、失敗
+export const CHAIN_WITHDRAWAL_STATUS_TONE = { reviewing: 'warning', processing: 'info', completed: 'success', rejected: 'neutral', failed: 'danger' }
+
+export const KYC_STATUS_TONE = { pending: 'warning', approved: 'success', rejected: 'danger' }
 
 export const ADMIN_ROLE_TONE = { super: 'info', cs: 'warning', finance: 'success' }

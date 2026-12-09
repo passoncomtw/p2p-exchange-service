@@ -21,6 +21,13 @@ function fromScaled(scaled: bigint): string {
 
 const ONE = toScaled('1');
 
+/** 送往後端的金額字串：數字不得出現科學記號且最多 18 位小數；字串原樣送出由後端驗證 */
+export function toAmountString(value: Value): string {
+  if (typeof value === 'string') return value;
+  const text = String(value).includes('e') ? value.toFixed(SCALE) : String(value);
+  return text.replace(/(\.\d{18})\d+$/, '$1');
+}
+
 const group = (integer: string) => integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 /** USDT 顯示：無條件捨去到小數 2 位 */
@@ -29,10 +36,19 @@ export function formatUsdt(value: Value): string {
   return `${group(integer)}.${fraction.slice(0, 2)}`;
 }
 
-/** 新台幣顯示 */
+/** 新台幣顯示：最多 2 位小數，無條件捨去 */
 export function formatTwd(value: Value): string {
-  return Number(value).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  return formatUsdt(value).replace(/\.?0+$/, '');
 }
+
+export const EMPTY_AMOUNT = '—';
+
+/** 後端的可空金額欄位 */
+export const formatOptionalTwd = (value: Value | null) =>
+  value === null ? EMPTY_AMOUNT : `NT$ ${formatTwd(value)}`;
+
+export const formatOptionalUsdt = (value: Value | null) =>
+  value === null ? EMPTY_AMOUNT : formatUsdt(value);
 
 export const isPositive = (value: Value) => toScaled(value) > ZERO;
 
@@ -50,18 +66,16 @@ export function twdToUsdt(twd: Value, price: Value): string {
   return divisor > ZERO ? fromScaled((toScaled(twd) * ONE) / divisor) : '0';
 }
 
-/**
- * 下單數量：後端以「數量 x 單價」四捨五入到 18 位檢查單筆下限，
- * 剛好輸入下限且除不盡時，捨去後的數量會低於下限，此時進位一個最小單位。
- */
-export function orderUsdtAmount(twd: Value, price: Value, minTwd: Value): string {
-  const amount = toScaled(twdToUsdt(twd, price));
-  const fiat = (amount * toScaled(price) + ONE / BigInt(2)) / ONE;
-  return fromScaled(fiat < toScaled(minTwd) ? amount + BigInt(1) : amount);
-}
-
-/** 可下單上限：單筆最高與剩餘金額（取整數元）取小 */
+/** 可下單上限（整數元）：單筆最高與剩餘金額皆無條件捨去到整數元後取小 */
 export function maxOrderTwd(remaining: Value, price: Value, max: Value): number {
   const remainingTwd = (toScaled(remaining) * toScaled(price)) / ONE / ONE;
-  return Math.min(Number(max), Number(remainingTwd));
+  const maxTwd = toScaled(max) / ONE;
+  return Number(remainingTwd < maxTwd ? remainingTwd : maxTwd);
+}
+
+/** 單筆下限（整數元）：下單金額只接受整數元，下限無條件進位 */
+export function minOrderTwd(min: Value): number {
+  const scaled = toScaled(min);
+  const whole = scaled / ONE;
+  return Number(scaled % ONE > ZERO ? whole + BigInt(1) : whole);
 }

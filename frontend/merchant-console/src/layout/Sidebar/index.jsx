@@ -1,8 +1,8 @@
+import { useSelector } from 'react-redux'
 import { NavLink } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Box, Typography } from '@mui/material'
 import { NAV_ITEMS } from 'src/layout/navItems'
-import { MERCHANT_NAME } from 'src/apis/mock/profile'
 import { tokens, radius } from 'src/theme/tokens'
 import { monoSx } from 'src/theme/sx'
 
@@ -37,6 +37,7 @@ const badgeSx = {
 
 const Sidebar = ({ pendingRelease }) => {
   const { t } = useTranslation()
+  const merchantName = useSelector((state) => state.auth.name)
 
   return (
     <Box
@@ -56,7 +57,7 @@ const Sidebar = ({ pendingRelease }) => {
         <Typography sx={{ fontSize: 12, color: tokens.sidebarTagline, letterSpacing: '0.08em' }}>
           {t('sidebar.tagline')}
         </Typography>
-        <Typography sx={{ fontSize: 18, fontWeight: 700 }}>{MERCHANT_NAME}</Typography>
+        <Typography sx={{ fontSize: 18, fontWeight: 700 }}>{merchantName}</Typography>
       </Box>
       <Box component="nav" aria-label={t('sidebar.navLabel')} sx={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
         {NAV_ITEMS.map((item) => (

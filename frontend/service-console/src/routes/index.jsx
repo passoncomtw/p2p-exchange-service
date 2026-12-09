@@ -1,10 +1,13 @@
 import { lazy } from 'react'
 import { useRoutes, Navigate } from 'react-router'
 import Loadable from 'src/components/Loadable'
-import ProtectedRoute from 'src/components/ProtectedRoute'
+import ProtectedRoute, { CHANGE_PASSWORD_PATH } from 'src/components/ProtectedRoute'
+import { RequirePermission } from 'src/components/RequirePermission'
 import MainLayout from 'src/layout/MainLayout'
+import { PAGES } from 'src/layout/navItems'
 
 const LoginScreen = Loadable(lazy(() => import('src/screens/LoginScreen')))
+const ChangePasswordScreen = Loadable(lazy(() => import('src/screens/ChangePasswordScreen')))
 const DashboardScreen = Loadable(lazy(() => import('src/screens/DashboardScreen')))
 const MemberListScreen = Loadable(lazy(() => import('src/screens/MemberListScreen')))
 const OrderListScreen = Loadable(lazy(() => import('src/screens/OrderListScreen')))
@@ -19,12 +22,45 @@ const SettingsScreen = Loadable(lazy(() => import('src/screens/SettingsScreen'))
 const MeScreen = Loadable(lazy(() => import('src/screens/MeScreen')))
 const PlatformWalletScreen = Loadable(lazy(() => import('src/screens/PlatformWalletScreen')))
 
+const SCREENS = {
+  '/': DashboardScreen,
+  '/members': MemberListScreen,
+  '/orders': OrderListScreen,
+  '/listings': ListingListScreen,
+  '/wallet': WalletScreen,
+  '/merchants': MerchantListScreen,
+  '/merchants/new': MerchantNewScreen,
+  '/kyc': KycScreen,
+  '/ledger': LedgerScreen,
+  '/admins': AdminListScreen,
+  '/settings': SettingsScreen,
+  '/me': MeScreen,
+  '/platform-wallet': PlatformWalletScreen,
+}
+
+// 每個頁面的權限模組取自 PAGES，與側邊欄共用同一份對應
+const protectedChildren = PAGES.map(({ path, module }) => {
+  const Screen = SCREENS[path]
+  const element = <RequirePermission module={module}><Screen /></RequirePermission>
+  return path === '/' ? { index: true, element } : { path: path.slice(1), element }
+})
+
 export default function AppRoutes() {
   return useRoutes([
     // 公開路由
     {
       path: '/login',
       element: <LoginScreen />,
+    },
+
+    // 須改密碼的帳號只能進入此頁
+    {
+      path: CHANGE_PASSWORD_PATH,
+      element: (
+        <ProtectedRoute forPasswordChange>
+          <ChangePasswordScreen />
+        </ProtectedRoute>
+      ),
     },
 
     // 需要登入的路由，套用 MainLayout
@@ -35,21 +71,7 @@ export default function AppRoutes() {
           <MainLayout />
         </ProtectedRoute>
       ),
-      children: [
-        { index: true, element: <DashboardScreen /> },
-        { path: 'members', element: <MemberListScreen /> },
-        { path: 'orders', element: <OrderListScreen /> },
-        { path: 'listings', element: <ListingListScreen /> },
-        { path: 'wallet', element: <WalletScreen /> },
-        { path: 'merchants', element: <MerchantListScreen /> },
-        { path: 'merchants/new', element: <MerchantNewScreen /> },
-        { path: 'kyc', element: <KycScreen /> },
-        { path: 'ledger', element: <LedgerScreen /> },
-        { path: 'admins', element: <AdminListScreen /> },
-        { path: 'settings', element: <SettingsScreen /> },
-        { path: 'me', element: <MeScreen /> },
-        { path: 'platform-wallet', element: <PlatformWalletScreen /> },
-      ],
+      children: protectedChildren,
     },
 
     { path: '*', element: <Navigate to="/" replace /> },

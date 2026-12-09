@@ -1,18 +1,25 @@
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useDispatch } from 'react-redux'
 import { Link } from 'react-router'
 import { Alert, Box, Button, Paper, Skeleton, Typography } from '@mui/material'
-import { dashboardApi } from 'src/apis/mock/dashboard'
-import { useRequest } from 'src/hooks/useRequest'
+import { useCallback, useState } from 'react'
+import { useDispatch } from 'react-redux'
+import { dashboardApi } from 'src/apis/dashboard'
+import { cryptoWithdrawalsApi } from 'src/apis/cryptoWithdrawals'
+import { ordersApi } from 'src/apis/orders'
+import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
 import { pushNotification } from 'src/slices/notificationSlice'
-import { DataTable } from 'src/components/DataTable'
-import { MockNotice } from 'src/components/MockNotice'
-import { OrderDrawer } from 'src/components/OrderDrawer'
 import { StatusChip } from 'src/components/StatusChip'
 import { ORDER_STATUS_TONE } from 'src/constants/status'
-import { formatTwd, formatUsdt } from 'src/utils/format'
+import { useRequest } from 'src/hooks/useRequest'
+import { DataTable } from 'src/components/DataTable'
+import { ViewOnlyNotice } from 'src/components/ViewOnlyNotice'
+import { usePermission } from 'src/hooks/usePermission'
+import { LEVEL } from 'src/utils/permissions'
+import { formatDateTime, formatTwd, formatUsdt } from 'src/utils/format'
 import { tokens, fontFamily } from 'src/theme/tokens'
+
+const PENDING_PREVIEW_COUNT = 5
+const OVERDUE_PREVIEW_COUNT = 5
 
 const KpiCard = ({ label, value, note, alert }) => (
   <Paper variant="outlined" sx={{ p: '18px 20px' }}>
@@ -31,38 +38,90 @@ const SectionTitle = ({ children }) => (
 const DashboardScreen = () => {
   const { t } = useTranslation()
   const dispatch = useDispatch()
-  const { data, loading, error, reload } = useRequest(dashboardApi.summary)
-  const [openOrderNo, setOpenOrderNo] = useState(null)
+  const [remindingId, setRemindingId] = useState(null)
+  // 全部指標取自 GET /backend/dashboard，今日以台北時間計算
+  const summary = useRequest(dashboardApi.summary)
+  const ordersLevel = usePermission('orders')
+  const canOpenOrders = ordersLevel !== LEVEL.none
+  const canRemind = ordersLevel === LEVEL.full
+  const canOpenWallet = usePermission('wallet') !== LEVEL.none
+  // 待審核下發的明細需錢包檢視權限；無權限（客服）不呼叫，只顯示指標數量
+  const fetchPendingWithdrawals = useCallback(
+    () => (canOpenWallet
+      ? cryptoWithdrawalsApi.list({ tab: 'pending_review', limit: PENDING_PREVIEW_COUNT, offset: 0 })
+      : Promise.resolve({ list: [], total: 0 })),
+    [canOpenWallet],
+  )
+  const pendingWithdrawals = useRequest(fetchPendingWithdrawals)
+  // 需要介入的訂單：放行逾時（已付款且超過放行期限）；明細需訂單檢視權限，財務角色只看筆數
+  const fetchOverdueOrders = useCallback(
+    () => (canOpenOrders
+      ? ordersApi.list({ tab: 'overdue', limit: OVERDUE_PREVIEW_COUNT, offset: 0 })
+      : Promise.resolve({ list: [], total: 0 })),
+    [canOpenOrders],
+  )
+  const overdueOrders = useRequest(fetchOverdueOrders)
 
-  if (error) return <Alert severity="error">{t('common.loadFailed')}</Alert>
-  if (!data) return <Skeleton variant="rounded" height={160} />
-
-  const { abnormalOrders, pendingWithdrawals } = data
-  const kpis = [
-    { id: 'turnover', value: formatTwd(data.turnoverTwd) },
-    { id: 'completed', value: data.completedCount },
-    { id: 'inProgress', value: data.inProgressCount },
-    { id: 'abnormal', value: abnormalOrders.length, alert: abnormalOrders.length > 0 },
-    { id: 'pendingWithdrawals', value: pendingWithdrawals.length },
-    { id: 'pendingKyc', value: data.pendingKycCount },
-  ]
-
-  const notifyMerchant = async (orderNo) => {
-    await dashboardApi.notifyMerchant(orderNo)
-    dispatch(pushNotification({ type: 'success', message: t('dashboard.notified') }))
-    reload()
+  const remind = async (order) => {
+    setRemindingId(order.id)
+    try {
+      await ordersApi.remind(order.id)
+      dispatch(pushNotification({ type: 'success', message: t('dashboard.reminded') }))
+    } catch (requestError) {
+      if (!isHandledGlobally(requestError)) dispatch(pushNotification({ type: 'error', message: apiErrorMessage(requestError, t('common.loadFailed')) }))
+    } finally {
+      setRemindingId(null)
+      overdueOrders.reload()
+    }
   }
 
+  if (summary.error) return <Alert severity="error">{t('common.loadFailed')}</Alert>
+  if (!summary.data) return <Skeleton variant="rounded" height={160} />
+
+  const data = summary.data
+  const kpis = [
+    { id: 'turnover', value: formatTwd(data.todayTradeAmount) },
+    { id: 'completed', value: data.todayTradeCount },
+    { id: 'inProgress', value: data.activeOrderCount },
+    { id: 'abnormal', value: data.pendingAnomalyCount, alert: data.pendingAnomalyCount > 0 },
+    { id: 'pendingWithdrawals', value: data.pendingWithdrawalCount },
+    { id: 'pendingKyc', value: data.pendingKycCount },
+  ]
+  const overdueCount = data.overdueReleaseCount
+
+  const overdueColumns = [
+    { key: 'orderNo', label: t('order.column.orderNo'), mono: true },
+    { key: 'status', label: t('order.column.status'), render: () => <StatusChip tone={ORDER_STATUS_TONE.overdue} label={t('order.status.overdue')} /> },
+    { key: 'merchant', label: t('order.column.merchant'), render: (o) => o.sellerName || `#${o.sellerId}` },
+    { key: 'buyer', label: t('order.column.buyer'), render: (o) => o.buyerName || `#${o.buyerId}` },
+    { key: 'fiatAmount', label: t('order.column.fiatAmount'), align: 'right', mono: true, render: (o) => formatTwd(o.fiatAmount) },
+    {
+      key: 'record',
+      label: t('dashboard.overdueColumn.record'),
+      render: (o) => (o.remindedAt ? t('dashboard.lastReminded', { time: formatDateTime(o.remindedAt) }) : t('dashboard.notReminded')),
+    },
+    ...(canRemind ? [{
+      key: 'action',
+      label: t('common.action'),
+      align: 'right',
+      render: (o) => (
+        <Button variant="outlined" color="inherit" size="small" disabled={remindingId === o.id} onClick={() => remind(o)}>
+          {t('dashboard.remind')}
+        </Button>
+      ),
+    }] : []),
+  ]
+
   const withdrawalColumns = [
-    { key: 'id', label: t('wallet.column.withdrawalNo'), mono: true },
-    { key: 'owner', label: t('wallet.column.applicant') },
+    { key: 'orderNo', label: t('wallet.column.withdrawalNo'), mono: true },
+    { key: 'username', label: t('wallet.column.applicant') },
     { key: 'amount', label: t('wallet.column.amount'), align: 'right', mono: true, render: (w) => formatUsdt(w.amount) },
-    { key: 'time', label: t('wallet.column.requestedAt'), mono: true },
+    { key: 'createdAt', label: t('wallet.column.requestedAt'), mono: true, render: (w) => formatDateTime(w.createdAt) },
   ]
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      <MockNotice />
+      <ViewOnlyNotice module="dashboard" />
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '14px' }}>
         {kpis.map(({ id, value, alert }) => (
           <KpiCard key={id} label={t(`dashboard.kpi.${id}.label`)} note={t(`dashboard.kpi.${id}.note`)} value={value} alert={alert} />
@@ -70,36 +129,40 @@ const DashboardScreen = () => {
       </Box>
 
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        <SectionTitle>{t('dashboard.abnormalOrders')}</SectionTitle>
-        {abnormalOrders.length === 0 && (
-          <Paper variant="outlined" sx={{ p: '24px', textAlign: 'center', color: tokens.textMuted }}>{t('dashboard.noAbnormal')}</Paper>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <SectionTitle>{t('dashboard.overdueOrders')}</SectionTitle>
+          {canOpenOrders && overdueCount > 0 && <Button component={Link} to="/orders?tab=overdue">{t('dashboard.viewOverdue')}</Button>}
+        </Box>
+        {overdueCount === 0 && (
+          <Paper variant="outlined" sx={{ p: '24px', textAlign: 'center', color: tokens.textMuted }}>{t('dashboard.noOverdue')}</Paper>
         )}
-        {abnormalOrders.map((order) => (
-          <Paper key={order.orderNo} variant="outlined" sx={{ p: '14px 18px', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px', fontSize: 14 }}>
-              <StatusChip tone={ORDER_STATUS_TONE[order.status]} label={t(`order.status.${order.status}`)} />
-              <Box component="span" sx={{ fontFamily: fontFamily.mono }}>{order.orderNo}</Box>
-              <span>{order.merchant} · {order.buyer}</span>
-              <Box component="span" sx={{ fontWeight: 600 }}>NT$ {formatTwd(order.fiatAmount)}</Box>
-            </Box>
-            <Button variant="outlined" color="inherit" onClick={() => setOpenOrderNo(order.orderNo)}>{t('dashboard.handle')}</Button>
-          </Paper>
-        ))}
+        {overdueCount > 0 && (
+          <Typography sx={{ fontSize: 14, color: tokens.danger }}>{t('dashboard.overdueCount', { count: overdueCount })}</Typography>
+        )}
+        {overdueCount > 0 && canOpenOrders && (
+          <DataTable
+            columns={overdueColumns}
+            rows={overdueOrders.data?.list}
+            loading={overdueOrders.loading}
+            error={overdueOrders.error}
+            emptyText={t('dashboard.noOverdue')}
+          />
+        )}
       </Box>
 
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <SectionTitle>{t('dashboard.pendingWithdrawals')}</SectionTitle>
-          <Button component={Link} to="/wallet">{t('dashboard.goReview')}</Button>
+          {canOpenWallet && <Button component={Link} to="/wallet">{t('dashboard.goReview')}</Button>}
         </Box>
-        <DataTable columns={withdrawalColumns} rows={pendingWithdrawals} loading={loading} />
+        <DataTable
+          columns={withdrawalColumns}
+          rows={pendingWithdrawals.data?.list}
+          loading={pendingWithdrawals.loading}
+          error={pendingWithdrawals.error}
+          emptyText={t('wallet.withdrawalEmpty')}
+        />
       </Box>
-
-      <OrderDrawer order={abnormalOrders.find((o) => o.orderNo === openOrderNo)} onClose={() => setOpenOrderNo(null)}>
-        <Button variant="outlined" color="inherit" onClick={() => notifyMerchant(openOrderNo)}>
-          {t('order.action.notifyMerchant')}
-        </Button>
-      </OrderDrawer>
     </Box>
   )
 }

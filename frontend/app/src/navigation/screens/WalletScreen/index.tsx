@@ -1,51 +1,63 @@
 import * as React from 'react';
 import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { demoApi } from '@/apis/demo/demoApi';
 import { listingsApi } from '@/apis/listingsApi';
 import { walletApi } from '@/apis/walletApi';
 import CurrencySelect from '@/components/CurrencySelect';
 import { Button, Card, Chip, Hint, Num, Screen } from '@/components/kit';
-import { buildFundRecords } from '@/constants/walletRecords';
+import { buildFundRecords, sumOpenTopupLocks, sumWithdrawing } from '@/constants/walletRecords';
 import { useFocusData } from '@/hooks/useFocusData';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { fetchLedgersRequest, fetchWalletsRequest } from '@/navigation/store/actions/walletActions';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import type { ListingItem } from '@/interfaces/listing';
 import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
-import { formatUsdt, sum } from '@/utils/decimal';
+import { compare, formatUsdt, sum } from '@/utils/decimal';
 import { formatShortTime } from '@/utils/format';
+
+const PAGE_SIZE = 30;
 
 export default function WalletScreen() {
   const dispatch = useAppDispatch();
   const navigation = useNavigation<any>();
-  const userId = useAppSelector((s) => s.auth.user?.id) ?? 0;
-  const { wallets, walletsLoading, ledgers } = useAppSelector((s) => s.wallet);
+  const { wallets, walletsLoading, ledgers, ledgersTotal } = useAppSelector((s) => s.wallet);
   const wallet = wallets.find((w) => w.currency === 'USDT');
+  const [limit, setLimit] = React.useState(PAGE_SIZE);
 
   const loader = React.useCallback(async () => {
     dispatch(fetchWalletsRequest());
-    dispatch(fetchLedgersRequest({ currency: 'USDT', limit: 30 }));
-    const [withdrawals, listings, topups] = await Promise.all([
-      walletApi.listCryptoWithdrawals(30, 0),
+    dispatch(fetchLedgersRequest({ currency: 'USDT', limit }));
+    const [withdrawals, listings, topups, deposits] = await Promise.all([
+      walletApi.listCryptoWithdrawals(limit, 0),
       listingsApi.mine({ limit: 100 }),
-      demoApi.listTopups(userId),
+      walletApi.listFiatDeposits(limit, 0),
+      walletApi.listCryptoDeposits(limit, 0),
     ]);
     // 本版不提供掛單管理；既有賣單仍鎖定著額度，保留取消入口讓使用者取回
     const openListings = listings.filter(
       (l) => l.type === 'sell' && (l.status === 'active' || l.status === 'paused'),
     );
-    return { withdrawals: withdrawals.list, openListings, topups };
-  }, [dispatch, userId]);
+    return {
+      withdrawals: withdrawals.list,
+      openListings,
+      topups: topups.list,
+      deposits: deposits.list,
+      hasMore: [withdrawals.total, topups.total, deposits.total].some((total) => total > limit),
+    };
+  }, [dispatch, limit]);
   const { data, reload } = useFocusData(loader);
 
   const withdrawals = data?.withdrawals ?? [];
   const topups = data?.topups ?? [];
-  const openTopups = topups.filter((t) => t.status === 'pending' || t.status === 'confirming');
-  const withdrawing = sum(
-    withdrawals.filter((w) => w.status === 'pending' || w.status === 'broadcasting').map((w) => w.amount),
-  );
-  const records = buildFundRecords(ledgers, withdrawals, topups);
+  const deposits = data?.deposits ?? [];
+  const openTopups = topups.filter((t) => t.status === 'pending');
+  const withdrawing = sumWithdrawing(withdrawals);
+  const topupLocked = sumOpenTopupLocks(topups);
+  const otherLocked = wallet
+    ? sum([wallet.frozenBalance, `-${withdrawing}`, `-${topupLocked}`])
+    : '0';
+  const records = buildFundRecords(ledgers, withdrawals, topups, deposits);
+  const hasMore = ledgersTotal > limit || Boolean(data?.hasMore);
 
   const cancelListing = (listing: ListingItem) => {
     Alert.alert('', '確定要取消掛單？剩餘數量會退回可用餘額。', [
@@ -81,12 +93,18 @@ export default function WalletScreen() {
             <Num style={styles.lockedValue}>{wallet ? formatUsdt(wallet.frozenBalance) : '—'}</Num>
           </View>
           <View style={[styles.between, styles.sub]}>
-            <Text style={styles.subText}>提幣審核中</Text>
+            <Text style={styles.subText}>提幣中</Text>
             <Num style={styles.subValue}>{data ? formatUsdt(withdrawing) : '—'}</Num>
           </View>
           <View style={[styles.between, styles.sub]}>
             <Text style={styles.subText}>充值待入帳</Text>
-            <Num style={styles.subValue}>{formatUsdt(sum(openTopups.map((t) => t.usdt)))}</Num>
+            <Num style={styles.subValue}>{data ? formatUsdt(topupLocked) : '—'}</Num>
+          </View>
+          <View style={[styles.between, styles.sub]}>
+            <Text style={styles.subText}>其他鎖定（掛單與訂單）</Text>
+            <Num style={styles.subValue}>
+              {wallet && data ? formatUsdt(compare(otherLocked, '0') > 0 ? otherLocked : '0') : '—'}
+            </Num>
           </View>
         </View>
         <View style={styles.actions}>
@@ -107,10 +125,10 @@ export default function WalletScreen() {
       {openTopups.length > 0 ? (
         <TouchableOpacity
           style={styles.openTopup}
-          onPress={() => navigation.navigate('Topup', { id: openTopups[0].id })}
+          onPress={() => navigation.navigate('CryptoDeposit')}
           accessibilityRole="button"
         >
-          <Text style={styles.openTopupText}>有 {openTopups.length} 筆信用卡充值尚未入帳，點此查看</Text>
+          <Text style={styles.openTopupText}>有 {openTopups.length} 筆信用卡充值待付款，點此查看</Text>
         </TouchableOpacity>
       ) : null}
 
@@ -121,6 +139,7 @@ export default function WalletScreen() {
           <View style={styles.recordText}>
             <Text style={textStyles.body}>{record.title}</Text>
             <Num style={styles.time}>{formatShortTime(record.time)}</Num>
+            {record.detail ? <Hint>{record.detail}</Hint> : null}
           </View>
           <View style={styles.right}>
             <Num
@@ -135,6 +154,10 @@ export default function WalletScreen() {
           </View>
         </View>
       ))}
+
+      {hasMore ? (
+        <Button label="載入更多" variant="outline" onPress={() => setLimit((v) => v + PAGE_SIZE)} />
+      ) : null}
 
       {data?.openListings.length ? (
         <Card>

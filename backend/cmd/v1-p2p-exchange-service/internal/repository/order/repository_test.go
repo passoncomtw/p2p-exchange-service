@@ -68,10 +68,12 @@ func TestCreateInTxUsesSession(t *testing.T) {
 	if len(s.queries) != 1 || !strings.HasPrefix(normalizeSQL(s.queries[0]), "INSERT INTO orders") {
 		t.Fatalf("expected one INSERT INTO orders on the session, got %v", s.queries)
 	}
-	if got := len(s.args[0]); got != 19 {
-		t.Fatalf("expected 19 args, got %d", got)
+	if got := len(s.args[0]); got != 20 {
+		t.Fatalf("expected 20 args, got %d", got)
 	}
-	if s.args[0][0] != "P2P1" || s.args[0][1] != int64(10) || !decimal.RequireFromString("1.5").Equal(s.args[0][7].(decimal.Decimal)) || s.args[0][17] != "matched" {
+	// 未指定付款管道時寫入 manual。
+	if s.args[0][0] != "P2P1" || s.args[0][1] != int64(10) || !decimal.RequireFromString("1.5").Equal(s.args[0][7].(decimal.Decimal)) || s.args[0][17] != "matched" ||
+		s.args[0][19] != entity.PaymentChannelManual {
 		t.Fatalf("unexpected args: %v", s.args[0])
 	}
 }
@@ -114,6 +116,29 @@ func TestBuildStatusUpdateQueryGuardsFromStatus(t *testing.T) {
 			}
 			if strings.Count(query, "status = $") != 2 {
 				t.Fatalf("expected exactly one SET status and one WHERE status placeholder, got %q", query)
+			}
+		})
+	}
+}
+
+// TestBuildStatusUpdateQueryWritesAmounts 實付金額與放行數量必須隨狀態轉換寫入（白名單內的欄位），
+// 漏寫會讓放行數量回到以 crypto_amount 計。
+func TestBuildStatusUpdateQueryWritesAmounts(t *testing.T) {
+	paid := decimal.NullDecimal{Decimal: decimal.RequireFromString("299"), Valid: true}
+	released := decimal.NullDecimal{Decimal: decimal.RequireFromString("9.966666666666666666"), Valid: true}
+	for _, tc := range []struct {
+		column string
+		value  decimal.NullDecimal
+	}{{"paid_amount", paid}, {"released_amount", released}} {
+		t.Run(tc.column, func(t *testing.T) {
+			query, args := buildStatusUpdateQuery(1, "paid", "completed", map[string]interface{}{tc.column: tc.value})
+			want := fmt.Sprintf(", %s = $2 WHERE id = $3 AND status = $4", tc.column)
+			if !strings.HasSuffix(query, want) {
+				t.Fatalf("query = %q, want suffix %q", query, want)
+			}
+			got, ok := args[1].(decimal.NullDecimal)
+			if !ok || !got.Valid || !got.Decimal.Equal(tc.value.Decimal) {
+				t.Fatalf("args[1] = %#v, want %s", args[1], tc.value.Decimal)
 			}
 		})
 	}

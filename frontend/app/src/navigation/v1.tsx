@@ -17,13 +17,11 @@ import V1TradeMarketScreen from './screens/V1TradeMarketScreen';
 import V1OrdersTabScreen from './screens/V1OrdersTabScreen';
 import V1ListingDetailScreen from './screens/V1ListingDetailScreen';
 import V1OrderDetailScreen from './screens/V1OrderDetailScreen';
-import EcpayDemoScreen from './screens/EcpayDemoScreen';
 import WalletScreen from './screens/WalletScreen';
 import ProfileScreen from './screens/ProfileScreen';
 import KycScreen from './screens/KycScreen';
 import CryptoDepositScreen from './screens/CryptoDepositScreen';
 import CryptoWithdrawScreen from './screens/CryptoWithdrawScreen';
-import TopupScreen from './screens/TopupScreen';
 
 const Tab = createBottomTabNavigator();
 const RootStack = createNativeStackNavigator();
@@ -54,10 +52,8 @@ function MainNavigator() {
       <MainStack.Navigator screenOptions={{ headerShown: false }}>
         <MainStack.Screen name="Tabs" component={V1Tabs} />
         <MainStack.Screen name="ListingDetail" component={V1ListingDetailScreen} />
-        <MainStack.Screen name="EcpayDemo" component={EcpayDemoScreen} />
         <MainStack.Screen name="OrderDetail" component={V1OrderDetailScreen} />
         <MainStack.Screen name="CryptoDeposit" component={CryptoDepositScreen} />
-        <MainStack.Screen name="Topup" component={TopupScreen} />
         <MainStack.Screen name="CryptoWithdraw" component={CryptoWithdrawScreen} />
         <MainStack.Screen name="Kyc">{() => <KycScreen />}</MainStack.Screen>
       </MainStack.Navigator>

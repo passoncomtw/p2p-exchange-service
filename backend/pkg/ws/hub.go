@@ -11,9 +11,11 @@ import (
 const (
 	writeWait      = 10 * time.Second
 	pongWait       = 60 * time.Second
-	pingPeriod     = 50 * time.Second
 	maxMessageSize = 512
 )
+
+// pingPeriod 送出 ping 與重查連線（revalidate）的週期；宣告為變數僅供測試縮短。
+var pingPeriod = 50 * time.Second
 
 // Conn 包裝單一 WebSocket 連線。
 type Conn struct {
@@ -22,13 +24,15 @@ type Conn struct {
 	conn     *websocket.Conn
 	send     chan []byte
 	hub      *Hub
+	// revalidate 每個 ping 週期呼叫一次；回傳 false 時關閉連線（用於撤銷後台連線）。nil 代表不重查。
+	revalidate func() bool
 }
 
 // Hub 管理所有 WebSocket 連線，提供依用戶 ID 發送與全體廣播功能。
 type Hub struct {
-	mu             sync.RWMutex
-	userConns      map[int64][]*Conn // app 連線：userID → conns
-	backendConns   []*Conn          // backend 連線：全體廣播
+	mu           sync.RWMutex
+	userConns    map[int64][]*Conn // app 連線：userID → conns
+	backendConns []*Conn           // backend 連線：全體廣播
 }
 
 func NewHub() *Hub {
@@ -111,6 +115,11 @@ func NewConn(userID int64, platform string, wsConn *websocket.Conn, hub *Hub) *C
 	}
 }
 
+// SetRevalidator 設定連線期間的重查函式，必須在 Serve 之前呼叫。
+func (c *Conn) SetRevalidator(fn func() bool) {
+	c.revalidate = fn
+}
+
 // readPump 持續讀取客戶端訊息（pong）直到連線關閉。
 func (c *Conn) readPump(h *Hub) {
 	defer func() {
@@ -150,6 +159,11 @@ func (c *Conn) writePump() {
 			}
 		case <-ticker.C:
 			_ = c.conn.SetWriteDeadline(time.Now().Add(writeWait))
+			if c.revalidate != nil && !c.revalidate() {
+				_ = c.conn.WriteMessage(websocket.CloseMessage,
+					websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "session revoked"))
+				return
+			}
 			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
 				return
 			}

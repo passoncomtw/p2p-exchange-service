@@ -2,7 +2,10 @@ package orderrepo
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
@@ -10,24 +13,72 @@ import (
 
 const orderSelectCols = `id, order_no, listing_id, listing_type, seller_id, buyer_id, crypto_currency, fiat_currency,
   crypto_amount, price, fiat_amount, platform_fee_base, platform_fee_amount, payment_fee_base, payment_fee_amount,
-  total_fee, total_amount, payment_method_id, status, payment_deadline, paid_at, confirmed_at, completed_at,
-  cancelled_at, cancel_reason, created_at, updated_at`
+  total_fee, total_amount, payment_method_id, status, payment_channel, payment_deadline, paid_amount, released_amount,
+  paid_at, confirmed_at, completed_at, cancelled_at, cancel_reason, release_deadline, reminded_at, created_at, updated_at`
 
-// activeOrderStatusesSQL 為訂單的非終態，SQL 片段與 p2p-listing 規格「進行中訂單」的定義一致。
-const activeOrderStatusesSQL = `('matched', 'paid', 'releasing')`
+// releaseOverdueSQL 放行逾時：已付款且超過放行期限。放行逾時不是訂單狀態，不影響放行。
+const releaseOverdueSQL = `status = 'paid' AND release_deadline < NOW()`
+
+// BackendListFilter 後台訂單列表條件。Tab 為空不依分頁過濾、Status 為空不依狀態過濾，兩者同時指定時皆須符合。
+type BackendListFilter struct {
+	Status string
+	Tab    string
+}
+
+// ErrUnknownTab 後台訂單分頁不在 BackendOrderTabs 內。
+var ErrUnknownTab = errors.New("unknown order tab")
+
+// BackendOrderTabs 後台訂單列表可用的分頁，依顯示順序。paid 不含放行逾時的訂單，放行逾時另列於 overdue。
+var BackendOrderTabs = []string{"matched", "paid", "overdue", "completed", "cancelled", "timeout"}
+
+var backendOrderTabConditions = map[string]string{
+	"matched":   `status = 'matched'`,
+	"paid":      `status = 'paid' AND (release_deadline IS NULL OR release_deadline >= NOW())`,
+	"overdue":   releaseOverdueSQL,
+	"completed": `status = 'completed'`,
+	"cancelled": `status = 'cancelled'`,
+	"timeout":   `status = 'timeout'`,
+}
+
+// IsBackendOrderTab 是否為後台訂單列表可用的分頁。
+func IsBackendOrderTab(tab string) bool {
+	_, ok := backendOrderTabConditions[tab]
+	return ok
+}
+
+// ActiveStatusesSQL 為訂單的非終態，SQL 片段與 p2p-listing 規格「進行中訂單」的定義一致。
+const ActiveStatusesSQL = `('matched', 'paid', 'releasing')`
 
 const (
 	insertOrderQuery = `INSERT INTO orders (order_no, listing_id, listing_type, seller_id, buyer_id, crypto_currency, fiat_currency,
 		  crypto_amount, price, fiat_amount, platform_fee_base, platform_fee_amount, payment_fee_base, payment_fee_amount,
-		  total_fee, total_amount, payment_method_id, status, payment_deadline, created_at, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, NOW(), NOW())
+		  total_fee, total_amount, payment_method_id, status, payment_deadline, payment_channel, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, NOW(), NOW())
 		 RETURNING id`
 
 	// hasActiveOrdersByListingQuery 刻意不加任何鎖子句（FOR UPDATE / FOR SHARE）：
 	// 呼叫端已持有掛單列的 FOR UPDATE 鎖，建單與釋放都先鎖同一列，
 	// 在 READ COMMITTED 下這個一般 SELECT 能看到所有已提交的訂單，不會漏掉並發建立的訂單。
-	hasActiveOrdersByListingQuery = `SELECT EXISTS (SELECT 1 FROM orders WHERE listing_id = $1 AND status IN ` + activeOrderStatusesSQL + `)`
+	hasActiveOrdersByListingQuery = `SELECT EXISTS (SELECT 1 FROM orders WHERE listing_id = $1 AND status IN ` + ActiveStatusesSQL + `)`
+
+	// takerOfOrderSQL 「$1 為該訂單的吃單者」：吃 sell 掛單者為買方，吃 buy 掛單者為賣方。身為掛單方的訂單不符合。
+	takerOfOrderSQL = `((listing_type = 'sell' AND buyer_id = $1) OR (listing_type = 'buy' AND seller_id = $1))`
+
+	countActiveAsTakerQuery = `SELECT COUNT(*) FROM orders WHERE ` + takerOfOrderSQL + ` AND status IN ` + ActiveStatusesSQL
+
+	// countCancelledByTakerTodayQuery 本人為吃單者的訂單中，台北時間今日由本人取消或付款逾時的筆數。
+	// 對方取消不計。逾時轉換與取消都寫入 cancelled_at，日期一律以 cancelled_at 的台北日期判斷。
+	countCancelledByTakerTodayQuery = `SELECT COUNT(*) FROM orders
+		WHERE ((status = 'cancelled' AND cancelled_by_user_id = $1) OR status = 'timeout') AND ` + takerOfOrderSQL + `
+		  AND (cancelled_at AT TIME ZONE 'Asia/Taipei')::date = (NOW() AT TIME ZONE 'Asia/Taipei')::date`
 )
+
+// UserName 訂單列表顯示用的使用者名稱；Phone 為 NULL 時沒有手機號碼。
+type UserName struct {
+	ID    int64   `db:"id"`
+	Name  string  `db:"name"`
+	Phone *string `db:"phone"`
+}
 
 type OrderRepository interface {
 	Create(ctx context.Context, o *entity.Order) (int64, error)
@@ -35,12 +86,33 @@ type OrderRepository interface {
 	// 讓「凍結 + 寫入訂單 + 扣減剩餘量 + 託管紀錄 + 狀態日誌」是同一個原子交易。
 	CreateInTx(ctx context.Context, session sqlx.Session, o *entity.Order) (int64, error)
 	// HasActiveOrdersByListingInTx 在交易內查詢該掛單是否仍有非終態訂單
-	// （matched、paid、releasing、disputed）。必須在取得掛單列的 FOR UPDATE 鎖之後呼叫。
+	// （matched、paid、releasing）。必須在取得掛單列的 FOR UPDATE 鎖之後呼叫。
 	HasActiveOrdersByListingInTx(ctx context.Context, session sqlx.Session, listingID int64) (bool, error)
+	// CountActiveAsTakerInTx 在交易內計算 userID 身為吃單者的進行中訂單（matched、paid、releasing）筆數。
+	// 必須在取得吃單者使用者列的鎖之後呼叫，才不會漏算並發建立的訂單。
+	CountActiveAsTakerInTx(ctx context.Context, session sqlx.Session, userID int64) (int64, error)
+	// CountCancelledByTakerTodayInTx 在交易內計算 userID 身為吃單者、且由本人取消或付款逾時的訂單在台北時間今日的筆數。
+	CountCancelledByTakerTodayInTx(ctx context.Context, session sqlx.Session, userID int64) (int64, error)
 	FindByID(ctx context.Context, id int64) (*entity.Order, error)
+	// FindByIDForUpdateInTx 在交易內以 FOR UPDATE 讀取並鎖定訂單列；查無資料時回傳 sqlx.ErrNotFound。
+	FindByIDForUpdateInTx(ctx context.Context, session sqlx.Session, id int64) (*entity.Order, error)
 	FindExpired(ctx context.Context) ([]*entity.Order, error)
 	List(ctx context.Context, userID int64, role, status string, limit, offset int64) ([]*entity.Order, error)
-	BackendList(ctx context.Context, status string, limit, offset int64) ([]*entity.Order, error)
+	// BackendList 後台訂單列表（新到舊）；filter.Tab 不在 BackendOrderTabs 內時回 ErrUnknownTab。
+	BackendList(ctx context.Context, filter BackendListFilter, limit, offset int64) ([]*entity.Order, error)
+	// BackendCount 與 BackendList 相同條件的總筆數。
+	BackendCount(ctx context.Context, filter BackendListFilter) (int64, error)
+	// UserNames 回傳指定使用者的顯示名稱（商家為商戶名稱，其餘為帳號名）與手機號碼，鍵為使用者 ID；查無的使用者不在結果內。
+	UserNames(ctx context.Context, ids []int64) (map[int64]UserName, error)
+	// CountReleaseOverdue 放行逾時（status = 'paid' 且 release_deadline < NOW()）的訂單筆數。
+	CountReleaseOverdue(ctx context.Context) (int64, error)
+	// MarkRemindedInTx 以單一條件式 UPDATE 寫入催辦時間：訂單須為放行逾時，且未催辦或上次催辦已超過 cooldown。
+	// 回傳影響列數；0 代表不符條件（含並發催辦已先寫入），呼叫端不得寫入催辦紀錄。
+	MarkRemindedInTx(ctx context.Context, session sqlx.Session, id int64, cooldown time.Duration) (int64, error)
+	// InsertReminderInTx 新增一筆催辦紀錄；必須與 MarkRemindedInTx 同一交易。
+	InsertReminderInTx(ctx context.Context, session sqlx.Session, orderID, adminID int64) error
+	// ListReminders 依時間舊到新回傳訂單的催辦紀錄與操作管理員名稱。
+	ListReminders(ctx context.Context, orderID int64) ([]*entity.OrderReminder, error)
 	// UpdateStatusInTx 在呼叫端傳入的交易 session 內，以條件式 UPDATE（WHERE status = fromStatus）
 	// 把訂單從 fromStatus 轉為 toStatus，回傳影響列數。影響 0 列代表訂單狀態已被其他請求改變，
 	// 呼叫端必須據此中止後續的錢包操作。
@@ -73,8 +145,16 @@ func insertOrderArgs(o *entity.Order) []interface{} {
 	return []interface{}{
 		o.OrderNo, o.ListingID, o.ListingType, o.SellerID, o.BuyerID, o.CryptoCurrency, o.FiatCurrency,
 		o.CryptoAmount, o.Price, o.FiatAmount, o.PlatformFeeBase, o.PlatformFeeAmount, o.PaymentFeeBase, o.PaymentFeeAmount,
-		o.TotalFee, o.TotalAmount, o.PaymentMethodID, o.Status, o.PaymentDeadline,
+		o.TotalFee, o.TotalAmount, o.PaymentMethodID, o.Status, o.PaymentDeadline, paymentChannelOrDefault(o.PaymentChannel),
 	}
+}
+
+// paymentChannelOrDefault 未指定付款管道的訂單一律為 manual。
+func paymentChannelOrDefault(channel string) string {
+	if channel == "" {
+		return entity.PaymentChannelManual
+	}
+	return channel
 }
 
 func (r *orderRepository) HasActiveOrdersByListingInTx(ctx context.Context, session sqlx.Session, listingID int64) (bool, error) {
@@ -83,10 +163,34 @@ func (r *orderRepository) HasActiveOrdersByListingInTx(ctx context.Context, sess
 	return exists, err
 }
 
+func (r *orderRepository) CountActiveAsTakerInTx(ctx context.Context, session sqlx.Session, userID int64) (int64, error) {
+	var n int64
+	err := session.QueryRowCtx(ctx, &n, countActiveAsTakerQuery, userID)
+	return n, err
+}
+
+func (r *orderRepository) CountCancelledByTakerTodayInTx(ctx context.Context, session sqlx.Session, userID int64) (int64, error) {
+	var n int64
+	err := session.QueryRowCtx(ctx, &n, countCancelledByTakerTodayQuery, userID)
+	return n, err
+}
+
 func (r *orderRepository) FindByID(ctx context.Context, id int64) (*entity.Order, error) {
 	var o entity.Order
 	err := r.db.QueryRowCtx(ctx, &o,
 		`SELECT `+orderSelectCols+` FROM orders WHERE id = $1`,
+		id,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &o, nil
+}
+
+func (r *orderRepository) FindByIDForUpdateInTx(ctx context.Context, session sqlx.Session, id int64) (*entity.Order, error) {
+	var o entity.Order
+	err := session.QueryRowCtx(ctx, &o,
+		`SELECT `+orderSelectCols+` FROM orders WHERE id = $1 FOR UPDATE`,
 		id,
 	)
 	if err != nil {
@@ -111,7 +215,7 @@ func (r *orderRepository) List(ctx context.Context, userID int64, role, status s
 		argIdx++
 	default:
 		query += fmt.Sprintf(" AND (buyer_id = $%d OR seller_id = $%d)", argIdx, argIdx)
-		args = append(args, userID, userID)
+		args = append(args, userID)
 		argIdx++
 	}
 
@@ -128,21 +232,80 @@ func (r *orderRepository) List(ctx context.Context, userID int64, role, status s
 	return rows, err
 }
 
-func (r *orderRepository) BackendList(ctx context.Context, status string, limit, offset int64) ([]*entity.Order, error) {
-	query := `SELECT ` + orderSelectCols + ` FROM orders WHERE 1=1`
-	args := []interface{}{}
-	argIdx := 1
-
-	if status != "" {
-		query += fmt.Sprintf(" AND status = $%d", argIdx)
-		args = append(args, status)
-		argIdx++
+func (r *orderRepository) BackendList(ctx context.Context, filter BackendListFilter, limit, offset int64) ([]*entity.Order, error) {
+	where, args, err := backendListWhere(filter)
+	if err != nil {
+		return nil, err
 	}
-	query += fmt.Sprintf(" ORDER BY created_at DESC LIMIT $%d OFFSET $%d", argIdx, argIdx+1)
+	query := `SELECT ` + orderSelectCols + ` FROM orders WHERE ` + where +
+		fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d", len(args)+1, len(args)+2)
 	args = append(args, limit, offset)
 
 	var rows []*entity.Order
-	err := r.db.QueryRowsCtx(ctx, &rows, query, args...)
+	err = r.db.QueryRowsCtx(ctx, &rows, query, args...)
+	return rows, err
+}
+
+func (r *orderRepository) BackendCount(ctx context.Context, filter BackendListFilter) (int64, error) {
+	where, args, err := backendListWhere(filter)
+	if err != nil {
+		return 0, err
+	}
+	var n int64
+	err = r.db.QueryRowCtx(ctx, &n, `SELECT COUNT(*) FROM orders WHERE `+where, args...)
+	return n, err
+}
+
+// backendListWhere 組出後台訂單列表的 WHERE：分頁條件只取自 backendOrderTabConditions，狀態以參數傳入。
+func backendListWhere(filter BackendListFilter) (string, []interface{}, error) {
+	where := "1=1"
+	var args []interface{}
+	if filter.Tab != "" {
+		cond, ok := backendOrderTabConditions[filter.Tab]
+		if !ok {
+			return "", nil, ErrUnknownTab
+		}
+		where += " AND " + cond
+	}
+	if filter.Status != "" {
+		args = append(args, filter.Status)
+		where += fmt.Sprintf(" AND status = $%d", len(args))
+	}
+	return where, args, nil
+}
+
+func (r *orderRepository) CountReleaseOverdue(ctx context.Context) (int64, error) {
+	var n int64
+	err := r.db.QueryRowCtx(ctx, &n, `SELECT COUNT(*) FROM orders WHERE `+releaseOverdueSQL)
+	return n, err
+}
+
+func (r *orderRepository) MarkRemindedInTx(ctx context.Context, session sqlx.Session, id int64, cooldown time.Duration) (int64, error) {
+	result, err := session.ExecCtx(ctx,
+		`UPDATE orders SET reminded_at = NOW()
+		 WHERE id = $1 AND `+releaseOverdueSQL+`
+		   AND (reminded_at IS NULL OR reminded_at <= NOW() - make_interval(secs => $2))`,
+		id, cooldown.Seconds(),
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+func (r *orderRepository) InsertReminderInTx(ctx context.Context, session sqlx.Session, orderID, adminID int64) error {
+	_, err := session.ExecCtx(ctx, `INSERT INTO order_reminders (order_id, admin_id) VALUES ($1, $2)`, orderID, adminID)
+	return err
+}
+
+func (r *orderRepository) ListReminders(ctx context.Context, orderID int64) ([]*entity.OrderReminder, error) {
+	var rows []*entity.OrderReminder
+	err := r.db.QueryRowsCtx(ctx, &rows,
+		`SELECT m.id, m.order_id, m.admin_id, COALESCE(NULLIF(b.name, ''), b.username) AS admin_name, m.created_at
+		 FROM order_reminders m JOIN backend_users b ON b.id = m.admin_id
+		 WHERE m.order_id = $1 ORDER BY m.created_at, m.id`,
+		orderID,
+	)
 	return rows, err
 }
 
@@ -187,7 +350,8 @@ func buildStatusUpdateQuery(id int64, fromStatus, toStatus string, extras map[st
 
 	for key, val := range extras {
 		switch key {
-		case "paid_at", "confirmed_at", "completed_at", "cancelled_at", "cancel_reason":
+		case "paid_at", "confirmed_at", "completed_at", "cancelled_at", "cancel_reason", "cancelled_by_user_id",
+			"paid_amount", "released_amount", "release_deadline":
 			query += fmt.Sprintf(", %s = $%d", key, argIdx)
 			args = append(args, val)
 			argIdx++
@@ -197,4 +361,31 @@ func buildStatusUpdateQuery(id int64, fromStatus, toStatus string, extras map[st
 	query += fmt.Sprintf(" WHERE id = $%d AND status = $%d", argIdx, argIdx+1)
 	args = append(args, id, fromStatus)
 	return query, args
+}
+
+func (r *orderRepository) UserNames(ctx context.Context, ids []int64) (map[int64]UserName, error) {
+	names := make(map[int64]UserName, len(ids))
+	if len(ids) == 0 {
+		return names, nil
+	}
+	placeholders := make([]string, len(ids))
+	args := make([]interface{}, len(ids))
+	for i, id := range ids {
+		placeholders[i] = fmt.Sprintf("$%d", i+1)
+		args[i] = id
+	}
+	var rows []UserName
+	err := r.db.QueryRowsCtx(ctx, &rows,
+		`SELECT u.id, COALESCE(m.name, u.username) AS name, u.phone
+		 FROM app_users u LEFT JOIN merchants m ON m.app_user_id = u.id
+		 WHERE u.id IN (`+strings.Join(placeholders, ", ")+`)`,
+		args...,
+	)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		names[row.ID] = row
+	}
+	return names, nil
 }

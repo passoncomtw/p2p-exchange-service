@@ -22,6 +22,8 @@ type Conn struct {
 	conn     *websocket.Conn
 	send     chan []byte
 	hub      *Hub
+	// revalidate 每個 ping 週期呼叫一次；回傳 false 時關閉連線（用於撤銷後台連線）。nil 代表不重查。
+	revalidate func() bool
 }
 
 // Hub 管理所有 WebSocket 連線，提供依用戶 ID 發送與全體廣播功能。
@@ -108,6 +110,11 @@ func (c *Conn) writePump() {
 			}
 		case <-ticker.C:
 			_ = c.conn.SetWriteDeadline(time.Now().Add(writeWait))
+			if c.revalidate != nil && !c.revalidate() {
+				_ = c.conn.WriteMessage(websocket.CloseMessage,
+					websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "session revoked"))
+				return
+			}
 			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
 				return
 			}

@@ -30,3 +30,16 @@ type ListingItem struct {
 type ListListingsResponse struct {
 	List []ListingItem `json:"list"`
 }
+
+// MarketListingItem 市場列表與掛單詳情的項目：掛單欄位加上商戶名稱與該商家已完成訂單數。
+// 擁有者不是商家時 merchantName 為空字串、completedOrders 為 0。
+type MarketListingItem struct {
+	ListingItem
+	MerchantName    string `json:"merchantName" example:"範例商行"`
+	CompletedOrders int64  `json:"completedOrders" example:"12"`
+}
+
+// ListMarketListingsResponse 市場列表：只含目前可成交的掛單。
+type ListMarketListingsResponse struct {
+	List []MarketListingItem `json:"list"`
+}

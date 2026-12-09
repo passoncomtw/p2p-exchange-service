@@ -1,61 +1,84 @@
-// 實名檢查（示意資料：欄位內容與照片不會送出或保存）
+// 實名檢查：查詢狀態與送審。Demo 只使用內建測試圖片，不提供相簿或相機選圖。
 import * as React from 'react';
-import { StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { demoApi, Kyc } from '@/apis/demo/demoApi';
-import { Button, Card, Chip, DemoActions, ErrorText, Field, Hint, Loading, Screen } from '@/components/kit';
-import { KYC_META } from '@/constants/kyc';
+import { kycApi } from '@/apis/kycApi';
+import { Button, Card, Chip, ErrorText, Field, Hint, Loading, Screen } from '@/components/kit';
+import { KYC_META, isValidIdNumber } from '@/constants/kyc';
+import { KYC_TEST_BACK_IMAGE, KYC_TEST_FRONT_IMAGE, KYC_TEST_IMAGE_MIME } from '@/constants/kycTestImages';
 import { useFocusData } from '@/hooks/useFocusData';
-import { useAppSelector } from '@/navigation/store/hooks';
+import { useAppDispatch } from '@/navigation/store/hooks';
+import { pushNotification } from '@/navigation/store/slices/notificationSlice';
+import type { KycStatusResponse } from '@/interfaces/kyc';
 import { colors, fontSize, radius, spacing, textStyles } from '@/theme';
 
-const ID_NUMBER_RE = /^[A-Z]\d{9}$/;
+const NAME_MAX_LENGTH = 50;
+
+const testImageUri = (base64: string) => `data:${KYC_TEST_IMAGE_MIME};base64,${base64}`;
 
 export default function KycScreen({ note: gateNote }: { note?: string }) {
+  const dispatch = useAppDispatch();
   const navigation = useNavigation<any>();
   const routeNote: string | undefined = useRoute<any>().params?.note;
   const note = gateNote ?? routeNote;
-  const userId = useAppSelector((s) => s.auth.user?.id) ?? 0;
-  const loader = React.useCallback(() => demoApi.getKyc(userId), [userId]);
+  const loader = React.useCallback(() => kycApi.getStatus(), []);
   const { data, loading } = useFocusData(loader);
-  const [changed, setChanged] = React.useState<Kyc | null>(null);
+  const [submitted, setSubmitted] = React.useState<KycStatusResponse | null>(null);
 
   const [name, setName] = React.useState('');
   const [idNumber, setIdNumber] = React.useState('');
   const [front, setFront] = React.useState(false);
   const [back, setBack] = React.useState(false);
   const [error, setError] = React.useState('');
+  const [submitting, setSubmitting] = React.useState(false);
 
-  const kyc = changed ?? data;
+  // 重新取得焦點後以伺服器最新狀態為準
+  React.useEffect(() => setSubmitted(null), [data]);
+
+  const kyc = submitted ?? data;
   if (!kyc) return <Screen title="實名檢查">{loading ? <Loading /> : <Hint>無法載入</Hint>}</Screen>;
 
   const meta = KYC_META[kyc.status];
   const editable = kyc.status === 'none' || kyc.status === 'rejected';
+  const trimmedName = name.trim();
+  const nameValid = trimmedName !== '' && Array.from(trimmedName).length <= NAME_MAX_LENGTH;
+  const complete = nameValid && isValidIdNumber(idNumber) && front && back;
 
   const submit = async () => {
-    if (!name.trim()) return setError('請輸入姓名');
-    if (!ID_NUMBER_RE.test(idNumber)) return setError('身分證字號格式不正確');
-    if (!front || !back) return setError('請選擇身分證正反面照片');
+    if (!nameValid) return setError(`請輸入姓名（1 至 ${NAME_MAX_LENGTH} 字）`);
+    if (!isValidIdNumber(idNumber)) return setError('身分證字號格式不正確');
+    if (!front || !back) return setError('請選擇身分證正反面測試圖片');
     setError('');
-    setChanged(await demoApi.submitKyc(userId));
+    setSubmitting(true);
+    try {
+      const result = await kycApi.submit({
+        name: trimmedName,
+        idNumber,
+        frontPhoto: KYC_TEST_FRONT_IMAGE,
+        backPhoto: KYC_TEST_BACK_IMAGE,
+      });
+      setSubmitted(result);
+      setName('');
+      setIdNumber('');
+      setFront(false);
+      setBack(false);
+      dispatch(pushNotification({ type: 'success', message: '實名資料已送出，等待審核' }));
+    } catch (e: any) {
+      const message = e?.response?.data?.message || '送出失敗，請稍後再試';
+      dispatch(pushNotification({ type: 'error', message }));
+    } finally {
+      setSubmitting(false);
+    }
   };
-
-  const review = async (approved: boolean) => setChanged(await demoApi.reviewKyc(userId, approved));
-
-  const complete = !!name.trim() && ID_NUMBER_RE.test(idNumber) && front && back;
 
   const footer = editable ? (
     <Button
       label={kyc.status === 'rejected' ? '重新送出' : '送出審核'}
       onPress={submit}
       dimmed={!complete}
+      loading={submitting}
       textStyle={styles.submitText}
     />
-  ) : kyc.status === 'review' ? (
-    <DemoActions title="原型操作：模擬後台審核">
-      <Button label="審核通過" variant="demo" onPress={() => review(true)} />
-      <Button label="駁回" variant="demo" onPress={() => review(false)} />
-    </DemoActions>
   ) : (
     <Button
       label="回到市場"
@@ -64,7 +87,7 @@ export default function KycScreen({ note: gateNote }: { note?: string }) {
     />
   );
 
-  const photo = (selected: boolean, label: string, select: () => void) => (
+  const photo = (selected: boolean, label: string, base64: string, select: () => void) => (
     <TouchableOpacity
       style={styles.photo}
       onPress={() => {
@@ -72,14 +95,22 @@ export default function KycScreen({ note: gateNote }: { note?: string }) {
         setError('');
       }}
       accessibilityRole="button"
+      accessibilityLabel={selected ? `${label}已選擇測試圖片` : `使用${label}測試圖片`}
     >
-      <Text style={textStyles.body}>{selected ? `${label}已選擇` : `選擇${label}照片`}</Text>
+      {selected ? (
+        <View style={styles.photoSelected}>
+          <Image source={{ uri: testImageUri(base64) }} style={styles.photoImage} resizeMode="contain" />
+          <Text style={textStyles.caption}>{`${label}：測試圖片`}</Text>
+        </View>
+      ) : (
+        <Text style={textStyles.body}>{`使用${label}測試圖片`}</Text>
+      )}
     </TouchableOpacity>
   );
 
   return (
     <Screen title="實名檢查" footer={footer}>
-      {note && kyc.status !== 'passed' ? (
+      {note && kyc.status !== 'approved' ? (
         <Text style={[styles.banner, styles.noteBanner]} accessibilityRole="alert">
           {note}
         </Text>
@@ -87,13 +118,16 @@ export default function KycScreen({ note: gateNote }: { note?: string }) {
       <Card style={styles.status}>
         <Chip tone={meta.tone} label={meta.label} />
         <Text style={styles.statusText}>
-          {kyc.rejectReason ? `駁回原因：${kyc.rejectReason}。` : ''}
+          {kyc.status === 'rejected' && kyc.rejectReason ? `駁回原因：${kyc.rejectReason}。` : ''}
           {meta.text}
         </Text>
+        {kyc.maskedIdNumber ? <Text style={textStyles.caption}>{`身分證字號：${kyc.maskedIdNumber}`}</Text> : null}
       </Card>
       {editable ? (
         <>
-          <Text style={[styles.banner, styles.demoBanner]}>Demo 版本：請使用測試資料，不要上傳真實證件。</Text>
+          <Text style={[styles.banner, styles.demoBanner]}>
+            Demo 版本：只使用測試資料，不要輸入或上傳真實證件與個人資料。
+          </Text>
           <Card style={styles.form}>
             <Field
               label="姓名"
@@ -117,9 +151,9 @@ export default function KycScreen({ note: gateNote }: { note?: string }) {
             />
           </Card>
           <Card style={styles.form}>
-            <Text style={textStyles.label}>身分證照片（測試圖片）</Text>
-            {photo(front, '正面', () => setFront(true))}
-            {photo(back, '反面', () => setBack(true))}
+            <Text style={textStyles.label}>身分證照片（Demo 使用內建測試圖片）</Text>
+            {photo(front, '正面', KYC_TEST_FRONT_IMAGE, () => setFront(true))}
+            {photo(back, '反面', KYC_TEST_BACK_IMAGE, () => setBack(true))}
           </Card>
           <ErrorText>{error}</ErrorText>
         </>
@@ -147,10 +181,13 @@ const styles = StyleSheet.create({
     minHeight: 46,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingVertical: spacing.sm,
     borderRadius: radius.md,
     borderWidth: 1.5,
     borderStyle: 'dashed',
     borderColor: colors.borderDashed,
     backgroundColor: colors.bgSubtle,
   },
+  photoSelected: { alignItems: 'center', gap: spacing.xs },
+  photoImage: { width: 164, height: 52 },
 });
