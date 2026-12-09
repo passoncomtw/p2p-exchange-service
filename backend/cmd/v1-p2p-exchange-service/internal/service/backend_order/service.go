@@ -41,9 +41,9 @@ var (
 	errInvalidTab        = apierrors.New(http.StatusBadRequest, "tab must be one of matched, paid, overdue, completed, cancelled, timeout")
 	errInvalidPage       = apierrors.New(http.StatusBadRequest, "limit must be 1-100 and offset must not be negative")
 	errReasonInvalid     = apierrors.New(http.StatusBadRequest, "請填寫取消原因（1 至 100 字）")
-	errNotRemindable     = apierrors.New(http.StatusConflict, "order is not overdue for release or was reminded recently")
-	errNotCancellable    = apierrors.New(http.StatusConflict, "only orders awaiting payment can be cancelled")
-	errPaymentInProgress = apierrors.New(http.StatusConflict, "order has a payment in progress; it will be handled by the payment deadline")
+	errNotRemindable     = apierrors.New(http.StatusConflict, "訂單尚未放行逾時，或 5 分鐘內已催辦過")
+	errNotCancellable    = apierrors.New(http.StatusConflict, "只有待付款的訂單可以強制取消")
+	errPaymentInProgress = apierrors.New(http.StatusConflict, "訂單有進行中的付款，將依付款期限處理")
 )
 
 type BackendOrderService interface {
