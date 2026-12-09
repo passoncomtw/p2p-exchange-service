@@ -90,7 +90,7 @@ const Header = () => {
         <Typography component="h1" sx={{ fontSize: 20, fontWeight: 700 }}>
           {current && t(`pages.${current.id}.title`)}
         </Typography>
-        <Chip label="Demo" size="small" sx={{ bgcolor: tokens.warningBg, color: tokens.warning }} />
+        <Chip label={t('header.demoBadge')} size="small" sx={{ bgcolor: tokens.warningBg, color: tokens.warning }} />
       </Box>
       <AccountMenu />
     </Box>

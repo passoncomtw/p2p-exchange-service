@@ -33,6 +33,7 @@ export default {
   },
 
   header: {
+    demoBadge: 'Demo',
     openMenu: '開啟選單',
     me: '我的',
     logout: '登出',

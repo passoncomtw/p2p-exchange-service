@@ -198,3 +198,71 @@ curl -s -X POST $B/backend/members/<memberId>/deposit -H "$J" -H "Authorization:
 - 營運後台 `https://p2p-service-console.passon.tw`（映像 `web`）、商戶後台 `https://p2p-merchant-console.passon.tw`（映像 `merchant-console`）。
 - 部署僅手動觸發，合併到 main 不會自動部署：有新 migration 時先執行 `gh workflow run db-migrate.yml --ref main`，再執行 `gh workflow run ci-build-push.yml --ref main`。
 - iOS 發版由 `expo-ios-testflight.yml` 觸發,流程見根目錄 `README.md`。
+
+---
+
+## 8. Demo 環境與轉正式前待辦（#49）
+
+### 8.1 本版定位
+
+- 本版為 Demo：鏈上使用 Tron Nile 測試網、法幣金流使用綠界測試環境，不收真實款項。
+- 手續費、門檻、限額皆為示意值，不代表正式營運條件。
+- 畫面標示：App 登入後每個畫面頂端有提示列；營運後台與商戶後台登入後的頁面標題旁有 `Demo` 標籤；三個登入畫面不標示。
+
+### 8.2 測試鏈與測試站的判斷依據（只看網址與網路，不看金鑰內容）
+
+| 項目 | 程式預設 | 判斷方式 |
+|------|----------|----------|
+| Tron 網路 | `Tron.Network` 預設 `nile`；USDT 合約預設為 Nile 測試合約 | `Network` 只回傳給前端顯示，不會決定節點；實際連哪條鏈由 `TRON_GRID_URL` 決定，主機名稱須為 Nile 測試節點，不得為主網節點 |
+| 熱錢包 | 無預設，由 `TRON_HOT_WALLET_ADDRESS` / `TRON_HOT_WALLET_PRIVATE_KEY` 注入 | 須為 Nile 測試網專用地址，且不得與任何主網資產共用金鑰 |
+| 綠界 | `ECPay.BaseURL` 預設 `https://payment-stage.ecpay.com.tw`，`MerchantID` 預設為綠界公開測試商店代號 | `BaseURL` 主機名稱含 `payment-stage` 即為測試站；若改成 `payment.ecpay.com.tw` 即為正式站 |
+| 模擬付款 | `ECPAY_ALLOW_SIMULATED_PAID` 預設關閉；服務 `Mode=pro` 時一律不接受 | 保持未設定或 `false` |
+| 服務模式 | `config.yaml` 的 `Mode` 預設 `dev` | 部署時確認實際值 |
+
+注意：`k8s/backend/deployment.yaml` 的 Tron 與綠界值皆來自 Secret `p2p-backend-secret`，檔案內看不出實際網址；部署後須由維運人員在叢集上確認 `tron-grid-url` 為測試節點、`ecpay-return-url` 指向本環境，不要把值貼進文件或 issue。
+
+### 8.3 部署必須注入的環境變數
+
+| 變數 | 用途 | 備註 |
+|------|------|------|
+| `DATABASE_DSN` | PostgreSQL 連線 | Secret |
+| `APP_JWT_ACCESS_SECRET`、`BACKEND_JWT_ACCESS_SECRET` | App 與後台 JWT 密鑰 | Secret，兩者須不同 |
+| `REDIS_ADDR`、`REDIS_PASSWORD` | Redis（錢包分散式鎖） | Secret |
+| `NATS_URL`、`NATS_CREDS_PATH`、`NATS_USER`、`NATS_PASSWORD` | NATS JetStream | Secret，依 NATS 驗證方式擇一 |
+| `TRON_GRID_URL` | 鏈上節點網址 | 須為 Nile 測試節點；啟用 Tron 時必填，pro 模式或設定 API key 時須為 https |
+| `TRON_GRID_API_KEY` | 節點 API key | Secret，選填 |
+| `TRON_HOT_WALLET_ADDRESS`、`TRON_HOT_WALLET_PRIVATE_KEY` | 熱錢包 | 兩者皆設才啟用鏈上存提；私鑰只放 Secret |
+| `TRON_DEPOSIT_XPUB` | 配發使用者專屬充值地址的帳戶擴充公鑰 | 只放 Secret；未設定時地址配發停用，格式錯誤或與既有地址不一致時啟動失敗 |
+| `ECPAY_HASH_KEY`、`ECPAY_HASH_IV` | 綠界金鑰 | Secret，須與 `MerchantID` 對應；未設定時法幣入金回 503 |
+| `ECPAY_RETURN_URL`、`ECPAY_CLIENT_BACK_URL` | 綠界付款通知與返回頁 | 須為本環境可由綠界連入的網址 |
+| `ECPAY_PUBLIC_BASE_URL` | 本 API 對外 https 基底網址 | 未設定時新建購買訂單不走綠界付款 |
+| `ECPAY_ALLOW_SIMULATED_PAID` | 是否接受綠界後台模擬付款 | 保持關閉；僅在需要於測試站模擬付款時，由維運人員短暫開啟並於驗證後關閉 |
+
+現況落差（只讀檢查）：`k8s/backend/deployment.yaml` 目前只宣告 Tron 與 ECPay 的下列變數（`TRON_GRID_URL`、`TRON_GRID_API_KEY`、`TRON_HOT_WALLET_*`、`ECPAY_HASH_*`、`ECPAY_RETURN_URL`、`ECPAY_CLIENT_BACK_URL`），沒有 `TRON_DEPOSIT_XPUB`、`ECPAY_PUBLIC_BASE_URL`、`ECPAY_ALLOW_SIMULATED_PAID`，映像為 `ghcr.io/OWNER/...` 佔位值。部署前須補齊（k8s 目錄不在本次異動範圍）。
+
+### 8.4 部署注意
+
+- 先執行 migration `008` 至 `025`（目前共 25 支，見 `backend/migrations/`），再部署後端；流程見第 7 節。
+- `002_seeds.sql` 的 `admin001` 預設密碼為已知值，Demo 環境上線前須更換，不得沿用。
+- `ECPAY_ALLOW_SIMULATED_PAID` 保持關閉；`TRON_DEPOSIT_XPUB` 與熱錢包私鑰只放 Secret，不寫入映像、設定檔、文件或 issue。
+- 測試資料只使用測試網資產與綠界測試信用卡，不得輸入真實卡號。
+
+### 8.5 需在測試網與綠界測試站驗證的項目
+
+| Issue | 驗證項目 |
+|-------|----------|
+| #25 USDT 鏈上充值 | 取得專屬充值地址（`022`）；從 Nile 轉入測試 USDT，掃鏈（`023`）達確認數後入帳、產生充值紀錄與帳務流水、增加可用額度；重複掃描不重複入帳 |
+| #27 提領 | App 建立提領、後台審核（`024`）、鎖定後扣除；熱錢包在 Nile 廣播成功與逾時（`021`）情境；駁回時解鎖額度 |
+| #29 綠界信用卡充值 | 建單鎖定額度、開啟綠界測試付款頁（`025`）、使用綠界測試卡付款後回調入帳並由鎖定轉可用；付款失敗或逾時的處理；模擬付款通知在關閉設定下被拒絕 |
+| #41 新台幣下單與綠界付款 | 以新台幣下單、綠界付款通知更新訂單已付金額（`018`、`019`）與放行期限（`020`）；回調網址由 `ECPAY_PUBLIC_BASE_URL` 組成且可由綠界連入 |
+
+### 8.6 轉正式上線前待辦
+
+Demo 轉正式前必須完成，且完成前不得收取真實款項：
+
+1. 法遵確認：收款方式是否合規。
+2. 業者登記：依主管機關規定完成登記或取得所需資格。
+3. 實名：完成實名驗證的範圍與細節確認並實作。
+4. 金流與鏈：綠界改用正式商店與正式站、Tron 改用主網節點與正式熱錢包（金鑰重新產生並輪替，不得沿用測試值）。
+5. 營運參數：手續費、門檻、限額由示意值改為正式值。
+6. 移除或更換：`admin001` 等種子帳號與預設密碼；移除 Demo 標示。

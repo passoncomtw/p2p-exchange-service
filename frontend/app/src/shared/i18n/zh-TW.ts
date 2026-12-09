@@ -194,6 +194,10 @@ export const zhTW = {
       status: '狀態篩選',
     },
   },
+
+  demo: {
+    strip: 'Demo 版本：測試鏈與測試環境，不收真實款項',
+  },
 } as const;
 
 export default zhTW;

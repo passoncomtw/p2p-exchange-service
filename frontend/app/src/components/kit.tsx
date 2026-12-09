@@ -17,15 +17,17 @@ import {
   ViewStyle,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BackIcon } from '@/components/icons';
 import { colors, fonts, fontSize, radius, spacing, textStyles, Tone, toneColors } from '@/theme';
 
 export function DemoStrip() {
+  const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.demoStrip, { paddingTop: insets.top + 3 }]}>
-      <Text style={styles.demoStripText}>Demo 版本：測試鏈與測試環境，不收真實款項</Text>
+      <Text style={styles.demoStripText}>{t('demo.strip')}</Text>
     </View>
   );
 }
@@ -80,9 +82,7 @@ export function Screen({
 }) {
   // 轉圈只回應使用者下拉；背景載入時由程式開啟會讓 iOS 頂端留下空白
   const [pulled, setPulled] = React.useState(false);
-  React.useEffect(() => {
-    if (!refreshing) setPulled(false);
-  }, [refreshing]);
+  if (!refreshing && pulled) setPulled(false);
   const handlePull = () => {
     setPulled(true);
     onRefresh?.();

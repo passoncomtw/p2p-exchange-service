@@ -61,6 +61,7 @@ export default {
   },
 
   header: {
+    demoBadge: 'Demo',
     openMenu: '打开菜单',
     me: '我的',
     logout: '退出登录',
