@@ -156,13 +156,13 @@ matched ──> paid ──> releasing ──> completed
 
 | 路由 | 說明 |
 |------|------|
-| `GET /profile`、`PUT /profile/push-token` | 個人資料、推播 token |
+| `PUT /profile/push-token` | 推播 token |
 | `GET /kyc`、`POST /kyc` | 實名狀態、送審 |
 | `GET`、`POST /payment-methods`；`DELETE /payment-methods/:id` | 收款方式 |
 | `GET /wallets`、`GET /wallets/:currency/ledgers` | 錢包、帳本 |
 | `GET /exchange-rate` | 匯率 |
 | `POST /wallets/fiat/deposit`、`GET /wallets/fiat/deposits` | 信用卡充值 |
-| `POST /wallets/fiat/withdraw`、`GET /wallets/fiat/withdrawals` | 法幣提領（App 沒有對應畫面） |
+| `POST /wallets/fiat/withdraw` | 法幣提領申請（App 沒有對應畫面） |
 | `GET /wallets/crypto/deposit-info`、`/deposits` | 鏈上充值 |
 | `GET /wallets/crypto/withdraw-info`、`/withdrawals`；`POST /wallets/crypto/withdraw` | 提幣 |
 | `GET /listings`、`/listings/mine`、`/listings/:id`；`PUT /listings/:id/cancel`；`POST /listings`（固定 403） | 掛單 |

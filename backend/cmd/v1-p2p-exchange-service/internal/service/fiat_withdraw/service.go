@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"strings"
-	"time"
 
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -29,10 +27,6 @@ var (
 )
 
 const (
-	// 預設分頁筆數與上限，與 legacy 一致（超出上限一律退回預設值）。
-	defaultWithdrawPageSize = 20
-	maxWithdrawPageSize     = 100
-
 	fiatCurrency = "TWD"
 )
 
@@ -46,8 +40,6 @@ type FiatWithdrawService interface {
 	// RequestWithdraw 凍結使用者餘額並建立 pending 提領申請（同一交易內完成），
 	// 成功後非同步通知後台。
 	RequestWithdraw(ctx context.Context, uid int64, amount, bankCode, bankAccount, accountName string) (*app_interface.FiatWithdrawResponse, error)
-	// ListWithdrawals 分頁回傳使用者的提領記錄（銀行帳號已遮蔽）。
-	ListWithdrawals(ctx context.Context, uid int64, limit, offset int64) (*app_interface.AppListFiatWithdrawalsResponse, error)
 }
 
 type fiatWithdrawService struct {
@@ -141,47 +133,4 @@ func (s *fiatWithdrawService) notifyAdmin(withdrawID, uid int64, amountStr strin
 		return
 	}
 	s.publisher.PublishAsync(pkgws.SubjectNotifyAdmin, data)
-}
-
-func (s *fiatWithdrawService) ListWithdrawals(ctx context.Context, uid int64, limit, offset int64) (*app_interface.AppListFiatWithdrawalsResponse, error) {
-	if limit <= 0 || limit > maxWithdrawPageSize {
-		limit = defaultWithdrawPageSize
-	}
-	if offset < 0 {
-		offset = 0
-	}
-
-	rows, err := s.repo.ListByUserID(ctx, uid, limit, offset)
-	if err != nil {
-		return nil, apierrors.ErrInternal
-	}
-
-	total, err := s.repo.CountByUserID(ctx, uid)
-	if err != nil {
-		return nil, apierrors.ErrInternal
-	}
-
-	items := make([]app_interface.AppFiatWithdrawalItem, 0, len(rows))
-	for _, r := range rows {
-		items = append(items, app_interface.AppFiatWithdrawalItem{
-			ID:              r.ID,
-			Currency:        r.Currency,
-			Amount:          r.Amount,
-			BankCode:        r.BankCode,
-			BankAccountTail: maskBankAccount(r.BankAccount),
-			Status:          r.Status,
-			CreatedAt:       r.CreatedAt.Format(time.RFC3339),
-		})
-	}
-
-	return &app_interface.AppListFiatWithdrawalsResponse{List: items, Total: total}, nil
-}
-
-// maskBankAccount 只保留銀行帳號後 4 碼，其餘以星號取代（長度 ≤ 4 時原樣回傳）。
-func maskBankAccount(account string) string {
-	account = strings.TrimSpace(account)
-	if len(account) <= 4 {
-		return account
-	}
-	return strings.Repeat("*", len(account)-4) + account[len(account)-4:]
 }
