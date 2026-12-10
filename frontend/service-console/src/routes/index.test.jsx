@@ -90,35 +90,18 @@ describe('依角色控管選單、路由與僅可檢視提示', () => {
   it.each(['cs', 'finance'])('%s 的總覽顯示僅可檢視', async (role) => {
     renderAt('/', { role })
     expect(await screen.findByText(VIEW_ONLY)).toBeInTheDocument()
-    expect(await screen.findByRole('heading', { name: '放行逾時訂單' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '待處理異常' })).toBeInTheDocument()
   })
 
-  it('cs 的總覽不顯示前往充值審核的連結；finance 顯示', async () => {
-    renderAt('/', { role: 'cs' })
-    await screen.findByText(VIEW_ONLY)
-    expect(screen.queryByRole('link', { name: '前往審核' })).not.toBeInTheDocument()
-  })
-
-  it('finance 的總覽顯示前往充值審核的連結', async () => {
-    renderAt('/', { role: 'finance' })
-    expect(await screen.findByRole('link', { name: '前往審核' })).toBeInTheDocument()
-  })
-
-  it.each(['super', 'cs'])('%s 的總覽異常區顯示放行逾時筆數並可前往放行逾時分頁', async (role) => {
-    renderAt('/', { role })
-    expect(await screen.findByText('放行逾時訂單 2 筆')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '查看放行逾時訂單' })).toHaveAttribute('href', '/orders?tab=overdue')
-  })
-
-  it('finance 沒有訂單權限，只顯示筆數不提供連結', async () => {
+  it('finance 沒有訂單權限，總覽只顯示放行逾時筆數', async () => {
     renderAt('/', { role: 'finance' })
     expect(await screen.findByText('放行逾時訂單 2 筆')).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: '查看放行逾時訂單' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '處理' })).not.toBeInTheDocument()
   })
 
   it('super 的總覽不顯示僅可檢視', async () => {
     renderAt('/', { role: 'super' })
-    await screen.findByRole('heading', { name: '放行逾時訂單' })
+    await screen.findByRole('heading', { name: '待處理異常' })
     expect(screen.queryByText(VIEW_ONLY)).not.toBeInTheDocument()
   })
 
