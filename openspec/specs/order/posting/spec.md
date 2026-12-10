@@ -22,8 +22,9 @@
 4. **系統單筆上下限**：`minOrderFiat` 不得低於系統單筆下限（400「單筆最低金額不可低於 NT$ X」），`maxOrderFiat` 不得高於系統單筆上限（400「單筆最高金額不可高於 NT$ X」）。系統設定在建立交易內讀取。
 5. **收款方式**：掛單的收款方式固定為商家唯一啟用中的收款方式，交易內以 `FOR SHARE` 讀取；請求中的 `paymentMethodId` 不採用。
    - 沒有啟用中的收款方式：400「請先新增收款方式」，不建立掛單、不鎖定額度。
-   - 有兩筆以上啟用中的收款方式（本版之前的資料）：409，請商家先停用多餘的收款方式。
+   - 有兩筆以上啟用中的收款方式（本版之前的資料）：409，請商家以更換收款方式改為單一帳戶。
    - 商家新增收款方式時，已有啟用中的收款方式回 409；以商家列 `FOR UPDATE` 與部分唯一索引（`payment_methods_merchant_active_key`）保證每個商家最多一筆。
+   - 商家更換收款方式（`PUT /merchant/payment-methods/:id`，須二次驗證碼，見 [`backend/merchant-access`](../../backend/merchant-access/spec.md)）時，同一交易內停用本人全部啟用中的收款方式、新增新帳戶，並把本人 `active` / `paused` 掛單的收款方式改為新帳戶；之後成立的訂單使用新帳戶，既有訂單與已結束的掛單不改寫。更換的交易先 `FOR UPDATE` 鎖定商家列，與建立掛單（商家列 `FOR SHARE`）互斥。
 6. **付款時限**：請求中的 `paymentTimeLimit` 不採用；掛單的 `payment_time_limit` 寫入建立當下的系統付款時限，訂單一律取自系統設定（見 [`backend/system-settings`](../../backend/system-settings/spec.md)）。
 7. **建立時鎖定全額**：建立掛單與鎖定 `totalAmount` 在同一交易內完成；可用額度不足時回 400 `insufficient balance`，掛單與鎖定一起回滾，不留下掛單或流水。
    - 交易內鎖序：商家列（`FOR SHARE`）→ 收款方式列（`FOR SHARE`）→ 新掛單列 → 使用者列（`FOR SHARE`，暫停下單檢查）→ 錢包列。

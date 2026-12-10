@@ -66,6 +66,8 @@ const (
 
 	countActiveAsTakerQuery = `SELECT COUNT(*) FROM orders WHERE ` + takerOfOrderSQL + ` AND status IN ` + ActiveStatusesSQL
 
+	countActiveAsSellerQuery = `SELECT COUNT(*) FROM orders WHERE seller_id = $1 AND status IN ` + ActiveStatusesSQL
+
 	// countCancelledByTakerTodayQuery 本人為吃單者的訂單中，台北時間今日由本人取消或付款逾時的筆數。
 	// 對方取消不計。逾時轉換與取消都寫入 cancelled_at，日期一律以 cancelled_at 的台北日期判斷。
 	countCancelledByTakerTodayQuery = `SELECT COUNT(*) FROM orders
@@ -93,6 +95,8 @@ type OrderRepository interface {
 	CountActiveAsTakerInTx(ctx context.Context, session sqlx.Session, userID int64) (int64, error)
 	// CountCancelledByTakerTodayInTx 在交易內計算 userID 身為吃單者、且由本人取消或付款逾時的訂單在台北時間今日的筆數。
 	CountCancelledByTakerTodayInTx(ctx context.Context, session sqlx.Session, userID int64) (int64, error)
+	// CountActiveAsSellerInTx 在交易內計算 sellerID 身為賣方的進行中訂單（matched、paid、releasing）筆數。
+	CountActiveAsSellerInTx(ctx context.Context, session sqlx.Session, sellerID int64) (int64, error)
 	FindByID(ctx context.Context, id int64) (*entity.Order, error)
 	// FindByIDForUpdateInTx 在交易內以 FOR UPDATE 讀取並鎖定訂單列；查無資料時回傳 sqlx.ErrNotFound。
 	FindByIDForUpdateInTx(ctx context.Context, session sqlx.Session, id int64) (*entity.Order, error)
@@ -166,6 +170,12 @@ func (r *orderRepository) HasActiveOrdersByListingInTx(ctx context.Context, sess
 func (r *orderRepository) CountActiveAsTakerInTx(ctx context.Context, session sqlx.Session, userID int64) (int64, error) {
 	var n int64
 	err := session.QueryRowCtx(ctx, &n, countActiveAsTakerQuery, userID)
+	return n, err
+}
+
+func (r *orderRepository) CountActiveAsSellerInTx(ctx context.Context, session sqlx.Session, sellerID int64) (int64, error) {
+	var n int64
+	err := session.QueryRowCtx(ctx, &n, countActiveAsSellerQuery, sellerID)
 	return n, err
 }
 

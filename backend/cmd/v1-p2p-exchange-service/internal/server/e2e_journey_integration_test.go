@@ -6,7 +6,8 @@ package server
 //
 // 環境變數：
 //   - TEST_DATABASE_DSN、TEST_REDIS_ADDR：與其他整合測試相同，未設定時整個旅程略過。
-//   - TEST_NATS_URL：指向啟用 JetStream 的拋棄式 NATS；設定時額外驗證訂單狀態變更的 /ws/app 與 /ws/backend 推播，
+//   - TEST_NATS_URL：指向啟用 JetStream 的拋棄式 NATS；設定時額外驗證訂單狀態變更的 /ws/app、/ws/backend 與
+//     /ws/merchant（以票券連線）推播，
 //     未設定時只有「即時推播」這個步驟明確略過，其餘步驟照常執行。
 //
 // 旅程以子測試分步，任一步失敗即停止（後續步驟依賴前一步的資料）。
@@ -34,6 +35,7 @@ import (
 	"go.uber.org/fx/fxtest"
 
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
+	merchant_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/merchant"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	backenduserrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/backend_user"
 	cryptodepositrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_deposit"
@@ -52,6 +54,7 @@ import (
 	cryptodeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_deposit"
 	cryptowithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_withdraw"
 	kyc_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/kyc"
+	merchant_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_auth"
 	notification_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/notification"
 	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	"p2p-exchange/internal/response"
@@ -167,7 +170,7 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 	e.extra = rt
 
 	if hub != nil {
-		e.realtime = newE2ERealtime(t, ph, hub)
+		e.realtime = newE2ERealtime(t, ph, hub, e.biz.wsTickets)
 	}
 	return e
 }
@@ -250,7 +253,7 @@ func (e *e2eEnv) assertUSDTWallet(t *testing.T, label string, id int64, avail, f
 // 即時推播（需要 NATS）
 // ---------------------------------------------------------------------------------------------------------------------
 
-// e2eRealtime 在 App 與後台各連一條 WebSocket，收集 order.status.changed 事件，依「角色/訂單」記錄收到的狀態。
+// e2eRealtime 在 App、後台與商家後台各連一條 WebSocket，收集 order.status.changed 事件，依「角色/訂單」記錄收到的狀態。
 type e2eRealtime struct {
 	mu     sync.Mutex
 	events map[string]map[string]bool
@@ -303,13 +306,14 @@ func newE2ERealtimeBus(t *testing.T, url string) (mq.Publisher, *pkgws.Hub) {
 	return mq.NewProducer(client), hub
 }
 
-func newE2ERealtime(t *testing.T, ph *payHarness, hub *pkgws.Hub) *e2eRealtime {
+func newE2ERealtime(t *testing.T, ph *payHarness, hub *pkgws.Hub, merchantTickets merchant_auth_service.WSTicketService) *e2eRealtime {
 	t.Helper()
 	backendAuth := backend_auth_service.New(ph.cfg, backenduserrepo.New(ph.conn), nil)
 	wsHandler := handlers.NewWSHandler(ph.cfg, hub, backendAuth)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws/app", wsHandler.AppWS)
 	mux.HandleFunc("/ws/backend", wsHandler.BackendWS)
+	mux.HandleFunc("/ws/merchant", handlers.NewMerchantWSHandler(merchantTickets, hub).Connect)
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 	return &e2eRealtime{
@@ -320,12 +324,12 @@ func newE2ERealtime(t *testing.T, ph *payHarness, hub *pkgws.Hub) *e2eRealtime {
 	}
 }
 
-// listen 以 role 為標籤連上指定路徑並持續收集訂單狀態事件；連線掛在 owner（整個旅程的測試）上，旅程結束才關閉。
-func (r *e2eRealtime) listen(t, owner *testing.T, role, path, token string) {
+// listen 以 role 為標籤連上指定路徑（含 query）並持續收集訂單狀態事件；連線掛在 owner（整個旅程的測試）上，旅程結束才關閉。
+func (r *e2eRealtime) listen(t, owner *testing.T, role, pathAndQuery string) {
 	t.Helper()
-	conn, resp, err := websocket.DefaultDialer.Dial(r.wsURL+path+"?token="+token, nil)
+	conn, resp, err := websocket.DefaultDialer.Dial(r.wsURL+pathAndQuery, nil)
 	if err != nil {
-		t.Fatalf("dial %s as %s: %v (%v)", path, role, err, resp)
+		t.Fatalf("dial %s as %s: %v (%v)", strings.SplitN(pathAndQuery, "?", 2)[0], role, err, resp)
 	}
 	owner.Cleanup(func() { _ = conn.Close() })
 	go func() {
@@ -481,6 +485,7 @@ func TestE2EJourney(t *testing.T) {
 		fullOrder          int64
 		underOrder         int64
 		cancelledOrder     int64
+		timeoutOrder       int64
 		parties            payParties
 		withdrawApprovedID int64
 	)
@@ -525,9 +530,13 @@ func TestE2EJourney(t *testing.T) {
 		e.assertFrozenAccounted(t, merchantAsUser)
 		e.assertConserved(t, "after listing")
 		if e.realtime != nil {
-			e.realtime.listen(t, journey, "buyer", "/ws/app", buyer.token)
-			e.realtime.listen(t, journey, "seller", "/ws/app", merchantAsUser.token)
-			e.realtime.listen(t, journey, "backend", "/ws/backend", cs)
+			e.realtime.listen(t, journey, "buyer", "/ws/app?token="+buyer.token)
+			e.realtime.listen(t, journey, "seller", "/ws/app?token="+merchantAsUser.token)
+			e.realtime.listen(t, journey, "backend", "/ws/backend?token="+cs)
+			// 商家後台先以商家 token 取得一次性票券，再以票券連線（不把商家 token 放進網址）。
+			var ticket merchant_interface.WSTicketResponse
+			e.biz.mustDo(t, http.MethodPost, "/merchant/ws-ticket", merchant.token, nil, &ticket)
+			e.realtime.listen(t, journey, "merchant", "/ws/merchant?ticket="+ticket.Ticket)
 		}
 	})
 
@@ -653,11 +662,15 @@ func TestE2EJourney(t *testing.T) {
 	step("07 付款逾時與逾時後付款", func(t *testing.T) {
 		before := e.biz.listingState(t, listingID).Remaining
 		orderID := e.createOrderOn(t, parties, listingID, "300")
+		timeoutOrder = orderID
 		form := e.startPayment(t, parties, orderID, "atm")
 		if _, err := e.db.Exec(ctx, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 second' WHERE id = $1`, orderID); err != nil {
 			t.Fatal(err)
 		}
-		if err := order_service.ProcessExpiredOrders(ctx, e.expired); err != nil {
+		// 與正式服務相同，逾時處理也發布訂單狀態事件（發布器與旅程其他步驟相同）。
+		expired := e.expired
+		expired.Publisher = e.biz.expired.Publisher
+		if err := order_service.ProcessExpiredOrders(ctx, expired); err != nil {
 			t.Fatal(err)
 		}
 		if s := e.orderStatus(t, orderID); s != "timeout" {
@@ -886,7 +899,7 @@ func TestE2EJourney(t *testing.T) {
 		e.assertConserved(t, "withdrawal confirmed")
 	})
 
-	step("12 即時推播：訂單狀態變更送達 /ws/app 與 /ws/backend", func(t *testing.T) {
+	step("12 即時推播：訂單狀態變更送達 /ws/app、/ws/backend 與 /ws/merchant", func(t *testing.T) {
 		if e.realtime == nil {
 			t.Skipf("%s not set; skipping realtime notification check", e2eNATSEnv)
 		}
@@ -897,8 +910,9 @@ func TestE2EJourney(t *testing.T) {
 			{fullOrder, []string{"matched", "paid", "completed"}},
 			{underOrder, []string{"matched", "paid", "completed"}},
 			{cancelledOrder, []string{"matched", "cancelled"}},
+			{timeoutOrder, []string{"matched", "timeout"}},
 		} {
-			for _, role := range []string{"buyer", "seller", "backend"} {
+			for _, role := range []string{"buyer", "seller", "backend", "merchant"} {
 				if missing := e.realtime.await(role, c.orderID, c.statuses...); len(missing) != 0 {
 					t.Fatalf("%s did not receive %v for order %d", role, missing, c.orderID)
 				}

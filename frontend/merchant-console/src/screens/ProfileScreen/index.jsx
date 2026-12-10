@@ -21,6 +21,7 @@ import { StatCard } from 'src/components/StatCard'
 import { EMPTY, formatFiat, formatUnits, sumUnits, toUnits } from 'src/utils/money'
 import { formatTime } from 'src/utils/records'
 import { monoSx, mutedSx } from 'src/theme/sx'
+import { ChangePaymentMethodDialog } from './ChangePaymentMethodDialog'
 import { DepositDialog } from './DepositDialog'
 import { PaymentMethodDialog } from './PaymentMethodDialog'
 import { WithdrawDialog } from './WithdrawDialog'
@@ -83,13 +84,22 @@ const PaymentMethods = () => {
   const { t } = useTranslation()
   const methods = useRequest(useCallback(() => paymentMethodsApi.list(), []))
   const [adding, setAdding] = useState(false)
-  // 商家只能有一個啟用中的收款帳戶（列表只回啟用中的）
+  const [changing, setChanging] = useState(null)
+  // 商家只能有一個啟用中的收款帳戶（列表只回啟用中的）；已有時以「更換」取代
   const canAdd = methods.data?.length === 0
   const close = () => { setAdding(false); methods.reload() }
+  const closeChange = () => setChanging(null)
+  const changed = () => { closeChange(); methods.reload() }
   const columns = [
     { key: 'bankName', label: t('profile.paymentMethod.bankName') },
     { key: 'accountName', label: t('profile.paymentMethod.accountName') },
     { key: 'accountNumber', label: t('profile.paymentMethod.accountNumber'), mono: true },
+    {
+      key: 'actions',
+      label: '',
+      align: 'right',
+      render: (row) => <Button onClick={() => setChanging(row)}>{t('profile.paymentMethod.change')}</Button>,
+    },
   ]
   return (
     <Section>
@@ -99,6 +109,7 @@ const PaymentMethods = () => {
       </Row>
       <DataTable columns={columns} rows={methods.data} loading={methods.loading && !methods.data} error={methods.error} emptyText={t('profile.paymentMethod.empty')} />
       {adding && <PaymentMethodDialog onClose={close} onDone={close} />}
+      {changing && <ChangePaymentMethodDialog current={changing} onClose={closeChange} onDone={changed} />}
     </Section>
   )
 }

@@ -96,10 +96,9 @@ timeout  是 cancelled 的特殊形式，資產釋放邏輯相同
 ### 建立訂單
 `POST /app/orders`
 
-- 前置條件：listing 狀態為 `active`，剩餘量足夠，吃單方非掛單者本人，吃單方有收款帳號
-- sell listing 副作用：UPDATE listing.remainingAmount -= cryptoAmount、INSERT escrow_records(allocate)、INSERT order
-- buy listing 副作用：Wallet.FreezeInTx、UPDATE listing.remainingAmount、INSERT escrow_records(lock)、INSERT order
-- 回傳：訂單詳情（含 paymentDeadline、對方銀行帳號）
+- 前置條件：商家的 `sell` 掛單且狀態為 `active`，剩餘量足夠，吃單方非掛單者本人；其餘條件見 [`order/matching`](../../order/matching/spec.md)
+- 副作用：INSERT order、UPDATE listing.remainingAmount、INSERT escrow_records(lock)、INSERT order_status_logs
+- 回傳：訂單 ID 與訂單編號
 
 ### 查詢訂單詳情
 `GET /app/orders/:id`
