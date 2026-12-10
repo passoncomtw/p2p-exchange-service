@@ -20,6 +20,7 @@ export default {
     menu: {
       dashboard: '总览',
       orders: '订单管理',
+      paymentAnomalies: '付款异常',
       listings: '挂单管理',
       wallet: '充值与下发列表',
       merchants: '商家管理',
@@ -42,8 +43,9 @@ export default {
   pages: {
     dashboard: { title: '总览', subtitle: '今日交易概况与需要介入的订单。' },
     orders: { title: '订单管理', subtitle: '查询所有购买订单，处理放行超时。' },
+    paymentAnomalies: { title: '付款异常', subtitle: '需要人工处理的付款记录（逾期付款、金额不符等）。' },
     listings: { title: '挂单管理', subtitle: '监控各商家挂单的额度使用。' },
-    wallet: { title: '充值与下发列表', subtitle: '用户与商家的 USDT 充值记录，以及下发申请的审核。' },
+    wallet: { title: '充值与下发列表', subtitle: '用户与商家的 USDT 充值记录、下发申请与法币提领的审核。' },
     merchants: { title: '商家管理', subtitle: '商家账号开通、状态与详情。' },
     merchantNew: { title: '开通商家', subtitle: '建立商家账号并生成一次性初始密码。' },
     members: { title: '用户管理', subtitle: '用户账号与下单权限。' },
@@ -177,7 +179,23 @@ export default {
 
   wallet: {
     tabsLabel: '钱包分类',
-    tab: { deposit: '充值列表', withdraw: '下发列表' },
+    tab: { deposit: '充值列表', withdraw: '下发列表', fiatWithdraw: '法币提领' },
+    fiat: {
+      statusLabel: '提领状态',
+      status: { pending: '待审核', approved: '已核准', rejected: '已驳回（已退回）' },
+      column: { no: '提领编号', user: '用户 UID', amount: '金额 TWD', bankCode: '银行代码', bankAccount: '银行账号', accountName: '户名' },
+      empty: '目前没有法币提领申请',
+      approve: '核准',
+      approved: '已核准法币提领 {{no}}',
+      rejected: '已驳回法币提领 {{no}}',
+      approveDialog: {
+        title: '核准法币提领 {{no}}',
+        body: '核准后冻结的金额会永久扣除，款项须由平台以线下汇款拨付至下列账户，系统不追踪汇款结果。',
+      },
+      rejectTitle: '驳回法币提领 {{no}}',
+      rejectBody: '冻结的金额会全数退回用户可用余额；驳回原因会显示给用户。',
+      hint: '用户申请法币提领时，金额已从可用转为冻结。核准后冻结金额扣除并由平台线下汇款；驳回则全数退回可用。',
+    },
     column: {
       withdrawalNo: '下发单号',
       fee: '手续费 USDT',
@@ -368,8 +386,30 @@ export default {
       status: '下单状态',
     },
     status: { normal: '正常', suspended: '暂停下单' },
+    deposit: {
+      action: '手动入金',
+      title: '手动入金',
+      body: '将直接增加 {{username}}（UID {{uid}}）的可用余额并写入账务流水，提交后无法撤销，请再次确认金额与币种。',
+      amount: '入金金额',
+      amountInvalid: '请输入大于 0 的金额，最多 {{decimals}} 位小数',
+      confirm: '确认入金',
+      done: '已为 {{username}} 入金 {{amount}} {{currency}}，目前可用余额 {{balance}}',
+    },
   },
 
+  anomaly: {
+    column: { createdAt: '记录时间', type: '异常类型', source: '来源', merchantTradeNo: '付款编号', gatewayTradeNo: '绿界交易编号', amount: '付款金额 TWD' },
+    type: {
+      late_payment: '逾期或非有效付款',
+      amount_mismatch: '金额不符',
+      wrong_payment_type: '付款方式不符',
+      callback_missing: '未收到付款通知',
+    },
+    source: { order: '订单 #{{id}}', fiatDeposit: '信用卡充值' },
+    empty: '目前没有付款异常',
+    summary: '共 {{total}} 笔・第 {{page}} 页',
+    hint: '付款异常仅供人工处理，系统不会自动退款；目前没有处理状态，列表为全部记录。',
+  },
   kyc: {
     empty: '目前没有此状态的申请',
     summary: '共 {{total}} 条・第 {{page}} 页',

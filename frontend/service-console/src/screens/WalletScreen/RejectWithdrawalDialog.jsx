@@ -3,8 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, TextField } from '@mui/material'
 import { isValidWithdrawalRejectReason, REJECT_REASON_MAX_LENGTH } from './review'
 
-// 送出由呼叫端處理（含失敗後重新載入）；busy 期間停用按鈕避免重複送出
-export const RejectWithdrawalDialog = ({ withdrawal, busy, onCancel, onSubmit }) => {
+// USDT 下發與法幣提領共用；送出由呼叫端處理（含失敗後重新載入），busy 期間停用按鈕避免重複送出
+export const RejectWithdrawalDialog = ({ title, body, busy, onCancel, onSubmit }) => {
   const { t } = useTranslation()
   const [reason, setReason] = useState('')
   const valid = isValidWithdrawalRejectReason(reason)
@@ -17,9 +17,9 @@ export const RejectWithdrawalDialog = ({ withdrawal, busy, onCancel, onSubmit })
 
   return (
     <Dialog open onClose={busy ? undefined : onCancel} fullWidth maxWidth="xs" slotProps={{ paper: { component: 'form', noValidate: true, onSubmit: submit } }}>
-      <DialogTitle>{t('wallet.rejectDialog.title', { orderNo: withdrawal.orderNo })}</DialogTitle>
+      <DialogTitle>{title}</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-        <DialogContentText>{t('wallet.rejectDialog.body')}</DialogContentText>
+        <DialogContentText>{body}</DialogContentText>
         <TextField
           label={t('wallet.rejectDialog.reason')}
           helperText={t('wallet.rejectDialog.reasonHint', { max: REJECT_REASON_MAX_LENGTH })}

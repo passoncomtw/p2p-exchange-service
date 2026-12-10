@@ -1,21 +1,22 @@
 import { useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useDispatch } from 'react-redux'
+import { useDispatch, useSelector } from 'react-redux'
 import {
   Box, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, TextField, Typography,
 } from '@mui/material'
 import { membersApi } from 'src/apis/members'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
 import { useRequest } from 'src/hooks/useRequest'
-import { usePermission } from 'src/hooks/usePermission'
+import { selectRole, usePermission } from 'src/hooks/usePermission'
 import { pushNotification } from 'src/slices/notificationSlice'
 import { DataTable } from 'src/components/DataTable'
 import { PageStack } from 'src/components/PageStack'
 import { Pager } from 'src/components/Pager'
 import { StatusChip } from 'src/components/StatusChip'
 import { tokens } from 'src/theme/tokens'
-import { LEVEL } from 'src/utils/permissions'
+import { canManualDeposit, LEVEL } from 'src/utils/permissions'
 import { formatDateTime, EMPTY } from 'src/utils/format'
+import { ManualDepositDialog } from './ManualDepositDialog'
 import { SuspendOrderingDialog } from './SuspendOrderingDialog'
 
 const PAGE_SIZE = 20
@@ -56,10 +57,12 @@ const MemberListScreen = () => {
   const { t } = useTranslation()
   const dispatch = useDispatch()
   const canOperate = usePermission('members') === LEVEL.full
+  const canDeposit = canManualDeposit(useSelector(selectRole))
   const [keyword, setKeyword] = useState('')
   const [query, setQuery] = useState({ keyword: '', page: 1 })
   const [suspending, setSuspending] = useState(null)
   const [resuming, setResuming] = useState(null)
+  const [depositing, setDepositing] = useState(null)
   const [busy, setBusy] = useState(false)
 
   const fetchMembers = useCallback(
@@ -87,6 +90,11 @@ const MemberListScreen = () => {
     members.reload()
   }
 
+  const onDeposited = ({ currency, amount, availableBalance }) => {
+    notify('success', t('member.deposit.done', { username: depositing.username, amount, currency, balance: availableBalance }))
+    setDepositing(null)
+  }
+
   // 後端錯誤（例如已恢復）顯示後端訊息；401/403 由全域處理
   const confirmResume = async () => {
     setBusy(true)
@@ -111,13 +119,18 @@ const MemberListScreen = () => {
     { key: 'cancelledToday', label: t('member.column.cancelledToday'), align: 'right', mono: true, render: (m) => m.cancelledTodayCount },
     { key: 'createdAt', label: t('member.column.createdAt'), mono: true, render: (m) => formatDateTime(m.createdAt) },
     { key: 'status', label: t('member.column.status'), render: (m) => <OrderingStatus member={m} /> },
-    ...(canOperate ? [{
+    ...(canOperate || canDeposit ? [{
       key: 'action',
       label: t('common.action'),
       align: 'right',
-      render: (m) => (m.orderSuspended
-        ? <Button variant="outlined" color="inherit" size="small" onClick={() => setResuming(m)}>{t('member.resume')}</Button>
-        : <Button variant="outlined" color="error" size="small" onClick={() => setSuspending(m)}>{t('member.suspend')}</Button>),
+      render: (m) => (
+        <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+          {canOperate && (m.orderSuspended
+            ? <Button variant="outlined" color="inherit" size="small" onClick={() => setResuming(m)}>{t('member.resume')}</Button>
+            : <Button variant="outlined" color="error" size="small" onClick={() => setSuspending(m)}>{t('member.suspend')}</Button>)}
+          {canDeposit && <Button variant="outlined" color="inherit" size="small" onClick={() => setDepositing(m)}>{t('member.deposit.action')}</Button>}
+        </Box>
+      ),
     }] : []),
   ]
 
@@ -137,6 +150,7 @@ const MemberListScreen = () => {
       />
       {/* 關閉時重新查詢：送出失敗（例如他人已先暫停）後列表也會反映最新狀態 */}
       {suspending && <SuspendOrderingDialog member={suspending} onClose={() => { setSuspending(null); members.reload() }} onDone={onSuspended} />}
+      {depositing && <ManualDepositDialog member={depositing} onClose={() => setDepositing(null)} onDone={onDeposited} />}
       {resuming && <ResumeOrderingDialog member={resuming} busy={busy} onCancel={() => setResuming(null)} onConfirm={confirmResume} />}
     </PageStack>
   )

@@ -12,6 +12,7 @@ import { FilterTabs } from 'src/components/FilterTabs'
 import { PageStack } from 'src/components/PageStack'
 import { Pager } from 'src/components/Pager'
 import { DepositPanel } from './DepositPanel'
+import { FiatWithdrawalPanel } from './FiatWithdrawalPanel'
 import { RejectWithdrawalDialog } from './RejectWithdrawalDialog'
 import { WithdrawalTable } from './WithdrawalTable'
 import { PAGE_SIZE, WITHDRAWAL_TABS } from './review'
@@ -61,7 +62,7 @@ const WalletScreen = () => {
 
   return (
     <PageStack>
-      <CurrencySelect />
+      {tab !== 'fiatWithdraw' && <CurrencySelect />}
       <FilterTabs
         label={t('wallet.tabsLabel')}
         value={tab}
@@ -69,9 +70,11 @@ const WalletScreen = () => {
         options={[
           { value: 'deposit', label: t('wallet.tab.deposit') },
           { value: 'withdraw', label: t('wallet.tab.withdraw') },
+          { value: 'fiatWithdraw', label: t('wallet.tab.fiatWithdraw') },
         ]}
       />
-      {tab === 'withdraw' ? (
+      {tab === 'fiatWithdraw' && <FiatWithdrawalPanel canOperate={canOperate} />}
+      {tab === 'withdraw' && (
         <>
           <FilterTabs
             label={t('wallet.withdrawalTabsLabel')}
@@ -90,11 +93,16 @@ const WalletScreen = () => {
           />
           <Pager page={page} hasNext={page * PAGE_SIZE < total} onChange={setPage} summary={t('wallet.summary', { total, page })} />
         </>
-      ) : (
-        <DepositPanel />
       )}
+      {tab === 'deposit' && <DepositPanel />}
       {rejecting && (
-        <RejectWithdrawalDialog withdrawal={rejecting} busy={busyId !== null} onCancel={() => setRejecting(null)} onSubmit={reject} />
+        <RejectWithdrawalDialog
+          title={t('wallet.rejectDialog.title', { orderNo: rejecting.orderNo })}
+          body={t('wallet.rejectDialog.body')}
+          busy={busyId !== null}
+          onCancel={() => setRejecting(null)}
+          onSubmit={reject}
+        />
       )}
     </PageStack>
   )

@@ -13,3 +13,7 @@ export const isValidWithdrawalRejectReason = isValidRejectReason
 
 // 只有待審核可操作；是否有操作權限由呼叫端另外判斷
 export const canReviewWithdrawal = (withdrawal) => withdrawal.status === 'pending_review'
+
+export const FIAT_WITHDRAWAL_STATUSES = ['pending', 'approved', 'rejected', 'all']
+
+export const canReviewFiatWithdrawal = (withdrawal) => withdrawal.status === 'pending'
