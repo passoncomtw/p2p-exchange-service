@@ -11,8 +11,9 @@ P2P C2C 加密貨幣交易平台：商家掛單賣出 USDT，買方以新台幣�
 | 商戶後台 | `frontend/merchant-console/` | 商家 | 3001 |
 | 交易 App（Expo） | `frontend/app/` | 買賣雙方 | 8081（Metro） |
 | App 通知抽象層 | `frontend/pkg/notifications/` | App | - |
+| 後台共用程式 | `frontend/pkg/console-web/` | 兩個後台 | - |
 
-App 的型別、驗證與 i18n 程式位於 `frontend/app/src/shared/`（放在 App 目錄內，EAS Build 才打包得到）。兩個後台各自維護自己的程式。
+App 的型別、驗證與 i18n 程式位於 `frontend/app/src/shared/`（放在 App 目錄內，EAS Build 才打包得到）。兩個後台的共用元件與工具位於 `frontend/pkg/console-web/`。三個 Docker 映像容器內都監聽 3000，上表為本機直接執行的埠。
 
 ## 本機啟動
 
@@ -258,8 +259,8 @@ dispatch(pushNotification({ type: 'error', message: t('order.message.submitFaile
 
 | 元件 | 路徑 | 說明 |
 |------|------|------|
-| `notificationSlice` | `src/slices/notificationSlice.js` | 佇列狀態，不持久化 |
-| `NotificationHandler` | `src/components/NotificationHandler.jsx` | MUI Snackbar，掛載於 `App.jsx` |
+| `notificationSlice` | `frontend/pkg/console-web/src/slices/notificationSlice.js` | 佇列狀態，不持久化 |
+| `NotificationHandler` | `frontend/pkg/console-web/src/components/NotificationHandler.jsx` | MUI Snackbar，掛載於 `App.jsx` |
 
 **通知類型：** `success` / `error` / `warning` / `info`
 
