@@ -2419,6 +2419,102 @@
                 }
             }
         },
+        "/backend/audit-logs": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "唯讀，只給超級管理員。依 source 查詢一張稽核紀錄表，建立時間新到舊（同時間再依 ID 新到舊）；total 為該來源的總筆數。\nsource 不在列舉內、limit 不在 1-100、offset 不在 0-10000 時回 400。list 的項目依 source 而定：\norder_status_logs：id、orderId、fromStatus、toStatus、operatorType、operatorId、operatorName、remark、createdAt；\noperatorId 在買方、賣方時為 App 使用者 ID，operatorName 只有 operatorType 為 admin 時才有值。\nbackend_login_logs：id、adminId、username、success、reason、ip、forwardedFor、userAgent、createdAt；\n對應不到帳號（adminId 為 null）時 username 只回傳輸入的前 2 個字元加上 ***；forwardedFor 由用戶端送出，未經驗證。\nlisting_operation_logs：id、listingId、action、statusBefore、statusAfter、operatorId、operatorName、createdAt；\nmerchant_operation_logs：id、merchantId、action、statusBefore、statusAfter、operatorId、operatorName、createdAt；\nuser_kyc_access_logs：id、userId、resource、operatorId、operatorName、createdAt；\nuser_kyc_review_logs 與 user_order_suspension_logs：id、userId、action、reason、operatorId、operatorName、createdAt。\nuserId 為 App 使用者 ID，不回傳使用者名稱或手機號碼。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-admin"
+                ],
+                "summary": "後台查詢稽核紀錄",
+                "parameters": [
+                    {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer",
+                        "default": 20,
+                        "example": 20,
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 10000,
+                        "minimum": 0,
+                        "type": "integer",
+                        "default": 0,
+                        "example": 0,
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "order_status_logs",
+                            "backend_login_logs",
+                            "listing_operation_logs",
+                            "merchant_operation_logs",
+                            "user_kyc_access_logs",
+                            "user_kyc_review_logs",
+                            "user_order_suspension_logs"
+                        ],
+                        "type": "string",
+                        "example": "order_status_logs",
+                        "name": "source",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/backend_interface.BackendListAuditLogsResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "來源或分頁參數不正確",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
         "/backend/auth/login": {
             "post": {
                 "description": "預設帳號 admin001。停用帳號無法登入；同一帳號與來源 IP 連續失敗 5 次鎖定 15 分鐘。\nmustChangePassword 為 true 時須先呼叫 PUT /backend/me/password，其餘後台 API 回 403（code 40301）。",
@@ -9130,6 +9226,25 @@
                 "frozen_balance": {
                     "type": "string",
                     "example": "0.000000000000000000"
+                }
+            }
+        },
+        "backend_interface.BackendListAuditLogsResponse": {
+            "type": "object",
+            "properties": {
+                "list": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                },
+                "source": {
+                    "type": "string",
+                    "example": "order_status_logs"
+                },
+                "total": {
+                    "type": "integer",
+                    "example": 1
                 }
             }
         },

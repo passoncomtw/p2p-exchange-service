@@ -159,7 +159,7 @@ func newCWHarness(t *testing.T) *cwHarness {
 		}
 	}
 	authz := middleware.NewBackendAuthz(backend_auth_service.New(cfg, backenduserrepo.New(conn), nil))
-	for _, r := range wrapBackendRoutes(backendRoutes(dashboardHandler, nil, nil, nil, anomalyHandler, orderHandler, backendHandler, depositHandler, ledgerHandler), authz) {
+	for _, r := range wrapBackendRoutes(backendRoutes(dashboardHandler, nil, nil, nil, anomalyHandler, orderHandler, backendHandler, depositHandler, ledgerHandler, nil), authz) {
 		if !strings.HasPrefix(r.Path, "/backend/crypto-withdrawals") && !strings.HasSuffix(r.Path, "-deposits") &&
 			!strings.HasPrefix(r.Path, "/backend/members") && !strings.HasPrefix(r.Path, "/backend/orders") &&
 			!strings.HasPrefix(r.Path, "/backend/payment-anomalies") &&

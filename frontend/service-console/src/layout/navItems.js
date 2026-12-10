@@ -13,6 +13,8 @@ export const NAV_ITEMS = [
   { id: 'admins', path: '/admins', module: 'admins' },
   { id: 'settings', path: '/settings', module: 'settings' },
   { id: 'platformWallet', path: '/platform-wallet', module: 'wallet' },
+  // 稽核紀錄唯讀，只給超級管理員
+  { id: 'auditLogs', path: '/audit-logs', module: 'audit' },
 ]
 
 // 不在側邊欄、但需要頁面標題的路由
