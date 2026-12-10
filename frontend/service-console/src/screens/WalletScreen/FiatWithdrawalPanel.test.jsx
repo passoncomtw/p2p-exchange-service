@@ -1,15 +1,18 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { AxiosError } from 'axios'
 import 'src/i18n'
 import { fiatWithdrawalsApi } from 'src/apis/fiatWithdrawals'
+import { useBackendWebSocket } from 'src/hooks/useBackendWebSocket'
 import notificationReducer from 'console-web/slices/notificationSlice'
 import { FiatWithdrawalPanel } from './FiatWithdrawalPanel'
 
 vi.mock('src/apis/fiatWithdrawals', () => ({
   fiatWithdrawalsApi: { list: vi.fn(), approve: vi.fn(), reject: vi.fn() },
 }))
+
+vi.mock('src/hooks/useBackendWebSocket', () => ({ useBackendWebSocket: vi.fn() }))
 
 const PENDING = {
   id: 31, userId: 12, currency: 'TWD', amount: '1000.00', bankCode: '004', bankAccount: '123456789012',
@@ -56,6 +59,16 @@ describe('法幣提領審核', () => {
     await screen.findByText('123456789012')
     expect(screen.queryByRole('button', { name: '核可' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '駁回' })).not.toBeInTheDocument()
+  })
+
+  it('收到法幣提領建立事件時重新載入，其他事件不動作', async () => {
+    renderPanel()
+    await screen.findByText('123456789012')
+    const [onMessage] = useBackendWebSocket.mock.calls.at(-1)
+    act(() => onMessage({ type: 'order.status.changed' }))
+    expect(fiatWithdrawalsApi.list).toHaveBeenCalledTimes(1)
+    act(() => onMessage({ type: 'fiat.withdrawal.created' }))
+    await waitFor(() => expect(fiatWithdrawalsApi.list).toHaveBeenCalledTimes(2))
   })
 
   it('核可需在確認視窗再次確認匯款資訊，送出後提示並重新載入', async () => {

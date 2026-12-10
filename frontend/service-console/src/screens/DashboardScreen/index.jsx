@@ -5,6 +5,7 @@ import { useCallback, useState } from 'react'
 import { useDispatch } from 'react-redux'
 import { dashboardApi } from 'src/apis/dashboard'
 import { cryptoWithdrawalsApi } from 'src/apis/cryptoWithdrawals'
+import { fiatWithdrawalsApi } from 'src/apis/fiatWithdrawals'
 import { ordersApi } from 'src/apis/orders'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
 import { pushNotification } from 'console-web/slices/notificationSlice'
@@ -14,6 +15,7 @@ import { useRequest } from 'console-web/hooks/useRequest'
 import { DataTable } from 'console-web/components/DataTable'
 import { ViewOnlyNotice } from 'src/components/ViewOnlyNotice'
 import { usePermission } from 'src/hooks/usePermission'
+import { useBackendWebSocket } from 'src/hooks/useBackendWebSocket'
 import { LEVEL } from 'src/utils/permissions'
 import { formatDateTime, formatTwd, formatUsdt } from 'src/utils/format'
 import { tokens, fontFamily } from 'src/theme/tokens'
@@ -21,8 +23,12 @@ import { tokens, fontFamily } from 'src/theme/tokens'
 const PENDING_PREVIEW_COUNT = 5
 const OVERDUE_PREVIEW_COUNT = 5
 
-const KpiCard = ({ label, value, note, alert }) => (
-  <Paper variant="outlined" sx={{ p: '18px 20px' }}>
+const KpiCard = ({ label, value, note, alert, to }) => (
+  <Paper
+    variant="outlined"
+    {...(to && { component: Link, to })}
+    sx={{ p: '18px 20px', display: 'block', textDecoration: 'none', ...(to && { '&:hover': { borderColor: tokens.textMuted } }) }}
+  >
     <Typography sx={{ fontSize: 13, color: tokens.textMuted }}>{label}</Typography>
     <Typography sx={{ fontSize: 28, fontWeight: 600, fontFamily: fontFamily.mono, color: alert ? tokens.danger : tokens.textPrimary }}>
       {value}
@@ -61,6 +67,21 @@ const DashboardScreen = () => {
     [canOpenOrders],
   )
   const overdueOrders = useRequest(fetchOverdueOrders)
+  const fetchPendingFiatWithdrawals = useCallback(
+    () => (canOpenWallet
+      ? fiatWithdrawalsApi.list({ status: 'pending', limit: PENDING_PREVIEW_COUNT, offset: 0 })
+      : Promise.resolve({ list: [], total: 0 })),
+    [canOpenWallet],
+  )
+  const pendingFiatWithdrawals = useRequest(fetchPendingFiatWithdrawals)
+
+  const { reload: reloadSummary } = summary
+  const { reload: reloadFiatWithdrawals } = pendingFiatWithdrawals
+  useBackendWebSocket(useCallback((msg) => {
+    if (msg.type !== 'fiat.withdrawal.created') return
+    reloadSummary()
+    reloadFiatWithdrawals()
+  }, [reloadSummary, reloadFiatWithdrawals]))
 
   const remind = async (order) => {
     setRemindingId(order.id)
@@ -83,8 +104,9 @@ const DashboardScreen = () => {
     { id: 'turnover', value: formatTwd(data.todayTradeAmount) },
     { id: 'completed', value: data.todayTradeCount },
     { id: 'inProgress', value: data.activeOrderCount },
-    { id: 'abnormal', value: data.pendingAnomalyCount, alert: data.pendingAnomalyCount > 0 },
+    { id: 'abnormal', value: data.pendingAnomalyCount, alert: data.pendingAnomalyCount > 0, to: canOpenOrders ? '/payment-anomalies' : undefined },
     { id: 'pendingWithdrawals', value: data.pendingWithdrawalCount },
+    { id: 'pendingFiatWithdrawals', value: data.pendingFiatWithdrawalCount },
     { id: 'pendingKyc', value: data.pendingKycCount },
   ]
   const overdueCount = data.overdueReleaseCount
@@ -119,12 +141,19 @@ const DashboardScreen = () => {
     { key: 'createdAt', label: t('wallet.column.requestedAt'), mono: true, render: (w) => formatDateTime(w.createdAt) },
   ]
 
+  const fiatWithdrawalColumns = [
+    { key: 'id', label: t('wallet.fiat.column.no'), mono: true, render: (w) => `#${w.id}` },
+    { key: 'userId', label: t('wallet.fiat.column.user'), mono: true, render: (w) => `#${w.userId}` },
+    { key: 'amount', label: t('wallet.fiat.column.amount'), align: 'right', mono: true, render: (w) => formatTwd(w.amount) },
+    { key: 'createdAt', label: t('wallet.column.requestedAt'), mono: true, render: (w) => formatDateTime(w.createdAt) },
+  ]
+
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       <ViewOnlyNotice module="dashboard" />
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '14px' }}>
-        {kpis.map(({ id, value, alert }) => (
-          <KpiCard key={id} label={t(`dashboard.kpi.${id}.label`)} note={t(`dashboard.kpi.${id}.note`)} value={value} alert={alert} />
+        {kpis.map(({ id, value, alert, to }) => (
+          <KpiCard key={id} label={t(`dashboard.kpi.${id}.label`)} note={t(`dashboard.kpi.${id}.note`)} value={value} alert={alert} to={to} />
         ))}
       </Box>
 
@@ -163,6 +192,22 @@ const DashboardScreen = () => {
           emptyText={t('wallet.withdrawalEmpty')}
         />
       </Box>
+
+      {canOpenWallet && (
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <SectionTitle>{t('dashboard.pendingFiatWithdrawals')}</SectionTitle>
+            <Button component={Link} to="/wallet?tab=fiatWithdraw">{t('dashboard.goReviewFiat')}</Button>
+          </Box>
+          <DataTable
+            columns={fiatWithdrawalColumns}
+            rows={pendingFiatWithdrawals.data?.list}
+            loading={pendingFiatWithdrawals.loading}
+            error={pendingFiatWithdrawals.error}
+            emptyText={t('wallet.fiat.empty')}
+          />
+        </Box>
+      )}
     </Box>
   )
 }

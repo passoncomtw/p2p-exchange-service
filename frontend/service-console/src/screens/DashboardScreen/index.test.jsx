@@ -1,15 +1,19 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { MemoryRouter } from 'react-router'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import 'src/i18n'
 import { cryptoWithdrawalsApi } from 'src/apis/cryptoWithdrawals'
+import { fiatWithdrawalsApi } from 'src/apis/fiatWithdrawals'
+import { useBackendWebSocket } from 'src/hooks/useBackendWebSocket'
 import { dashboardApi } from 'src/apis/dashboard'
 import { ordersApi } from 'src/apis/orders'
 import notificationReducer from 'console-web/slices/notificationSlice'
 import DashboardScreen from '.'
 
 vi.mock('src/apis/cryptoWithdrawals', () => ({ cryptoWithdrawalsApi: { list: vi.fn() } }))
+vi.mock('src/apis/fiatWithdrawals', () => ({ fiatWithdrawalsApi: { list: vi.fn() } }))
+vi.mock('src/hooks/useBackendWebSocket', () => ({ useBackendWebSocket: vi.fn() }))
 vi.mock('src/apis/dashboard', () => ({ dashboardApi: { summary: vi.fn() } }))
 vi.mock('src/apis/orders', () => ({ ordersApi: { list: vi.fn(), remind: vi.fn() } }))
 
@@ -23,7 +27,10 @@ const SUMMARY = {
   activeOrderCount: 4,
   pendingAnomalyCount: 3,
   pendingWithdrawalCount: 9,
+  pendingFiatWithdrawalCount: 5,
 }
+
+const FIAT_ROW = { id: 31, userId: 12, amount: '1000.00', createdAt: '2026-12-09T03:00:00Z', status: 'pending' }
 
 const ROW = {
   id: 7, orderNo: 'CW0007', userId: 12, username: '0912345678', amount: '150', fee: '1', receiveAmount: '149',
@@ -49,9 +56,10 @@ const renderScreen = (role, summary = SUMMARY) => {
 const kpi = (label) => screen.getAllByText(label)[0].parentElement
 
 describe('營運總覽', () => {
+  beforeEach(() => fiatWithdrawalsApi.list.mockResolvedValue({ list: [], total: 0 }))
   afterEach(() => vi.clearAllMocks())
 
-  it('六項指標全部取自 /backend/dashboard，且不再有示意資料提示', async () => {
+  it('各項指標全部取自 /backend/dashboard，且不再有示意資料提示', async () => {
     cryptoWithdrawalsApi.list.mockResolvedValue({ list: [ROW], total: 9 })
     renderScreen('finance')
     await screen.findByText('今日成交額（TWD）')
@@ -60,6 +68,7 @@ describe('營運總覽', () => {
     expect(kpi('今日成交筆數')).toHaveTextContent('12')
     expect(kpi('進行中訂單')).toHaveTextContent('4')
     expect(kpi('待處理異常')).toHaveTextContent('3')
+    expect(kpi('待審核法幣提領')).toHaveTextContent('5')
     expect(kpi('待審核下發')).toHaveTextContent('9')
     expect(kpi('待審核實名')).toHaveTextContent('2')
   })
@@ -82,6 +91,31 @@ describe('營運總覽', () => {
     cryptoWithdrawalsApi.list.mockResolvedValue({ list: [], total: 0 })
     renderScreen('finance', { ...SUMMARY, overdueReleaseCount: 2 })
     await screen.findByText('放行逾時訂單 2 筆')
+  })
+
+  it('列出待審核法幣提領，收到建立事件時重新查詢指標與清單', async () => {
+    cryptoWithdrawalsApi.list.mockResolvedValue({ list: [], total: 0 })
+    fiatWithdrawalsApi.list.mockResolvedValue({ list: [FIAT_ROW], total: 1 })
+    renderScreen('finance')
+    await screen.findByText('#31')
+    expect(fiatWithdrawalsApi.list).toHaveBeenCalledWith({ status: 'pending', limit: 5, offset: 0 })
+    const [onMessage] = useBackendWebSocket.mock.calls.at(-1)
+    act(() => onMessage({ type: 'fiat.withdrawal.created' }))
+    await waitFor(() => expect(fiatWithdrawalsApi.list).toHaveBeenCalledTimes(2))
+    expect(dashboardApi.summary).toHaveBeenCalledTimes(2)
+  })
+
+  it('有訂單權限時待處理異常指標連到異常頁，沒有時不是連結', async () => {
+    cryptoWithdrawalsApi.list.mockResolvedValue({ list: [], total: 0 })
+    renderScreen('finance')
+    await screen.findByText('待處理異常')
+    expect(screen.getByText('尚未標記為已處理的付款異常')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /待處理異常/ })).not.toBeInTheDocument()
+  })
+
+  it('客服可從待處理異常指標進入異常頁', async () => {
+    renderScreen('cs')
+    expect(await screen.findByRole('link', { name: /待處理異常/ })).toHaveAttribute('href', '/payment-anomalies')
   })
 
   it('指標載入失敗時顯示錯誤', async () => {

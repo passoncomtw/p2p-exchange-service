@@ -17,16 +17,17 @@ var taipei = time.FixedZone("Asia/Taipei", 8*60*60)
 
 // Metrics 後台總覽的營運指標；TodayTradeAmount 為新台幣整數或小數字串。
 type Metrics struct {
-	TodayTradeAmount       string
-	TodayTradeCount        int64
-	ActiveOrderCount       int64
-	PendingAnomalyCount    int64
-	PendingWithdrawalCount int64
+	TodayTradeAmount           string
+	TodayTradeCount            int64
+	ActiveOrderCount           int64
+	PendingAnomalyCount        int64
+	PendingWithdrawalCount     int64
+	PendingFiatWithdrawalCount int64
 }
 
 // DashboardService 後台總覽指標。
 type DashboardService interface {
-	// Metrics 回傳台北時間今日（00:00 起算 24 小時）的成交額與成交筆數，以及目前的進行中訂單、待處理異常與待審核下發數。
+	// Metrics 回傳台北時間今日（00:00 起算 24 小時）的成交額與成交筆數，以及目前的進行中訂單、待處理異常、待審核下發與待審核法幣提領數。
 	Metrics(ctx context.Context) (*Metrics, error)
 }
 
@@ -58,10 +59,11 @@ func (s *dashboardService) Metrics(ctx context.Context) (*Metrics, error) {
 		amount = d.String()
 	}
 	return &Metrics{
-		TodayTradeAmount:       amount,
-		TodayTradeCount:        m.TodayTradeCount,
-		ActiveOrderCount:       m.ActiveOrderCount,
-		PendingAnomalyCount:    m.PendingAnomalyCount,
-		PendingWithdrawalCount: m.PendingWithdrawalCount,
+		TodayTradeAmount:           amount,
+		TodayTradeCount:            m.TodayTradeCount,
+		ActiveOrderCount:           m.ActiveOrderCount,
+		PendingAnomalyCount:        m.PendingAnomalyCount,
+		PendingWithdrawalCount:     m.PendingWithdrawalCount,
+		PendingFiatWithdrawalCount: m.PendingFiatWithdrawalCount,
 	}, nil
 }

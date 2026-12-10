@@ -13,4 +13,5 @@ export const PERMISSIONS = [
   ['ledger', 'full', 'none', 'view'],
   ['admins', 'full', 'none', 'none'],
   ['settings', 'full', 'none', 'none'],
+  ['audit', 'view', 'none', 'none'],
 ]

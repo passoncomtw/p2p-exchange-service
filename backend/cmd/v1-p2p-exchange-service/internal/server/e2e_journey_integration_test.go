@@ -161,7 +161,7 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 		handle(r.method, r.path, appJWT(r.h))
 	}
 	authz := middleware.NewBackendAuthz(backend_auth_service.New(ph.cfg, backenduserrepo.New(conn), nil))
-	for _, r := range wrapBackendRoutes(backendRoutes(nil, nil, nil, nil, nil, nil, backendWithdraw, backendDeposit, backendLedger), authz) {
+	for _, r := range wrapBackendRoutes(backendRoutes(nil, nil, nil, nil, nil, nil, backendWithdraw, backendDeposit, backendLedger, nil), authz) {
 		if !strings.HasPrefix(r.Path, "/backend/crypto-withdrawals") && !strings.HasSuffix(r.Path, "-deposits") && r.Path != "/backend/ledgers" {
 			continue
 		}
