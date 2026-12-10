@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { Box } from '@mui/material'
 import { DataTable } from 'console-web/components/DataTable'
+import { bodyPaddingSx } from 'src/theme/tableSx'
 import { tokens } from 'src/theme/tokens'
 import { PERMISSIONS, ROLES } from './roles'
 
@@ -26,5 +27,9 @@ export const PermissionTable = () => {
     })),
   ]
 
-  return <DataTable columns={columns} rows={ROWS} rowKey="page" minWidth={720} />
+  return (
+    <Box sx={bodyPaddingSx('12px')}>
+      <DataTable columns={columns} rows={ROWS} rowKey="page" minWidth={720} />
+    </Box>
+  )
 }

@@ -1,17 +1,18 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch } from 'react-redux'
-import { Alert, Box, Button, Skeleton, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, Skeleton } from '@mui/material'
 import { settingsApi } from 'src/apis/settings'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
 import { useRequest } from 'console-web/hooks/useRequest'
 import { pushNotification } from 'console-web/slices/notificationSlice'
 import { SETTINGS_RULES, toSettingsPayload, validateSettings } from 'src/utils/validators'
 import { formatDateTime } from 'src/utils/format'
+import { Field } from 'src/components/Field'
 import { FormGrid } from 'src/components/FormGrid'
 import { PageStack } from 'console-web/components/PageStack'
 import { SectionCard } from 'console-web/components/SectionCard'
-import { tokens, radius } from 'src/theme/tokens'
+import { tokens, radius, fontFamily } from 'src/theme/tokens'
 
 // 設計稿不提供付款時限與匯率來源；後端為整份取代，這兩項以讀回的值原樣送出
 const HIDDEN_FIELDS = ['paymentTimeLimitMinutes']
@@ -26,7 +27,7 @@ const RateSyncInfo = ({ settings }) => {
   const { t } = useTranslation()
   const inUse = settings.exchangeRates?.find((rate) => rate.source === settings.rateSource)
   const items = [
-    t('settings.rate.source', { source: t(`settings.rateSource.${settings.rateSource}`, { defaultValue: settings.rateSource }) }),
+    t('settings.rate.source'),
     t('settings.rate.lastSync', { time: formatDateTime(inUse?.lastSyncAt) }),
     t(settings.rateAvailable ? 'settings.rate.statusNormal' : 'settings.rate.statusPaused'),
   ]
@@ -65,29 +66,26 @@ const SettingsForm = ({ settings, onSaved }) => {
 
   return (
     <Box component="form" noValidate onSubmit={save} sx={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      <FormGrid rowGap={24}>
+      <FormGrid>
         {FIELDS.map((field) => {
           const error = errors[field]
           return (
-            <TextField
+            <Field
               key={field}
               label={t(`settings.field.${field}`)}
               value={values[field]}
               error={Boolean(error)}
-              helperText={error ? t(`settings.error.${error.rule}`, error) : t(`settings.fieldHint.${field}`, '')}
+              helperText={error && t(`settings.error.${error.rule}`, error)}
               onChange={(e) => setValues({ ...values, [field]: e.target.value })}
-              slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'decimal' } }}
+              inputProps={{ inputMode: 'decimal' }}
+              sx={{ '& input': { fontFamily: fontFamily.mono } }}
             />
           )
         })}
       </FormGrid>
       <RateSyncInfo settings={settings} />
       {requestError && <Alert severity="error">{requestError}</Alert>}
-      <Typography sx={{ fontSize: 13, color: tokens.textMuted }}>{t('settings.appliesToNewOrders')}</Typography>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', pt: '16px', borderTop: `1px solid ${tokens.bgSubtle}` }}>
-        <Typography variant="body2" color="text.secondary">
-          {settings.updatedBy ? t('settings.lastUpdated', { time: formatDateTime(settings.updatedAt) }) : ''}
-        </Typography>
+      <Box sx={{ display: 'flex', justifyContent: 'flex-end', pt: '16px', borderTop: `1px solid ${tokens.bgSubtle}` }}>
         <Button variant="contained" type="submit" disabled={hasErrors || submitting}>{t('settings.save')}</Button>
       </Box>
     </Box>
@@ -114,7 +112,7 @@ const SettingsScreen = () => {
 
   return (
     <PageStack>
-      <SectionCard>{content}</SectionCard>
+      <SectionCard sx={{ p: '24px' }}>{content}</SectionCard>
     </PageStack>
   )
 }

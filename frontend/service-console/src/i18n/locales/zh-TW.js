@@ -435,8 +435,8 @@ export default {
 
   admin: {
     create: '新增管理員',
-    submit: '新增',
-    createHint: '建立後顯示一組臨時密碼（只顯示一次），請以安全管道交給對方；對方首次登入須修改密碼。',
+    submit: '新增並寄送',
+    createHint: '系統寄送初始密碼到帳號 Email，首次登入須修改密碼並綁定二次驗證。',
     permissions: '角色權限',
     page: '頁面',
     active: '啟用中',
@@ -444,7 +444,7 @@ export default {
     enable: '啟用',
     disable: '停用',
     resetPassword: '重設密碼',
-    mustChangePassword: '待改密碼',
+    resetDone: '已寄送重設信',
     disabledNotice: '已停用 {{username}}',
     enabledNotice: '已啟用 {{username}}',
     confirm: {
@@ -460,8 +460,8 @@ export default {
       copied: '已複製',
       done: '我已記下',
     },
-    form: { usernameRule: '3 至 50 個英數字或 . _ @ -' },
-    column: { account: '帳號', name: '姓名', role: '角色', lastLogin: '最後登入', status: '狀態' },
+    form: { account: '帳號（Email）' },
+    column: { account: '帳號', name: '姓名', role: '角色', twoFactor: '二次驗證', lastLogin: '最後登入', status: '狀態' },
     role: { super: '超級管理員', cs: '客服', finance: '財務' },
     roleDescription: { super: '全部功能，含管理員與系統設定', cs: '訂單、使用者、實名審核', finance: '充值與下發審核、帳務流水' },
     level: { full: '可操作', view: '僅檢視', none: '—' },
@@ -477,28 +477,18 @@ export default {
       admins: '管理員帳號',
       settings: '系統設定',
     },
-    error: { usernameInvalid: '帳號需為 3 至 50 個英數字或 . _ @ -', nameRequired: '請輸入姓名', nameTooLong: '姓名不可超過 100 個字元' },
+    error: { usernameInvalid: '請輸入有效的 Email', nameRequired: '請輸入姓名', nameTooLong: '姓名不可超過 100 個字元' },
   },
 
   settings: {
     save: '儲存設定',
     saved: '設定已儲存',
     retry: '重新載入',
-    lastUpdated: '最後修改：{{time}}',
-    appliesToNewOrders: '修改後只套用於之後建立的訂單。單筆上下限以 TWD 計，只適用 TWD 掛單。',
-    rateSource: {
-      binance_currency: '幣安 TWD/USD 匯率',
-      binance_fiat_price: '幣安 USDT 法幣報價',
-    },
     rate: {
-      source: '匯率來源：{{source}}（每小時同步）',
+      source: '匯率來源：幣安（每小時同步）',
       lastSync: '最後同步：{{time}}',
       statusNormal: '同步狀態：正常',
       statusPaused: '同步狀態：超過 180 分鐘沒有成功同步，匯率暫停使用',
-    },
-    fieldHint: {
-      // 依後端實際扣收：只收平台手續費，鏈上網路費由平台負擔
-      withdrawFee: '鏈上網路費由平台負擔',
     },
     error: {
       required: '請填寫此欄位',
@@ -513,10 +503,10 @@ export default {
       orderMaxFiat: '平台單筆最高（TWD）',
       maxActiveOrders: '使用者同時進行中訂單上限',
       maxDailyCancellations: '每日取消達幾次暫停下單',
-      withdrawFee: '下發平台手續費（USDT）',
+      withdrawFee: '下發平台手續費（另加鏈上實際網路費）',
       withdrawAutoApproveThreshold: '小額下發自動通過門檻（USDT）',
-      cardDepositMinFiat: '信用卡充值單筆下限（TWD）',
-      cardDepositMaxFiat: '信用卡充值單筆上限（TWD）',
+      cardDepositMinFiat: '信用卡／匯款充值單筆下限（TWD）',
+      cardDepositMaxFiat: '信用卡／匯款充值單筆上限（TWD）',
     },
   },
 
