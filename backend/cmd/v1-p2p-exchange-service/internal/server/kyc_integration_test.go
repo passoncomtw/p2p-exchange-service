@@ -253,7 +253,7 @@ func newKYCHarness(t *testing.T, keyEnabled bool) *kycHarness {
 		db:       scratch,
 		svc:      kycSvc,
 		wallets:  wallets,
-		listings: listing_service.New(conn, nil, listings, wallets, suspensions, payments, systemsettingrepo.New(conn)),
+		listings: listing_service.New(conn, listings, wallets, suspensions, payments, systemsettingrepo.New(conn)),
 		handler:  newKYCSubmitRouter(rt, newKYCSubmitHandler(testAppSecret, kycSubmitTimeout, kycHandler.Submit)),
 		admins:   map[string]int64{},
 		tokens:   map[string]string{},

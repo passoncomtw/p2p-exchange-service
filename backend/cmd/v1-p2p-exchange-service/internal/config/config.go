@@ -5,14 +5,20 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
+	"strconv"
 	"strings"
 
 	"github.com/zeromicro/go-zero/core/conf"
+	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/service"
 	"github.com/zeromicro/go-zero/rest"
 )
 
 var configFile = flag.String("f", "internal/constants/config.yaml", "the config file")
+
+// httpPortEnv 非空時覆寫設定檔的 REST 監聽埠（容器映像以此固定監聽埠）。
+const httpPortEnv = "HTTP_PORT"
 
 // TronConf 平台 Tron 熱錢包設定（欄位、環境變數、default 值與 legacy internal/config.TronConf 完全一致，
 // 兩邊共用同一組環境變數注入）。全部欄位皆為 optional：功能可處於關閉狀態，不納入 Validate() 必填檢查。
@@ -105,11 +111,6 @@ type Config struct {
 		Password string `json:"password,optional,env=REDIS_PASSWORD"`
 		PoolSize int    `json:"poolSize"`
 	} `json:"redis"`
-	WebSocket struct {
-		Enabled bool   `json:"enabled"`
-		Host    string `json:"host"`
-		Port    int    `json:"port"`
-	} `json:"webSocket"`
 	// Nats 為 optional 區塊：URL 空字串時 NATS 功能關閉（mq.NewNats 回傳 nil），服務仍可啟動。
 	// 機敏欄位（CredsPath/User/Password）透過環境變數注入，與 legacy 使用相同的環境變數名稱。
 	Nats struct {
@@ -183,5 +184,19 @@ func isLoopbackHost(host string) bool {
 func NewConfig() *Config {
 	var config Config
 	conf.MustLoad(*configFile, &config) // conf.MustLoad 會自動呼叫 Config.Validate()
+	logx.Must(config.overridePort(os.Getenv(httpPortEnv)))
 	return &config
+}
+
+// overridePort 以 value 覆寫 REST 監聽埠，空字串時沿用設定檔。
+func (c *Config) overridePort(value string) error {
+	if value == "" {
+		return nil
+	}
+	port, err := strconv.Atoi(value)
+	if err != nil || port <= 0 {
+		return fmt.Errorf("config: %s must be a positive integer, got %q", httpPortEnv, value)
+	}
+	c.Port = port
+	return nil
 }

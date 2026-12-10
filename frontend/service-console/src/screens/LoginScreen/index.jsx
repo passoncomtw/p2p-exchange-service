@@ -4,7 +4,7 @@ import { Navigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { selectIsAuthenticated, signIn } from 'src/slices/authSlice'
 import { tokens } from 'src/theme/tokens'
-import { AuthCard, AuthError, AuthField, AuthNote, AuthSubmit } from 'src/components/AuthCard'
+import { AuthCard, AuthError, AuthField, AuthNote, AuthSubmit } from 'console-web/components/AuthCard'
 
 const findFormError = (username, password) => {
   if (!username) return 'usernameRequired'

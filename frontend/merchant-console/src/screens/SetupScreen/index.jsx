@@ -4,11 +4,11 @@ import { useTranslation } from 'react-i18next'
 import { Box, Button, Typography } from '@mui/material'
 import { meApi } from 'src/apis/auth'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/index'
-import { AuthCard, AuthError, AuthField, AuthNote, AuthSubmit } from 'src/components/AuthCard'
+import { AuthCard, AuthError, AuthField, AuthNote, AuthSubmit } from 'console-web/components/AuthCard'
 import { signOut, tokenRenewed } from 'src/slices/authSlice'
 import { tokens } from 'src/theme/tokens'
 import { monoSx } from 'src/theme/sx'
-import { findPasswordFormError } from 'src/utils/password'
+import { findPasswordFormError } from 'console-web/utils/password'
 import { isTotpCode } from 'src/utils/totp'
 
 const PASSWORD_FIELDS = [

@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { DataTable } from 'src/components/DataTable'
+import { DataTable } from 'console-web/components/DataTable'
 import { StatusChip } from 'src/components/StatusChip'
 import { CHAIN_DEPOSIT_STATUS_TONE, FIAT_DEPOSIT_STATUS_TONE } from 'src/constants/status'
 import { EMPTY, formatDateTime, formatTwd, formatUsdt } from 'src/utils/format'

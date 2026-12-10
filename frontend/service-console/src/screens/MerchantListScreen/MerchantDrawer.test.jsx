@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react'
 import 'src/i18n'
 import { merchantsApi } from 'src/apis/merchants'
 import { CHAIN_WITHDRAWAL_STATUS_TONE } from 'src/constants/status'
-import notificationReducer from 'src/slices/notificationSlice'
+import notificationReducer from 'console-web/slices/notificationSlice'
 import { MerchantDrawer } from './MerchantDrawer'
 
 vi.mock('src/apis/merchants', () => ({ merchantsApi: { detail: vi.fn() } }))

@@ -39,11 +39,6 @@ func New(repo dashboardrepo.DashboardRepository) DashboardService {
 	return &dashboardService{repo: repo, now: time.Now}
 }
 
-// NewWithClock 以指定時鐘建立服務，供測試固定「今日」。
-func NewWithClock(repo dashboardrepo.DashboardRepository, now func() time.Time) DashboardService {
-	return &dashboardService{repo: repo, now: now}
-}
-
 // taipeiDayRange 回傳 now 所在的台北日期 [00:00, 次日 00:00)。
 func taipeiDayRange(now time.Time) (time.Time, time.Time) {
 	local := now.In(taipei)

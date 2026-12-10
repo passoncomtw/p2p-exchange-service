@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { depositsApi } from 'src/apis/deposits'
-import { useRequest } from 'src/hooks/useRequest'
+import { useRequest } from 'console-web/hooks/useRequest'
 import { FilterTabs } from 'src/components/FilterTabs'
 import { Pager } from 'src/components/Pager'
 import { CryptoDepositTable, FiatDepositTable } from './DepositTables'

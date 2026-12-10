@@ -70,10 +70,10 @@ const (
 
 // 假鏈上節點使用的地址：熱錢包、USDT 合約、外部寄件者與提幣收款地址。
 var (
-	e2eHotBytes, e2eHotAddr         = trontest.Address(0x01)
-	e2eRecipientBytes, e2eRecipient = trontest.Address(0x02)
-	e2eSenderBytes, e2eSender       = trontest.Address(0x03)
-	e2eUSDTBytes, e2eUSDTAddr       = trontest.Address(0xc0)
+	_, e2eHotAddr             = trontest.Address(0x01)
+	_, e2eRecipient           = trontest.Address(0x02)
+	e2eSenderBytes, e2eSender = trontest.Address(0x03)
+	e2eUSDTBytes, e2eUSDTAddr = trontest.Address(0xc0)
 )
 
 // e2eEnv 旅程的整體環境：payHarness（訂單、綠界、信用卡充值、實名、後台訂單）加上

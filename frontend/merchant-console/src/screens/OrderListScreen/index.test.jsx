@@ -4,7 +4,7 @@ import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import 'src/i18n'
 import { ordersApi } from 'src/apis/orders'
-import notificationReducer from 'src/slices/notificationSlice'
+import notificationReducer from 'console-web/slices/notificationSlice'
 import { formatTime } from 'src/utils/records'
 import OrderListScreen from '.'
 

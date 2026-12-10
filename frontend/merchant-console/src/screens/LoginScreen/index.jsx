@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { tokens } from 'src/theme/tokens'
 import { selectIsAuthenticated, signIn } from 'src/slices/authSlice'
 import { isTotpCode } from 'src/utils/totp'
-import { AuthCard, AuthError, AuthField, AuthNote, AuthSubmit } from 'src/components/AuthCard'
+import { AuthCard, AuthError, AuthField, AuthNote, AuthSubmit } from 'console-web/components/AuthCard'
 
 // 驗證碼可留空（尚未綁定二次驗證的帳號）；後端要求時會回 40111 並提示輸入
 const findFormError = ({ email, password, code }) => {
