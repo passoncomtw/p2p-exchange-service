@@ -32,6 +32,10 @@ export interface Order {
   completedAt: string | null;
   cancelledAt: string | null;
   cancelReason: string | null;
+  /** 放行期限：轉為 paid 時由後端依系統設定寫入；尚未付款為 null */
+  releaseDeadline: string | null;
+  /** paid 訂單已超過放行期限（仍可放行） */
+  releaseOverdue: boolean;
   createdAt: string;
 }
 

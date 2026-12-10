@@ -26,6 +26,19 @@ export const listingsApi = {
     return response.data.data;
   },
 
+  /** 以訂單的掛單編號查商家名稱；查不到的掛單不列入 */
+  merchantNames: async (listingIds: number[]): Promise<Map<number, string>> => {
+    const ids = [...new Set(listingIds)];
+    const results = await Promise.allSettled(ids.map((id) => listingsApi.getById(id)));
+    const names = new Map<number, string>();
+    results.forEach((result) => {
+      if (result.status === 'fulfilled' && result.value.merchantName) {
+        names.set(result.value.id, result.value.merchantName);
+      }
+    });
+    return names;
+  },
+
   create: async (params: CreateListingParams): Promise<{ id: number }> => {
     const response = await httpClientWithAuth.postWithToken<ApiResponse<{ id: number }>>(
       '/app/listings',

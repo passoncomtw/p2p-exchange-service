@@ -3,7 +3,7 @@ import { Alert, AppState, Clipboard, StyleSheet, Text, View } from 'react-native
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as WebBrowser from 'expo-web-browser';
-import { demoMerchant, RELEASE_LIMIT_MINUTES } from '@/apis/demo/demoApi';
+import { listingsApi } from '@/apis/listingsApi';
 import { p2pOrdersApi } from '@/apis/p2pOrdersApi';
 import { CheckIcon, CloseIcon } from '@/components/icons';
 import { Bullets, Button, Card, Hint, Loading, Num, Row, Screen, Segmented } from '@/components/kit';
@@ -61,7 +61,9 @@ export default function V1OrderDetailScreen() {
     // 綠界付款資訊只有買方可查詢；賣方不呼叫付款端點
     const isBuyer = order.buyerId === userId;
     const payment = isBuyer && order.paymentChannel === 'ecpay' ? await p2pOrdersApi.getPayment(order.id) : null;
-    return { order, payment };
+    const merchantNames = await listingsApi.merchantNames([order.listingId]);
+    const merchantName = merchantNames.get(order.listingId) ?? `商家 #${order.sellerId}`;
+    return { order, payment, merchantName };
   }, [orderId, userId]);
   const { data, loading, reload } = useFocusData(loader);
   useReloadOnForeground(reload);
@@ -94,13 +96,13 @@ export default function V1OrderDetailScreen() {
     return <Screen title="訂單">{loading ? <Loading /> : <Hint>無法取得訂單</Hint>}</Screen>;
   }
 
-  const { order, payment } = data;
+  const { order, payment, merchantName } = data;
   const isSeller = order.sellerId === userId;
   const shared = { order, payment, isSeller, acting, confirmAction, reload, refreshing: loading };
 
   if (order.status === 'matched') return <PendingPayment {...shared} />;
   if (order.status === 'paid' || order.status === 'releasing') return <WaitingRelease {...shared} />;
-  return <OrderResult order={order} payment={payment} isSeller={isSeller} />;
+  return <OrderResult order={order} payment={payment} isSeller={isSeller} merchantName={merchantName} />;
 }
 
 interface StageProps {
@@ -342,9 +344,6 @@ function AccountRow({ label, value }: { label: string; value: string }) {
 
 function WaitingRelease({ order, payment, isSeller, acting, confirmAction, reload, refreshing }: StageProps) {
   const back = useBackToOrders();
-  const releaseDeadline = order.paidAt
-    ? new Date(order.paidAt).getTime() + RELEASE_LIMIT_MINUTES * 60000
-    : null;
   const isEcpay = order.paymentChannel === 'ecpay';
 
   return (
@@ -384,8 +383,8 @@ function WaitingRelease({ order, payment, isSeller, acting, confirmAction, reloa
       <Card style={styles.steps}>
         <Step state="done" title="下單" sub="數量已自掛單保留" />
         <Step state="done" title="付款完成" sub={isEcpay ? '綠界已確認付款' : '買方已回報付款'} />
-        {releaseDeadline ? (
-          <ReleaseStep deadline={releaseDeadline} />
+        {order.releaseDeadline ? (
+          <ReleaseStep deadline={order.releaseDeadline} />
         ) : (
           <Step state="now" title="待商家放行" sub="進行中" />
         )}
@@ -395,7 +394,7 @@ function WaitingRelease({ order, payment, isSeller, acting, confirmAction, reloa
   );
 }
 
-function ReleaseStep({ deadline }: { deadline: number }) {
+function ReleaseStep({ deadline }: { deadline: string }) {
   const seconds = useCountdown(deadline);
   return (
     <Step
@@ -404,7 +403,7 @@ function ReleaseStep({ deadline }: { deadline: number }) {
       sub={
         seconds > 0
           ? `進行中，剩 ${formatCountdown(seconds)} 達放行時限`
-          : `已超過 ${RELEASE_LIMIT_MINUTES} 分鐘放行時限`
+          : '已超過放行時限，仍可放行'
       }
     />
   );
@@ -428,16 +427,17 @@ function OrderResult({
   order,
   payment,
   isSeller,
+  merchantName,
 }: {
   order: Order;
   payment: OrderPayment | null;
   isSeller: boolean;
+  merchantName: string;
 }) {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
   const completed = order.status === 'completed';
   const goTab = (screen: string) => navigation.popTo('Tabs', { screen });
-  const merchant = demoMerchant(order.sellerId);
   const limitMinutes = Math.round(
     (new Date(order.paymentDeadline).getTime() - new Date(order.createdAt).getTime()) / 60000,
   );
@@ -474,7 +474,7 @@ function OrderResult({
       )}
       <Card style={styles.resultCard}>
         <Row label="訂單金額" value={`NT$ ${formatTwd(order.totalAmount)}`} mono />
-        <Row label="商家" value={merchant.name} />
+        <Row label="商家" value={merchantName} />
         {completed ? (
           <>
             <Row label="實付金額" value={formatOptionalTwd(order.paidAmount)} mono />
