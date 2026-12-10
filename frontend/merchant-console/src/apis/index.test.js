@@ -68,7 +68,7 @@ describe('apis/index 401 攔截（登出）', () => {
   })
 })
 
-describe('apis/index 403 code 40302 攔截（導向首次設定）', () => {
+describe('apis/index 403 code 40302 攔截（帳號尚未啟用）', () => {
   const originalAdapter = server.defaults.adapter
   let handler
 

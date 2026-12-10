@@ -1,7 +1,7 @@
-import { call, put } from 'redux-saga/effects'
+import { call, put, select } from 'redux-saga/effects'
 import i18n from 'src/i18n'
 import { loginApi, meApi } from 'src/apis/auth'
-import { apiErrorMessage, isHandledGlobally, TOTP_REQUIRED_CODE } from 'src/apis/index'
+import { apiErrorMessage, isHandledGlobally } from 'src/apis/index'
 import { profileLoaded, signInSuccess, signInError, signOut } from 'src/slices/authSlice'
 import { pushNotification } from 'console-web/slices/notificationSlice'
 
@@ -10,8 +10,7 @@ export function* signInSaga({ payload }) {
     const result = yield call(loginApi, payload)
     yield put(signInSuccess({ ...result, email: payload.email }))
   } catch (error) {
-    const totpRequired = error.response?.data?.code === TOTP_REQUIRED_CODE
-    yield put(signInError({ totpRequired }))
+    yield put(signInError())
     yield put(pushNotification({ type: 'error', message: apiErrorMessage(error, i18n.t('login.failed')) }))
   }
 }
@@ -26,4 +25,12 @@ export function* loadProfileSaga() {
     yield put(signOut())
     yield put(pushNotification({ type: 'error', message: i18n.t('login.profileFailed') }))
   }
+}
+
+// 可能被觸發多次，已登出時不重複提示
+export function* rejectInactiveSaga() {
+  const token = yield select((state) => state.auth.token)
+  if (!token) return
+  yield put(signOut())
+  yield put(pushNotification({ type: 'warning', message: i18n.t('login.inactive') }))
 }

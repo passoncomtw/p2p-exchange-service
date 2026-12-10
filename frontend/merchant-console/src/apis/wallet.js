@@ -20,8 +20,7 @@ export const walletApi = {
   withdrawals: () => fetchAll('/merchant/wallets/crypto/withdrawals'),
   // 目前的平台手續費與單筆最低數量（含手續費）；預估到帳 = 數量 - 手續費
   withdrawInfo: () => server.get('/merchant/wallets/crypto/withdraw-info').then(unwrap),
-  // 金額為十進位字串；totpCode 為 6 位數二次驗證碼，缺漏或錯誤時後端回 400；
-  // expectedFee 為畫面顯示的手續費，與目前設定不同時後端回 409 且不建立提幣
-  withdraw: ({ toAddress, amount, expectedFee, totpCode }) =>
-    server.post('/merchant/wallets/crypto/withdraw', { toAddress, amount, expectedFee, totpCode }).then(unwrap),
+  // 金額為十進位字串；expectedFee 為畫面顯示的手續費，與目前設定不同時後端回 409 且不建立提幣
+  withdraw: ({ toAddress, amount, expectedFee }) =>
+    server.post('/merchant/wallets/crypto/withdraw', { toAddress, amount, expectedFee }).then(unwrap),
 }

@@ -4,27 +4,22 @@ import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import 'src/i18n'
-import { meApi } from 'src/apis/auth'
-import authReducer, { TOKEN_KEY } from 'src/slices/authSlice'
+import { loginApi, meApi } from 'src/apis/auth'
+import authReducer from 'src/slices/authSlice'
 import notificationReducer from 'console-web/slices/notificationSlice'
 import rootSaga from 'src/sagas/rootSaga'
-import ProtectedRoute, { SETUP_PATH } from 'src/components/ProtectedRoute'
+import ProtectedRoute from 'src/components/ProtectedRoute'
 import LoginScreen from 'src/screens/LoginScreen'
-import SetupScreen from 'src/screens/SetupScreen'
 
 vi.mock('src/apis/auth', () => ({
   loginApi: vi.fn(),
-  meApi: { profile: vi.fn(), changePassword: vi.fn(), setupTotp: vi.fn(), confirmTotp: vi.fn() },
+  meApi: { profile: vi.fn() },
 }))
 
 const ME = { id: 7, name: '範例商行', loginEmail: 'owner@example.com' }
 const ACTIVE = { status: 'active', mustChangePassword: false, totpBound: true }
-const NEEDS_PASSWORD = { status: 'pending', mustChangePassword: true, totpBound: false }
-const NEEDS_TOTP = { status: 'pending', mustChangePassword: false, totpBound: false }
-
+const PENDING = { status: 'pending', mustChangePassword: true, totpBound: false }
 const LOGIN_HEADING = '商家登入'
-const PASSWORD_HEADING = '修改初始密碼'
-const TOTP_HEADING = '綁定二次驗證'
 
 const renderAt = (path, auth) => {
   const sagaMiddleware = createSagaMiddleware()
@@ -33,7 +28,7 @@ const renderAt = (path, auth) => {
     preloadedState: {
       auth: {
         isAuth: false, token: null, email: null, merchantId: null, name: null, status: null,
-        mustChangePassword: false, totpBound: false, submitting: false, totpRequired: false, ...auth,
+        mustChangePassword: false, totpBound: false, submitting: false, ...auth,
       },
     },
     middleware: (getDefault) => getDefault().concat(sagaMiddleware),
@@ -44,7 +39,6 @@ const renderAt = (path, auth) => {
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/login" element={<LoginScreen />} />
-          <Route path={SETUP_PATH} element={<ProtectedRoute forSetup><SetupScreen /></ProtectedRoute>} />
           <Route path="/" element={<ProtectedRoute><div>protected-home</div></ProtectedRoute>} />
         </Routes>
       </MemoryRouter>
@@ -55,79 +49,57 @@ const renderAt = (path, auth) => {
 
 const signedIn = (progress) => ({ isAuth: true, token: 'token-1', email: ME.loginEmail, ...progress })
 
-describe('商家登入與首次設定導頁', () => {
+const fillLogin = (email, password, code) => {
+  fireEvent.change(screen.getByLabelText('商家帳號'), { target: { value: email } })
+  fireEvent.change(screen.getByLabelText('密碼'), { target: { value: password } })
+  fireEvent.change(screen.getByLabelText('二次驗證碼'), { target: { value: code } })
+  fireEvent.click(screen.getByRole('button', { name: '登入' }))
+}
+
+describe('商家登入與導頁', () => {
   afterEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
   })
 
-  it.each(['/', SETUP_PATH])('未登入時 %s 導向登入頁', async (path) => {
-    renderAt(path, {})
+  it('未登入時導向登入頁', async () => {
+    renderAt('/', {})
     expect(await screen.findByRole('heading', { name: LOGIN_HEADING })).toBeInTheDocument()
     expect(meApi.profile).not.toHaveBeenCalled()
   })
 
-  it('已完成設定（active）進入首頁；進入設定頁會導回首頁', async () => {
+  it('已啟用的商家進入首頁', async () => {
     meApi.profile.mockResolvedValue({ ...ME, ...ACTIVE })
-    renderAt(SETUP_PATH, signedIn(ACTIVE))
-    expect(await screen.findByText('protected-home')).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: TOTP_HEADING })).not.toBeInTheDocument()
-  })
-
-  it('須改密碼時首頁導向設定頁的改密碼步驟', async () => {
-    meApi.profile.mockResolvedValue({ ...ME, ...NEEDS_PASSWORD })
-    renderAt('/', signedIn(NEEDS_PASSWORD))
-    expect(await screen.findByRole('heading', { name: PASSWORD_HEADING })).toBeInTheDocument()
-    expect(screen.queryByText('protected-home')).not.toBeInTheDocument()
-  })
-
-  it('已改密碼但尚未綁定二次驗證時導向綁定步驟', async () => {
-    meApi.profile.mockResolvedValue({ ...ME, ...NEEDS_TOTP })
-    renderAt('/', signedIn(NEEDS_TOTP))
-    expect(await screen.findByRole('heading', { name: TOTP_HEADING })).toBeInTheDocument()
-  })
-
-  it('保存的狀態為 active，但後端已改為待啟用（例如營運重設密碼）時導向設定頁', async () => {
-    meApi.profile.mockResolvedValue({ ...ME, ...NEEDS_PASSWORD })
     renderAt('/', signedIn(ACTIVE))
-    expect(await screen.findByRole('heading', { name: PASSWORD_HEADING })).toBeInTheDocument()
-  })
-
-  it('改密碼成功後改用新 token 並進入綁定步驟', async () => {
-    meApi.profile.mockResolvedValue({ ...ME, ...NEEDS_PASSWORD })
-    meApi.changePassword.mockResolvedValue({ token: 'token-2', ...NEEDS_TOTP })
-    const store = renderAt(SETUP_PATH, signedIn(NEEDS_PASSWORD))
-
-    await screen.findByRole('heading', { name: PASSWORD_HEADING })
-    fireEvent.change(screen.getByLabelText('目前密碼（初始密碼）'), { target: { value: 'Initial-pass1' } })
-    fireEvent.change(screen.getByLabelText('新密碼'), { target: { value: 'n3w-Passw0rd' } })
-    fireEvent.change(screen.getByLabelText('再次輸入新密碼'), { target: { value: 'n3w-Passw0rd' } })
-    fireEvent.click(screen.getByRole('button', { name: '修改密碼' }))
-
-    expect(await screen.findByRole('heading', { name: TOTP_HEADING })).toBeInTheDocument()
-    expect(meApi.changePassword).toHaveBeenCalledWith({ currentPassword: 'Initial-pass1', newPassword: 'n3w-Passw0rd' })
-    expect(store.getState().auth.token).toBe('token-2')
-    expect(localStorage.getItem(TOKEN_KEY)).toBe('token-2')
-  })
-
-  it('二次驗證金鑰只顯示在畫面，不寫入 store 或 localStorage；綁定成功後進入首頁', async () => {
-    const secret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'
-    meApi.profile.mockResolvedValue({ ...ME, ...NEEDS_TOTP })
-    meApi.setupTotp.mockResolvedValue({ secret, otpauthUri: `otpauth://totp/P2P:owner@example.com?secret=${secret}` })
-    meApi.confirmTotp.mockResolvedValue({ token: 'token-3', ...ACTIVE })
-    const store = renderAt(SETUP_PATH, signedIn(NEEDS_TOTP))
-
-    fireEvent.click(await screen.findByRole('button', { name: '產生金鑰' }))
-    expect(await screen.findByText(secret)).toBeInTheDocument()
-    expect(JSON.stringify(store.getState())).not.toContain(secret)
-    expect(Object.values(localStorage).join('\n')).not.toContain(secret)
-
-    fireEvent.change(screen.getByLabelText('6 位數驗證碼'), { target: { value: '123456' } })
-    fireEvent.click(screen.getByRole('button', { name: '完成綁定' }))
-
     expect(await screen.findByText('protected-home')).toBeInTheDocument()
-    expect(meApi.confirmTotp).toHaveBeenCalledWith('123456')
-    await waitFor(() => expect(localStorage.getItem(TOKEN_KEY)).toBe('token-3'))
-    expect(JSON.stringify(store.getState())).not.toContain(secret)
+  })
+
+  it('尚未啟用的商家登出並提示一次', async () => {
+    meApi.profile.mockResolvedValue({ ...ME, ...PENDING })
+    const store = renderAt('/', signedIn(ACTIVE))
+    expect(await screen.findByRole('heading', { name: LOGIN_HEADING })).toBeInTheDocument()
+    await waitFor(() => expect(store.getState().notification.queue).toHaveLength(1))
+    expect(store.getState().notification.queue[0].message).toBe('帳號尚未啟用，請聯繫平台客服')
+    expect(store.getState().auth.token).toBeNull()
+  })
+
+  it.each([
+    ['owner', 'pw', '123456', '請輸入商家帳號（Email）'],
+    ['owner@example.com', '', '123456', '請輸入密碼'],
+    ['owner@example.com', 'pw', '12345', '請輸入 6 位數二次驗證碼'],
+  ])('欄位不完整時不送出（%s / %s / %s）', (email, password, code, message) => {
+    renderAt('/login', {})
+    fillLogin(email, password, code)
+    expect(screen.getByRole('alert')).toHaveTextContent(message)
+    expect(loginApi).not.toHaveBeenCalled()
+  })
+
+  it('欄位完整時帶驗證碼登入', async () => {
+    loginApi.mockResolvedValue({ token: 'token-2', ...ACTIVE })
+    meApi.profile.mockResolvedValue({ ...ME, ...ACTIVE })
+    renderAt('/login', {})
+    fillLogin('owner@example.com', 'pw', '123456')
+    expect(await screen.findByText('protected-home')).toBeInTheDocument()
+    expect(loginApi.mock.calls[0][0]).toEqual({ email: 'owner@example.com', password: 'pw', code: '123456' })
   })
 })

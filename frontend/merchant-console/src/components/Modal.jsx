@@ -1,13 +1,17 @@
-import { Box, Dialog, Typography } from '@mui/material'
+import { Box, Dialog } from '@mui/material'
+import { tokens } from 'src/theme/tokens'
 
-export const Modal = ({ title, onClose, children, maxWidth = 440 }) => (
+export const Modal = ({ title, label, onClose, children, maxWidth = 440, gap = '14px' }) => (
   <Dialog
     open
     onClose={onClose}
-    aria-label={typeof title === 'string' ? title : undefined}
-    slotProps={{ paper: { sx: { width: '100%', maxWidth, m: '16px', p: '24px', gap: '14px', borderRadius: '16px' } } }}
+    aria-label={label ?? title}
+    slotProps={{
+      backdrop: { sx: { bgcolor: tokens.backdrop } },
+      paper: { sx: { width: 'calc(100% - 32px)', maxWidth, m: '16px', p: '24px', display: 'flex', flexDirection: 'column', gap, borderRadius: '16px', boxShadow: 'none' } },
+    }}
   >
-    <Typography component="h2" sx={{ fontSize: 20, fontWeight: 700 }}>{title}</Typography>
+    <Box component="h2" sx={{ m: 0, fontSize: 20, fontWeight: 700 }}>{title}</Box>
     {children}
   </Dialog>
 )

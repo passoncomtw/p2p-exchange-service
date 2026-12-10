@@ -51,7 +51,7 @@ const renderAt = (path, auth) => {
     preloadedState: {
       auth: {
         isAuth: false, token: null, email: null, merchantId: null, name: null, status: null,
-        mustChangePassword: false, totpBound: false, submitting: false, totpRequired: false, ...auth,
+        mustChangePassword: false, totpBound: false, submitting: false, ...auth,
       },
     },
   })

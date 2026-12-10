@@ -1,12 +1,11 @@
-// tab 為訂單列表的分頁歸屬
 export const ORDER_STATUS = {
-  matched: { tone: 'warning', tab: 'pending' },
-  paid: { tone: 'info', tab: 'paid' },
-  overdue: { tone: 'overdue', tab: 'paid' },
-  releasing: { tone: 'info', tab: 'all' },
-  completed: { tone: 'success', tab: 'done' },
-  cancelled: { tone: 'neutral', tab: 'all' },
-  timeout: { tone: 'neutral', tab: 'all' },
+  matched: { tone: 'warning' },
+  paid: { tone: 'info' },
+  overdue: { tone: 'overdue' },
+  releasing: { tone: 'info' },
+  completed: { tone: 'success' },
+  cancelled: { tone: 'neutral' },
+  timeout: { tone: 'neutral' },
 }
 
 export const LISTING_STATUS_TONE = {
