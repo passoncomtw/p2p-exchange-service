@@ -32,7 +32,7 @@ export const ForceCancelDialog = ({ listing, onClose }) => {
       <DialogTitle>{t('listing.confirm.title', { id: listing.id })}</DialogTitle>
       <DialogContent>
         <DialogContentText>
-          {t('listing.confirm.body', { owner: listing.ownerName, amount: formatUsdt(listing.remainingAmount) })}
+          {t(`listing.confirm.body.${listing.type === 'buy' ? 'buy' : 'sell'}`, { owner: listing.ownerName, amount: formatUsdt(listing.remainingAmount) })}
         </DialogContentText>
       </DialogContent>
       <DialogActions>

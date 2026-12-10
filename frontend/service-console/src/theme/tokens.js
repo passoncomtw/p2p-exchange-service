@@ -24,6 +24,7 @@ export const tokens = {
 
   borderDefault: '#E2E4E0',
   borderStrong: '#C9CDC6',
+  quotaTrack: '#DDE1DA',
 
   success: '#0B6B3E',
   successBg: '#E3F3EA',

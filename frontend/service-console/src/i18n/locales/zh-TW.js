@@ -171,19 +171,31 @@ export default {
 
   listing: {
     takeDown: '強制下架',
-    takeDownHint: '強制下架會立即解除剩餘可購數量的鎖定回商家可用餘額；保留中的數量待訂單結束後處理。僅超級管理員可操作。',
+    takeDownHint: '賣幣掛單強制下架會解除剩餘數量的鎖定、退回商家可用餘額；買幣掛單建立時不鎖定 USDT，下架後僅停止接單。保留中的數量待訂單結束後處理。',
     notMerchant: '非商家帳號',
     summary: '共 {{total}} 筆，第 {{page}} 頁',
-    confirm: { title: '強制下架掛單 #{{id}}', body: '確定下架「{{owner}}」的掛單？剩餘可購 {{amount}} USDT 立即解除鎖定，下架後無法恢復。', done: '掛單 #{{id}} 已下架' },
+    statusTabsLabel: '掛單狀態',
+    sideTabsLabel: '掛單類型',
+    allSides: '全部類型',
+    confirm: {
+      title: '強制下架掛單 #{{id}}',
+      body: {
+        sell: '確定下架「{{owner}}」的賣幣掛單？剩餘可購 {{amount}} USDT 立即解除鎖定、退回商家可用餘額，下架後無法恢復。',
+        buy: '確定下架「{{owner}}」的買幣掛單？買幣掛單沒有鎖定 USDT，下架後停止接單且無法恢復。',
+      },
+      done: '掛單 #{{id}} 已下架',
+    },
     column: {
       id: '掛單編號',
+      side: '類型',
       merchant: '商家',
       price: '單價',
-      total: '總量（USDT）',
       quota: '已成交 / 保留中 / 剩餘（USDT）',
       activeOrders: '進行中訂單',
       status: '狀態',
     },
+    // 分頁對應後端 status；已完成的掛單只在「全部」顯示
+    tab: { active: '上架中', paused: '已暫停', cancelled: '已下架' },
     status: { active: '上架中', paused: '已暫停', completed: '已完成', cancelled: '已下架' },
     side: { sell: '賣幣', buy: '買幣' },
     sideListing: '{{side}}掛單',
