@@ -101,12 +101,39 @@ adb install <path-to.apk>
 
 使用 [`redux-devtools-expo-dev-plugin`](https://www.npmjs.com/package/redux-devtools-expo-dev-plugin)，僅在 development build（`__DEV__ === true`）下啟用。
 
-### 開啟方式
+### 加入步驟（本專案已完成，供新專案參考）
 
-1. 啟動 dev server 並執行 iOS 模擬器
+1. 安裝套件。需要專案已安裝 `expo` 套件（SDK 53 以上）
 
 ```bash
-yarn ios
+yarn add redux-devtools-expo-dev-plugin@2.0.0
+```
+
+2. 在建立 store 時關閉內建 devtools，改掛套件的 enhancer（`src/navigation/store/configureStore.ts`）
+
+```ts
+import devToolsEnhancer from 'redux-devtools-expo-dev-plugin';
+
+export const store = configureStore({
+  reducer: persistedReducer,
+  devTools: false,
+  enhancers: (getDefaultEnhancers) =>
+    __DEV__
+      ? getDefaultEnhancers().concat(devToolsEnhancer())
+      : getDefaultEnhancers(),
+});
+```
+
+`devToolsEnhancer()` 需放在 enhancers 清單最後。
+
+3. 重新啟動 dev server。此套件沒有原生程式碼（`expo-module.config.json` 的 `platforms` 只有 `devtools`），不需要重新建置 App
+
+### 開啟方式
+
+1. 啟動 dev server 並執行模擬器
+
+```bash
+yarn ios    # 或 yarn android
 ```
 
 2. app 啟動後，在執行 dev server 的終端機按 **Shift+M** 開啟工具清單
