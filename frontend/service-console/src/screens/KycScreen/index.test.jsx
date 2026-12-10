@@ -63,7 +63,7 @@ describe('營運實名審核', () => {
     expect(kycApi.detail).not.toHaveBeenCalled()
   })
 
-  it('詳情顯示實名資料；通過經確認後呼叫 kyc.approve', async () => {
+  it('詳情顯示實名資料；按通過直接呼叫 kyc.approve', async () => {
     kycApi.approve.mockResolvedValue({})
     renderScreen()
     const drawer = await openDetail()
@@ -73,8 +73,7 @@ describe('營運實名審核', () => {
     expect(drawer.getByText('Demo 版本只使用測試資料。')).toBeInTheDocument()
     expect(drawer.queryByText('審核紀錄')).not.toBeInTheDocument()
     fireEvent.click(drawer.getByRole('button', { name: '通過' }))
-    const confirm = within(await screen.findByRole('dialog', { name: '確認通過實名' }))
-    fireEvent.click(confirm.getByRole('button', { name: '通過' }))
+    expect(screen.queryByRole('dialog', { name: '確認通過實名' })).not.toBeInTheDocument()
     await waitFor(() => expect(kycApi.approve).toHaveBeenCalledWith(21))
   })
 

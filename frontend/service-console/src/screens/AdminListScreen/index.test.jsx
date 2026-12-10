@@ -42,16 +42,16 @@ describe('營運管理員帳號', () => {
     expect(rowOf('admin001').queryByRole('button')).not.toBeInTheDocument()
   })
 
-  it('停用與啟用只送出 status，呼叫 admins.update', async () => {
+  it('停用與啟用直接送出 status，呼叫 admins.update，不跳確認', async () => {
     adminsApi.update.mockResolvedValue({})
     renderScreen()
     await screen.findByText('cs001')
     fireEvent.click(rowOf('cs001').getByRole('button', { name: '停用' }))
-    fireEvent.click(within(await screen.findByRole('dialog', { name: '停用帳號' })).getByRole('button', { name: '停用' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await waitFor(() => expect(adminsApi.update).toHaveBeenCalledWith(CS.id, { status: 'disabled' }))
 
     fireEvent.click(rowOf('fin001').getByRole('button', { name: '啟用' }))
-    fireEvent.click(within(await screen.findByRole('dialog', { name: '啟用帳號' })).getByRole('button', { name: '啟用' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await waitFor(() => expect(adminsApi.update).toHaveBeenCalledWith(FINANCE.id, { status: 'active' }))
   })
 

@@ -186,14 +186,7 @@ export default {
     statusTabsLabel: '掛單狀態',
     sideTabsLabel: '掛單類型',
     allSides: '全部類型',
-    confirm: {
-      title: '強制下架掛單 #{{id}}',
-      body: {
-        sell: '確定下架「{{owner}}」的賣幣掛單？剩餘可購 {{amount}} USDT 立即解除鎖定、退回商家可用餘額，下架後無法恢復。',
-        buy: '確定下架「{{owner}}」的買幣掛單？買幣掛單沒有鎖定 USDT，下架後停止接單且無法恢復。',
-      },
-      done: '掛單 #{{id}} 已下架',
-    },
+    takenDown: '掛單 #{{id}} 已下架',
     column: {
       id: '掛單編號',
       side: '類型',
@@ -215,8 +208,6 @@ export default {
     tab: { deposit: '充值列表', withdraw: '下發列表' },
     column: {
       withdrawalNo: '下發單號',
-      fee: '手續費 USDT',
-      receive: '預估到帳 USDT',
       applicant: '申請方',
       address: '地址（TRC20）',
       amount: '數量 USDT',
@@ -236,12 +227,6 @@ export default {
       confirmed: '已下發', failed: '出金失敗', rejected: '已駁回', auto: '小額自動通過',
     },
     withdrawalEmpty: '目前沒有下發紀錄',
-    copyAddress: '複製完整地址',
-    addressCopied: '已複製地址',
-    approveDialog: {
-      title: '通過下發 {{orderNo}}',
-      confirm: '確認通過',
-    },
     rejectDialog: {
       title: '駁回下發 {{orderNo}}',
       body: '鎖定的全額會退回使用者可用額度，不收手續費；駁回原因會顯示給使用者。',
@@ -296,17 +281,6 @@ export default {
       suspend: '停權',
       resume: '解除停權',
     },
-    confirm: {
-      suspend: {
-        title: '停權商家',
-        body: '停權後 {{name}} 立即無法登入與使用商家功能，{{active}} 筆上架中掛單與已暫停掛單全部下架，剩餘鎖定額度退回商家可用餘額，解除停權後不會恢復。',
-        orders: '目前有待買家付款 {{matched}} 筆、待放行 {{paid}} 筆訂單。付款期限與逾時照常；待放行訂單須解除停權後由商家處理。',
-      },
-      resume: {
-        title: '解除停權',
-        body: '{{name}} 將回到停權前的狀態，須重新登入；停權時下架的掛單不會恢復，須重新建立。',
-      },
-    },
     notice: {
       suspended: '已停權 {{name}}',
       resumed: '已解除停權 {{name}}',
@@ -352,10 +326,6 @@ export default {
         title: '暫停下單',
         body: '暫停後 {{username}} 無法吃單或建立掛單，進行中的訂單、付款、放行與出入金不受影響；其他使用者也無法吃他的掛單。',
       },
-      resume: {
-        title: '恢復下單',
-        body: '確定要恢復 {{username}} 下單？恢復後可再吃單與建立掛單。',
-      },
     },
     error: {
       reasonInvalid: '請填寫暫停原因（1 至 {{max}} 字）',
@@ -381,7 +351,6 @@ export default {
     reasonRequired: '請填寫駁回原因',
     approve: '通過',
     reject: '駁回',
-    approveConfirm: { title: '確認通過實名', body: '通過 UID {{uid}} 的實名申請後無法撤銷，該使用者即可下單、充值與下發。' },
     approvedNotice: '已通過 UID {{uid}} 的實名申請',
     rejectedNotice: '已駁回 UID {{uid}} 的實名申請',
     approvedResult: '已通過審核，使用者可以下單、充值與下發。',
@@ -449,8 +418,6 @@ export default {
     enabledNotice: '已啟用 {{username}}',
     confirm: {
       resetPassword: { title: '重設密碼', body: '將為 {{username}} 產生新的臨時密碼，原密碼與登入狀態立即失效。' },
-      disable: { title: '停用帳號', body: '停用後 {{username}} 無法登入，已登入的連線立即失效。' },
-      enable: { title: '啟用帳號', body: '啟用後 {{username}} 可再次登入。' },
     },
     temporaryPassword: {
       title: '臨時密碼',

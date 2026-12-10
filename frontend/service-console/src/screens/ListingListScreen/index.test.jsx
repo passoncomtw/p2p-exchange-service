@@ -57,23 +57,15 @@ describe('掛單管理', () => {
     expect(within(rowOf(14)).getByText('已完成')).toBeInTheDocument()
   })
 
-  it('超級管理員只能對上架中與已暫停的掛單強制下架，送出呼叫原本的 API', async () => {
+  it('超級管理員只能對上架中與已暫停的掛單強制下架，按下直接送出不跳確認', async () => {
     listingsApi.forceCancel.mockResolvedValue({})
     renderScreen()
     await screen.findByText('#12')
     expect(within(rowOf(14)).queryByRole('button', { name: '強制下架' })).not.toBeInTheDocument()
     fireEvent.click(within(rowOf(13)).getByRole('button', { name: '強制下架' }))
-    const dialog = within(await screen.findByRole('dialog'))
-    expect(dialog.getByText(/買幣掛單沒有鎖定 USDT/)).toBeInTheDocument()
-    fireEvent.click(dialog.getByRole('button', { name: '強制下架' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await waitFor(() => expect(listingsApi.forceCancel).toHaveBeenCalledWith(BUY.id))
     await waitFor(() => expect(listingsApi.list).toHaveBeenCalledTimes(2))
-  })
-
-  it('賣幣掛單的確認說明列出解除鎖定的剩餘數量', async () => {
-    renderScreen()
-    fireEvent.click(within((await screen.findByText('#12')).closest('tr')).getByRole('button', { name: '強制下架' }))
-    expect(await screen.findByText(/剩餘可購 600.00 USDT 立即解除鎖定/)).toBeInTheDocument()
   })
 
   it.each(['cs', 'finance'])('%s 沒有強制下架', async (role) => {

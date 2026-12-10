@@ -1,9 +1,7 @@
 import { useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch } from 'react-redux'
-import {
-  Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle,
-} from '@mui/material'
+import { Button } from '@mui/material'
 import { membersApi } from 'src/apis/members'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
 import { useRequest } from 'console-web/hooks/useRequest'
@@ -20,22 +18,6 @@ import { SuspendOrderingDialog } from './SuspendOrderingDialog'
 
 const PAGE_SIZE = 20
 
-const ResumeOrderingDialog = ({ member, busy, onCancel, onConfirm }) => {
-  const { t } = useTranslation()
-  return (
-    <Dialog open onClose={onCancel} fullWidth maxWidth="xs">
-      <DialogTitle>{t('member.confirm.resume.title')}</DialogTitle>
-      <DialogContent>
-        <DialogContentText>{t('member.confirm.resume.body', { username: member.username })}</DialogContentText>
-      </DialogContent>
-      <DialogActions>
-        <Button color="inherit" onClick={onCancel}>{t('common.cancel')}</Button>
-        <Button variant="contained" disabled={busy} onClick={onConfirm}>{t('member.resume')}</Button>
-      </DialogActions>
-    </Dialog>
-  )
-}
-
 const OrderingStatus = ({ member }) => {
   const { t } = useTranslation()
   return member.orderSuspended
@@ -49,8 +31,7 @@ const MemberListScreen = () => {
   const canOperate = usePermission('members') === LEVEL.full
   const [page, setPage] = useState(1)
   const [suspending, setSuspending] = useState(null)
-  const [resuming, setResuming] = useState(null)
-  const [busy, setBusy] = useState(false)
+  const [busyId, setBusyId] = useState(null)
 
   const fetchMembers = useCallback(
     () => membersApi.list({ limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),
@@ -68,16 +49,15 @@ const MemberListScreen = () => {
   }
 
   // 後端錯誤（例如已恢復）顯示後端訊息；401/403 由全域處理
-  const confirmResume = async () => {
-    setBusy(true)
+  const resume = async (member) => {
+    setBusyId(member.id)
     try {
-      await membersApi.resumeOrdering(resuming.id)
-      notify('success', t('member.resumedNotice', { username: resuming.username }))
+      await membersApi.resumeOrdering(member.id)
+      notify('success', t('member.resumedNotice', { username: member.username }))
     } catch (requestError) {
       if (!isHandledGlobally(requestError)) notify('error', apiErrorMessage(requestError, t('common.loadFailed')))
     } finally {
-      setBusy(false)
-      setResuming(null)
+      setBusyId(null)
       members.reload()
     }
   }
@@ -93,7 +73,7 @@ const MemberListScreen = () => {
       label: t('common.action'),
       align: 'right',
       render: (m) => (m.orderSuspended
-        ? <Button variant="outlined" color="inherit" size="small" onClick={() => setResuming(m)}>{t('member.resume')}</Button>
+        ? <Button variant="outlined" color="inherit" size="small" disabled={busyId !== null} onClick={() => resume(m)}>{t('member.resume')}</Button>
         : <Button variant="outlined" color="inherit" size="small" onClick={() => setSuspending(m)}>{t('member.suspend')}</Button>),
     }] : []),
   ]
@@ -104,7 +84,6 @@ const MemberListScreen = () => {
       <Pager page={page} hasNext={page * PAGE_SIZE < total} onChange={setPage} />
       {/* 關閉時重新查詢：送出失敗（例如他人已先暫停）後列表也會反映最新狀態 */}
       {suspending && <SuspendOrderingDialog member={suspending} onClose={() => { setSuspending(null); members.reload() }} onDone={onSuspended} />}
-      {resuming && <ResumeOrderingDialog member={resuming} busy={busy} onCancel={() => setResuming(null)} onConfirm={confirmResume} />}
     </PageStack>
   )
 }

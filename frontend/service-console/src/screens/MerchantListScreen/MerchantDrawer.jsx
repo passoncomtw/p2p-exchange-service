@@ -102,7 +102,7 @@ export const MerchantDrawer = ({ merchantId, onClose, onChanged }) => {
               color={action === 'suspend' ? 'error' : 'inherit'}
               sx={{ minHeight: 46, fontSize: 14 }}
               disabled={toggle.busy}
-              onClick={() => toggle.ask(merchant)}
+              onClick={() => toggle.run(merchant)}
             >
               {t(`merchant.action.${action}`)}
             </Button>
@@ -123,7 +123,6 @@ export const MerchantDrawer = ({ merchantId, onClose, onChanged }) => {
       status={merchant && <StatusChip tone={MERCHANT_STATUS_TONE[merchant.status]} label={t(`merchant.status.${merchant.status}`, { defaultValue: merchant.status })} />}
     >
       {renderBody()}
-      {toggle.dialog}
     </Drawer>
   )
 }

@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch } from 'react-redux'
 import {
-  Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Skeleton, Typography,
+  Alert, Box, Button, Skeleton, Typography,
 } from '@mui/material'
 import { kycApi } from 'src/apis/kyc'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
@@ -88,22 +88,6 @@ const ApplicantInfo = ({ application }) => {
 const resultSx = { pt: '16px', borderTop: `1px solid ${tokens.bgSubtle}`, fontSize: 14, lineHeight: 1.6, color: tokens.textSecondary, wordBreak: 'break-word' }
 const actionSx = { flex: '1 1 160px', minHeight: 46, fontSize: 14 }
 
-const ApproveDialog = ({ userId, busy, onCancel, onConfirm }) => {
-  const { t } = useTranslation()
-  return (
-    <Dialog open onClose={onCancel} fullWidth maxWidth="xs">
-      <DialogTitle>{t('kyc.approveConfirm.title')}</DialogTitle>
-      <DialogContent>
-        <DialogContentText>{t('kyc.approveConfirm.body', { uid: userId })}</DialogContentText>
-      </DialogContent>
-      <DialogActions>
-        <Button color="inherit" onClick={onCancel}>{t('common.cancel')}</Button>
-        <Button variant="contained" disabled={busy} onClick={onConfirm}>{t('kyc.approve')}</Button>
-      </DialogActions>
-    </Dialog>
-  )
-}
-
 export const KycDrawer = ({ userId, onClose, onReviewed }) => {
   const { t } = useTranslation()
   const dispatch = useDispatch()
@@ -112,7 +96,6 @@ export const KycDrawer = ({ userId, onClose, onReviewed }) => {
   const detail = useKycResource(fetchDetail)
   const [reason, setReason] = useState('')
   const [reasonInvalid, setReasonInvalid] = useState(false)
-  const [confirmingApprove, setConfirmingApprove] = useState(false)
   const [busy, setBusy] = useState(false)
 
   const notify = (type, message) => dispatch(pushNotification({ type, message }))
@@ -128,7 +111,6 @@ export const KycDrawer = ({ userId, onClose, onReviewed }) => {
       if (!isHandledGlobally(requestError)) notify('error', apiErrorMessage(requestError, t('common.loadFailed')))
     } finally {
       setBusy(false)
-      setConfirmingApprove(false)
       detail.reload()
       onReviewed()
     }
@@ -173,7 +155,7 @@ export const KycDrawer = ({ userId, onClose, onReviewed }) => {
             />
             {reasonInvalid && <Typography role="alert" sx={{ fontSize: 13, color: tokens.danger }}>{t('kyc.reasonRequired')}</Typography>}
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
-              <Button variant="contained" sx={actionSx} disabled={busy} onClick={() => setConfirmingApprove(true)}>{t('kyc.approve')}</Button>
+              <Button variant="contained" sx={actionSx} disabled={busy} onClick={approve}>{t('kyc.approve')}</Button>
               <Button variant="outlined" color="error" sx={actionSx} disabled={busy} onClick={reject}>{t('kyc.reject')}</Button>
             </Box>
           </Box>
@@ -194,7 +176,6 @@ export const KycDrawer = ({ userId, onClose, onReviewed }) => {
       status={application && <StatusChip tone={KYC_STATUS_TONE[application.status]} label={t(`kyc.status.${application.status}`, application.status)} />}
     >
       {renderBody()}
-      {confirmingApprove && <ApproveDialog userId={userId} busy={busy} onCancel={() => setConfirmingApprove(false)} onConfirm={approve} />}
     </Drawer>
   )
 }

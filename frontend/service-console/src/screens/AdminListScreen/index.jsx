@@ -21,25 +21,19 @@ import { TemporaryPasswordDialog } from 'src/components/TemporaryPasswordDialog'
 const ACTIVE = 'active'
 const DISABLED = 'disabled'
 
-const STATUS_ACTIONS = {
-  disable: { status: DISABLED, successKey: 'admin.disabledNotice' },
-  enable: { status: ACTIVE, successKey: 'admin.enabledNotice' },
-}
-
-// 需二次確認的操作：重設密碼、停用、啟用
-const ConfirmDialog = ({ pending, onCancel, onConfirm }) => {
+// 重設密碼會使原密碼立即失效，臨時密碼只顯示一次，保留二次確認
+const ResetPasswordDialog = ({ admin, onCancel, onConfirm }) => {
   const { t } = useTranslation()
-  if (!pending) return null
-  const { action, admin } = pending
+  if (!admin) return null
   return (
     <Dialog open onClose={onCancel} fullWidth maxWidth="xs">
-      <DialogTitle>{t(`admin.confirm.${action}.title`)}</DialogTitle>
+      <DialogTitle>{t('admin.confirm.resetPassword.title')}</DialogTitle>
       <DialogContent>
-        <DialogContentText>{t(`admin.confirm.${action}.body`, { username: admin.username })}</DialogContentText>
+        <DialogContentText>{t('admin.confirm.resetPassword.body', { username: admin.username })}</DialogContentText>
       </DialogContent>
       <DialogActions>
         <Button color="inherit" onClick={onCancel}>{t('common.cancel')}</Button>
-        <Button variant="contained" color={action === 'disable' ? 'error' : 'primary'} onClick={onConfirm}>{t(`admin.${action}`)}</Button>
+        <Button variant="contained" onClick={onConfirm}>{t('admin.resetPassword')}</Button>
       </DialogActions>
     </Dialog>
   )
@@ -51,7 +45,7 @@ const AdminListScreen = () => {
   const selfId = useSelector((state) => state.auth.adminId)
   const { data, loading, error, reload } = useRequest(adminsApi.list)
   const [creating, setCreating] = useState(false)
-  const [pending, setPending] = useState(null)
+  const [resetting, setResetting] = useState(null)
   const [busyId, setBusyId] = useState(null)
   const [issuedPassword, setIssuedPassword] = useState(null)
   const [resetIds, setResetIds] = useState([])
@@ -74,18 +68,19 @@ const AdminListScreen = () => {
     }
   }
 
-  const confirmPending = async () => {
-    const { action, admin } = pending
-    setPending(null)
-    if (action === 'resetPassword') {
-      const result = await run(admin, () => adminsApi.resetPassword(admin.id))
-      if (result) {
-        setIssuedPassword(result)
-        setResetIds((ids) => [...ids, admin.id])
-      }
-      return
-    }
-    const { status, successKey } = STATUS_ACTIONS[action]
+  const resetPassword = async () => {
+    const admin = resetting
+    setResetting(null)
+    const result = await run(admin, () => adminsApi.resetPassword(admin.id))
+    if (!result) return
+    setIssuedPassword(result)
+    setResetIds((ids) => [...ids, admin.id])
+  }
+
+  const toggleStatus = (admin) => {
+    const { status, successKey } = admin.status === ACTIVE
+      ? { status: DISABLED, successKey: 'admin.disabledNotice' }
+      : { status: ACTIVE, successKey: 'admin.enabledNotice' }
     run(admin, () => adminsApi.update(admin.id, { status }), successKey)
   }
 
@@ -113,7 +108,7 @@ const AdminListScreen = () => {
       // 自己的帳號不提供操作：改密碼走「我的」頁，後端也拒絕停用自己
       render: (a) => a.id !== selfId && (
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-          <Button variant="outlined" color="inherit" size="small" disabled={busyId === a.id} onClick={() => setPending({ action: 'resetPassword', admin: a })}>
+          <Button variant="outlined" color="inherit" size="small" disabled={busyId === a.id} onClick={() => setResetting(a)}>
             {t(resetIds.includes(a.id) ? 'admin.resetDone' : 'admin.resetPassword')}
           </Button>
           <Button
@@ -121,7 +116,7 @@ const AdminListScreen = () => {
             color={a.status === ACTIVE ? 'error' : 'inherit'}
             size="small"
             disabled={busyId === a.id}
-            onClick={() => setPending({ action: a.status === ACTIVE ? 'disable' : 'enable', admin: a })}
+            onClick={() => toggleStatus(a)}
           >
             {t(a.status === ACTIVE ? 'admin.disable' : 'admin.enable')}
           </Button>
@@ -148,7 +143,7 @@ const AdminListScreen = () => {
           onCreated={(result) => { setCreating(false); setIssuedPassword(result); reload() }}
         />
       )}
-      <ConfirmDialog pending={pending} onCancel={() => setPending(null)} onConfirm={confirmPending} />
+      <ResetPasswordDialog admin={resetting} onCancel={() => setResetting(null)} onConfirm={resetPassword} />
       {issuedPassword && (
         <TemporaryPasswordDialog
           username={issuedPassword.username}
