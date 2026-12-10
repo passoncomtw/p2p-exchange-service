@@ -10,7 +10,8 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "reset-project": "node ./src/scripts/reset-project.js"
+    "reset-project": "node ./src/scripts/reset-project.js",
+    "test": "node --test src/shared/validation/phone.test.ts"
   },
   "dependencies": {
     "@expo-google-fonts/ibm-plex-mono": "^0.4.2",
