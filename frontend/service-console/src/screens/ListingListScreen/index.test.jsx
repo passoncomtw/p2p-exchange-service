@@ -47,6 +47,7 @@ describe('掛單管理', () => {
     const headers = screen.getAllByRole('columnheader').map((cell) => cell.textContent)
     expect(headers).toEqual(['掛單編號', '類型', '商家', '單價', '已成交 / 保留中 / 剩餘（USDT）', '進行中訂單', '狀態', '操作'])
     expect(within(rowOf(12)).getByText('賣幣')).toBeInTheDocument()
+    expect(within(rowOf(12)).getByText('32.50')).toBeInTheDocument()
     expect(within(rowOf(12)).getByText('300.00 / 100.00 / 600.00')).toBeInTheDocument()
     expect(within(rowOf(13)).getByText('買幣')).toBeInTheDocument()
     expect(within(rowOf(14)).getByText('已完成')).toBeInTheDocument()

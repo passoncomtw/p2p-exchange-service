@@ -12,7 +12,7 @@ import { PageStack } from 'console-web/components/PageStack'
 import { Pager } from 'src/components/Pager'
 import { StatusChip } from 'src/components/StatusChip'
 import { LISTING_SIDE_TONE, LISTING_STATUS_TONE } from 'src/constants/status'
-import { formatTwd } from 'src/utils/format'
+import { formatPrice } from 'src/utils/format'
 import { tokens } from 'src/theme/tokens'
 import { ForceCancelDialog } from './ForceCancelDialog'
 import { listingQuota } from './quota'
@@ -66,7 +66,7 @@ const ListingListScreen = () => {
         </Box>
       ),
     },
-    { key: 'price', label: t('listing.column.price'), align: 'right', mono: true, render: (l) => formatTwd(l.price) },
+    { key: 'price', label: t('listing.column.price'), align: 'right', mono: true, render: (l) => formatPrice(l.price) },
     { key: 'quota', label: t('listing.column.quota'), render: (l) => <QuotaBar {...listingQuota(l)} /> },
     { key: 'activeOrders', label: t('listing.column.activeOrders'), align: 'right', mono: true, render: (l) => l.activeOrderCount },
     {

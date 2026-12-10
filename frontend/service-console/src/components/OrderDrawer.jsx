@@ -4,7 +4,7 @@ import { DetailDrawer } from 'console-web/components/DetailDrawer'
 import { InfoGrid } from 'console-web/components/InfoGrid'
 import { StatusChip } from 'src/components/StatusChip'
 import { ORDER_STATUS_TONE } from 'src/constants/status'
-import { formatDateTime, formatTwd, formatUsdt, EMPTY } from 'src/utils/format'
+import { formatDateTime, formatPrice, formatTwd, formatUsdt, EMPTY } from 'src/utils/format'
 import { tokens } from 'src/theme/tokens'
 
 const formatTwdAmount = (value) => (value == null ? EMPTY : `NT$ ${formatTwd(value)}`)
@@ -45,7 +45,7 @@ export const OrderDrawer = ({ order, onClose, children }) => {
     { label: t('order.column.user'), value: order.user },
     { label: t('order.column.side'), value: t('listing.sideListing', { side: t(`listing.side.${order.side}`) }) },
     { label: t('order.detail.listing'), value: order.listing },
-    { label: t('order.detail.price'), value: formatTwdAmount(order.price) },
+    { label: t('order.detail.price'), value: order.price == null ? EMPTY : `NT$ ${formatPrice(order.price)}` },
     { label: t('order.detail.fiatAmount'), value: formatTwdAmount(order.fiatAmount) },
     { label: t('order.detail.quantity'), value: formatUsdtAmount(order.cryptoAmount) },
     { label: t('order.column.flow'), value: t(`order.flow.${order.flow}`) },
