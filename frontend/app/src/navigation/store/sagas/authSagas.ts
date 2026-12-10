@@ -2,7 +2,6 @@ import { call, put, takeLatest, delay } from 'redux-saga/effects';
 import { PayloadAction } from '@reduxjs/toolkit';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { loginStart, loginSuccess, loginFailure, logout, registerSuccess } from '../slices/authSlices';
-import { resetOrders } from '../slices/ordersSlice';
 import logger from '@pkg/logger';
 import { handleSagaError } from '@pkg/utils/sagaHelpers';
 import { authApi } from '@/apis';
@@ -105,7 +104,6 @@ function* logoutSaga() {
 
     // 重置所有 Store 的資料為初始狀態
     yield put(logout()); // 重置 auth state
-    yield put(resetOrders()); // 重置 orders state
 
     logger.info('✅ 登出完成 - 所有資料已重置為初始狀態', {
       auth: '已重置',

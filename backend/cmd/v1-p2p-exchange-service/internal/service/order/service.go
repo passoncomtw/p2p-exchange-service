@@ -26,7 +26,9 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/ordersuspension"
 	apierrors "p2p-exchange/internal/errors"
 	"p2p-exchange/internal/money"
+	"p2p-exchange/pkg/appevent"
 	"p2p-exchange/pkg/mq"
+	"p2p-exchange/pkg/notification"
 	pkgws "p2p-exchange/pkg/ws"
 
 	"github.com/shopspring/decimal"
@@ -658,6 +660,35 @@ func PublishOrderStatusChanged(publisher mq.Publisher, order *entity.Order, stat
 	publisher.PublishAsync(pkgws.SubjectNotifyAdmin, data)
 	publisher.PublishAsync(pkgws.SubjectNotifyBuyerPrefix+strconv.FormatInt(order.BuyerID, 10), data)
 	publisher.PublishAsync(pkgws.SubjectNotifySellerPrefix+strconv.FormatInt(order.SellerID, 10), data)
+	pushOrderStatus(publisher, order, status)
+}
+
+// pushOrderStatus 依訂單狀態推播給需要知道的一方。
+func pushOrderStatus(publisher mq.Publisher, order *entity.Order, status string) {
+	var title string
+	var recipients []int64
+	switch status {
+	case "matched":
+		title, recipients = "收到新訂單", []int64{order.SellerID}
+	case "paid":
+		title, recipients = "訂單已付款", []int64{order.BuyerID, order.SellerID}
+	case "completed":
+		title, recipients = "訂單已完成", []int64{order.BuyerID}
+	case "cancelled":
+		title, recipients = "訂單已取消", []int64{order.BuyerID, order.SellerID}
+	case "timeout":
+		title, recipients = "訂單已逾時取消", []int64{order.BuyerID, order.SellerID}
+	default:
+		return
+	}
+	for _, recipient := range recipients {
+		appevent.Push(publisher, notification.Message{
+			RecipientID: recipient,
+			Title:       title,
+			Body:        "訂單編號 " + order.OrderNo,
+			OrderID:     order.ID,
+		})
+	}
 }
 
 // toAppError 保留交易中回傳的 AppError；其餘（資料庫等）錯誤一律轉為 500，不把內部訊息回給使用者。

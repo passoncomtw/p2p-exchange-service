@@ -36,7 +36,7 @@ type PushNotificationDeps struct {
 
 // RegisterPushNotificationConsumer 訂閱 notification.push，呼叫 Expo API 發送手機推播。
 func RegisterPushNotificationConsumer(deps PushNotificationDeps) {
-	if err := deps.Subscriber.Subscribe("notification.push", func(ctx context.Context, data []byte) error {
+	if err := deps.Subscriber.Subscribe(notification.SubjectPush, func(ctx context.Context, data []byte) error {
 		return handlePush(ctx, data, deps.UserRepo)
 	}); err != nil {
 		logx.Errorf("push-notification: subscribe error: %v", err)

@@ -2,7 +2,6 @@ export { default as httpClient, setNavigationRef, setStoreRef, httpClientWithAut
 export * from './authApi';
 export * from './listingsApi';
 export * from './p2pOrdersApi';
-export * from './paymentMethodsApi';
 export * from './walletApi';
 export * from './exchangeRateApi';
 export * from './kycApi';

@@ -67,7 +67,7 @@ func newScanHarness(t *testing.T) *scanHarness {
 		USDTContractAddress: usdtAddr,
 	}}
 	runner := NewTronScannerRunner(conn, redisClient, cryptodepositrepo.New(conn), cryptodepositaddressrepo.New(conn),
-		walletrepo.New(conn, nil), userrepo.New(conn), nil, cfg)
+		walletrepo.New(conn, nil), userrepo.New(conn), nil, cfg, nil)
 	nonce := fmt.Sprintf("%d-%d", time.Now().UnixNano(), scanSeq.Add(1))
 	runner.hotWalletCursor = "test:hot:" + nonce
 	runner.legacyCursorKey = "tron:scanner:test:" + nonce

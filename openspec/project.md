@@ -79,8 +79,9 @@ FiatDeposit:    pending → paid / failed / expired
 - **事務**：跨表操作使用 `sqlx.TransactCtx`
 - **NATS subjects**：
   - `notify.admin.*`、`notify.buyer.*`、`notify.seller.*`（WebSocket 推播）
+  - `notify.user.*`（推送給單一 App 使用者，事件 `wallet.balance.changed`）
   - `order.timeout.check`（付款逾時檢查）
-  - `notification.push`（App 推播；目前只有訂閱端，沒有發布端）
+  - `notification.push`（App 推播；訂單狀態、充值入帳與提幣結果）
 - **WebSocket**（與 REST 同埠）：
   - `/ws/app`：App 用戶端，per-userID 連線
   - `/ws/backend`：後台廣播，所有管理員共享

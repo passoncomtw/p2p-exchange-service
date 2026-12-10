@@ -10,6 +10,8 @@ import { Bullets, Button, Card, Hint, Loading, Num, Row, Screen, Segmented } fro
 import { ORDER_STATUS_META } from '@/constants/orderStatus';
 import { useCountdown } from '@/hooks/useCountdown';
 import { useFocusData } from '@/hooks/useFocusData';
+import { useRealtimeReload } from '@/hooks/useRealtimeReload';
+import { ORDER_EVENTS } from '@/constants/realtime';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import type { Order, OrderPayment, OrderPaymentMethod } from '@/interfaces/order';
@@ -67,6 +69,7 @@ export default function V1OrderDetailScreen() {
   }, [orderId, userId]);
   const { data, loading, reload } = useFocusData(loader);
   useReloadOnForeground(reload);
+  useRealtimeReload(reload, ORDER_EVENTS);
 
   // 會異動資金或訂單狀態的操作一律先經使用者確認
   const confirmAction: Action = (title, run, success) => {

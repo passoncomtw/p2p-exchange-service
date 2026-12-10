@@ -39,6 +39,7 @@ import (
 	fiatdeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/fiat_deposit"
 	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/orderallocation"
+	"p2p-exchange/pkg/appevent"
 	"p2p-exchange/pkg/ecpay"
 	"p2p-exchange/pkg/mq"
 )
@@ -227,6 +228,7 @@ func (s *ecpayWebhookService) HandleNotify(ctx context.Context, params map[strin
 	switch outcome {
 	case fiatdeposit_service.OutcomeCredited:
 		logx.WithContext(ctx).Infof("[%s] deposit credited: id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
+		appevent.WalletChangedWithPush(s.publisher, deposit.UserID, fiatdeposit_service.CreditCurrency, "充值已入帳", "信用卡充值已完成")
 	case fiatdeposit_service.OutcomeRejected:
 		logx.WithContext(ctx).Errorf("[%s] deposit not credited, anomaly recorded: id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
 	case fiatdeposit_service.OutcomeLatePayment:

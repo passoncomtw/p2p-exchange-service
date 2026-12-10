@@ -7,6 +7,8 @@ import CurrencySelect from '@/components/CurrencySelect';
 import { Button, Card, Chip, Hint, Num, Screen } from '@/components/kit';
 import { buildFundRecords, sumOpenTopupLocks, sumWithdrawing } from '@/constants/walletRecords';
 import { useFocusData } from '@/hooks/useFocusData';
+import { useRealtimeReload } from '@/hooks/useRealtimeReload';
+import { BALANCE_EVENTS } from '@/constants/realtime';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { fetchLedgersRequest, fetchWalletsRequest } from '@/navigation/store/actions/walletActions';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
@@ -46,6 +48,7 @@ export default function WalletScreen() {
     };
   }, [dispatch, limit]);
   const { data, reload } = useFocusData(loader);
+  useRealtimeReload(reload, BALANCE_EVENTS);
 
   const withdrawals = data?.withdrawals ?? [];
   const topups = data?.topups ?? [];

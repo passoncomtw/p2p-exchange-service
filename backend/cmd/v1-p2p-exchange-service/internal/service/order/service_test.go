@@ -841,9 +841,9 @@ func TestProcessExpiredOrdersPublishesTimeout(t *testing.T) {
 			if got := d.store.state.orders[testOrderID].Status; got != "timeout" {
 				t.Fatalf("status = %s, want timeout", got)
 			}
-			// 後台、買方、賣方各一則，且都在交易提交後。
-			if len(d.store.publishLog) != 3 {
-				t.Fatalf("expected 3 publishes, got %v", d.store.publishLog)
+			// 後台、買方、賣方的即時事件各一則，買賣雙方的推播各一則，且都在交易提交後。
+			if len(d.store.publishLog) != 5 {
+				t.Fatalf("expected 5 publishes, got %v", d.store.publishLog)
 			}
 			for _, inTx := range d.store.publishLog {
 				if inTx {
