@@ -3,7 +3,7 @@ import { Provider } from 'react-redux'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import 'src/i18n'
 import { walletApi } from 'src/apis/wallet'
-import notificationReducer from 'src/slices/notificationSlice'
+import notificationReducer from 'console-web/slices/notificationSlice'
 import { toUnits } from 'src/utils/money'
 import { WithdrawDialog } from './WithdrawDialog'
 

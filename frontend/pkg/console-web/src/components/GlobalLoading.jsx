@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { Backdrop, CircularProgress } from '@mui/material'
-import { requestTracker } from 'src/apis/requestTracker'
+import { requestTracker } from 'console-web/apis/requestTracker'
 
 export function GlobalLoading() {
   const loading = useSyncExternalStore(requestTracker.subscribe, requestTracker.hasPending)

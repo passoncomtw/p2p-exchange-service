@@ -5,7 +5,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { AxiosError } from 'axios'
 import 'src/i18n'
 import { ordersApi } from 'src/apis/orders'
-import notificationReducer from 'src/slices/notificationSlice'
+import notificationReducer from 'console-web/slices/notificationSlice'
 import OrderListScreen from '.'
 
 vi.mock('src/apis/orders', () => ({

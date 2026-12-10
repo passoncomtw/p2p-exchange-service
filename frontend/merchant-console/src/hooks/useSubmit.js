@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { useDispatch } from 'react-redux'
 import { useTranslation } from 'react-i18next'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/index'
-import { pushNotification } from 'src/slices/notificationSlice'
+import { pushNotification } from 'console-web/slices/notificationSlice'
 
 // done：成功；rejected：後端明確拒絕（未執行）；unknown：沒有收到回應，無法確認是否已執行
 export const SUBMIT_RESULT = { done: 'done', rejected: 'rejected', unknown: 'unknown', ignored: 'ignored' }

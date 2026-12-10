@@ -1,6 +1,6 @@
 import { AxiosError } from 'axios'
 import server, { PASSWORD_CHANGE_REQUIRED_CODE, setForbiddenHandler, setUnauthorizedHandler } from 'src/apis/index'
-import { requestTracker } from 'src/apis/requestTracker'
+import { requestTracker } from 'console-web/apis/requestTracker'
 
 const LOGIN_PATH = '/backend/auth/login'
 const ORDERS_PATH = '/backend/orders'

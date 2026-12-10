@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { Box } from '@mui/material'
-import { DataTable } from 'src/components/DataTable'
+import { DataTable } from 'console-web/components/DataTable'
 import { tokens } from 'src/theme/tokens'
 import { PERMISSIONS, ROLES } from './roles'
 

@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import 'src/i18n'
 import { ledgersApi } from 'src/apis/ledgers'
-import notificationReducer from 'src/slices/notificationSlice'
+import notificationReducer from 'console-web/slices/notificationSlice'
 import LedgerScreen from '.'
 
 vi.mock('src/apis/ledgers', () => ({ ledgersApi: { list: vi.fn() } }))

@@ -1,6 +1,6 @@
 import { useDispatch, useSelector } from 'react-redux'
 import { Alert, Snackbar } from '@mui/material'
-import { popNotification } from 'src/slices/notificationSlice'
+import { popNotification } from 'console-web/slices/notificationSlice'
 
 const SEVERITY_MAP = {
   success: 'success',

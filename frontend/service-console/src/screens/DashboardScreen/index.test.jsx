@@ -6,7 +6,7 @@ import 'src/i18n'
 import { cryptoWithdrawalsApi } from 'src/apis/cryptoWithdrawals'
 import { dashboardApi } from 'src/apis/dashboard'
 import { ordersApi } from 'src/apis/orders'
-import notificationReducer from 'src/slices/notificationSlice'
+import notificationReducer from 'console-web/slices/notificationSlice'
 import DashboardScreen from '.'
 
 vi.mock('src/apis/cryptoWithdrawals', () => ({ cryptoWithdrawalsApi: { list: vi.fn() } }))

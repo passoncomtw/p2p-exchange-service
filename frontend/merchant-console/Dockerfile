@@ -1,18 +1,20 @@
 # ── Stage 1: Build ────────────────────────────────────────────────────────────
 FROM node:22-alpine AS builder
 
-WORKDIR /app
+# build context 為 frontend/，容器內維持與 repo 相同的相對位置
+WORKDIR /app/merchant-console
 
-COPY package.json yarn.lock ./
+COPY merchant-console/package.json merchant-console/yarn.lock ./
 RUN yarn install --ignore-scripts
 
-COPY . .
+COPY pkg/console-web /app/pkg/console-web
+COPY merchant-console .
 RUN yarn build
 
 # ── Stage 2: Runtime ──────────────────────────────────────────────────────────
 FROM nginx:1.27-alpine
 
-COPY --from=builder /app/dist /usr/share/nginx/html
+COPY --from=builder /app/merchant-console/dist /usr/share/nginx/html
 
 # SPA fallback: 所有路由都回傳 index.html
 RUN printf 'server {\n\

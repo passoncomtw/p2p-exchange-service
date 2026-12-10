@@ -4,7 +4,7 @@ import { Alert, Box, Button, TextField } from '@mui/material'
 import { apiErrorMessage } from 'src/apis/errors'
 import { FormGrid } from 'src/components/FormGrid'
 import { useChangePassword } from 'src/hooks/useChangePassword'
-import { findPasswordFormError } from 'src/utils/password'
+import { findPasswordFormError } from 'console-web/utils/password'
 
 const EMPTY_FORM = { current: '', next: '', confirm: '' }
 
