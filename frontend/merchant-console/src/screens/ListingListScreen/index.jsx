@@ -10,6 +10,7 @@ import { tokens } from 'src/theme/tokens'
 import { listingsApi } from 'src/apis/listings'
 import { LISTING_STATUS_TONE } from 'src/constants/status'
 import { useSubmit } from 'src/hooks/useSubmit'
+import { useRefreshOnChange } from 'src/hooks/useRefreshOnChange'
 import { PrimaryButton } from 'src/components/Buttons'
 import { ConfirmDialog } from 'src/components/ConfirmDialog'
 import { FilterTabs } from 'src/components/FilterTabs'
@@ -64,9 +65,11 @@ const CancelDialog = ({ listing, onClose, onDone }) => {
 
 const ListingListScreen = () => {
   const { t } = useTranslation()
-  const orders = useOutletContext()
-  const fetchListings = useCallback(() => listingsApi.list(), [])
+  const { summary, orderVersion } = useOutletContext()
+  const fetchListings = useCallback((config) => listingsApi.list(config), [])
   const listings = useRequest(fetchListings)
+  // 訂單成立或結束會改變掛單剩餘量
+  useRefreshOnChange(orderVersion, listings.refresh)
   const [tab, setTab] = useState('all')
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState(null)
@@ -75,7 +78,7 @@ const ListingListScreen = () => {
 
   const rows = listings.data ?? []
   const countOf = (status) => rows.filter((l) => status === 'all' || l.status === status).length
-  const usageOf = (listing) => listingUsage(listing, orders.data ?? [])
+  const usageOf = (listing) => listingUsage(listing, summary.data?.listings.find((a) => a.listingId === listing.id))
 
   const refresh = () => {
     setCreating(false)
@@ -146,7 +149,7 @@ const ListingListScreen = () => {
           </Box>
         ))}
       </Box>
-      {orders.error && <Alert severity="warning">{t('listing.ordersFailed')}</Alert>}
+      {summary.error && <Alert severity="warning">{t('listing.ordersFailed')}</Alert>}
       <DataTable
         columns={columns}
         rows={rows.filter((l) => tab === 'all' || l.status === tab)}

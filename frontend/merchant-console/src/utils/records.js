@@ -1,6 +1,4 @@
-import { EMPTY, sumUnits, toUnits } from './money'
-
-const OPEN_ORDER_STATUSES = ['matched', 'paid', 'releasing']
+import { EMPTY, toUnits } from './money'
 
 export const formatTime = (iso) => {
   if (!iso) return EMPTY
@@ -14,17 +12,13 @@ export const orderStatus = (order) => (order.releaseOverdue ? 'overdue' : order.
 
 export const maskUid = (id) => `U****${String(id).padStart(4, '0').slice(-4)}`
 
-// 掛單額度：成交與保留由該掛單的訂單加總，剩餘取後端值（下架後已解除鎖定）
-export const listingUsage = (listing, orders) => {
-  const own = orders.filter((order) => order.listingId === listing.id)
-  const amountsOf = (statuses, amountOf) => sumUnits(own.filter((o) => statuses.includes(o.status)).map(amountOf))
-  return {
-    sold: amountsOf(['completed'], (o) => o.releasedAmount ?? o.cryptoAmount),
-    reserved: amountsOf(OPEN_ORDER_STATUSES, (o) => o.cryptoAmount),
-    remaining: listing.status === 'cancelled' ? 0n : toUnits(listing.remainingAmount),
-    total: toUnits(listing.totalAmount),
-  }
-}
+// 掛單額度：成交與保留取後端依訂單加總的值，剩餘取掛單本身（下架後已解除鎖定）
+export const listingUsage = (listing, amounts) => ({
+  sold: toUnits(amounts?.soldAmount ?? '0'),
+  reserved: toUnits(amounts?.reservedAmount ?? '0'),
+  remaining: listing.status === 'cancelled' ? 0n : toUnits(listing.remainingAmount),
+  total: toUnits(listing.totalAmount),
+})
 
 // 帳本 amount 的正負號依異動的那個餘額而定，換算成可用與鎖定兩欄；分類由伺服端篩選，前端只負責顯示
 const AVAILABLE = (a) => [a, 0n]

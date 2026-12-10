@@ -10,8 +10,6 @@ import { signOut } from 'src/slices/authSlice'
 import { ordersApi } from 'src/apis/orders'
 import { useRequest } from 'console-web/hooks/useRequest'
 import { useOrderPush } from 'src/hooks/useOrderPush'
-import { ORDER_STATUS } from 'src/constants/status'
-import { orderStatus } from 'src/utils/records'
 import { changeLanguage, SUPPORTED_LANGS } from 'src/i18n'
 import { tokens, radius } from 'src/theme/tokens'
 
@@ -109,19 +107,25 @@ const PageSubtitle = () => {
 const MainLayout = () => {
   const { pathname } = useLocation()
   const token = useSelector((state) => state.auth.token)
-  const fetchOrders = useCallback((config) => ordersApi.list(config), [])
-  const orders = useRequest(fetchOrders)
-  const { reload, refresh } = orders
+  const fetchSummary = useCallback((config) => ordersApi.summary(config), [])
+  const summary = useRequest(fetchSummary)
+  const { reload, refresh } = summary
+  // 每次訂單事件加一，各畫面據此背景重讀自己顯示中的訂單資料
+  const [orderVersion, setOrderVersion] = useState(0)
 
-  // 訂單狀態改變時由後端推播，背景重讀訂單（不輪詢）
-  useOrderPush(token, refresh)
+  // 訂單狀態改變時由後端推播（不輪詢）
+  const onOrderChange = useCallback(() => {
+    refresh()
+    setOrderVersion((version) => version + 1)
+  }, [refresh])
+  useOrderPush(token, onOrderChange)
 
-  // 切換頁面時重新查詢訂單，側欄待放行數與掛單額度才不會過期
+  // 切換頁面時重新查詢彙總，側欄待放行數與掛單額度才不會過期
   useEffect(() => {
     reload()
   }, [pathname, reload])
 
-  const pendingRelease = (orders.data ?? []).filter((order) => ORDER_STATUS[orderStatus(order)]?.tab === 'paid').length
+  const pendingRelease = summary.data?.statusCounts.paid ?? 0
 
   return (
     <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'stretch', minHeight: '100vh' }}>
@@ -130,7 +134,7 @@ const MainLayout = () => {
         <Header />
         <Box component="main" sx={{ p: `20px ${PAGE_GUTTER} 48px`, display: 'flex', flexDirection: 'column', gap: '24px' }}>
           <PageSubtitle />
-          <Outlet context={orders} />
+          <Outlet context={{ summary, orderVersion }} />
         </Box>
       </Box>
     </Box>

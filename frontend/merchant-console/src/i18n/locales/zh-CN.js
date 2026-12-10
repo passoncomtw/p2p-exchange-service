@@ -106,6 +106,8 @@ export default {
       cancelled: '已取消',
       timeout: '超时取消',
     },
+    pageRange: '{{from}}–{{to}} 条，共 {{count}} 条',
+    page: { first: '第一页', last: '最后一页', next: '下一页', previous: '上一页' },
     column: { orderNo: '订单编号', payment: '付款方式', release: '放行 USDT' },
     field: {
       payment: '付款方式',

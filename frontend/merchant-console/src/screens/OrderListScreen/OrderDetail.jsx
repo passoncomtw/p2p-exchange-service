@@ -5,6 +5,7 @@ import { ordersApi } from 'src/apis/orders'
 import { PrimaryButton } from 'src/components/Buttons'
 import { DetailDrawer } from 'console-web/components/DetailDrawer'
 import { InfoGrid } from 'console-web/components/InfoGrid'
+import { useRefreshOnChange } from 'src/hooks/useRefreshOnChange'
 import { useRequest } from 'console-web/hooks/useRequest'
 import { mutedSx } from 'src/theme/sx'
 import { tokens } from 'src/theme/tokens'
@@ -41,9 +42,10 @@ const receivingAccountItems = (account, t) => (account
     ]
   : [])
 
-const Timeline = ({ orderId }) => {
+const Timeline = ({ orderId, version }) => {
   const { t } = useTranslation()
-  const { data, error } = useRequest(useCallback(() => ordersApi.logs(orderId), [orderId]))
+  const { data, error, refresh } = useRequest(useCallback((config) => ordersApi.logs(orderId, config), [orderId]))
+  useRefreshOnChange(version, refresh)
 
   return (
     <Box component="section" aria-label={t('order.timelineTitle')} sx={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -59,9 +61,10 @@ const Timeline = ({ orderId }) => {
   )
 }
 
-export const OrderDetail = ({ order: row, onRelease, onClose }) => {
+export const OrderDetail = ({ order: row, version, onRelease, onClose }) => {
   const { t } = useTranslation()
-  const { data, error } = useRequest(useCallback(() => ordersApi.get(row.id), [row.id]))
+  const { data, error, refresh } = useRequest(useCallback((config) => ordersApi.get(row.id, config), [row.id]))
+  useRefreshOnChange(version, refresh)
   const order = data ?? row
   const completed = order.status === 'completed'
 
@@ -86,7 +89,7 @@ export const OrderDetail = ({ order: row, onRelease, onClose }) => {
           ...lifecycleItems(order, t),
         ]}
       />
-      <Timeline orderId={row.id} />
+      <Timeline orderId={row.id} version={version} />
       {canRelease(order) && (
         <Box sx={{ pt: '16px', borderTop: `1px solid ${tokens.bgSubtle}`, display: 'flex' }}>
           <PrimaryButton sx={{ flex: 1 }} onClick={() => onRelease(order)}>{t('order.releaseAction')}</PrimaryButton>
