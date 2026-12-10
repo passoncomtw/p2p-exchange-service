@@ -128,7 +128,7 @@ describe('營運總覽', () => {
       const row = (await screen.findByText(OVERDUE_ORDER.orderNo)).closest('tr')
       expect(ordersApi.list).toHaveBeenCalledWith({ tab: 'overdue', limit: 5, offset: 0 })
       const cells = within(row)
-      expect(cells.getByText('放行逾時')).toBeInTheDocument()
+      expect(cells.getByText('待放行・已逾時')).toBeInTheDocument()
       expect(cells.getByText('王大明商行')).toBeInTheDocument()
       expect(cells.getByText('091****678')).toBeInTheDocument()
       expect(cells.getByText(/3,000/)).toBeInTheDocument()

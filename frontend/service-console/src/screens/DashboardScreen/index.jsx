@@ -118,7 +118,7 @@ const DashboardScreen = () => {
     { key: 'orderNo', label: t('order.column.orderNo'), mono: true },
     { key: 'status', label: t('order.column.status'), render: () => <StatusChip tone={ORDER_STATUS_TONE.overdue} label={t('order.status.overdue')} /> },
     { key: 'merchant', label: t('order.column.merchant'), render: (o) => o.sellerName || `#${o.sellerId}` },
-    { key: 'buyer', label: t('order.column.buyer'), render: (o) => o.buyerName || `#${o.buyerId}` },
+    { key: 'buyer', label: t('order.column.user'), render: (o) => o.buyerName || `#${o.buyerId}` },
     { key: 'fiatAmount', label: t('order.column.fiatAmount'), align: 'right', mono: true, render: (o) => formatTwd(o.fiatAmount) },
     {
       key: 'record',

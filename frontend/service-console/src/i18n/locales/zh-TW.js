@@ -103,39 +103,49 @@ export default {
 
   order: {
     summary: '共 {{total}} 筆・第 {{page}} 頁',
+    flowNotice: '「額度流向」依掛單類型與訂單狀態推導，僅為示意；實際的可用與鎖定變動以帳務流水為準。',
     column: {
       orderNo: '訂單編號',
+      side: '掛單類型',
       merchant: '商家',
-      buyer: '買家',
+      user: '使用者',
       fiatAmount: '訂單金額 TWD',
-      paidAmount: '實付金額 TWD',
-      cryptoAmount: '訂單 USDT',
-      releasedAmount: '放行 USDT',
+      cryptoAmount: 'USDT',
+      flow: '額度流向',
       status: '狀態',
       createdAt: '建立時間',
+    },
+    // 分頁對應後端 tab；待付款與逾時取消只在「全部」顯示
+    tab: {
+      paid: '待放行',
+      overdue: '放行逾時',
+      completed: '已完成',
+      cancelled: '已取消',
     },
     status: {
       matched: '待付款',
       paid: '待放行',
       releasing: '放行中',
-      overdue: '放行逾時',
+      overdue: '待放行・已逾時',
       completed: '已完成',
       cancelled: '已取消',
       timeout: '逾時取消',
     },
+    // 額度流向：賣幣為商戶鎖定轉使用者可用，買幣為使用者鎖定轉商戶可用；取消或逾時取消時退回
+    flow: {
+      sell: '商戶鎖定 → 使用者可用',
+      buy: '使用者鎖定 → 商戶可用',
+      sellReturned: '商戶鎖定 → 退回掛單',
+      buyReturned: '使用者鎖定 → 退回使用者可用',
+    },
     detail: {
       fiatAmount: '訂單金額',
-      paidAmount: '實付金額',
       quantity: '數量',
-      releasedQuantity: '放行數量',
       listing: '掛單',
+      price: '單價',
       cancelReason: '取消原因',
       timeline: '處理紀錄',
-      releasableQuantity: '預計放行數量',
-      releaseDeadline: '放行期限',
-      remindedAt: '最後催辦時間',
-      reminders: '催辦紀錄',
-      reminderBy: '{{name}} 催辦放行',
+      reminderBy: '營運 {{name}} 再次通知商家放行',
     },
     log: {
       matched: '建立訂單',
@@ -145,11 +155,14 @@ export default {
       cancelled: '取消訂單',
       timeout: '付款逾時取消',
     },
-    operator: { buyer: '買家', seller: '商家', admin: '營運', system: '系統' },
+    operator: { buyer: '買家', seller: '賣家', admin: '營運', system: '系統' },
     reminded: '已記錄催辦',
     forceCancel: {
       title: '強制取消訂單 {{orderNo}}',
-      body: '訂單取消後數量退回掛單，無法恢復。',
+      body: {
+        sell: '訂單取消後數量退回掛單，無法恢復。',
+        buy: '訂單取消後使用者鎖定的數量退回其可用餘額，無法恢復。',
+      },
       reason: '取消原因',
       reasonHint: '買賣雙方可見，請勿填寫內部資訊；1 至 {{max}} 字',
       confirm: '確認強制取消',
@@ -157,7 +170,10 @@ export default {
     },
     action: {
       notifyMerchant: '再次通知商家',
-      forceCancel: '強制取消，數量退回掛單',
+      forceCancel: {
+        sell: '強制取消，數量退回掛單',
+        buy: '強制取消，退回使用者可用',
+      },
     },
   },
 
@@ -177,6 +193,8 @@ export default {
       status: '狀態',
     },
     status: { active: '上架中', paused: '已暫停', completed: '已完成', cancelled: '已下架' },
+    side: { sell: '賣幣', buy: '買幣' },
+    sideListing: '{{side}}掛單',
   },
 
   wallet: {

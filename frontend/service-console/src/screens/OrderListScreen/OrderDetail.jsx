@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch, useSelector } from 'react-redux'
-import { Alert, Button } from '@mui/material'
+import { Alert, Box, Button } from '@mui/material'
 import { ordersApi } from 'src/apis/orders'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
 import { OrderDrawer } from 'src/components/OrderDrawer'
@@ -11,6 +11,9 @@ import { pushNotification } from 'console-web/slices/notificationSlice'
 import { canForceCancelOrder, LEVEL } from 'src/utils/permissions'
 import { ForceCancelOrderDialog } from './ForceCancelOrderDialog'
 import { toOrderView } from './toOrderView'
+import { tokens } from 'src/theme/tokens'
+
+const actionSx = { flex: '1 1 180px', minHeight: 46 }
 
 // 操作按鈕只依詳情端點的最新資料決定，列表列僅作為載入前的顯示
 export const OrderDetail = ({ row, onClose, onChanged }) => {
@@ -22,6 +25,8 @@ export const OrderDetail = ({ row, onClose, onChanged }) => {
   const canRemind = usePermission('orders') === LEVEL.full
   const canForceCancel = canForceCancelOrder(useSelector(selectRole))
   const order = data ? toOrderView(data) : row
+  const showRemind = canRemind && data?.releaseOverdue
+  const showForceCancel = canForceCancel && data?.status === 'matched'
 
   const refresh = () => {
     reload()
@@ -47,15 +52,19 @@ export const OrderDetail = ({ row, onClose, onChanged }) => {
     <>
       <OrderDrawer order={order} onClose={onClose}>
         {error && <Alert severity="error">{t('common.loadFailed')}</Alert>}
-        {canRemind && data?.releaseOverdue && (
-          <Button variant="outlined" color="inherit" disabled={reminding || loading} onClick={remind}>
-            {t('order.action.notifyMerchant')}
-          </Button>
-        )}
-        {canForceCancel && data?.status === 'matched' && (
-          <Button variant="outlined" color="error" disabled={loading} onClick={() => setCancelling(true)}>
-            {t('order.action.forceCancel')}
-          </Button>
+        {(showRemind || showForceCancel) && (
+          <Box component="section" sx={{ display: 'flex', flexWrap: 'wrap', gap: '10px', pt: '16px', borderTop: `1px solid ${tokens.bgSubtle}` }}>
+            {showRemind && (
+              <Button variant="outlined" color="inherit" sx={actionSx} disabled={reminding || loading} onClick={remind}>
+                {t('order.action.notifyMerchant')}
+              </Button>
+            )}
+            {showForceCancel && (
+              <Button variant="outlined" color="error" sx={actionSx} disabled={loading} onClick={() => setCancelling(true)}>
+                {t(`order.action.forceCancel.${order.side}`)}
+              </Button>
+            )}
+          </Box>
         )}
       </OrderDrawer>
       {cancelling && (

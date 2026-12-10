@@ -31,6 +31,14 @@ export const tokens = {
   warningBg: '#FDF0E1',
   danger: '#B42318',
   dangerBg: '#FBE9E7',
+  // 待放行・已逾時
+  alert: '#9A3412',
+  alertBg: '#FCE3D4',
+  // 掛單類型：賣幣、買幣
+  sell: '#0E5A6B',
+  sellBg: '#E0F1F4',
+  buy: '#4B2E99',
+  buyBg: '#F1E9FB',
 }
 
 export const radius = {

@@ -2,11 +2,14 @@ export const ORDER_STATUS_TONE = {
   matched: 'warning',
   paid: 'info',
   releasing: 'info',
-  overdue: 'danger',
+  overdue: 'alert',
   completed: 'success',
   cancelled: 'neutral',
   timeout: 'neutral',
 }
+
+// 掛單類型（後端 listingType / type）
+export const LISTING_SIDE_TONE = { sell: 'sell', buy: 'buy' }
 
 export const LISTING_STATUS_TONE = {
   active: 'success',
