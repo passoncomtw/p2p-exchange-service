@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { useTranslation } from 'react-i18next'
 import {
-  Box, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, MenuItem, TextField, Typography,
+  Box, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Typography,
 } from '@mui/material'
 import { adminsApi } from 'src/apis/admins'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
@@ -16,7 +16,6 @@ import { formatDateTime } from 'src/utils/format'
 import { AdminFormDialog } from './AdminFormDialog'
 import { PermissionTable } from './PermissionTable'
 import { TemporaryPasswordDialog } from 'src/components/TemporaryPasswordDialog'
-import { ROLES } from './roles'
 
 const ACTIVE = 'active'
 const DISABLED = 'disabled'
@@ -73,11 +72,6 @@ const AdminListScreen = () => {
     }
   }
 
-  const changeRole = (admin, role) => {
-    if (role === admin.role) return
-    run(admin, () => adminsApi.update(admin.id, { role }), 'admin.roleChanged')
-  }
-
   const confirmPending = async () => {
     const { action, admin } = pending
     setPending(null)
@@ -96,20 +90,8 @@ const AdminListScreen = () => {
     {
       key: 'role',
       label: t('admin.column.role'),
-      render: (a) => (a.id === selfId
-        ? <StatusChip tone={ADMIN_ROLE_TONE[a.role]} label={t(`admin.role.${a.role}`)} />
-        : (
-          <TextField
-            select
-            size="small"
-            value={a.role}
-            disabled={busyId === a.id}
-            onChange={(e) => changeRole(a, e.target.value)}
-            slotProps={{ htmlInput: { 'aria-label': t('admin.changeRole', { username: a.username }) } }}
-          >
-            {ROLES.map((role) => <MenuItem key={role} value={role}>{t(`admin.role.${role}`)}</MenuItem>)}
-          </TextField>
-        )),
+      // 依設計稿不在列表變更角色
+      render: (a) => <StatusChip tone={ADMIN_ROLE_TONE[a.role]} label={t(`admin.role.${a.role}`)} />,
     },
     { key: 'lastLoginAt', label: t('admin.column.lastLogin'), mono: true, render: (a) => formatDateTime(a.lastLoginAt) },
     {
@@ -126,7 +108,7 @@ const AdminListScreen = () => {
       key: 'action',
       label: t('common.action'),
       align: 'right',
-      // 自己的帳號不提供操作：改密碼走「我的」頁，後端也拒絕停用或降級自己
+      // 自己的帳號不提供操作：改密碼走「我的」頁，後端也拒絕停用自己
       render: (a) => a.id !== selfId && (
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
           <Button variant="outlined" color="inherit" size="small" disabled={busyId === a.id} onClick={() => setPending({ action: 'resetPassword', admin: a })}>
@@ -151,7 +133,7 @@ const AdminListScreen = () => {
       <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
         <Button variant="contained" onClick={() => setCreating(true)}>{t('admin.create')}</Button>
       </Box>
-      <DataTable columns={columns} rows={data} loading={loading && !data} error={error} />
+      <DataTable columns={columns} rows={data} loading={loading && !data} error={error} minWidth={900} />
       <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600 }}>{t('admin.permissions')}</Typography>
       <PermissionTable />
       {creating && (

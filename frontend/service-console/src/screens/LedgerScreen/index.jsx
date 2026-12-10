@@ -1,55 +1,58 @@
 import { useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, MenuItem, TextField } from '@mui/material'
 import { ledgersApi } from 'src/apis/ledgers'
 import { useRequest } from 'console-web/hooks/useRequest'
 import { DataTable } from 'console-web/components/DataTable'
 import { ViewOnlyNotice } from 'src/components/ViewOnlyNotice'
 import { PageStack } from 'console-web/components/PageStack'
-import { Pager } from 'src/components/Pager'
+import { CurrencySelect } from 'src/components/CurrencySelect'
+import { FilterTabs } from 'src/components/FilterTabs'
+import { NumberedPager } from 'src/components/NumberedPager'
 import { EMPTY, formatDateTime, formatUsdt } from 'src/utils/format'
-import { fontFamily } from 'src/theme/tokens'
+import { balanceChanges, categoryCount, LEDGER_CATEGORIES } from './categories'
 
 const PAGE_SIZE = 20
-const REF_MAX_LENGTH = 30
-
-// 與後端 wallet_ledgers.type 一致；信用卡充值三種流水排在一起
-const LEDGER_TYPES = [
-  'fiat_dep_lock', 'fiat_dep_credit', 'fiat_dep_release',
-  'crypto_deposit', 'crypto_withdraw', 'fee_deduct',
-  'freeze', 'unfreeze', 'transfer_out', 'transfer_in',
-  'deposit', 'withdraw', 'fiat_deposit', 'fiat_withdraw',
-]
 
 // 帶正負號的金額（字串，避免浮點誤差）
-const formatSigned = (amount) => (amount.startsWith('-') ? `−${formatUsdt(amount.slice(1))}` : `+${formatUsdt(amount)}`)
+const formatSigned = (amount) => {
+  if (amount == null) return EMPTY
+  return amount.startsWith('-') ? `−${formatUsdt(amount.slice(1))}` : `+${formatUsdt(amount)}`
+}
 
 const LedgerScreen = () => {
   const { t } = useTranslation()
+  const [categoryId, setCategoryId] = useState('all')
   const [type, setType] = useState('')
-  const [refInput, setRefInput] = useState('')
-  const [query, setQuery] = useState({ ref: '', page: 1 })
+  const [page, setPage] = useState(1)
+  const category = LEDGER_CATEGORIES.find((c) => c.id === categoryId)
 
   const fetchLedgers = useCallback(
-    () => ledgersApi.list({ type, ref: query.ref, limit: PAGE_SIZE, offset: (query.page - 1) * PAGE_SIZE }),
-    [type, query],
+    () => ledgersApi.list({ type, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),
+    [type, page],
   )
   const { data, loading, error } = useRequest(fetchLedgers)
   const total = data?.total ?? 0
+  // 後端的 counts 不受 type 篩選影響，各類型加總即全部筆數
+  const counts = data?.counts
+  const allCount = counts ? Object.values(counts).reduce((sum, n) => sum + n, 0) : total
 
-  const submitSearch = (event) => {
-    event.preventDefault()
-    setQuery({ ref: refInput.trim(), page: 1 })
+  const selectCategory = (nextId) => {
+    const next = LEDGER_CATEGORIES.find((c) => c.id === nextId)
+    setCategoryId(nextId)
+    setType(next.types[0] ?? '')
+    setPage(1)
   }
-
-  const balance = (row, value) => `${value} ${t(`ledger.balanceKind.${row.balanceKind}`)}`
+  const selectType = (nextType) => {
+    setType(nextType)
+    setPage(1)
+  }
 
   const columns = [
     { key: 'createdAt', label: t('ledger.column.time'), mono: true, render: (g) => formatDateTime(g.createdAt) },
-    { key: 'ownerName', label: t('ledger.column.user') },
+    { key: 'ownerName', label: t('ledger.column.wallet') },
     { key: 'type', label: t('ledger.column.type'), render: (g) => t(`ledger.type.${g.type}`, { defaultValue: g.type }) },
-    { key: 'amount', label: t('ledger.column.amount'), align: 'right', mono: true, render: (g) => balance(g, formatSigned(g.amount)) },
-    { key: 'balanceAfter', label: t('ledger.column.balanceAfter'), align: 'right', mono: true, render: (g) => balance(g, formatUsdt(g.balanceAfter)) },
+    { key: 'available', label: t('ledger.column.available'), align: 'right', mono: true, render: (g) => formatSigned(balanceChanges(g).available) },
+    { key: 'locked', label: t('ledger.column.locked'), align: 'right', mono: true, render: (g) => formatSigned(balanceChanges(g).locked) },
     {
       key: 'ref',
       label: t('ledger.column.ref'),
@@ -61,40 +64,30 @@ const LedgerScreen = () => {
   return (
     <PageStack>
       <ViewOnlyNotice module="ledger" />
-      <form onSubmit={submitSearch} style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
-        <TextField
-          select
-          size="small"
-          label={t('ledger.column.type')}
+      <CurrencySelect />
+      <FilterTabs
+        label={t('ledger.categoryLabel')}
+        value={categoryId}
+        onChange={selectCategory}
+        options={LEDGER_CATEGORIES.map((c) => ({ value: c.id, label: t(`ledger.category.${c.id}`), count: categoryCount(c, counts, allCount) }))}
+      />
+      {category.types.length > 1 && (
+        <FilterTabs
+          label={t('ledger.typeLabel')}
           value={type}
-          onChange={(e) => { setType(e.target.value); setQuery((prev) => ({ ...prev, page: 1 })) }}
-          sx={{ width: 260 }}
-        >
-          <MenuItem value="">{t('common.all')}</MenuItem>
-          {LEDGER_TYPES.map((value) => (
-            <MenuItem key={value} value={value}>
-              {t('ledger.typeWithCount', { type: t(`ledger.type.${value}`), count: data?.counts?.[value] ?? 0 })}
-            </MenuItem>
-          ))}
-        </TextField>
-        <TextField
-          size="small"
-          label={t('ledger.search')}
-          value={refInput}
-          onChange={(e) => setRefInput(e.target.value)}
-          slotProps={{ htmlInput: { maxLength: REF_MAX_LENGTH } }}
-          sx={{ width: 300, '& input': { fontFamily: fontFamily.mono } }}
+          onChange={selectType}
+          options={category.types.map((value) => ({ value, label: t(`ledger.type.${value}`), count: counts?.[value] ?? 0 }))}
         />
-        <Button type="submit" variant="outlined" color="inherit">{t('ledger.searchSubmit')}</Button>
-      </form>
-      <DataTable columns={columns} rows={data?.list} loading={loading} error={error} emptyText={t('ledger.empty')} />
-      <Pager
-        page={query.page}
-        hasNext={query.page * PAGE_SIZE < total}
-        onChange={(page) => setQuery({ ...query, page })}
+      )}
+      <DataTable columns={columns} rows={data?.list} loading={loading} error={error} emptyText={t('ledger.empty')} minWidth={820} />
+      <NumberedPager
+        label={t('ledger.pagerLabel')}
+        page={page}
+        pageCount={Math.ceil(total / PAGE_SIZE)}
+        onChange={setPage}
         summary={t('ledger.summary', {
-          from: total ? (query.page - 1) * PAGE_SIZE + 1 : 0,
-          to: Math.min(query.page * PAGE_SIZE, total),
+          from: total ? (page - 1) * PAGE_SIZE + 1 : 0,
+          to: Math.min(page * PAGE_SIZE, total),
           total,
           size: PAGE_SIZE,
         })}

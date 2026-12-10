@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
-import { Button } from '@mui/material'
+import { Button, Typography } from '@mui/material'
 import { ordersApi } from 'src/apis/orders'
 import { useBackendWebSocket } from 'src/hooks/useBackendWebSocket'
 import { useRequest } from 'console-web/hooks/useRequest'
@@ -10,14 +10,17 @@ import { FilterTabs } from 'src/components/FilterTabs'
 import { PageStack } from 'console-web/components/PageStack'
 import { Pager } from 'src/components/Pager'
 import { StatusChip } from 'src/components/StatusChip'
-import { ORDER_STATUS_TONE } from 'src/constants/status'
+import { LISTING_SIDE_TONE, ORDER_STATUS_TONE } from 'src/constants/status'
+import { MockNotice } from 'console-web/components/MockNotice'
+import { tokens } from 'src/theme/tokens'
 import { formatDateTime, formatTwd, formatUsdt } from 'src/utils/format'
 import { OrderDetail } from './OrderDetail'
 import { toOrderView } from './toOrderView'
 
 const PAGE_SIZE = 20
 const ALL_TAB = 'all'
-const TABS = [ALL_TAB, 'matched', 'paid', 'overdue', 'completed', 'cancelled', 'timeout']
+// 依設計稿的狀態分頁；待付款與逾時取消的訂單只在「全部」出現
+const TABS = [ALL_TAB, 'paid', 'overdue', 'completed', 'cancelled']
 
 const OrderListScreen = () => {
   const { t } = useTranslation()
@@ -51,12 +54,20 @@ const OrderListScreen = () => {
 
   const columns = [
     { key: 'orderNo', label: t('order.column.orderNo'), mono: true },
+    {
+      key: 'side',
+      label: t('order.column.side'),
+      render: (o) => <StatusChip tone={LISTING_SIDE_TONE[o.side]} label={t(`listing.side.${o.side}`)} />,
+    },
     { key: 'merchant', label: t('order.column.merchant') },
-    { key: 'buyer', label: t('order.column.buyer'), mono: true },
+    { key: 'user', label: t('order.column.user'), mono: true },
     { key: 'fiatAmount', label: t('order.column.fiatAmount'), align: 'right', mono: true, render: (o) => formatTwd(o.fiatAmount) },
-    { key: 'paidAmount', label: t('order.column.paidAmount'), align: 'right', mono: true, render: (o) => formatTwd(o.paidAmount) },
     { key: 'cryptoAmount', label: t('order.column.cryptoAmount'), align: 'right', mono: true, render: (o) => formatUsdt(o.cryptoAmount) },
-    { key: 'releasedAmount', label: t('order.column.releasedAmount'), align: 'right', mono: true, render: (o) => formatUsdt(o.releasedAmount) },
+    {
+      key: 'flow',
+      label: t('order.column.flow'),
+      render: (o) => <Typography component="span" sx={{ fontSize: 13, color: tokens.textSecondary }}>{t(`order.flow.${o.flow}`)}</Typography>,
+    },
     {
       key: 'status',
       label: t('order.column.status'),
@@ -77,9 +88,10 @@ const OrderListScreen = () => {
         label={t('order.column.status')}
         value={tab}
         onChange={changeTab}
-        options={TABS.map((value) => ({ value, label: value === ALL_TAB ? t('common.all') : t(`order.status.${value}`) }))}
+        options={TABS.map((value) => ({ value, label: value === ALL_TAB ? t('common.all') : t(`order.tab.${value}`) }))}
       />
-      <DataTable columns={columns} rows={data?.list} loading={loading} error={error} />
+      <MockNotice>{t('order.flowNotice')}</MockNotice>
+      <DataTable columns={columns} rows={data?.list} loading={loading} error={error} minWidth={1100} />
       <Pager
         page={page}
         hasNext={page * PAGE_SIZE < total}

@@ -9,6 +9,8 @@ export const tokens = {
   sidebarHover: '#1F3A66',
   sidebarActive: '#1F3A66',
   sidebarText: '#AEBBD3',
+  sidebarNavText: '#C4CEE0',
+  sidebarBadge: '#E8833A',
   sidebarTextActive: '#FFFFFF',
 
   textPrimary: '#15191E',
@@ -22,6 +24,7 @@ export const tokens = {
 
   borderDefault: '#E2E4E0',
   borderStrong: '#C9CDC6',
+  quotaTrack: '#DDE1DA',
 
   success: '#0B6B3E',
   successBg: '#E3F3EA',
@@ -29,6 +32,14 @@ export const tokens = {
   warningBg: '#FDF0E1',
   danger: '#B42318',
   dangerBg: '#FBE9E7',
+  // 待放行・已逾時
+  alert: '#9A3412',
+  alertBg: '#FCE3D4',
+  // 掛單類型：賣幣、買幣
+  sell: '#0E5A6B',
+  sellBg: '#E0F1F4',
+  buy: '#4B2E99',
+  buyBg: '#F1E9FB',
 }
 
 export const radius = {
