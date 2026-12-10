@@ -3,8 +3,6 @@ package notification_service
 import (
 	"context"
 	"encoding/json"
-	"strconv"
-	"strings"
 
 	"github.com/zeromicro/go-zero/core/logx"
 	"go.uber.org/fx"
@@ -20,21 +18,22 @@ type WsEventDeps struct {
 	Hub        *pkgws.Hub
 }
 
-// RegisterWsEventConsumer 訂閱 P2P_NOTIFY stream，將事件推送至對應的 WebSocket 連線。
+// RegisterWsEventConsumer 以一般訂閱（每個服務副本都收到）訂閱 notify.*，將事件推送至本副本上對應的 WebSocket 連線。
+// 連線只存在於建立它的副本，因此不可使用多副本共用進度的 durable consumer，否則只有一個副本收到事件。
 func RegisterWsEventConsumer(deps WsEventDeps) {
 	subjects := []struct {
 		subject string
 		handler func([]byte) error
 	}{
 		{"notify.admin.*", func(data []byte) error { return pushToBackend(data, deps.Hub) }},
-		{"notify.buyer.*", func(data []byte) error { return pushToUser(data, deps.Hub, "buyer") }},
-		{"notify.seller.*", func(data []byte) error { return pushToUser(data, deps.Hub, "seller") }},
+		{"notify.buyer.*", func(data []byte) error { return pushToBuyer(data, deps.Hub) }},
+		{"notify.seller.*", func(data []byte) error { return pushToSeller(data, deps.Hub) }},
 	}
 
 	for _, s := range subjects {
 		subject := s.subject
 		handler := s.handler
-		if err := deps.Subscriber.Subscribe(subject, func(_ context.Context, data []byte) error {
+		if err := deps.Subscriber.SubscribeBroadcast(subject, func(_ context.Context, data []byte) error {
 			return handler(data)
 		}); err != nil {
 			logx.Errorf("ws-event: subscribe %s error: %v", subject, err)
@@ -69,28 +68,45 @@ func toBackendMessage(data []byte) ([]byte, error) {
 	return pkgws.NewMessage(pkgws.EventOrderStatusChanged, order)
 }
 
-func pushToUser(data []byte, hub *pkgws.Hub, role string) error {
+// pushToBuyer 推給買方的 App 連線。
+func pushToBuyer(data []byte, hub *pkgws.Hub) error {
+	payload, msg, ok := orderStatusMessage(data, "buyer")
+	if !ok {
+		return nil
+	}
+	if payload.BuyerID <= 0 {
+		logx.Errorf("ws-event: invalid userID for role buyer")
+		return nil
+	}
+	hub.SendToUser(payload.BuyerID, msg)
+	return nil
+}
+
+// pushToSeller 推給賣方的 App 連線與商家後台連線；兩者都以賣方的 app_users.id 識別（商家為其專屬的 app_users 列）。
+func pushToSeller(data []byte, hub *pkgws.Hub) error {
+	payload, msg, ok := orderStatusMessage(data, "seller")
+	if !ok {
+		return nil
+	}
+	if payload.SellerID <= 0 {
+		logx.Errorf("ws-event: invalid userID for role seller")
+		return nil
+	}
+	hub.SendToUser(payload.SellerID, msg)
+	hub.SendToMerchant(payload.SellerID, msg)
+	return nil
+}
+
+// orderStatusMessage 解析訂單狀態事件並包成 order.status.changed；格式錯誤時回傳 false（只記錄，不重送）。
+func orderStatusMessage(data []byte, role string) (pkgws.OrderStatusChangedData, []byte, bool) {
 	var payload pkgws.OrderStatusChangedData
 	if err := json.Unmarshal(data, &payload); err != nil {
 		logx.Errorf("ws-event: unmarshal %s notify error: %v", role, err)
-		return nil
+		return payload, nil, false
 	}
 	msg, err := pkgws.NewMessage(pkgws.EventOrderStatusChanged, payload)
 	if err != nil {
-		return nil
+		return payload, nil, false
 	}
-	var userID int64
-	switch strings.ToLower(role) {
-	case "buyer":
-		userID = payload.BuyerID
-	case "seller":
-		userID = payload.SellerID
-	}
-	if userID <= 0 {
-		logx.Errorf("ws-event: invalid userID for role %s", role)
-		return nil
-	}
-	logx.Infof("ws-event: sending to user %s", strconv.FormatInt(userID, 10))
-	hub.SendToUser(userID, msg)
-	return nil
+	return payload, msg, true
 }

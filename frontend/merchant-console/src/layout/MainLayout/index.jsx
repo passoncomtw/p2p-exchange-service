@@ -9,6 +9,7 @@ import { PAGES } from 'src/layout/navItems'
 import { signOut } from 'src/slices/authSlice'
 import { ordersApi } from 'src/apis/orders'
 import { useRequest } from 'console-web/hooks/useRequest'
+import { useOrderPush } from 'src/hooks/useOrderPush'
 import { ORDER_STATUS } from 'src/constants/status'
 import { orderStatus } from 'src/utils/records'
 import { changeLanguage, SUPPORTED_LANGS } from 'src/i18n'
@@ -107,9 +108,13 @@ const PageSubtitle = () => {
 
 const MainLayout = () => {
   const { pathname } = useLocation()
-  const fetchOrders = useCallback(() => ordersApi.list(), [])
+  const token = useSelector((state) => state.auth.token)
+  const fetchOrders = useCallback((config) => ordersApi.list(config), [])
   const orders = useRequest(fetchOrders)
-  const { reload } = orders
+  const { reload, refresh } = orders
+
+  // 訂單狀態改變時由後端推播，背景重讀訂單（不輪詢）
+  useOrderPush(token, refresh)
 
   // 切換頁面時重新查詢訂單，側欄待放行數與掛單額度才不會過期
   useEffect(() => {

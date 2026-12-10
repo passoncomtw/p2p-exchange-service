@@ -32,6 +32,15 @@ const lifecycleItems = (order, t) => [
   order.cancelReason && ['cancelReason', order.cancelReason],
 ].filter(Boolean).map(([key, value]) => ({ label: t(`order.field.${key}`), value }))
 
+// 買方自行轉帳的訂單才有收款帳戶（訂單成立時的帳戶，更換收款方式後仍為原帳戶）
+const receivingAccountItems = (account, t) => (account
+  ? [
+      { label: t('order.field.receivingBank'), value: account.bankName },
+      { label: t('order.field.receivingName'), value: account.accountName },
+      { label: t('order.field.receivingNumber'), value: account.accountNumber },
+    ]
+  : [])
+
 const Timeline = ({ orderId }) => {
   const { t } = useTranslation()
   const { data, error } = useRequest(useCallback(() => ordersApi.logs(orderId), [orderId]))
@@ -63,6 +72,7 @@ export const OrderDetail = ({ order: row, onRelease, onClose }) => {
         items={[
           { label: t('order.field.payment'), value: paymentMethodLabel(order, t) },
           { label: t('order.field.tradeNo'), value: order.gatewayTradeNo ?? EMPTY },
+          ...receivingAccountItems(order.receivingAccount, t),
           { label: t('order.field.fiat'), value: formatTwdAmount(order.fiatAmount) },
           { label: t('order.field.paid'), value: formatTwdAmount(order.paidAmount) },
           { label: t('order.field.crypto'), value: formatUsdt(order.cryptoAmount) },

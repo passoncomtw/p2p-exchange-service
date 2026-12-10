@@ -7,14 +7,15 @@ const (
 	SubjectNotifyAdmin = "notify.admin.order"
 
 	// SubjectNotifyBuyerPrefix / SubjectNotifySellerPrefix 用於 per-user 推送，
-	// 完整 subject 為 prefix + strconv.FormatInt(userID, 10)。
+	// 完整 subject 為 prefix + strconv.FormatInt(userID, 10)（userID 為 app_users.id）。
+	// 賣方事件同時推給該使用者的 App 連線與商家後台連線（商家以其專屬 app_users.id 識別）。
 	SubjectNotifyBuyerPrefix  = "notify.buyer."
 	SubjectNotifySellerPrefix = "notify.seller."
 
 	// WebSocket message type（前端 event.type 識別用）。
-	EventOrderStatusChanged      = "order.status.changed"
-	EventWalletBalanceChanged    = "wallet.balance.changed"
-	EventFiatWithdrawalCreated   = "fiat.withdrawal.created"
+	EventOrderStatusChanged    = "order.status.changed"
+	EventWalletBalanceChanged  = "wallet.balance.changed"
+	EventFiatWithdrawalCreated = "fiat.withdrawal.created"
 )
 
 // Message 是 WebSocket 推送的統一訊息格式。

@@ -57,6 +57,9 @@ type ListingRepository interface {
 	FindByIDForUpdateInTx(ctx context.Context, session sqlx.Session, id int64) (*entity.Listing, error)
 	// ListOpenByUserForUpdateInTx 在交易內依 id 升冪一次鎖住 userID 全部 active / paused 掛單。
 	ListOpenByUserForUpdateInTx(ctx context.Context, session sqlx.Session, userID int64) ([]*entity.Listing, error)
+	// RepointOpenPaymentMethodInTx 在交易內把 userID 全部 active / paused 掛單的收款方式改為 paymentMethodID，回傳影響列數。
+	// 呼叫端須先以 ListOpenByUserForUpdateInTx 鎖住這些掛單，影響列數應與鎖住的筆數相同。
+	RepointOpenPaymentMethodInTx(ctx context.Context, session sqlx.Session, userID, paymentMethodID int64) (int64, error)
 	// FindOwnerMerchantStatusInTx 在交易內（不加鎖）讀取掛單擁有者的商家狀態；擁有者不是商家時回空字串。
 	FindOwnerMerchantStatusInTx(ctx context.Context, session sqlx.Session, userID int64) (string, error)
 
@@ -97,6 +100,9 @@ const (
 
 	completeIfDrainedQuery = `UPDATE listings SET status = 'completed', updated_at = NOW()
 		 WHERE id = $1 AND status IN ('active', 'paused') AND remaining_amount = 0`
+
+	repointOpenPaymentMethodQuery = `UPDATE listings SET payment_method_id = $2, updated_at = NOW()
+		 WHERE user_id = $1 AND status IN ('active', 'paused')`
 
 	ownerMerchantStatusQuery = `SELECT COALESCE((SELECT status FROM merchants WHERE app_user_id = $1), '')`
 )
@@ -245,6 +251,10 @@ func (r *listingRepository) ListOpenByUserForUpdateInTx(ctx context.Context, ses
 		userID,
 	)
 	return rows, err
+}
+
+func (r *listingRepository) RepointOpenPaymentMethodInTx(ctx context.Context, session sqlx.Session, userID, paymentMethodID int64) (int64, error) {
+	return execRowsAffected(ctx, session, repointOpenPaymentMethodQuery, userID, paymentMethodID)
 }
 
 func (r *listingRepository) FindOwnerMerchantStatusInTx(ctx context.Context, session sqlx.Session, userID int64) (string, error) {
