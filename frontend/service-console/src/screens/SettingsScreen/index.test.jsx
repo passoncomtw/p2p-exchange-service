@@ -46,7 +46,7 @@ describe('營運系統設定', () => {
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
     expect(screen.getByText('匯率來源：幣安 USDT 法幣報價（每小時同步）')).toBeInTheDocument()
-    expect(screen.getByText(/^最後同步：/)).toHaveTextContent(/2026/)
+    expect(screen.getByText(/^最後同步：/)).toHaveTextContent(/12\/10 \d{2}:\d{2}$/)
     expect(screen.getByText('同步狀態：正常')).toBeInTheDocument()
   })
 
