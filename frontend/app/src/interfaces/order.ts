@@ -55,28 +55,3 @@ export interface CreateOrderParams {
   /** 新台幣金額（元），正整數字串；可得 USDT 由後端依單價換算 */
   fiatAmount: string;
 }
-
-/** 綠界付款方式 */
-export type OrderPaymentMethod = 'atm' | 'credit';
-
-/** 訂單目前的綠界付款（僅買方可查詢）；ATM 取號完成後才有銀行代碼與虛擬帳號 */
-export interface OrderPayment {
-  merchantTradeNo: string;
-  method: OrderPaymentMethod;
-  status: 'pending' | 'paid' | 'void';
-  amount: number;
-  bankCode?: string;
-  virtualAccount?: string;
-  expireAt?: string;
-  paidAt?: string;
-  createdAt: string;
-}
-
-/** 建立綠界付款的回應；pageUrl 為一次性付款頁連結（5 分鐘內有效、開啟一次即失效） */
-export interface OrderPaymentStart {
-  merchantTradeNo: string;
-  method: OrderPaymentMethod;
-  status: 'pending';
-  amount: number;
-  pageUrl: string;
-}

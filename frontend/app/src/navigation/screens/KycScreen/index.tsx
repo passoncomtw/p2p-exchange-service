@@ -1,9 +1,9 @@
 // 實名檢查：查詢狀態與送審。照片可拍攝、自相簿選取，Demo 另提供內建測試圖片。
 import * as React from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, TouchableOpacity } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { kycApi } from '@/apis/kycApi';
-import { Button, Card, Chip, ErrorText, Field, Hint, InlineButton, Loading, Screen } from '@/components/kit';
+import { Button, Card, Chip, ErrorText, Field, Hint, Loading, Screen } from '@/components/kit';
 import { KYC_META, isValidIdNumber } from '@/constants/kyc';
 import { KYC_TEST_BACK_IMAGE, KYC_TEST_FRONT_IMAGE, KYC_TEST_IMAGE_MIME } from '@/constants/kycTestImages';
 import { useFocusData } from '@/hooks/useFocusData';
@@ -17,8 +17,6 @@ const NAME_MAX_LENGTH = 50;
 
 const TEST_FRONT: KycPhoto = { base64: KYC_TEST_FRONT_IMAGE, mimeType: KYC_TEST_IMAGE_MIME };
 const TEST_BACK: KycPhoto = { base64: KYC_TEST_BACK_IMAGE, mimeType: KYC_TEST_IMAGE_MIME };
-
-const photoUri = (photo: KycPhoto) => `data:${photo.mimeType};base64,${photo.base64}`;
 
 export default function KycScreen({ note: gateNote }: { note?: string }) {
   const dispatch = useAppDispatch();
@@ -75,7 +73,9 @@ export default function KycScreen({ note: gateNote }: { note?: string }) {
     }
   };
 
-  const footer = editable ? (
+  let footer: React.ReactNode;
+  if (editable) {
+    footer = (
     <Button
       label={kyc.status === 'rejected' ? '重新送出' : '送出審核'}
       onPress={submit}
@@ -83,13 +83,16 @@ export default function KycScreen({ note: gateNote }: { note?: string }) {
       loading={submitting}
       textStyle={styles.submitText}
     />
-  ) : (
-    <Button
-      label="回到掛單"
-      onPress={() => navigation.popTo('Tabs', { screen: 'Trade' })}
-      textStyle={styles.submitText}
-    />
-  );
+    );
+  } else if (kyc.status === 'approved') {
+    footer = (
+      <Button
+        label="回到掛單"
+        onPress={() => navigation.popTo('Tabs', { screen: 'Trade' })}
+        textStyle={styles.submitText}
+      />
+    );
+  }
 
   const choose = async (source: KycPhotoSource, select: (photo: KycPhoto) => void) => {
     setError('');
@@ -101,29 +104,28 @@ export default function KycScreen({ note: gateNote }: { note?: string }) {
     }
   };
 
+  // 畫面只有一個按鈕，照片來源以選單挑選
   const photoField = (value: KycPhoto | null, label: string, sample: KycPhoto, select: (photo: KycPhoto) => void) => (
-    <View style={styles.photo}>
-      {value ? (
-        <Image
-          source={{ uri: photoUri(value) }}
-          style={styles.photoImage}
-          resizeMode="contain"
-          accessibilityLabel={`已選擇的${label}照片`}
-        />
-      ) : null}
-      <Text style={textStyles.body}>{value ? `${label}：已選擇` : `${label}：尚未選擇`}</Text>
-      <View style={styles.photoActions}>
-        <InlineButton label="拍照" onPress={() => choose('camera', select)} />
-        <InlineButton label="相簿" onPress={() => choose('library', select)} />
-        <InlineButton
-          label="測試圖片"
-          onPress={() => {
-            select(sample);
-            setError('');
-          }}
-        />
-      </View>
-    </View>
+    <TouchableOpacity
+      style={styles.photo}
+      accessibilityRole="button"
+      onPress={() =>
+        Alert.alert(`${label}照片`, 'Demo 版本請使用測試圖片', [
+          {
+            text: '測試圖片',
+            onPress: () => {
+              select(sample);
+              setError('');
+            },
+          },
+          { text: '拍照', onPress: () => choose('camera', select) },
+          { text: '相簿', onPress: () => choose('library', select) },
+          { text: '取消', style: 'cancel' },
+        ])
+      }
+    >
+      <Text style={textStyles.body}>{value ? `${label}已選擇` : `選擇${label}照片`}</Text>
+    </TouchableOpacity>
   );
 
   return (
@@ -139,12 +141,11 @@ export default function KycScreen({ note: gateNote }: { note?: string }) {
           {kyc.status === 'rejected' && kyc.rejectReason ? `駁回原因：${kyc.rejectReason}。` : ''}
           {meta.text}
         </Text>
-        {kyc.maskedIdNumber ? <Text style={textStyles.caption}>{`身分證字號：${kyc.maskedIdNumber}`}</Text> : null}
       </Card>
       {editable ? (
         <>
           <Text style={[styles.banner, styles.demoBanner]}>
-            Demo 版本：只使用測試資料，不要輸入或上傳真實證件與個人資料。
+            Demo 版本：請使用測試資料，不要上傳真實證件。
           </Text>
           <Card style={styles.form}>
             <Field
@@ -169,7 +170,7 @@ export default function KycScreen({ note: gateNote }: { note?: string }) {
             />
           </Card>
           <Card style={styles.form}>
-            <Text style={textStyles.label}>身分證照片（Demo 請使用測試圖片）</Text>
+            <Text style={textStyles.label}>身分證照片（測試圖片）</Text>
             {photoField(front, '正面', TEST_FRONT, setFront)}
             {photoField(back, '反面', TEST_BACK, setBack)}
           </Card>
@@ -196,15 +197,13 @@ const styles = StyleSheet.create({
   statusText: { ...textStyles.small, lineHeight: 21, color: colors.textStrong },
   form: { paddingVertical: spacing.xl },
   photo: {
+    minHeight: 46,
     alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.md,
+    justifyContent: 'center',
     borderRadius: radius.md,
     borderWidth: 1.5,
     borderStyle: 'dashed',
     borderColor: colors.borderDashed,
     backgroundColor: colors.bgSubtle,
   },
-  photoActions: { flexDirection: 'row', gap: spacing.md },
-  photoImage: { width: 164, height: 104 },
 });

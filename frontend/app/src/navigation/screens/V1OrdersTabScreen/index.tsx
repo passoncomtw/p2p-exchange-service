@@ -4,7 +4,7 @@ import { useNavigation } from '@react-navigation/native';
 import { listingsApi } from '@/apis/listingsApi';
 import { p2pOrdersApi } from '@/apis/p2pOrdersApi';
 import { Button, Card, Chip, Heading, Hint, Loading, Num, Screen, Segmented } from '@/components/kit';
-import { ACTIVE_ORDER_STATUSES, ORDER_STATUS_META } from '@/constants/orderStatus';
+import { ACTIVE_ORDER_STATUSES, ORDER_STATUS_META, flowText, sideLabel } from '@/constants/orderStatus';
 import { useFocusData } from '@/hooks/useFocusData';
 import { useRealtimeReload } from '@/hooks/useRealtimeReload';
 import { ORDER_EVENTS } from '@/constants/realtime';
@@ -29,14 +29,12 @@ export default function V1OrdersTabScreen() {
   const userId = useAppSelector((s) => s.auth.user?.id);
   const [tab, setTab] = React.useState<Tab>('active');
 
-  // 訂單不含商家名稱，改以訂單的掛單查詢；只有購買的訂單需要顯示商家
+  // 訂單不含商家名稱，改以訂單的掛單查詢
   const [limit, setLimit] = React.useState(PAGE_SIZE);
 
   const loader = React.useCallback(async () => {
     const orders = await p2pOrdersApi.list({ limit });
-    const merchantNames = await listingsApi.merchantNames(
-      orders.filter((o) => o.sellerId !== userId).map((o) => o.listingId),
-    );
+    const merchantNames = await listingsApi.merchantNames(orders.map((o) => o.listingId));
     // 買賣兩方各取 limit 筆，任一方取滿代表可能還有更舊的訂單
     const hasMore = [true, false].some(
       (selling) => orders.filter((o) => (o.sellerId === userId) === selling).length >= limit,
@@ -61,33 +59,42 @@ export default function V1OrdersTabScreen() {
       />
       {loading && !data ? <Loading /> : null}
       {rows?.length === 0 ? <Text style={styles.empty}>沒有這類訂單</Text> : null}
-      {rows?.map((order) => (
-        <TouchableOpacity
-          key={order.id}
-          onPress={() => navigation.navigate('OrderDetail', { id: order.id })}
-          accessibilityRole="button"
-        >
-          <Card style={styles.card}>
-            <View style={styles.between}>
-              <Text style={textStyles.itemTitle}>
-                {order.sellerId === userId ? '出售' : '購買'}{' '}
-                <Text style={textStyles.num}>
-                  {order.status === 'completed' ? formatOptionalUsdt(order.releasedAmount) : formatUsdt(order.cryptoAmount)}
-                </Text>{' '}
-                USDT
+      {rows?.map((order) => {
+        const userSells = order.sellerId === userId;
+        const closed = TAB_STATUSES.closed.includes(order.status);
+        return (
+          <TouchableOpacity
+            key={order.id}
+            onPress={() => navigation.navigate('OrderDetail', { id: order.id })}
+            accessibilityRole="button"
+          >
+            <Card style={styles.card}>
+              <View style={styles.between}>
+                <Text style={textStyles.itemTitle}>
+                  {sideLabel(userSells)}{' '}
+                  <Text style={textStyles.num}>
+                    {order.status === 'completed'
+                      ? formatOptionalUsdt(order.releasedAmount)
+                      : formatUsdt(order.cryptoAmount)}
+                  </Text>{' '}
+                  USDT
+                </Text>
+                <Chip {...ORDER_STATUS_META[order.status]} />
+              </View>
+              <View style={styles.between}>
+                <Hint>
+                  {data?.merchantNames.get(order.listingId) ?? `商家 #${order.sellerId}`} · NT${' '}
+                  <Text style={textStyles.num}>{formatTwd(order.totalAmount)}</Text>
+                </Hint>
+                <Num style={styles.time}>{formatShortTime(order.createdAt)}</Num>
+              </View>
+              <Text style={textStyles.caption}>
+                {closed ? (userSells ? '鎖定額度已退回你的可用' : '保留數量已退回掛單') : flowText(userSells)}
               </Text>
-              <Chip {...ORDER_STATUS_META[order.status]} />
-            </View>
-            <View style={styles.between}>
-              <Hint>
-                {order.sellerId === userId ? '' : `${data?.merchantNames.get(order.listingId) ?? `商家 #${order.sellerId}`} · `}NT${' '}
-                <Text style={textStyles.num}>{formatTwd(order.totalAmount)}</Text>
-              </Hint>
-              <Num style={styles.time}>{formatShortTime(order.createdAt)}</Num>
-            </View>
-          </Card>
-        </TouchableOpacity>
-      ))}
+            </Card>
+          </TouchableOpacity>
+        );
+      })}
       {data?.hasMore ? (
         <Button label="載入更多" variant="outline" onPress={() => setLimit((v) => v + PAGE_SIZE)} />
       ) : null}

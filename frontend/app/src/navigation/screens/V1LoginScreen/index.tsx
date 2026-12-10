@@ -34,7 +34,7 @@ export default function V1LoginScreen() {
           <Text style={styles.logoText}>T⇄U</Text>
         </View>
         <Text style={styles.title} accessibilityRole="header">登入</Text>
-        <Text style={textStyles.subtitle}>用手機號碼登入，以新台幣購買 USDT</Text>
+        <Text style={textStyles.subtitle}>用手機號碼登入，買賣 USDT</Text>
       </View>
       <View style={styles.form}>
         {/* 保留預設鍵盤：非手機格式的既有帳號仍需能輸入 */}

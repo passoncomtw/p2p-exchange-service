@@ -5,9 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, ErrorText, Field, Screen } from '@/components/kit';
 import { CheckIcon } from '@/components/icons';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
-import { registerRequest } from '@/navigation/store/actions/authActions';
+import { loginRequest, registerRequest } from '@/navigation/store/actions/authActions';
 import { clearError } from '@/navigation/store/slices/authSlices';
-import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import { colors, fontSize, radius, spacing, textStyles } from '@/theme';
 import { normalizePhone } from '@/shared/validation/phone';
 
@@ -31,11 +30,12 @@ export default function RegisterScreen() {
   React.useEffect(() => {
     if (!submittingRef.current || loading) return;
     submittingRef.current = false;
+    // 註冊成功後直接以剛輸入的帳密登入
     if (!apiError) {
-      dispatch(pushNotification({ type: 'success', message: '註冊成功，請登入' }));
       navigation.goBack();
+      dispatch(loginRequest({ account: normalizePhone(phone)!, password }));
     }
-  }, [loading, apiError, navigation, dispatch]);
+  }, [loading, apiError, navigation, dispatch, phone, password]);
 
   const handleRegister = () => {
     const normalizedPhone = normalizePhone(phone);
@@ -53,7 +53,7 @@ export default function RegisterScreen() {
         title="手機號碼註冊"
         style={styles.screen}
         contentStyle={styles.content}
-        footer={<Button label="註冊" onPress={handleRegister} loading={loading} textStyle={styles.submitText} style={styles.submit} />}
+        footer={<Button label="註冊並登入" onPress={handleRegister} loading={loading} textStyle={styles.submitText} style={styles.submit} />}
       >
         <Field
           label="手機號碼"
