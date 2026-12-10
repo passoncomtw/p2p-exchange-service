@@ -99,12 +99,7 @@ const ListingListScreen = () => {
         options={SIDES.map((value) => ({ value, label: value === ALL ? t('listing.allSides') : t(`listing.side.${value}`) }))}
       />
       <DataTable columns={columns} rows={data?.list} loading={loading} error={error} minWidth={1040} />
-      <Pager
-        page={page}
-        hasNext={page * PAGE_SIZE < total}
-        onChange={setPage}
-        summary={t('listing.summary', { total, page })}
-      />
+      <Pager page={page} hasNext={page * PAGE_SIZE < total} onChange={setPage} />
       <Typography sx={{ fontSize: 13, color: tokens.textMuted }}>{t('listing.takeDownHint')}</Typography>
       {takingDown && <ForceCancelDialog listing={takingDown} onClose={() => { setTakingDown(null); reload() }} />}
     </PageStack>

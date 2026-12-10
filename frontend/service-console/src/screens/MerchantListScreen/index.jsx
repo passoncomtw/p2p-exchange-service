@@ -88,12 +88,7 @@ const MerchantListScreen = () => {
       </Box>
       <MockNotice>{t('merchant.listNotice')}</MockNotice>
       <DataTable columns={columns} rows={merchants.data?.list} loading={merchants.loading && !merchants.data} error={merchants.error} minWidth={980} />
-      <Pager
-        page={query.page}
-        hasNext={query.page * PAGE_SIZE < total}
-        onChange={(page) => setQuery({ ...query, page })}
-        summary={t('merchant.summary', { total, page: query.page })}
-      />
+      <Pager page={query.page} hasNext={query.page * PAGE_SIZE < total} onChange={(page) => setQuery({ ...query, page })} />
       {openId !== null && (
         <MerchantDrawer merchantId={openId} onClose={() => setOpenId(null)} onChanged={merchants.reload} />
       )}

@@ -86,7 +86,7 @@ const Sidebar = () => {
         gap: '24px',
       }}
     >
-      <Box sx={{ px: '10px' }}>
+      <Box sx={{ px: '10px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
         <Typography sx={{ fontSize: 12, color: tokens.sidebarText, letterSpacing: '0.08em' }}>
           {t('sidebar.tagline')}
         </Typography>

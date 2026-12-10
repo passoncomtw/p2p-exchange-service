@@ -10,6 +10,8 @@ const TONES = {
   buy: { bgcolor: tokens.buyBg, color: tokens.buy },
   info: { bgcolor: tokens.primaryBg, color: tokens.primary },
   neutral: { bgcolor: tokens.bgSubtle, color: tokens.textSecondary },
+  waiting: { bgcolor: tokens.waitingBg, color: tokens.warning },
+  incomplete: { bgcolor: tokens.dangerBg, color: tokens.dangerDeep },
 }
 
 export const StatusChip = ({ tone, label }) => (

@@ -80,7 +80,7 @@ describe('營運訂單管理', () => {
       await waitFor(() => expect(ordersApi.list).toHaveBeenLastCalledWith({ tab, limit: 20, offset: 0 }))
     }
 
-    await screen.findByText('共 45 筆・第 1 頁')
+    await screen.findByText('第 1 頁')
     fireEvent.click(screen.getByRole('button', { name: '下一頁' }))
     await waitFor(() => expect(ordersApi.list).toHaveBeenLastCalledWith({ tab: 'cancelled', limit: 20, offset: 20 }))
   })

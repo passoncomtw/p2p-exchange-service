@@ -110,12 +110,7 @@ const MemberListScreen = () => {
   return (
     <PageStack>
       <DataTable columns={columns} rows={members.data?.list} loading={members.loading} error={members.error} minWidth={820} />
-      <Pager
-        page={page}
-        hasNext={page * PAGE_SIZE < total}
-        onChange={setPage}
-        summary={t('member.summary', { total, page })}
-      />
+      <Pager page={page} hasNext={page * PAGE_SIZE < total} onChange={setPage} />
       {/* 關閉時重新查詢：送出失敗（例如他人已先暫停）後列表也會反映最新狀態 */}
       {suspending && <SuspendOrderingDialog member={suspending} onClose={() => { setSuspending(null); members.reload() }} onDone={onSuspended} />}
       {resuming && <ResumeOrderingDialog member={resuming} busy={busy} onCancel={() => setResuming(null)} onConfirm={confirmResume} />}

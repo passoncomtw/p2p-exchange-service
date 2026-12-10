@@ -38,13 +38,17 @@ export const formatTwd = (value) => {
   return usdtStyle === EMPTY ? EMPTY : usdtStyle.replace(/\.?0+$/, '')
 }
 
-const twoDigits = (number) => String(number).padStart(2, '0')
+const TAIPEI = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+})
 
-// 瀏覽器當地時間的「MM/DD HH:mm」；非當年度的資料加上年份
-export const formatDateTime = (iso) => {
-  if (!iso) return EMPTY
-  const date = new Date(iso)
-  const monthDay = `${twoDigits(date.getMonth() + 1)}/${twoDigits(date.getDate())}`
-  const year = date.getFullYear() === new Date().getFullYear() ? '' : `${date.getFullYear()}/`
-  return `${year}${monthDay} ${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`
-}
+const taipeiParts = (iso) => Object.fromEntries(TAIPEI.formatToParts(new Date(iso)).map(({ type, value }) => [type, value]))
+
+const formatTaipei = (iso, format) => (iso ? format(taipeiParts(iso)) : EMPTY)
+
+// 以下皆為台北時間
+export const formatDate = (iso) => formatTaipei(iso, ({ month, day }) => `${month}/${day}`)
+export const formatTime = (iso) => formatTaipei(iso, ({ hour, minute }) => `${hour}:${minute}`)
+export const formatDateTime = (iso) => (iso ? `${formatDate(iso)} ${formatTime(iso)}` : EMPTY)
+// 「YYYY-MM-DD」，用於判斷是否同一天
+export const taipeiDay = (iso) => formatTaipei(iso, ({ year, month, day }) => `${year}-${month}-${day}`)

@@ -1,7 +1,7 @@
 import { Box, Typography } from '@mui/material'
 import { tokens, radius } from 'src/theme/tokens'
 
-export const InfoGrid = ({ items }) => (
+export const InfoGrid = ({ items, sx }) => (
   <Box
     sx={{
       p: '14px 16px',
@@ -10,6 +10,7 @@ export const InfoGrid = ({ items }) => (
       display: 'grid',
       gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))',
       gap: '12px',
+      ...sx,
     }}
   >
     {items.map(({ label, value }) => (

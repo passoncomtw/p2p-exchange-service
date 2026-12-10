@@ -80,12 +80,7 @@ const KycScreen = () => {
       />
       <MockNotice>{t('kyc.nameNotice')}</MockNotice>
       <DataTable columns={columns} rows={data?.list} rowKey="userId" loading={loading} error={error} emptyText={t('kyc.empty')} minWidth={820} />
-      <Pager
-        page={page}
-        hasNext={page * PAGE_SIZE < total}
-        onChange={setPage}
-        summary={t('kyc.summary', { total, page })}
-      />
+      <Pager page={page} hasNext={page * PAGE_SIZE < total} onChange={setPage} />
       {openUserId !== null && (
         <KycDrawer key={openUserId} userId={openUserId} onClose={() => setOpenUserId(null)} onReviewed={reload} />
       )}

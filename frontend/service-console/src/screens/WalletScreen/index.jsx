@@ -84,7 +84,7 @@ const WalletScreen = () => {
             onApprove={setApproving}
             onReject={setRejecting}
           />
-          <Pager page={page} hasNext={page * PAGE_SIZE < total} onChange={setPage} summary={t('wallet.summary', { total, page })} />
+          <Pager page={page} hasNext={page * PAGE_SIZE < total} onChange={setPage} />
         </>
       )}
       {tab === 'deposit' && <DepositPanel />}
