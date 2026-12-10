@@ -18,6 +18,7 @@ func appRoutes(p Params) []rest.Route {
 		{Method: http.MethodGet, Path: "/app/wallets", Handler: p.WalletHandler.List},
 		{Method: http.MethodGet, Path: "/app/wallets/:currency/ledgers", Handler: p.WalletHandler.ListLedgers},
 		{Method: http.MethodGet, Path: "/app/exchange-rate", Handler: p.ExchangeRateHandler.Get},
+		{Method: http.MethodGet, Path: "/app/system-settings", Handler: p.SystemSettingHandler.Get},
 		{Method: http.MethodGet, Path: "/app/kyc", Handler: p.KYCHandler.Get},
 		{Method: http.MethodPost, Path: "/app/wallets/fiat/deposit", Handler: p.FiatDepositHandler.Create},
 		{Method: http.MethodGet, Path: "/app/wallets/fiat/deposits", Handler: p.FiatDepositHandler.List},

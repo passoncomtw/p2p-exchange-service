@@ -21,6 +21,7 @@ var expectedAppRoutes = []string{
 	"GET /app/wallets",
 	"GET /app/wallets/:currency/ledgers",
 	"GET /app/exchange-rate",
+	"GET /app/system-settings",
 	"GET /app/kyc",
 	"POST /app/wallets/fiat/deposit",
 	"GET /app/wallets/fiat/deposits",

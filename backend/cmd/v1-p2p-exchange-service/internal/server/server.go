@@ -26,6 +26,7 @@ type Params struct {
 	PaymentMethodHandler  *handlers.PaymentMethodHandler
 	WalletHandler         *handlers.WalletHandler
 	ExchangeRateHandler   *handlers.ExchangeRateHandler
+	SystemSettingHandler  *handlers.SystemSettingHandler
 	FiatDepositHandler    *handlers.FiatDepositHandler
 	CryptoDepositHandler  *handlers.CryptoDepositHandler
 	CryptoWithdrawHandler *handlers.CryptoWithdrawHandler

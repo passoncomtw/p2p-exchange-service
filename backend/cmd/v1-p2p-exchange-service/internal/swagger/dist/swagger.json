@@ -1477,6 +1477,55 @@
                 }
             }
         },
+        "/app/system-settings": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "回傳系統設定中 App 適用的交易限制子集：付款時限、單筆上下限、進行中訂單上限、每日取消上限、信用卡充值上下限。\n金額為 TWD 十進位字串。後台修改設定後立即反映。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "app-system-settings"
+                ],
+                "summary": "查詢交易限制",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.SystemSettingsResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
         "/app/wallets": {
             "get": {
                 "security": [
@@ -9189,6 +9238,46 @@
                     "description": "去除前後空白後 1 至 50 字",
                     "type": "string",
                     "example": "測試用戶"
+                }
+            }
+        },
+        "app_interface.SystemSettingsResponse": {
+            "type": "object",
+            "properties": {
+                "cardDepositMaxFiat": {
+                    "description": "信用卡充值上限",
+                    "type": "string",
+                    "example": "50000"
+                },
+                "cardDepositMinFiat": {
+                    "description": "信用卡充值下限",
+                    "type": "string",
+                    "example": "100"
+                },
+                "maxActiveOrders": {
+                    "description": "同時進行中訂單上限",
+                    "type": "integer",
+                    "example": 1
+                },
+                "maxDailyCancellations": {
+                    "description": "每日取消上限",
+                    "type": "integer",
+                    "example": 3
+                },
+                "orderMaxFiat": {
+                    "description": "單筆上限",
+                    "type": "string",
+                    "example": "500000"
+                },
+                "orderMinFiat": {
+                    "description": "單筆下限",
+                    "type": "string",
+                    "example": "500"
+                },
+                "paymentTimeLimitMinutes": {
+                    "description": "買家付款時限（分鐘）",
+                    "type": "integer",
+                    "example": 15
                 }
             }
         },
