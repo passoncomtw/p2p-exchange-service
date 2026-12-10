@@ -36,6 +36,7 @@ import (
 	orderpaymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_payment"
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
 	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
+	paymentanomalyrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_anomaly"
 	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
 	userrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/user"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
@@ -49,6 +50,7 @@ import (
 	backend_order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_order"
 	cryptowithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_withdraw"
 	kyc_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/kyc"
+	paymentanomaly_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/payment_anomaly"
 	"p2p-exchange/internal/response"
 	"p2p-exchange/migrations"
 )
@@ -135,6 +137,7 @@ func newCWHarness(t *testing.T) *cwHarness {
 	dashboardHandler := handlers.NewBackendHandler(nil, adminSvc, nil, kycSvc, backendOrders,
 		backenddashboard_service.New(dashboardrepo.New(conn)))
 	orderHandler := handlers.NewBackendOrderHandler(backendOrders)
+	anomalyHandler := handlers.NewBackendPaymentAnomalyHandler(paymentanomaly_service.New(paymentanomalyrepo.New(conn)))
 
 	unauthorized := handler.WithUnauthorizedCallback(func(w http.ResponseWriter, r *http.Request, _ error) {
 		httpx.WriteJsonCtx(r.Context(), w, http.StatusUnauthorized, response.Fail(http.StatusUnauthorized, "Unauthorized"))
@@ -156,9 +159,10 @@ func newCWHarness(t *testing.T) *cwHarness {
 		}
 	}
 	authz := middleware.NewBackendAuthz(backend_auth_service.New(cfg, backenduserrepo.New(conn), nil))
-	for _, r := range wrapBackendRoutes(backendRoutes(dashboardHandler, nil, nil, nil, nil, orderHandler, backendHandler, depositHandler, ledgerHandler), authz) {
+	for _, r := range wrapBackendRoutes(backendRoutes(dashboardHandler, nil, nil, nil, anomalyHandler, orderHandler, backendHandler, depositHandler, ledgerHandler), authz) {
 		if !strings.HasPrefix(r.Path, "/backend/crypto-withdrawals") && !strings.HasSuffix(r.Path, "-deposits") &&
 			!strings.HasPrefix(r.Path, "/backend/members") && !strings.HasPrefix(r.Path, "/backend/orders") &&
+			!strings.HasPrefix(r.Path, "/backend/payment-anomalies") &&
 			r.Path != "/backend/ledgers" && r.Path != "/backend/dashboard" {
 			continue
 		}

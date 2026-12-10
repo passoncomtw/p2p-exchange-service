@@ -25,7 +25,7 @@ type DashboardResponse struct {
 	TodayTradeCount int64 `json:"todayTradeCount" example:"2"`
 	// ActiveOrderCount 進行中訂單數（matched、paid、releasing；含放行逾時的 paid）。
 	ActiveOrderCount int64 `json:"activeOrderCount" example:"4"`
-	// PendingAnomalyCount 待處理的付款異常數；payment_anomalies 尚無處理狀態，等於異常總筆數。
+	// PendingAnomalyCount 待處理（尚未標記為已處理，status = pending）的付款異常筆數。
 	PendingAnomalyCount int64 `json:"pendingAnomalyCount" example:"1"`
 	// PendingWithdrawalCount 待審核下發（USDT 提幣，status = pending_review）筆數。
 	PendingWithdrawalCount int64 `json:"pendingWithdrawalCount" example:"3"`

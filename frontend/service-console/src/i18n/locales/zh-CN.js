@@ -95,7 +95,7 @@ export default {
       turnover: { label: '今日成交额（TWD）', note: '台北时间今日完成的订单' },
       completed: { label: '今日成交笔数', note: '台北时间今日完成的订单' },
       inProgress: { label: '进行中订单', note: '待付款、待放行与放行中' },
-      abnormal: { label: '付款异常', note: '累计笔数（逾期付款、金额不符等）' },
+      abnormal: { label: '待处理异常', note: '尚未标记为已处理的付款异常' },
       pendingWithdrawals: { label: '待审核下发', note: '用户与商家' },
       pendingFiatWithdrawals: { label: '待审核法币提现', note: '新台币' },
       pendingKyc: { label: '待审核实名', note: '用户' },
@@ -401,7 +401,10 @@ export default {
   },
 
   anomaly: {
-    column: { createdAt: '记录时间', type: '异常类型', source: '来源', merchantTradeNo: '付款编号', gatewayTradeNo: '绿界交易编号', amount: '付款金额 TWD' },
+    column: {
+      createdAt: '记录时间', type: '异常类型', source: '来源', merchantTradeNo: '付款编号', gatewayTradeNo: '绿界交易编号', amount: '付款金额 TWD',
+      status: '处理状态', resolver: '处理人・时间',
+    },
     type: {
       late_payment: '逾期或非有效付款',
       amount_mismatch: '金额不符',
@@ -411,7 +414,19 @@ export default {
     source: { order: '订单 #{{id}}', fiatDeposit: '信用卡充值' },
     empty: '目前没有付款异常',
     summary: '共 {{total}} 笔・第 {{page}} 页',
-    hint: '付款异常仅供人工处理，系统不会自动退款；目前没有处理状态，列表为全部记录。',
+    hint: '付款异常仅供人工处理，系统不会自动退款；标记为已处理只记录处理说明，不会移动任何款项。',
+    statusTabsLabel: '处理状态',
+    statusTab: { pending: '待处理', resolved: '已处理', all: '全部' },
+    status: { pending: '待处理', resolved: '已处理' },
+    resolve: '标记已处理',
+    resolved: '已将 {{merchantTradeNo}} 标记为已处理',
+    resolveDialog: {
+      title: '标记 {{merchantTradeNo}} 为已处理',
+      body: '此操作只记录处理说明，不会移动任何款项，也不会变更钱包、订单或充值订单；标记后无法改回待处理。请先在系统外完成实际处理（例如退款）。',
+      note: '处理说明',
+      noteHint: '必填，1 至 {{max}} 字，说明实际处理方式',
+      confirm: '确认标记',
+    },
   },
   kyc: {
     empty: '目前没有此状态的申请',

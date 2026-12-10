@@ -67,7 +67,7 @@ describe('營運總覽', () => {
     expect(kpi('今日成交額（TWD）')).toHaveTextContent('97,550.5')
     expect(kpi('今日成交筆數')).toHaveTextContent('12')
     expect(kpi('進行中訂單')).toHaveTextContent('4')
-    expect(kpi('付款異常')).toHaveTextContent('3')
+    expect(kpi('待處理異常')).toHaveTextContent('3')
     expect(kpi('待審核法幣提領')).toHaveTextContent('5')
     expect(kpi('待審核下發')).toHaveTextContent('9')
     expect(kpi('待審核實名')).toHaveTextContent('2')
@@ -105,16 +105,17 @@ describe('營運總覽', () => {
     expect(dashboardApi.summary).toHaveBeenCalledTimes(2)
   })
 
-  it('有訂單權限時付款異常指標連到異常頁，沒有時不是連結', async () => {
+  it('有訂單權限時待處理異常指標連到異常頁，沒有時不是連結', async () => {
     cryptoWithdrawalsApi.list.mockResolvedValue({ list: [], total: 0 })
     renderScreen('finance')
-    await screen.findByText('付款異常')
-    expect(screen.queryByRole('link', { name: /付款異常/ })).not.toBeInTheDocument()
+    await screen.findByText('待處理異常')
+    expect(screen.getByText('尚未標記為已處理的付款異常')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /待處理異常/ })).not.toBeInTheDocument()
   })
 
-  it('客服可從付款異常指標進入異常頁', async () => {
+  it('客服可從待處理異常指標進入異常頁', async () => {
     renderScreen('cs')
-    expect(await screen.findByRole('link', { name: /付款異常/ })).toHaveAttribute('href', '/payment-anomalies')
+    expect(await screen.findByRole('link', { name: /待處理異常/ })).toHaveAttribute('href', '/payment-anomalies')
   })
 
   it('指標載入失敗時顯示錯誤', async () => {

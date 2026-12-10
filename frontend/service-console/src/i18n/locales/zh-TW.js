@@ -95,7 +95,7 @@ export default {
       turnover: { label: '今日成交額（TWD）', note: '台北時間今日完成的訂單' },
       completed: { label: '今日成交筆數', note: '台北時間今日完成的訂單' },
       inProgress: { label: '進行中訂單', note: '待付款、待放行與放行中' },
-      abnormal: { label: '付款異常', note: '累計筆數（逾期付款、金額不符等）' },
+      abnormal: { label: '待處理異常', note: '尚未標記為已處理的付款異常' },
       pendingWithdrawals: { label: '待審核下發', note: '使用者與商家' },
       pendingFiatWithdrawals: { label: '待審核法幣提領', note: '新台幣' },
       pendingKyc: { label: '待審核實名', note: '使用者' },
@@ -401,7 +401,10 @@ export default {
   },
 
   anomaly: {
-    column: { createdAt: '記錄時間', type: '異常類型', source: '來源', merchantTradeNo: '付款編號', gatewayTradeNo: '綠界交易編號', amount: '付款金額 TWD' },
+    column: {
+      createdAt: '記錄時間', type: '異常類型', source: '來源', merchantTradeNo: '付款編號', gatewayTradeNo: '綠界交易編號', amount: '付款金額 TWD',
+      status: '處理狀態', resolver: '處理人・時間',
+    },
     type: {
       late_payment: '逾期或非有效付款',
       amount_mismatch: '金額不符',
@@ -411,7 +414,19 @@ export default {
     source: { order: '訂單 #{{id}}', fiatDeposit: '信用卡充值' },
     empty: '目前沒有付款異常',
     summary: '共 {{total}} 筆・第 {{page}} 頁',
-    hint: '付款異常僅供人工處理，系統不會自動退款；目前沒有處理狀態，列表為全部紀錄。',
+    hint: '付款異常僅供人工處理，系統不會自動退款；標記為已處理只記錄處理說明，不會移動任何款項。',
+    statusTabsLabel: '處理狀態',
+    statusTab: { pending: '待處理', resolved: '已處理', all: '全部' },
+    status: { pending: '待處理', resolved: '已處理' },
+    resolve: '標記已處理',
+    resolved: '已將 {{merchantTradeNo}} 標記為已處理',
+    resolveDialog: {
+      title: '標記 {{merchantTradeNo}} 為已處理',
+      body: '此操作只記錄處理說明，不會移動任何款項，也不會變更錢包、訂單或充值訂單；標記後無法改回待處理。請先在系統外完成實際處理（例如退款）。',
+      note: '處理說明',
+      noteHint: '必填，1 至 {{max}} 字，說明實際處理方式',
+      confirm: '確認標記',
+    },
   },
   kyc: {
     empty: '目前沒有此狀態的申請',

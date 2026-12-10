@@ -30,8 +30,9 @@ func backendRoutes(b *handlers.BackendHandler, a *handlers.BackendAccountHandler
 		{http.MethodGet, "/backend/orders/:id", perm.Require(perm.ModuleOrders, perm.LevelView), o.Get},
 		{http.MethodPost, "/backend/orders/:id/remind", perm.Require(perm.ModuleOrders, perm.LevelFull), o.Remind},
 		{http.MethodPost, "/backend/orders/:id/force-cancel", perm.Require(perm.ModuleOrderForceCancel, perm.LevelFull), o.ForceCancel},
-		// 付款異常（逾期付款、金額不符）：權限同訂單查詢。
+		// 付款異常：查詢權限同訂單查詢；標記已處理需 orders full，信用卡充值的異常由 service 另要求 wallet full。
 		{http.MethodGet, "/backend/payment-anomalies", perm.Require(perm.ModuleOrders, perm.LevelView), pa.List},
+		{http.MethodPost, "/backend/payment-anomalies/:id/resolve", perm.Require(perm.ModuleOrders, perm.LevelFull), pa.Resolve},
 		{http.MethodGet, "/backend/members", perm.Require(perm.ModuleMembers, perm.LevelView), b.ListMembers},
 		{http.MethodPost, "/backend/members/:id/deposit", perm.Require(perm.ModuleManualDeposit, perm.LevelFull), b.Deposit},
 		{http.MethodPost, "/backend/members/:id/suspend", perm.Require(perm.ModuleMembers, perm.LevelFull), b.SuspendMemberOrdering},

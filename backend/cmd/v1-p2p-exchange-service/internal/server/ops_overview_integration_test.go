@@ -65,7 +65,7 @@ func (h *cwHarness) dbDashboard(t *testing.T) (amount string, count, active, ano
 	}
 	count = h.count(t, `SELECT COUNT(*) FROM orders WHERE status = 'completed' AND completed_at >= `+todayStart+` AND completed_at < `+todayStart+` + interval '1 day'`)
 	active = h.count(t, `SELECT COUNT(*) FROM orders WHERE status IN ('matched', 'paid', 'releasing')`)
-	anomalies = h.count(t, `SELECT COUNT(*) FROM payment_anomalies`)
+	anomalies = h.count(t, `SELECT COUNT(*) FROM payment_anomalies WHERE status = 'pending'`)
 	withdrawals = h.count(t, `SELECT COUNT(*) FROM crypto_withdrawals WHERE status = 'pending_review'`)
 	fiatWithdrawals = h.count(t, `SELECT COUNT(*) FROM fiat_withdrawals WHERE status = 'pending'`)
 	overdue = h.count(t, `SELECT COUNT(*) FROM orders WHERE status = 'paid' AND release_deadline < NOW()`)
@@ -184,6 +184,22 @@ func TestBackendDashboardMetrics(t *testing.T) {
 		h.exec(t, `UPDATE crypto_withdrawals SET status = 'failed' WHERE status = 'pending_review' AND user_id = $1`, buyer)
 		h.exec(t, `UPDATE orders SET status = 'cancelled' WHERE status = 'matched'`)
 		h.requireDashboardMatchesDB(t, "after processing", h.dashboard(t, h.tokens["cs"]))
+	})
+
+	t.Run("付款異常標記已處理後待處理異常少一筆", func(t *testing.T) {
+		var anomalyID int64
+		if err := h.conn.QueryRowCtx(context.Background(), &anomalyID,
+			`SELECT id FROM payment_anomalies WHERE merchant_trade_no = 'DASH_A1'`); err != nil {
+			t.Fatal(err)
+		}
+		pendingBefore := h.dashboard(t, h.tokens["super"]).PendingAnomalyCount
+		h.expect(t, "resolve anomaly", http.StatusOK, http.MethodPost,
+			fmt.Sprintf("/backend/payment-anomalies/%d/resolve", anomalyID), h.tokens["super"], `{"note":"已與綠界確認"}`)
+		got := h.dashboard(t, h.tokens["super"])
+		if got.PendingAnomalyCount != pendingBefore-1 {
+			t.Fatalf("pendingAnomalyCount = %d, want %d", got.PendingAnomalyCount, pendingBefore-1)
+		}
+		h.requireDashboardMatchesDB(t, "after resolving anomaly", got)
 	})
 }
 

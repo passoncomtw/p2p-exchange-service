@@ -75,7 +75,7 @@ func (h *BackendHandler) Login(w http.ResponseWriter, r *http.Request) {
 //	@Description	回傳目前登入的管理員帳號與角色（取自 DB）、審核中的實名申請數 pendingKycCount（不含商家專屬帳號），
 //	@Description	放行逾時（已付款且超過放行期限）的訂單數 overdueReleaseCount，以及營運指標：
 //	@Description	todayTradeAmount／todayTradeCount（台北時間今日完成的訂單，以 completed_at 判斷，金額為 fiat_amount 加總，新台幣）、
-//	@Description	activeOrderCount（matched、paid、releasing）、pendingAnomalyCount（付款異常，尚無處理狀態故為總筆數）、
+//	@Description	activeOrderCount（matched、paid、releasing）、pendingAnomalyCount（待處理的付款異常，status = pending）、
 //	@Description	pendingWithdrawalCount（待審核下發 pending_review）。所有角色皆為 view 權限，指標只有筆數與金額彙總。
 //	@Tags			backend-admin
 //	@Security		ApiKeyAuth
