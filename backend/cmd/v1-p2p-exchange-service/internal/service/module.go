@@ -1,6 +1,7 @@
 package service
 
 import (
+	auditlog_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/audit_log"
 	authservice "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/auth"
 	backend_account_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_account"
 	backend_admin_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_admin"
@@ -41,6 +42,7 @@ var Module = fx.Module("service",
 	fx.Provide(backenddeposit_service.New),
 	fx.Provide(backenddashboard_service.New),
 	fx.Provide(backendledger_service.New),
+	fx.Provide(auditlog_service.New),
 	fx.Provide(backend_account_service.New),
 	fx.Provide(merchant_auth_service.New),
 	fx.Provide(merchant_admin_service.New),

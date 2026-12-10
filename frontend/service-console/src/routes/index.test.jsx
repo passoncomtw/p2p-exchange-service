@@ -46,7 +46,7 @@ const NO_PERMISSION = '您的角色沒有此頁面的權限'
 
 describe('依角色控管選單、路由與僅可檢視提示', () => {
   it.each([
-    ['super', ['總覽', '訂單管理', '付款異常', '掛單管理', '充值與下發列表', '商家管理', '使用者管理', '實名審核', '帳務流水', '管理員帳號', '系統設定', '平台錢包']],
+    ['super', ['總覽', '訂單管理', '付款異常', '掛單管理', '充值與下發列表', '商家管理', '使用者管理', '實名審核', '帳務流水', '管理員帳號', '系統設定', '平台錢包', '稽核紀錄']],
     ['cs', ['總覽', '訂單管理', '付款異常', '使用者管理', '實名審核']],
     ['finance', ['總覽', '充值與下發列表', '帳務流水', '平台錢包']],
   ])('%s 的側邊欄只列出可檢視的頁面', async (role, expected) => {
@@ -62,6 +62,8 @@ describe('依角色控管選單、路由與僅可檢視提示', () => {
     ['finance', '/members'],
     ['finance', '/settings'],
     ['finance', '/merchants/new'],
+    ['cs', '/audit-logs'],
+    ['finance', '/audit-logs'],
   ])('%s 直接輸入 %s 顯示無權限', async (role, path) => {
     renderAt(path, { role })
     expect(await screen.findByText(NO_PERMISSION)).toBeInTheDocument()

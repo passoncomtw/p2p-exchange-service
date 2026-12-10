@@ -1,5 +1,6 @@
 import { isValidRejectReason } from 'src/screens/KycScreen/review'
 
+export const WALLET_TABS = ['deposit', 'withdraw', 'fiatWithdraw']
 export const WITHDRAWAL_TABS = ['pending_review', 'auto', 'processed', 'all']
 export const DEPOSIT_KINDS = ['crypto', 'fiat']
 export const DEPOSIT_STATUS_FILTERS = {

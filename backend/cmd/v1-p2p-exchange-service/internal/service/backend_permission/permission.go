@@ -36,6 +36,8 @@ const (
 	ModuleListingForceCancel Module = "listing_force_cancel"
 	// ModuleOrderForceCancel 營運強制取消待付款訂單（獨立權限，只給超級管理員）。
 	ModuleOrderForceCancel Module = "order_force_cancel"
+	// ModuleAudit 稽核紀錄（唯讀，只給超級管理員檢視）。
+	ModuleAudit Module = "audit"
 )
 
 // Level 權限等級；數值越大權限越高。
@@ -62,6 +64,7 @@ var rolePermissions = map[Role]map[Module]Level{
 		ModuleManualDeposit:      LevelFull,
 		ModuleListingForceCancel: LevelFull,
 		ModuleOrderForceCancel:   LevelFull,
+		ModuleAudit:              LevelView,
 	},
 	RoleCS: {
 		ModuleDashboard: LevelView,

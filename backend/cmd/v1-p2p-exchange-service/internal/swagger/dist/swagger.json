@@ -2419,6 +2419,102 @@
                 }
             }
         },
+        "/backend/audit-logs": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "唯讀，只給超級管理員。依 source 查詢一張稽核紀錄表，建立時間新到舊（同時間再依 ID 新到舊）；total 為該來源的總筆數。\nsource 不在列舉內、limit 不在 1-100、offset 不在 0-10000 時回 400。list 的項目依 source 而定：\norder_status_logs：id、orderId、fromStatus、toStatus、operatorType、operatorId、operatorName、remark、createdAt；\noperatorId 在買方、賣方時為 App 使用者 ID，operatorName 只有 operatorType 為 admin 時才有值。\nbackend_login_logs：id、adminId、username、success、reason、ip、forwardedFor、userAgent、createdAt；\n對應不到帳號（adminId 為 null）時 username 只回傳輸入的前 2 個字元加上 ***；forwardedFor 由用戶端送出，未經驗證。\nlisting_operation_logs：id、listingId、action、statusBefore、statusAfter、operatorId、operatorName、createdAt；\nmerchant_operation_logs：id、merchantId、action、statusBefore、statusAfter、operatorId、operatorName、createdAt；\nuser_kyc_access_logs：id、userId、resource、operatorId、operatorName、createdAt；\nuser_kyc_review_logs 與 user_order_suspension_logs：id、userId、action、reason、operatorId、operatorName、createdAt。\nuserId 為 App 使用者 ID，不回傳使用者名稱或手機號碼。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-admin"
+                ],
+                "summary": "後台查詢稽核紀錄",
+                "parameters": [
+                    {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer",
+                        "default": 20,
+                        "example": 20,
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 10000,
+                        "minimum": 0,
+                        "type": "integer",
+                        "default": 0,
+                        "example": 0,
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "order_status_logs",
+                            "backend_login_logs",
+                            "listing_operation_logs",
+                            "merchant_operation_logs",
+                            "user_kyc_access_logs",
+                            "user_kyc_review_logs",
+                            "user_order_suspension_logs"
+                        ],
+                        "type": "string",
+                        "example": "order_status_logs",
+                        "name": "source",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/backend_interface.BackendListAuditLogsResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "來源或分頁參數不正確",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
         "/backend/auth/login": {
             "post": {
                 "description": "預設帳號 admin001。停用帳號無法登入；同一帳號與來源 IP 連續失敗 5 次鎖定 15 分鐘。\nmustChangePassword 為 true 時須先呼叫 PUT /backend/me/password，其餘後台 API 回 403（code 40301）。",
@@ -2828,7 +2924,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "回傳目前登入的管理員帳號與角色（取自 DB）、審核中的實名申請數 pendingKycCount（不含商家專屬帳號），\n放行逾時（已付款且超過放行期限）的訂單數 overdueReleaseCount，以及營運指標：\ntodayTradeAmount／todayTradeCount（台北時間今日完成的訂單，以 completed_at 判斷，金額為 fiat_amount 加總，新台幣）、\nactiveOrderCount（matched、paid、releasing）、pendingAnomalyCount（付款異常，尚無處理狀態故為總筆數）、\npendingWithdrawalCount（待審核下發 pending_review）。所有角色皆為 view 權限，指標只有筆數與金額彙總。",
+                "description": "回傳目前登入的管理員帳號與角色（取自 DB）、審核中的實名申請數 pendingKycCount（不含商家專屬帳號），\n放行逾時（已付款且超過放行期限）的訂單數 overdueReleaseCount，以及營運指標：\ntodayTradeAmount／todayTradeCount（台北時間今日完成的訂單，以 completed_at 判斷，金額為 fiat_amount 加總，新台幣）、\nactiveOrderCount（matched、paid、releasing）、pendingAnomalyCount（待處理的付款異常，status = pending）、\npendingWithdrawalCount（待審核下發 pending_review）。所有角色皆為 view 權限，指標只有筆數與金額彙總。",
                 "produces": [
                     "application/json"
                 ],
@@ -5145,7 +5241,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "需人工處理的付款紀錄，依建立時間新到舊。late_payment：訂單已不在待付款或付款嘗試已非有效時收到付款；\namount_mismatch：綠界確認的付款金額與應付金額不符（充值訂單為多付或實付換算為 0）；\nwrong_payment_type：充值訂單的付款方式不是信用卡；callback_missing：充值訂單逾期後綠界查詢為已付款，但寬限時間內未收到付款通知。\norderId 為空代表信用卡充值訂單。權限同後台訂單查詢。",
+                "description": "需人工處理的付款紀錄，依建立時間新到舊。late_payment：訂單已不在待付款或付款嘗試已非有效時收到付款；\namount_mismatch：綠界確認的付款金額與應付金額不符（充值訂單為多付或實付換算為 0）；\nwrong_payment_type：充值訂單的付款方式不是信用卡；callback_missing：充值訂單逾期後綠界查詢為已付款，但寬限時間內未收到付款通知。\norderId 為空代表信用卡充值訂單。status 篩選處理狀態（pending 待處理、resolved 已處理），type 篩選異常類型，空白為不篩選；\n其他值回 400。total 為符合篩選條件的總筆數。權限同後台訂單查詢。",
                 "produces": [
                     "application/json"
                 ],
@@ -5166,6 +5262,30 @@
                         "default": 0,
                         "example": 0,
                         "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "pending",
+                            "resolved"
+                        ],
+                        "type": "string",
+                        "example": "pending",
+                        "description": "pending 待處理、resolved 已處理；空白為全部",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "late_payment",
+                            "amount_mismatch",
+                            "wrong_payment_type",
+                            "callback_missing"
+                        ],
+                        "type": "string",
+                        "example": "late_payment",
+                        "description": "空白為全部類型",
+                        "name": "type",
                         "in": "query"
                     }
                 ],
@@ -5189,7 +5309,7 @@
                         }
                     },
                     "400": {
-                        "description": "請求格式錯誤或驗證失敗",
+                        "description": "請求格式錯誤或篩選條件不正確",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -5202,6 +5322,89 @@
                     },
                     "403": {
                         "description": "無權限或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/backend/payment-anomalies/{id}/resolve": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "只記錄處理人、時間與說明，不會移動任何款項，也不會變更錢包、訂單或充值訂單；已處理的異常不會改回待處理。\n說明去除前後空白後須為 1-200 字，超過不截斷而是回 400。需訂單操作權限（超級管理員、客服）；\n沒有訂單編號（信用卡充值）的異常另需錢包操作權限，因此客服只能處理訂單的異常。\n處理人與時間取自目前登入的管理員。並發或重複處理只有一筆生效，其餘回 409。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backend-admin"
+                ],
+                "summary": "標記付款異常為已處理",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 1,
+                        "description": "付款異常 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "請求內容",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/backend_interface.ResolvePaymentAnomalyRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Body"
+                        }
+                    },
+                    "400": {
+                        "description": "說明不合規定",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "無權限、無權處理信用卡充值的異常或須先修改密碼（code 40301）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "付款異常不存在",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "已非待處理狀態",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -9026,6 +9229,25 @@
                 }
             }
         },
+        "backend_interface.BackendListAuditLogsResponse": {
+            "type": "object",
+            "properties": {
+                "list": {
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                },
+                "source": {
+                    "type": "string",
+                    "example": "order_status_logs"
+                },
+                "total": {
+                    "type": "integer",
+                    "example": 1
+                }
+            }
+        },
         "backend_interface.BackendListFiatWithdrawalsResponse": {
             "type": "object",
             "properties": {
@@ -9916,7 +10138,12 @@
                     "example": 2
                 },
                 "pendingAnomalyCount": {
-                    "description": "PendingAnomalyCount 待處理的付款異常數；payment_anomalies 尚無處理狀態，等於異常總筆數。",
+                    "description": "PendingAnomalyCount 待處理（尚未標記為已處理，status = pending）的付款異常筆數。",
+                    "type": "integer",
+                    "example": 1
+                },
+                "pendingFiatWithdrawalCount": {
+                    "description": "PendingFiatWithdrawalCount 待審核法幣提領（status = pending）筆數。",
                     "type": "integer",
                     "example": 1
                 },
@@ -10858,6 +11085,30 @@
                     "type": "integer",
                     "example": 12
                 },
+                "resolveNote": {
+                    "description": "處理說明；待處理時為 null",
+                    "type": "string",
+                    "example": "已與買方確認，另行處理退款"
+                },
+                "resolvedAt": {
+                    "description": "處理時間；待處理時為 null",
+                    "type": "string",
+                    "example": "2026-12-09T04:00:00Z"
+                },
+                "resolvedByName": {
+                    "description": "處理人；待處理時為 null",
+                    "type": "string",
+                    "example": "客服王小明"
+                },
+                "status": {
+                    "description": "Status pending 待處理 / resolved 已處理（只記錄處理結果，不會改回待處理）。",
+                    "type": "string",
+                    "enum": [
+                        "pending",
+                        "resolved"
+                    ],
+                    "example": "pending"
+                },
                 "type": {
                     "description": "late_payment：逾期或非有效付款；amount_mismatch：金額不符；wrong_payment_type：充值付款方式不是信用卡；callback_missing：充值逾期後綠界為已付款但未收到通知",
                     "type": "string",
@@ -10897,6 +11148,15 @@
                 "reason": {
                     "type": "string",
                     "example": "照片模糊，請重新拍攝"
+                }
+            }
+        },
+        "backend_interface.ResolvePaymentAnomalyRequest": {
+            "type": "object",
+            "properties": {
+                "note": {
+                    "type": "string",
+                    "example": "已與買方確認，另行處理退款"
                 }
             }
         },

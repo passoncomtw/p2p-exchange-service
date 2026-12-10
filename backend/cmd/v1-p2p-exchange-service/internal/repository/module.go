@@ -1,6 +1,7 @@
 package repository
 
 import (
+	auditlogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/audit_log"
 	backenduserrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/backend_user"
 	cryptodepositrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_deposit"
 	cryptodepositaddressrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_deposit_address"
@@ -48,4 +49,5 @@ var Module = fx.Module("repository",
 	fx.Provide(orderpaymentrepo.New),
 	fx.Provide(paymentanomalyrepo.New),
 	fx.Provide(dashboardrepo.New),
+	fx.Provide(auditlogrepo.New),
 )
