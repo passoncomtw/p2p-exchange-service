@@ -146,18 +146,17 @@ export const KycDrawer = ({ userId, onClose, onReviewed }) => {
     const { status } = application
     return (
       <>
-        <Alert severity="warning">{t('kyc.demoWarning')}</Alert>
         <InfoGrid
           items={[
             { label: t('kyc.column.name'), value: application.name },
             { label: t('kyc.idNo'), value: <Box component="span" sx={{ fontFamily: fontFamily.mono }}>{application.idNumber}</Box> },
-            { label: t('kyc.column.username'), value: application.username },
             { label: t('kyc.column.phone'), value: application.phone || EMPTY },
             { label: t('kyc.column.submittedAt'), value: formatDateTime(application.submittedAt) },
           ]}
         />
         <KycPhoto userId={userId} side="front" label={t('kyc.idFront')} />
         <KycPhoto userId={userId} side="back" label={t('kyc.idBack')} />
+        <Alert severity="warning">{t('kyc.demoWarning')}</Alert>
         <Typography component="h3" sx={{ fontSize: 15, fontWeight: 500 }}>{t('kyc.reviews')}</Typography>
         <ReviewLog reviews={application.reviews} />
         {status === 'pending' && canOperate && (
