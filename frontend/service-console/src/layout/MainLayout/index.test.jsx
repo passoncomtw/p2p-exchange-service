@@ -1,7 +1,7 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import 'src/i18n'
 import authReducer from 'src/slices/authSlice'
 import notificationReducer from 'console-web/slices/notificationSlice'
@@ -38,5 +38,14 @@ describe('Demo 標示', () => {
   it('登入後的頁面標題旁顯示 Demo 標籤', () => {
     renderAt('/', { isAuth: true, token: 'x', username: 'tester', role: 'super' })
     expect(screen.getByText('Demo')).toBeInTheDocument()
+  })
+})
+
+describe('帳號選單', () => {
+  it('只有我的與登出，不提供語言切換', () => {
+    renderAt('/', { isAuth: true, token: 'x', username: 'tester', role: 'super' })
+    fireEvent.click(screen.getByRole('button', { name: '開啟選單' }))
+    const items = screen.getAllByRole('menuitem').map((item) => item.textContent)
+    expect(items).toEqual(['我的', '登出'])
   })
 })

@@ -7,14 +7,13 @@ import { Menu as MenuIcon } from '@mui/icons-material'
 import Sidebar from 'src/layout/Sidebar'
 import { PAGES } from 'src/layout/navItems'
 import { signOut } from 'src/slices/authSlice'
-import { changeLanguage, SUPPORTED_LANGS } from 'src/i18n'
 import { tokens, radius } from 'src/theme/tokens'
 
 const PAGE_GUTTER = 'clamp(16px, 3vw, 40px)'
 
 const AccountMenu = () => {
   const dispatch = useDispatch()
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const username = useSelector((state) => state.auth.username)
   const [anchorEl, setAnchorEl] = useState(null)
   const close = () => setAnchorEl(null)
@@ -41,16 +40,6 @@ const AccountMenu = () => {
         <Typography sx={{ px: '16px', py: '8px', fontSize: 14, fontWeight: 600 }}>{username}</Typography>
         <Divider />
         <MenuItem component={Link} to="/me" onClick={close}>{t('header.me')}</MenuItem>
-        <Divider />
-        {SUPPORTED_LANGS.map((lang) => (
-          <MenuItem
-            key={lang.code}
-            selected={lang.code === i18n.language}
-            onClick={() => { close(); changeLanguage(lang.code) }}
-          >
-            {lang.label}
-          </MenuItem>
-        ))}
         <Divider />
         <MenuItem onClick={() => { close(); dispatch(signOut()) }} sx={{ color: tokens.danger }}>
           {t('header.logout')}
