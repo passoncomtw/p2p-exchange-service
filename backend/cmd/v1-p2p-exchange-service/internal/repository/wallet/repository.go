@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -15,7 +16,8 @@ import (
 )
 
 const (
-	walletLockTTL         = 5
+	// walletLockTTL 持有 Redis 錢包鎖的上限。
+	walletLockTTL         = 10 * time.Second
 	defaultLedgerPageSize = 20
 
 	// defaultWithdrawLedgerType DeductFrozenBalance 的固定帳本類型（維持既有行為不變）。
@@ -386,7 +388,7 @@ func (r *walletRepository) withWalletLock(ctx context.Context, userID int64, cur
 	if r.rdb == nil {
 		return fn(ctx)
 	}
-	unlock, err := r.rdb.AcquireLock(ctx, walletLockKey(userID, currency), walletLockTTL*1e9)
+	unlock, err := r.rdb.AcquireLock(ctx, walletLockKey(userID, currency), walletLockTTL)
 	if err != nil {
 		return err
 	}
@@ -714,7 +716,7 @@ func (r *walletRepository) AcquireLocks(ctx context.Context, userIDs []int64, cu
 	for i, uid := range userIDs {
 		keys[i] = walletLockKey(uid, currency)
 	}
-	return r.rdb.AcquireLocks(ctx, keys, 5*1e9)
+	return r.rdb.AcquireLocks(ctx, keys, walletLockTTL)
 }
 
 // amountString 把金額格式化為固定 18 位小數的字串，凍結、釋放與轉帳使用同一種格式才會是同一個數值。

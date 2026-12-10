@@ -28,7 +28,6 @@ import (
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/ordersuspension"
 	apierrors "p2p-exchange/internal/errors"
-	"p2p-exchange/internal/infra/rdb"
 	"p2p-exchange/internal/money"
 )
 
@@ -71,9 +70,6 @@ type ListingService interface {
 	Get(ctx context.Context, id int64) (*app_interface.MarketListingItem, error)
 }
 
-// walletLockTTL 建立與下架賣出掛單時持有 Redis 錢包鎖 lock:wallet:{uid}:{currency} 的上限。
-const walletLockTTL = 10 * time.Second
-
 // supportedFiatCurrency 本版唯一開放的法幣。
 const supportedFiatCurrency = "TWD"
 
@@ -97,7 +93,6 @@ var (
 
 type listingService struct {
 	db          sqlx.SqlConn
-	rdb         *rdb.Client
 	listingRepo listingrepo.ListingRepository
 	walletRepo  walletrepo.WalletRepository
 	// suspensionRepo 建立掛單的交易內讀取掛單者的暫停下單狀態。
@@ -110,7 +105,6 @@ type listingService struct {
 
 func New(
 	db sqlx.SqlConn,
-	rdb *rdb.Client,
 	listingRepo listingrepo.ListingRepository,
 	walletRepo walletrepo.WalletRepository,
 	suspensionRepo ordersuspensionrepo.OrderSuspensionRepository,
@@ -118,7 +112,7 @@ func New(
 	settingRepo systemsettingrepo.SystemSettingRepository,
 ) ListingService {
 	return &listingService{
-		db: db, rdb: rdb, listingRepo: listingRepo, walletRepo: walletRepo,
+		db: db, listingRepo: listingRepo, walletRepo: walletRepo,
 		suspensionRepo: suspensionRepo, paymentRepo: paymentRepo, settingRepo: settingRepo,
 	}
 }
@@ -132,19 +126,17 @@ func (s *listingService) Create(ctx context.Context, uid int64, in CreateInput, 
 	}
 
 	// Redis 錢包鎖在交易外取得（與下架相同的鎖）。
-	if s.rdb != nil {
-		unlock, err := s.rdb.AcquireLock(ctx, walletLockKey(uid, in.CryptoCurrency), walletLockTTL)
-		if err != nil {
-			return nil, apierrors.ErrInternal
-		}
-		defer unlock()
+	unlock, err := s.walletRepo.AcquireLocks(ctx, []int64{uid}, in.CryptoCurrency)
+	if err != nil {
+		return nil, apierrors.ErrInternal
 	}
+	defer unlock()
 
 	// 建立掛單與鎖定掛單總量在同一筆交易內完成，任一檢查失敗整筆回滾，不留下掛單或流水。
 	// 鎖序：guard 鎖定的商家列 → 收款方式列（FOR SHARE）→ 新掛單列 → 使用者列（FOR SHARE，暫停下單）→ 錢包列。
 	// 鎖定流水的 ref_order_no 為 "L{掛單 id}"。
 	var id int64
-	err := s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
+	err = s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		if err := guard(ctx, session); err != nil {
 			return err
 		}
@@ -253,8 +245,8 @@ func (s *listingService) Cancel(ctx context.Context, uid, id int64, guard TxGuar
 		return errListingNotCancellable
 	}
 
-	if listing.Type == entity.ListingTypeSell && s.rdb != nil {
-		unlock, err := s.rdb.AcquireLock(ctx, walletLockKey(uid, listing.CryptoCurrency), walletLockTTL)
+	if listing.Type == entity.ListingTypeSell {
+		unlock, err := s.walletRepo.AcquireLocks(ctx, []int64{uid}, listing.CryptoCurrency)
 		if err != nil {
 			return apierrors.ErrInternal
 		}
@@ -427,10 +419,6 @@ func validateTermsAgainstSettings(t Terms, settings *entity.SystemSettings) erro
 		return apierrors.New(http.StatusBadRequest, fmt.Sprintf("單筆最高金額不可高於 NT$ %s", settings.OrderMaxFiat.String()))
 	}
 	return nil
-}
-
-func walletLockKey(userID int64, currency string) string {
-	return fmt.Sprintf("lock:wallet:%d:%s", userID, currency)
 }
 
 func toMarketListingItem(l *entity.MarketListing) app_interface.MarketListingItem {
