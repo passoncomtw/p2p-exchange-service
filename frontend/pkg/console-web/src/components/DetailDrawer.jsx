@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { Box, Drawer, IconButton, Typography } from '@mui/material'
 import { Close as CloseIcon } from '@mui/icons-material'
 
-export const DetailDrawer = ({ open, title, status, onClose, children, width = 480, titleSx, closeSx }) => {
+export const DetailDrawer = ({ open, title, status, onClose, children, width = 480, titleSx, closeSx, closeIcon = <CloseIcon /> }) => {
   const { t } = useTranslation()
 
   return (
@@ -19,7 +19,7 @@ export const DetailDrawer = ({ open, title, status, onClose, children, width = 4
             {status}
           </Box>
           <IconButton aria-label={t('common.close')} onClick={onClose} sx={closeSx}>
-            <CloseIcon />
+            {closeIcon}
           </IconButton>
         </Box>
         {children}

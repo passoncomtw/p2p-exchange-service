@@ -2,7 +2,7 @@ import { useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch } from 'react-redux'
 import {
-  Box, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Typography,
+  Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle,
 } from '@mui/material'
 import { membersApi } from 'src/apis/members'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
@@ -13,9 +13,9 @@ import { DataTable } from 'console-web/components/DataTable'
 import { PageStack } from 'console-web/components/PageStack'
 import { Pager } from 'src/components/Pager'
 import { StatusChip } from 'src/components/StatusChip'
-import { tokens } from 'src/theme/tokens'
+import { SmallText } from 'src/components/CellText'
 import { LEVEL } from 'src/utils/permissions'
-import { formatDateTime, EMPTY } from 'src/utils/format'
+import { EMPTY } from 'src/utils/format'
 import { SuspendOrderingDialog } from './SuspendOrderingDialog'
 
 const PAGE_SIZE = 20
@@ -38,18 +38,9 @@ const ResumeOrderingDialog = ({ member, busy, onCancel, onConfirm }) => {
 
 const OrderingStatus = ({ member }) => {
   const { t } = useTranslation()
-  if (!member.orderSuspended) return <StatusChip tone="success" label={t('member.status.normal')} />
-  return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-      <StatusChip tone="warning" label={t('member.status.suspended')} />
-      <Typography sx={{ fontSize: 12, color: tokens.textMuted, wordBreak: 'break-word' }}>
-        {t('member.suspendedReason', { reason: member.orderSuspendReason })}
-      </Typography>
-      <Typography sx={{ fontSize: 12, color: tokens.textMuted }}>
-        {t('member.suspendedAt', { time: formatDateTime(member.orderSuspendedAt) })}
-      </Typography>
-    </Box>
-  )
+  return member.orderSuspended
+    ? <StatusChip tone="warning" label={t('member.status.suspended')} />
+    : <StatusChip tone="success" label={t('member.status.normal')} />
 }
 
 const MemberListScreen = () => {
@@ -92,7 +83,7 @@ const MemberListScreen = () => {
   }
 
   const columns = [
-    { key: 'id', label: 'UID', mono: true },
+    { key: 'id', label: 'UID', mono: true, render: (m) => <SmallText>{m.id}</SmallText> },
     { key: 'phone', label: t('member.column.phone'), mono: true, render: (m) => m.phone || EMPTY },
     { key: 'completed', label: t('member.column.completed'), align: 'right', mono: true, render: (m) => m.completedOrderCount },
     { key: 'cancelledToday', label: t('member.column.cancelledToday'), align: 'right', mono: true, render: (m) => m.cancelledTodayCount },
