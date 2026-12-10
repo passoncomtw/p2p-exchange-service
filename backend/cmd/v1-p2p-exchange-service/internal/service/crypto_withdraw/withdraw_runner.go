@@ -250,7 +250,11 @@ func (r *TronWithdrawRunner) claimForSending(ctx context.Context, id int64) (boo
 	if err != nil {
 		return false, err
 	}
-	return affected == 1, nil
+	if affected != 1 {
+		return false, nil
+	}
+	appevent.BackendChanged(r.publisher, pkgws.EventCryptoWithdrawalChanged)
+	return true, nil
 }
 
 // recordSignedTx 在廣播前寫入 tx_hash、tx_expiration 與 broadcast_at，回傳異動筆數。

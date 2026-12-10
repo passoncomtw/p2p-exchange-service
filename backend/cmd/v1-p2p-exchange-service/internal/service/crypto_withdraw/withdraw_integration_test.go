@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"sort"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -32,7 +33,19 @@ import (
 	"p2p-exchange/migrations"
 	"p2p-exchange/pkg/tron"
 	"p2p-exchange/pkg/tron/trontest"
+	pkgws "p2p-exchange/pkg/ws"
 )
+
+// backendSignals 記錄出金程序發出的後台提幣清單事件次數。
+type backendSignals struct{ count int }
+
+func (s *backendSignals) Publish(context.Context, string, []byte) error { return nil }
+
+func (s *backendSignals) PublishAsync(_ string, data []byte) {
+	if strings.Contains(string(data), pkgws.EventCryptoWithdrawalChanged) {
+		s.count++
+	}
+}
 
 type dbHarness struct {
 	t       *testing.T
@@ -300,8 +313,13 @@ func TestWithdrawDBHappyPath(t *testing.T) {
 	h := newDBHarness(t)
 	w := h.newApprovedWithdrawal()
 	sent := h.captureTrigger()
+	signals := &backendSignals{}
+	h.runner.publisher = signals
 
 	h.process(w)
+	if signals.count != 1 {
+		t.Fatalf("signals after claim = %d, want 1", signals.count)
+	}
 
 	r := h.row(w)
 	if r.Status != "sending" || r.TxHash == nil || r.TxExpiration == nil || h.node.CallCount(trontest.PathBroadcast) != 1 {
@@ -327,6 +345,9 @@ func TestWithdrawDBHappyPath(t *testing.T) {
 	r = h.row(w)
 	if r.Status != "confirmed" || r.Deducts != 1 || r.FeeDeducts != 1 || r.Unfreezes != 0 {
 		t.Fatalf("after confirm: %+v", r)
+	}
+	if signals.count != 2 {
+		t.Fatalf("signals after confirm = %d, want 2", signals.count)
 	}
 	assertBalances(t, r, "0", "0")
 
