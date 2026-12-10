@@ -10,10 +10,10 @@ import storage from 'console-web/store/storage'
 
 const sagaMiddleware = createSagaMiddleware()
 
-// 送出中與「須輸入驗證碼」只屬於當次登入畫面，不保存，避免重新整理後按鈕永遠停用
+// 送出中只屬於當次登入畫面，不保存，避免重新整理後按鈕永遠停用
 const dropTransientAuth = createTransform(
-  (auth) => ({ ...auth, submitting: false, totpRequired: false }),
-  (auth) => ({ ...auth, submitting: false, totpRequired: false }),
+  (auth) => ({ ...auth, submitting: false }),
+  (auth) => ({ ...auth, submitting: false }),
   { whitelist: ['auth'] },
 )
 
@@ -52,7 +52,7 @@ const handleUnauthorized = () => {
 
 setUnauthorizedHandler(handleUnauthorized)
 
-// 403 code 40302：尚未完成首次設定，由 ProtectedRoute 導向設定頁
+// 403 code 40302：帳號尚未啟用，由 ProtectedRoute 登出並提示
 const handleSetupRequired = () => {
   if (!store.getState().auth.isAuth) return
   store.dispatch(setupRequired())

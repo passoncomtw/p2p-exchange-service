@@ -1,73 +1,89 @@
 import { useCallback, useState } from 'react'
-import { Alert, Box, Typography } from '@mui/material'
+import { Alert, Box } from '@mui/material'
 import { useTranslation } from 'react-i18next'
-import { DetailDrawer } from 'console-web/components/DetailDrawer'
 import { useRequest } from 'console-web/hooks/useRequest'
-import { tokens } from 'src/theme/tokens'
 import { listingsApi } from 'src/apis/listings'
-import { paymentMethodsApi } from 'src/apis/paymentMethods'
 import { walletApi } from 'src/apis/wallet'
-import { SUBMIT_RESULT, useSubmit } from 'src/hooks/useSubmit'
 import { PrimaryButton, SecondaryButton } from 'src/components/Buttons'
-import { ConfirmDialog } from 'src/components/ConfirmDialog'
-import { Field } from 'src/components/Field'
-import { SummaryList } from 'src/components/SummaryList'
-import { EMPTY, formatFiat, formatUnits, multiplyUnits, parseAmount, toUnits, truncateUnits } from 'src/utils/money'
+import { Drawer } from 'src/components/Drawer'
+import { Field, labelSx } from 'src/components/Field'
+import { SUBMIT_RESULT, useSubmit } from 'src/hooks/useSubmit'
+import { tokens } from 'src/theme/tokens'
+import { monoSx } from 'src/theme/sx'
+import { formatFiat, formatUnits, multiplyUnits, parseAmount, toUnits, truncateUnits } from 'src/utils/money'
 import { listingTermsError } from 'src/utils/listingForm'
 
-const fetchContext = async () => {
-  const [wallets, paymentMethods] = await Promise.all([walletApi.wallets(), paymentMethodsApi.list()])
-  return {
-    available: toUnits(wallets.find((w) => w.currency === 'USDT')?.availableBalance),
-    // 商家只有一個啟用中的收款帳戶，建立掛單時由後端指定
-    account: paymentMethods.find((method) => method.isActive),
-  }
+const TYPES = ['sell', 'buy']
+const INITIAL_FORM = { type: 'sell', quantity: '', price: '32.45', min: '1000', max: '100000' }
+
+const fetchAvailable = async () => {
+  const wallets = await walletApi.wallets()
+  return toUnits(wallets.find((w) => w.currency === 'USDT')?.availableBalance)
 }
 
-const accountLabel = (account) => `${account.bankName} ${account.accountNumber}`
-
-// 回傳 i18n key，無錯誤時回傳空字串
-const quantityError = (form, available) => {
+// 回傳 i18n key，無錯誤時回傳空字串；買幣掛單不鎖定商戶額度，不受可用餘額限制
+const formError = (form, available) => {
   const quantity = parseAmount(form.quantity)
-  if (quantity === null || quantity <= 0n) return 'listing.error.quantity'
-  if (quantity > available) return 'listing.error.overAvailable'
+  if (form.quantity !== '' && (quantity === null || quantity <= 0n)) return 'listing.error.quantity'
+  if (form.type === 'sell' && quantity > available) return 'listing.error.overAvailable'
   const termsError = listingTermsError(form)
   if (termsError) return termsError
-  if (toUnits(form.min) > multiplyUnits(quantity, toUnits(form.price))) return 'listing.error.minOverTotal'
+  if (quantity !== null && toUnits(form.min) > multiplyUnits(quantity, toUnits(form.price))) return 'listing.error.minOverTotal'
   return ''
 }
 
-const Note = ({ title, children }) => (
-  <Box sx={{ p: '12px 14px', bgcolor: tokens.bgPage, borderRadius: '10px' }}>
-    <Typography sx={{ fontSize: 14, fontWeight: 500 }}>{title}</Typography>
-    <Typography sx={{ fontSize: 12, lineHeight: 1.6, color: tokens.textMuted }}>{children}</Typography>
-  </Box>
-)
+const typeSx = (selected) => ({
+  minHeight: 44,
+  p: 0,
+  borderRadius: '10px',
+  border: `1px solid ${selected ? tokens.textPrimary : tokens.borderStrong}`,
+  bgcolor: selected ? tokens.textPrimary : tokens.bgCard,
+  color: selected ? tokens.bgCard : tokens.textPrimary,
+  fontFamily: 'inherit',
+  fontSize: 15,
+  fontWeight: selected ? 500 : 400,
+  cursor: 'pointer',
+})
+
+const panelSx = { bgcolor: tokens.bgPage, display: 'flex', flexDirection: 'column' }
 
 export const CreateListingDrawer = ({ onClose, onDone }) => {
   const { t } = useTranslation()
-  const context = useRequest(useCallback(fetchContext, []))
-  const [form, setForm] = useState({ quantity: '', price: '32.45', min: '1000', max: '100000' })
-  const [confirming, setConfirming] = useState(false)
+  const balance = useRequest(useCallback(fetchAvailable, []))
+  const [form, setForm] = useState(INITIAL_FORM)
   const { busy, submit } = useSubmit()
 
-  const available = context.data?.available ?? 0n
-  const account = context.data?.account
-  const error = context.data ? quantityError(form, available) : ''
-  const valid = Boolean(context.data && account && !error)
+  const buying = form.type === 'buy'
+  const loaded = balance.data !== undefined && balance.data !== null
+  const available = loaded ? balance.data : 0n
+  const error = loaded ? formError(form, available) : ''
+  const valid = loaded && form.quantity !== '' && !error
   const quantity = valid ? toUnits(form.quantity) : 0n
-  const gross = valid ? truncateUnits(multiplyUnits(quantity, toUnits(form.price)), 2) : '0'
+  const gross = `NT$ ${formatFiat(valid ? truncateUnits(multiplyUnits(quantity, toUnits(form.price)), 0) : '0')}`
+
+  const preview = buying
+    ? [
+        ['willLock', t('listing.create.noLock'), 600],
+        ['balance', t('listing.create.unchanged', { amount: formatUnits(available) })],
+        ['willReceive', `${formatUnits(quantity)} USDT`],
+        ['gross', gross],
+      ]
+    : [
+        ['willLock', `${formatUnits(quantity)} USDT`, 600],
+        ['balance', `${formatUnits(available)} → ${formatUnits(available - quantity)}`],
+        ['gross', gross],
+      ]
 
   const bind = (name) => ({
     value: form[name],
-    inputProps: { inputMode: 'decimal' },
+    inputMode: 'decimal',
     onChange: (event) => setForm({ ...form, [name]: event.target.value.trim() }),
   })
 
-  // 後端拒絕時保留表單供修改，並重新讀取可用餘額與收款帳戶
+  // 後端拒絕時保留表單供修改，並重新讀取可用餘額
   const create = async () => {
     const result = await submit(() => listingsApi.create({
-      type: 'sell',
+      type: form.type,
       cryptoCurrency: 'USDT',
       fiatCurrency: 'TWD',
       totalAmount: form.quantity,
@@ -76,56 +92,58 @@ export const CreateListingDrawer = ({ onClose, onDone }) => {
       maxOrderFiat: form.max,
     }), t('listing.create.done'))
     if (result === SUBMIT_RESULT.rejected) {
-      setConfirming(false)
-      context.reload()
+      balance.reload()
       return
     }
-    onDone()
+    if (result !== SUBMIT_RESULT.ignored) onDone()
   }
 
   return (
-    <DetailDrawer open width={460} title={t('listing.create.title')} onClose={onClose}>
-      <Field id="f-qty" label={t('listing.create.quantity')} hint={t('listing.create.availableHint', { amount: context.data ? formatUnits(available) : EMPTY })} {...bind('quantity')} />
+    <Drawer
+      width={460}
+      label={t('listing.create.title')}
+      onClose={onClose}
+      heading={<Box component="h2" sx={{ m: 0, fontSize: 20, fontWeight: 700 }}>{t('listing.create.title')}</Box>}
+    >
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+        <Box component="span" sx={labelSx}>{t('listing.create.type')}</Box>
+        <Box role="group" aria-label={t('listing.create.type')} sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
+          {TYPES.map((type) => (
+            <Box component="button" type="button" key={type} aria-pressed={form.type === type} onClick={() => setForm({ ...form, type })} sx={typeSx(form.type === type)}>
+              {t(`common.type.${type}`)}
+            </Box>
+          ))}
+        </Box>
+      </Box>
+      <Field
+        id="f-qty"
+        label={t(`listing.create.quantity.${form.type}`)}
+        hint={buying ? t('listing.create.unlimitedHint') : t('listing.create.availableHint', { amount: formatUnits(available) })}
+        {...bind('quantity')}
+      />
       <Field id="f-price" label={t('listing.field.price')} {...bind('price')} />
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
         <Field id="f-min" label={t('listing.field.min')} {...bind('min')} />
         <Field id="f-max" label={t('listing.field.max')} {...bind('max')} />
       </Box>
-      <Note title={account ? t('listing.create.accountWith', { account: accountLabel(account) }) : t('listing.create.account')}>
-        {t('listing.create.accountNote')}
-      </Note>
-      <Box component="section" aria-label={t('listing.create.preview')}>
-        <SummaryList
-          items={[
-            [t('listing.create.willLock'), `${formatUnits(quantity)} USDT`],
-            [t('listing.create.balance'), `${formatUnits(available)} → ${formatUnits(available - quantity)}`],
-            [t('listing.create.gross'), `NT$ ${formatFiat(gross)}`],
-          ]}
-        />
+      <Box sx={{ ...panelSx, gap: '4px', p: '12px 14px', borderRadius: '10px' }}>
+        <Box component="span" sx={labelSx}>{t(`listing.create.userSees.${form.type}`)}</Box>
+        <Box component="span" sx={{ fontSize: 12, lineHeight: 1.6, color: tokens.textMuted }}>{t(`listing.create.typeNote.${form.type}`)}</Box>
       </Box>
-      {context.error && <Alert severity="error">{t('listing.create.contextFailed')}</Alert>}
-      {context.data && !account && <Alert severity="warning">{t('listing.create.noAccount')}</Alert>}
-      {form.quantity !== '' && error && <Typography role="alert" sx={{ fontSize: 13, color: tokens.danger }}>{t(error)}</Typography>}
-      <Box sx={{ display: 'flex', gap: '10px' }}>
-        <SecondaryButton sx={{ flex: 1, minHeight: 48 }} onClick={onClose}>{t('common.cancel')}</SecondaryButton>
-        <PrimaryButton sx={{ flex: 2, minHeight: 48 }} disabled={!valid || busy} onClick={() => setConfirming(true)}>{t('listing.create.submit')}</PrimaryButton>
+      <Box component="section" aria-label={t('listing.create.preview')} sx={{ ...panelSx, gap: '10px', p: '14px 16px', borderRadius: '12px', fontSize: 14 }}>
+        {preview.map(([key, value, weight = 400]) => (
+          <Box key={key} sx={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
+            <Box component="span" sx={{ color: tokens.textMuted }}>{t(`listing.create.${key}`)}</Box>
+            <Box component="span" sx={{ ...monoSx, fontWeight: weight }}>{value}</Box>
+          </Box>
+        ))}
       </Box>
-      {confirming && (
-        <ConfirmDialog
-          title={t('listing.create.confirmTitle')}
-          items={[
-            [t('listing.create.lockAmount'), `${form.quantity} USDT`],
-            [t('listing.create.price'), `NT$ ${form.price}`],
-            [t('listing.create.limit'), `NT$ ${form.min} – ${form.max}`],
-            [t('listing.create.account'), accountLabel(account)],
-          ]}
-          warning={t('listing.create.warning')}
-          confirmLabel={t('listing.create.confirm')}
-          busy={busy}
-          onConfirm={create}
-          onClose={() => setConfirming(false)}
-        />
-      )}
-    </DetailDrawer>
+      {balance.error && <Alert severity="error">{t('listing.create.contextFailed')}</Alert>}
+      {error && <Box component="p" role="alert" sx={{ m: 0, fontSize: 13, color: tokens.danger }}>{t(error)}</Box>}
+      <Box sx={{ display: 'flex', gap: '10px', mt: 'auto' }}>
+        <SecondaryButton sx={{ flex: 1, minHeight: 48, px: '6px' }} onClick={onClose}>{t('common.cancel')}</SecondaryButton>
+        <PrimaryButton sx={{ flex: 2, minHeight: 48, px: '6px' }} disabled={!valid || busy} onClick={create}>{t(`listing.create.submit.${form.type}`)}</PrimaryButton>
+      </Box>
+    </Drawer>
   )
 }

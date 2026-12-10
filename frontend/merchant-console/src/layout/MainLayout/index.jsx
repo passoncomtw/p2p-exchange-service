@@ -2,63 +2,59 @@ import { useCallback, useEffect, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { Link, Outlet, useLocation } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import { Box, Chip, Divider, IconButton, Menu, MenuItem, Typography } from '@mui/material'
-import { Menu as MenuIcon } from '@mui/icons-material'
+import { Box, Menu, MenuItem } from '@mui/material'
 import Sidebar from 'src/layout/Sidebar'
 import { PAGES } from 'src/layout/navItems'
+import { MenuIcon } from 'src/components/Icons'
 import { signOut } from 'src/slices/authSlice'
 import { ordersApi } from 'src/apis/orders'
 import { useRequest } from 'console-web/hooks/useRequest'
 import { useOrderPush } from 'src/hooks/useOrderPush'
-import { changeLanguage, SUPPORTED_LANGS } from 'src/i18n'
-import { tokens, radius } from 'src/theme/tokens'
+import { tokens } from 'src/theme/tokens'
 
 const PAGE_GUTTER = 'clamp(16px, 3vw, 40px)'
 
+const itemSx = { minHeight: 44, px: '12px', py: 0, borderRadius: '8px', fontSize: 15 }
+const separatorSx = { height: '1px', flexShrink: 0, bgcolor: tokens.bgSubtle, my: '6px' }
+
 const AccountMenu = () => {
   const dispatch = useDispatch()
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const { name, email } = useSelector((state) => state.auth)
   const [anchorEl, setAnchorEl] = useState(null)
   const close = () => setAnchorEl(null)
 
   return (
     <>
-      <IconButton
+      <Box
+        component="button"
+        type="button"
         aria-label={t('header.openMenu')}
         aria-haspopup="menu"
         aria-expanded={Boolean(anchorEl)}
         onClick={(e) => setAnchorEl(e.currentTarget)}
-        sx={{ width: 44, height: 44, borderRadius: `${radius.md}px`, color: tokens.textPrimary, bgcolor: anchorEl ? tokens.bgSubtle : 'transparent' }}
+        sx={{ width: 44, height: 44, p: 0, border: 0, borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: tokens.textPrimary, bgcolor: anchorEl ? tokens.bgSubtle : 'transparent' }}
       >
         <MenuIcon />
-      </IconButton>
+      </Box>
       <Menu
         anchorEl={anchorEl}
         open={Boolean(anchorEl)}
         onClose={close}
-        slotProps={{ paper: { sx: { width: 220, mt: '8px', px: '6px', borderRadius: '12px' } } }}
+        slotProps={{
+          paper: { sx: { width: 220, mt: '8px', border: `1px solid ${tokens.borderDefault}`, borderRadius: '12px', boxShadow: '0 12px 32px rgba(21, 25, 30, 0.14)' } },
+          list: { 'aria-label': t('header.accountMenu'), sx: { p: '6px' } },
+        }}
         transformOrigin={{ horizontal: 'right', vertical: 'top' }}
         anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
       >
-        <Box sx={{ p: '4px 12px 12px' }}>
-          <Typography sx={{ fontSize: 14, fontWeight: 600 }}>{name}</Typography>
-          <Typography sx={{ fontSize: 12, color: tokens.textMuted, wordBreak: 'break-all' }}>{email}</Typography>
+        <Box component="li" role="presentation" sx={{ p: '10px 12px 12px', mb: '6px', display: 'flex', flexDirection: 'column', gap: '2px', borderBottom: `1px solid ${tokens.bgSubtle}` }}>
+          <Box component="span" sx={{ fontSize: 14, fontWeight: 600 }}>{name}</Box>
+          <Box component="span" sx={{ fontSize: 12, color: tokens.textMuted, wordBreak: 'break-all' }}>{email}</Box>
         </Box>
-        <Divider />
-        <MenuItem component={Link} to="/profile" onClick={close}>{t('header.me')}</MenuItem>
-        <Divider />
-        {SUPPORTED_LANGS.map((lang) => (
-          <MenuItem
-            key={lang.code}
-            selected={lang.code === i18n.language}
-            onClick={() => { close(); changeLanguage(lang.code) }}
-          >
-            {lang.label}
-          </MenuItem>
-        ))}
-        <Divider />
-        <MenuItem onClick={() => { close(); dispatch(signOut()) }} sx={{ color: tokens.danger }}>
+        <MenuItem component={Link} to="/profile" onClick={close} sx={itemSx}>{t('header.me')}</MenuItem>
+        <Box component="li" aria-hidden sx={separatorSx} />
+        <MenuItem onClick={() => { close(); dispatch(signOut()) }} sx={{ ...itemSx, color: tokens.danger }}>
           {t('header.logout')}
         </MenuItem>
       </Menu>
@@ -66,15 +62,14 @@ const AccountMenu = () => {
   )
 }
 
-const Header = () => {
+const Header = ({ page }) => {
   const { t } = useTranslation()
-  const { pathname } = useLocation()
-  const current = PAGES.find((item) => item.path === pathname)
 
   return (
     <Box
       component="header"
       sx={{
+        boxSizing: 'content-box',
         minHeight: 64,
         px: PAGE_GUTTER,
         bgcolor: tokens.bgCard,
@@ -86,26 +81,22 @@ const Header = () => {
       }}
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-        <Typography component="h1" sx={{ fontSize: 20, fontWeight: 700 }}>
-          {current && t(`pages.${current.id}.title`)}
-        </Typography>
-        <Chip label={t('header.demoBadge')} size="small" sx={{ bgcolor: tokens.warningBg, color: tokens.warning }} />
+        <Box component="h1" sx={{ m: 0, fontSize: 20, fontWeight: 700 }}>
+          {page && t(`pages.${page.id}.title`)}
+        </Box>
+        <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', height: 22, px: '8px', borderRadius: '6px', bgcolor: tokens.warningBg, color: tokens.warning, fontSize: 12, fontWeight: 600 }}>
+          {t('header.demoBadge')}
+        </Box>
       </Box>
       <AccountMenu />
     </Box>
   )
 }
 
-const PageSubtitle = () => {
+const MainLayout = () => {
   const { t } = useTranslation()
   const { pathname } = useLocation()
-  const current = PAGES.find((item) => item.path === pathname)
-  if (!current) return null
-  return <Typography sx={{ fontSize: 14, color: tokens.textMuted }}>{t(`pages.${current.id}.subtitle`)}</Typography>
-}
-
-const MainLayout = () => {
-  const { pathname } = useLocation()
+  const page = PAGES.find((item) => item.path === pathname)
   const token = useSelector((state) => state.auth.token)
   const fetchSummary = useCallback((config) => ordersApi.summary(config), [])
   const summary = useRequest(fetchSummary)
@@ -131,9 +122,9 @@ const MainLayout = () => {
     <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'stretch', minHeight: '100vh' }}>
       <Sidebar pendingRelease={pendingRelease} />
       <Box sx={{ flex: '999 1 560px', minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-        <Header />
+        <Header page={page} />
         <Box component="main" sx={{ p: `20px ${PAGE_GUTTER} 48px`, display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          <PageSubtitle />
+          {page && <Box component="p" sx={{ m: 0, fontSize: 14, color: tokens.textMuted }}>{t(`pages.${page.id}.subtitle`)}</Box>}
           <Outlet context={{ summary, orderVersion }} />
         </Box>
       </Box>

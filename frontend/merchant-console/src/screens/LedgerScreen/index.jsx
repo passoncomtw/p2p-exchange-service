@@ -1,38 +1,60 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Box, InputAdornment, OutlinedInput, Pagination, PaginationItem, Typography } from '@mui/material'
-import { Search as SearchIcon } from '@mui/icons-material'
-import { DataTable } from 'console-web/components/DataTable'
+import { Box } from '@mui/material'
 import { PageStack } from 'console-web/components/PageStack'
 import { useRequest } from 'console-web/hooks/useRequest'
 import { tokens } from 'src/theme/tokens'
 import { walletApi } from 'src/apis/wallet'
 import { CurrencySelect } from 'src/components/CurrencySelect'
+import { DataTable } from 'src/components/DataTable'
+import { inputSx } from 'src/components/Field'
 import { FilterTabs } from 'src/components/FilterTabs'
+import { SearchIcon } from 'src/components/Icons'
+import { Pager } from 'src/components/Pager'
 import { Row } from 'src/components/Row'
 import { EMPTY, formatSignedUnits } from 'src/utils/money'
-import { formatTime, toLedgerRow } from 'src/utils/records'
-import { monoSx } from 'src/theme/sx'
+import { formatTime, ledgerTypeKey, toLedgerRow } from 'src/utils/records'
 
 const PAGE_SIZE = 20
-const CATEGORIES = ['all', 'deposit', 'lock', 'release', 'withdraw']
+const CATEGORIES = ['all', 'deposit', 'lock', 'release', 'receive', 'withdraw']
+// 後端沒有買幣掛單，沒有「放行入帳」這個分類
+const UNSUPPORTED = 'receive'
 const REF_MAX_LENGTH = 30
+
+const fetchLedgers = (category, params) => (category === UNSUPPORTED
+  ? Promise.resolve({ list: [], total: 0 })
+  : walletApi.ledgers({ category: category === 'all' ? '' : category, ...params }))
+
+const fetchCounts = async () => Object.fromEntries(await Promise.all(
+  CATEGORIES.map(async (category) => [category, (await fetchLedgers(category, { limit: 1, offset: 0 })).total]),
+))
+
+const searchSx = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: '8px',
+  height: 44,
+  px: '12px',
+  border: `1px solid ${tokens.borderStrong}`,
+  borderRadius: '10px',
+  bgcolor: tokens.bgCard,
+  flex: '0 1 306px',
+  minWidth: 0,
+}
+
+const mutedMono = { fontSize: 13, color: tokens.textMuted }
 
 const LedgerScreen = () => {
   const { t } = useTranslation()
   const [category, setCategory] = useState('all')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
+  const counts = useRequest(useCallback(fetchCounts, []))
 
   // 類型篩選、單號搜尋與分頁都由伺服端處理
   const ledgers = useRequest(useCallback(
     async () => {
-      const { list, total } = await walletApi.ledgers({
-        category: category === 'all' ? '' : category,
-        ref: query,
-        limit: PAGE_SIZE,
-        offset: (page - 1) * PAGE_SIZE,
-      })
+      const { list, total } = await fetchLedgers(category, { ref: query, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE })
       return { rows: list.map(toLedgerRow), total }
     },
     [category, query, page],
@@ -40,15 +62,13 @@ const LedgerScreen = () => {
 
   const rows = ledgers.data?.rows ?? []
   const total = ledgers.data?.total ?? 0
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  const start = (page - 1) * PAGE_SIZE
 
   const columns = [
-    { key: 'time', label: t('ledger.column.time'), mono: true, render: (g) => <Box component="span" sx={{ color: tokens.textMuted }}>{formatTime(g.time)}</Box> },
-    { key: 'type', label: t('ledger.column.type'), render: (g) => t(`ledger.type.${g.type}`, { defaultValue: g.type }) },
+    { key: 'time', label: t('ledger.column.time'), mono: true, sx: mutedMono, render: (g) => formatTime(g.time) },
+    { key: 'type', label: t('ledger.column.type'), render: (g) => t(`ledger.type.${ledgerTypeKey(g)}`, { defaultValue: g.type }) },
     { key: 'available', label: t('ledger.column.available'), align: 'right', mono: true, render: (g) => formatSignedUnits(g.available) },
     { key: 'locked', label: t('ledger.column.locked'), align: 'right', mono: true, render: (g) => formatSignedUnits(g.locked) },
-    { key: 'ref', label: t('ledger.column.ref'), mono: true, render: (g) => g.ref || EMPTY },
+    { key: 'ref', label: t('ledger.column.ref'), mono: true, sx: mutedMono, render: (g) => g.ref || EMPTY },
   ]
 
   return (
@@ -59,16 +79,20 @@ const LedgerScreen = () => {
           label={t('ledger.tabsLabel')}
           value={category}
           onChange={(next) => { setCategory(next); setPage(1) }}
-          options={CATEGORIES.map((value) => ({ value, label: t(`ledger.category.${value}`)}))}
+          options={CATEGORIES.map((value) => ({ value, label: t(`ledger.category.${value}`), count: counts.data?.[value] ?? 0 }))}
         />
-        <OutlinedInput
-          placeholder={t('ledger.search')}
-          inputProps={{ 'aria-label': t('ledger.search'), maxLength: REF_MAX_LENGTH }}
-          value={query}
-          onChange={(e) => { setQuery(e.target.value.trim()); setPage(1) }}
-          startAdornment={<InputAdornment position="start"><SearchIcon fontSize="small" /></InputAdornment>}
-          sx={{ height: 42, flex: '0 1 280px', minWidth: 0, bgcolor: tokens.bgCard, fontSize: 14, ...monoSx }}
-        />
+        <Box component="label" sx={searchSx}>
+          <SearchIcon color={tokens.textMuted} />
+          <Box
+            component="input"
+            aria-label={t('ledger.search')}
+            placeholder={t('ledger.search')}
+            maxLength={REF_MAX_LENGTH}
+            value={query}
+            onChange={(e) => { setQuery(e.target.value.trim()); setPage(1) }}
+            sx={{ ...inputSx, height: 'auto', p: '1px 2px', border: 0, outline: 'none', borderRadius: 0, bgcolor: 'transparent', fontSize: 14, flex: 1 }}
+          />
+        </Box>
       </Row>
       <DataTable
         columns={columns}
@@ -77,29 +101,10 @@ const LedgerScreen = () => {
         error={ledgers.error}
         emptyText={t('ledger.empty')}
         minWidth={720}
+        cellPadding="13px 16px"
+        emptyOutside
       />
-      {total > 0 && (
-        <Row>
-          <Typography sx={{ fontSize: 13, color: tokens.textSecondary }}>
-            {t('ledger.summary', { from: start + 1, to: Math.min(start + rows.length, total), total, size: PAGE_SIZE })}
-          </Typography>
-          <Pagination
-            aria-label={t('ledger.pagination')}
-            shape="rounded"
-            variant="outlined"
-            count={pageCount}
-            page={page}
-            onChange={(_event, next) => setPage(next)}
-            renderItem={(item) => (
-              <PaginationItem
-                {...item}
-                slots={{ previous: () => t('common.prevPage'), next: () => t('common.nextPage') }}
-                sx={{ minWidth: 40, height: 40, bgcolor: tokens.bgCard, '&.Mui-selected': { bgcolor: tokens.textPrimary, color: tokens.bgCard }, '&.Mui-selected:hover': { bgcolor: tokens.textPrimary } }}
-              />
-            )}
-          />
-        </Row>
-      )}
+      {total > 0 && <Pager label={t('ledger.pagination')} page={page} pageSize={PAGE_SIZE} total={total} onChange={setPage} />}
     </PageStack>
   )
 }

@@ -10,6 +10,8 @@ export const formatTime = (iso) => {
 // 放行逾時由後端判定，不是訂單狀態，僅供顯示與分頁
 export const orderStatus = (order) => (order.releaseOverdue ? 'overdue' : order.status)
 
+export const formatListingId = (id) => `AD-${id}`
+
 export const maskUid = (id) => `U****${String(id).padStart(4, '0').slice(-4)}`
 
 // 掛單額度：成交與保留取後端依訂單加總的值，剩餘取掛單本身（下架後已解除鎖定）
@@ -52,3 +54,10 @@ export const toLedgerRow = (entry, index) => {
     ref: entry.refOrderNo || '',
   }
 }
+
+// 提幣的鎖定與解除以單號前綴區分，其餘鎖定與解除來自掛單
+const WITHDRAWAL_REF_PREFIX = 'CW'
+
+export const ledgerTypeKey = ({ type, ref }) => (
+  (type === 'freeze' || type === 'unfreeze') && ref.startsWith(WITHDRAWAL_REF_PREFIX) ? `${type}_withdraw` : type
+)

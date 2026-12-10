@@ -5,21 +5,21 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import 'src/i18n'
 import { ordersApi } from 'src/apis/orders'
 import notificationReducer from 'console-web/slices/notificationSlice'
-import { formatTime } from 'src/utils/records'
 import OrderListScreen from '.'
 
 vi.mock('src/apis/orders', () => ({
-  ordersApi: { list: vi.fn(), summary: vi.fn(), get: vi.fn(), logs: vi.fn(), confirm: vi.fn() },
+  ordersApi: { list: vi.fn(), summary: vi.fn(), get: vi.fn(), confirm: vi.fn() },
 }))
 
-const RELEASE = '確認收款並放行'
+const RELEASE = '放行'
 const CONFIRM = '確認放行'
-const SHORT_NOTICE = /買家少付/
 
 const ORDER = {
   id: 5,
   orderNo: 'P2P0005',
   listingId: 1,
+  listingType: 'sell',
+  price: '30',
   buyerId: 2,
   status: 'paid',
   paymentChannel: 'ecpay',
@@ -30,7 +30,6 @@ const ORDER = {
   releasedAmount: null,
   createdAt: '2026-12-09T02:00:00Z',
 }
-const DETAIL = { ...ORDER, paymentMethod: 'atm', gatewayTradeNo: '2612090001' }
 
 const NO_ORDERS = { matched: 0, paid: 0, releasing: 0, completed: 0, cancelled: 0, timeout: 0 }
 
@@ -57,10 +56,9 @@ const renderWith = (counts) => {
   return { summary, push }
 }
 
-const renderScreen = async (order = ORDER, detail = DETAIL) => {
+const renderScreen = async (order = ORDER, detail = order) => {
   ordersApi.list.mockResolvedValue([order])
   ordersApi.get.mockResolvedValue(detail)
-  ordersApi.logs.mockResolvedValue({ list: [] })
   const view = renderWith({ [order.status]: 1 })
   await screen.findByText(order.orderNo)
   return view
@@ -69,7 +67,7 @@ const renderScreen = async (order = ORDER, detail = DETAIL) => {
 const openReleaseDialog = async () => {
   fireEvent.click(screen.getByRole('button', { name: RELEASE }))
   const dialog = await screen.findByRole('dialog')
-  await waitFor(() => expect(within(dialog).getByText('2612090001')).toBeInTheDocument())
+  await waitFor(() => expect(within(dialog).getByRole('checkbox')).toBeEnabled())
   return within(dialog)
 }
 
@@ -107,82 +105,30 @@ describe('商戶訂單放行', () => {
     await waitFor(() => expect(summary.reload).toHaveBeenCalled())
   })
 
-  it('確認視窗顯示預計放行數量與實付金額，少付時提示', async () => {
+  it('確認視窗顯示訂單金額、放行數量與額度流向', async () => {
     await renderScreen()
     const dialog = await openReleaseDialog()
 
-    expect(dialog.getByText('NT$ 299')).toBeInTheDocument()
+    expect(dialog.getByText('NT$ 300')).toBeInTheDocument()
     expect(dialog.getByText('9.96 USDT')).toBeInTheDocument()
-    expect(dialog.getByText(SHORT_NOTICE)).toHaveTextContent('9.96')
+    expect(dialog.getByText('商戶鎖定 → 使用者可用')).toBeInTheDocument()
+    expect(dialog.getByText('我確認放行 9.96 USDT 給此訂單使用者')).toBeInTheDocument()
   })
 
-  it('足額付款不出現少付提示', async () => {
-    const full = { paidAmount: '300', releasableAmount: '10' }
-    await renderScreen({ ...ORDER, ...full }, { ...DETAIL, ...full })
-    const dialog = await openReleaseDialog()
-
-    expect(dialog.queryByText(SHORT_NOTICE)).not.toBeInTheDocument()
-  })
-
-  it('null 欄位顯示「—」', async () => {
-    const empty = { status: 'matched', paidAmount: null, releasableAmount: null }
-    await renderScreen({ ...ORDER, ...empty }, { ...DETAIL, ...empty, paymentMethod: null, gatewayTradeNo: null })
-    fireEvent.click(screen.getByRole('tab', { name: /待買家付款/ }))
-    fireEvent.click(await screen.findByRole('button', { name: '詳情' }))
-    const drawer = within(await screen.findByRole('dialog', { name: ORDER.orderNo }))
-    await waitFor(() => expect(ordersApi.get).toHaveBeenCalled())
-
-    for (const label of ['付款方式', '綠界交易編號', '實付金額 TWD', '預計放行 USDT']) {
-      expect(drawer.getByText(label).nextSibling).toHaveTextContent('—')
-    }
-  })
-
-  it('後端標記逾時者顯示「待放行・已逾時」，有催辦時間顯示「營運已催辦」', async () => {
-    await renderScreen({ ...ORDER, releaseOverdue: true, remindedAt: '2026-12-09T02:30:00Z' })
-
+  it('後端標記逾時者顯示「待放行・已逾時」', async () => {
+    await renderScreen({ ...ORDER, releaseOverdue: true })
     expect(screen.getByText('待放行・已逾時')).toBeInTheDocument()
-    expect(screen.getByText('營運已催辦')).toBeInTheDocument()
   })
 
-  it('未逾時且未催辦不顯示逾時與催辦標示', async () => {
-    await renderScreen({ ...ORDER, paidAt: '2020-01-01T00:00:00Z', releaseOverdue: false, remindedAt: null })
-
-    expect(screen.queryByText('待放行・已逾時')).not.toBeInTheDocument()
-    expect(screen.queryByText('營運已催辦')).not.toBeInTheDocument()
-  })
-  const openDetail = async (order, detail) => {
-    await renderScreen(order, detail)
-    fireEvent.click(screen.getByRole('tab', { name: /全部/ }))
+  it('已取消訂單的詳情顯示退回流向與處理紀錄，沒有放行按鈕', async () => {
+    await renderScreen({ ...ORDER, status: 'cancelled', releasableAmount: null })
+    fireEvent.click(screen.getByRole('tab', { name: /已取消/ }))
     fireEvent.click(await screen.findByRole('button', { name: '詳情' }))
     const drawer = within(await screen.findByRole('dialog', { name: ORDER.orderNo }))
-    await waitFor(() => expect(ordersApi.get).toHaveBeenCalled())
-    return drawer
-  }
 
-  it('詳情顯示付款時間與放行期限', async () => {
-    const times = { paidAt: '2026-12-09T02:10:00Z', releaseDeadline: '2026-12-09T02:40:00Z' }
-    const drawer = await openDetail({ ...ORDER, ...times }, { ...DETAIL, ...times })
-
-    expect(drawer.getByText('付款時間').nextSibling).toHaveTextContent(formatTime(times.paidAt))
-    expect(drawer.getByText('放行期限').nextSibling).toHaveTextContent(formatTime(times.releaseDeadline))
-    expect(drawer.queryByText('付款期限')).not.toBeInTheDocument()
-    expect(drawer.queryByText('取消原因')).not.toBeInTheDocument()
-  })
-
-  it('已取消訂單顯示取消時間與原因', async () => {
-    const cancelled = { status: 'cancelled', releasableAmount: null, cancelledAt: '2026-12-09T02:20:00Z', cancelReason: '買方無法付款' }
-    const drawer = await openDetail({ ...ORDER, ...cancelled }, { ...DETAIL, ...cancelled })
-
-    expect(drawer.getByText('取消時間').nextSibling).toHaveTextContent(formatTime(cancelled.cancelledAt))
-    expect(drawer.getByText('取消原因').nextSibling).toHaveTextContent('買方無法付款')
-    expect(drawer.queryByText('放行期限')).not.toBeInTheDocument()
-  })
-
-  it('待付款訂單顯示付款期限', async () => {
-    const matched = { status: 'matched', paidAmount: null, releasableAmount: null, paymentDeadline: '2026-12-09T02:15:00Z' }
-    const drawer = await openDetail({ ...ORDER, ...matched }, { ...DETAIL, ...matched })
-
-    expect(drawer.getByText('付款期限').nextSibling).toHaveTextContent(formatTime(matched.paymentDeadline))
+    expect(drawer.getByText('數量退回掛單')).toBeInTheDocument()
+    expect(drawer.getByText(/使用者取消訂單，數量退回掛單/)).toBeInTheDocument()
+    expect(drawer.queryByRole('button', { name: RELEASE })).not.toBeInTheDocument()
   })
 })
 
@@ -197,7 +143,7 @@ describe('商戶訂單分頁', () => {
     await screen.findByText(ORDER.orderNo)
 
     expect(screen.getByRole('tab', { name: /待放行\s*45/ })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: /待買家付款\s*3/ })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /已取消\s*2/ })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /全部\s*57/ })).toBeInTheDocument()
     expect(lastQuery()).toEqual({ status: 'paid', limit: 20, offset: 0 })
 
@@ -208,7 +154,7 @@ describe('商戶訂單分頁', () => {
   it('換頁查詢下一段，切換分頁回到第一頁', async () => {
     renderWith({ paid: 45 })
     await screen.findByText(ORDER.orderNo)
-    expect(screen.getByText('1–20 筆，共 45 筆')).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: '訂單分頁' })).toHaveTextContent('第 1–20 筆，共 45 筆')
 
     fireEvent.click(screen.getByRole('button', { name: '下一頁' }))
     await waitFor(() => expect(lastQuery()).toEqual({ status: 'paid', limit: 20, offset: 20 }))

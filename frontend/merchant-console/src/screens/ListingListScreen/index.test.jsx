@@ -11,6 +11,7 @@ vi.mock('src/apis/listings', () => ({ listingsApi: { list: vi.fn() } }))
 
 const LISTING = {
   id: 1,
+  type: 'sell',
   status: 'active',
   price: '30',
   totalAmount: '500',
