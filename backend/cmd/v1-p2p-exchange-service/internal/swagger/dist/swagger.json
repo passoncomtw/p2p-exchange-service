@@ -1984,75 +1984,6 @@
                 }
             }
         },
-        "/app/wallets/fiat/withdraw": {
-            "post": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
-                "description": "狀態固定為 pending，等待後台審核；申請時會凍結對應餘額。",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "app-fiat-withdraw"
-                ],
-                "summary": "建立 TWD 提領申請",
-                "parameters": [
-                    {
-                        "description": "請求內容",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/app_interface.FiatWithdrawRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/response.Body"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/app_interface.FiatWithdrawResponse"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "400": {
-                        "description": "請求格式錯誤或驗證失敗",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    },
-                    "403": {
-                        "description": "未通過實名認證（body code 40303）",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    },
-                    "500": {
-                        "description": "內部錯誤",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    }
-                }
-            }
-        },
         "/app/wallets/{currency}/ledgers": {
             "get": {
                 "security": [
@@ -8573,44 +8504,6 @@
                     "example": "2026-12-09T03:00:00Z"
                 },
                 "status": {
-                    "type": "string",
-                    "example": "pending"
-                }
-            }
-        },
-        "app_interface.FiatWithdrawRequest": {
-            "type": "object",
-            "properties": {
-                "accountName": {
-                    "type": "string",
-                    "example": "王小明"
-                },
-                "amount": {
-                    "description": "字串，範圍 100 ~ 100000 TWD",
-                    "type": "string",
-                    "example": "1000"
-                },
-                "bankAccount": {
-                    "description": "6~20 位數字",
-                    "type": "string",
-                    "example": "123456789012"
-                },
-                "bankCode": {
-                    "description": "3 位數字",
-                    "type": "string",
-                    "example": "004"
-                }
-            }
-        },
-        "app_interface.FiatWithdrawResponse": {
-            "type": "object",
-            "properties": {
-                "id": {
-                    "type": "integer",
-                    "example": 1
-                },
-                "status": {
-                    "description": "固定為 pending，等待後台審核",
                     "type": "string",
                     "example": "pending"
                 }

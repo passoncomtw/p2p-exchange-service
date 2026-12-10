@@ -24,7 +24,6 @@ var expectedAppRoutes = []string{
 	"GET /app/kyc",
 	"POST /app/wallets/fiat/deposit",
 	"GET /app/wallets/fiat/deposits",
-	"POST /app/wallets/fiat/withdraw",
 	"GET /app/wallets/crypto/deposit-info",
 	"GET /app/wallets/crypto/deposits",
 	"GET /app/wallets/crypto/withdraw-info",
@@ -127,5 +126,19 @@ func TestAppRoutesRequireAppJWT(t *testing.T) {
 				t.Errorf("%s on %s %s: got %d, want 401", name, r.Method, r.Path, code)
 			}
 		}
+	}
+}
+
+// TestFiatWithdrawRouteNotMounted v1.0.0 只有 USDT 錢包：帶有效 App JWT 呼叫新台幣提領申請得 404；
+// 同一組路由中相鄰的 USDT 提幣申請仍存在（未帶 token 得 401，而非 404）。
+func TestFiatWithdrawRouteNotMounted(t *testing.T) {
+	base := startAppRoutesServer(t, Params{})
+	token := signToken(t, testAppSecret, jwt.MapClaims{"uid": 11})
+
+	if code := sendApp(t, http.MethodPost, base+"/app/wallets/fiat/withdraw", token); code != http.StatusNotFound {
+		t.Errorf("POST /app/wallets/fiat/withdraw with valid token: got %d, want 404", code)
+	}
+	if code := sendApp(t, http.MethodPost, base+"/app/wallets/crypto/withdraw", ""); code != http.StatusUnauthorized {
+		t.Errorf("POST /app/wallets/crypto/withdraw without token: got %d, want 401", code)
 	}
 }

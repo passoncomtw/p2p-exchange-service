@@ -31,7 +31,7 @@ pending  → rejected  (POST /backend/kyc/:id/reject，必填原因)
 7. **不快取**：送審、App 狀態、後台詳情與照片回應帶 `Cache-Control: no-store`。
 8. **受限功能**：
    - 吃單（`POST /app/orders`）：建單交易內，在暫停下單檢查之後以一般讀取判斷吃單者（見 [`order/matching`](../../order/matching/spec.md)）。
-   - `GET /app/wallets/crypto/deposit-info`、`POST /app/wallets/fiat/deposit`、`POST /app/wallets/fiat/withdraw`、`POST /app/wallets/crypto/withdraw`：App handler 進入服務前判斷；商家路由（`/merchant/*`）不受影響。
+   - `GET /app/wallets/crypto/deposit-info`、`POST /app/wallets/fiat/deposit`、`POST /app/wallets/crypto/withdraw`：App handler 進入服務前判斷；商家路由（`/merchant/*`）不受影響。`POST /app/wallets/fiat/withdraw` 在 v1.0.0 未註冊（見 [`wallet/withdrawal`](../../wallet/withdrawal/spec.md)）。
    - 未通過、查無使用者、使用者 ID 不合法或查詢失敗一律拒絕：未通過回 HTTP 403、body `code` 為 `40303`；查詢失敗回 500。被拒絕時不留下訂單、鎖定、流水或申請紀錄。
    - 列表與紀錄查詢（充值紀錄、提領紀錄、訂單列表）不受影響。
 

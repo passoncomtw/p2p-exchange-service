@@ -110,10 +110,10 @@ total_balance = available_balance + frozen_balance
 
 - 建立 FiatDeposit 記錄，回傳 ECPay 付款連結；Webhook 確認後增加餘額
 
-### 法幣出金（銀行轉帳）
+### 法幣出金（銀行轉帳，v1.0.0 未開放）
 `POST /app/wallets/fiat/withdraw`
 
-- 建立 FiatWithdrawal 記錄（status=pending），等待後台審核
+- v1.0.0 只有 USDT 錢包，此路由未註冊，呼叫回 404（見 [`wallet/withdrawal`](../../wallet/withdrawal/spec.md)）
 
 ---
 

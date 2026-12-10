@@ -8,6 +8,7 @@ import (
 
 // appRoutes 列出需要 App JWT（App.AccessSecret）的 App 路由，由 NewServer 以 rest.WithJwt 註冊。
 // 公開路由（登入、註冊）與送審實名資料（POST /app/kyc，見 newRestServer）不在此列。
+// v1.0.0 只有 USDT 錢包，不開放新台幣提領申請（POST /app/wallets/fiat/withdraw）。
 func appRoutes(p Params) []rest.Route {
 	return []rest.Route{
 		{Method: http.MethodPut, Path: "/app/profile/push-token", Handler: p.ProfileHandler.UpdatePushToken},
@@ -20,7 +21,6 @@ func appRoutes(p Params) []rest.Route {
 		{Method: http.MethodGet, Path: "/app/kyc", Handler: p.KYCHandler.Get},
 		{Method: http.MethodPost, Path: "/app/wallets/fiat/deposit", Handler: p.FiatDepositHandler.Create},
 		{Method: http.MethodGet, Path: "/app/wallets/fiat/deposits", Handler: p.FiatDepositHandler.List},
-		{Method: http.MethodPost, Path: "/app/wallets/fiat/withdraw", Handler: p.FiatWithdrawHandler.Create},
 		{Method: http.MethodGet, Path: "/app/wallets/crypto/deposit-info", Handler: p.CryptoDepositHandler.GetInfo},
 		{Method: http.MethodGet, Path: "/app/wallets/crypto/deposits", Handler: p.CryptoDepositHandler.List},
 		{Method: http.MethodGet, Path: "/app/wallets/crypto/withdraw-info", Handler: p.CryptoWithdrawHandler.Info},
