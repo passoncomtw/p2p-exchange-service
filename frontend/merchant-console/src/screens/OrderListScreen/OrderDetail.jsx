@@ -22,6 +22,16 @@ const logText = (log, t) => {
   return `${operator}：${event}${remark}`
 }
 
+// 期限只在對應狀態有意義；其餘時間與取消原因有值才顯示
+const lifecycleItems = (order, t) => [
+  order.status === 'matched' && ['paymentDeadline', formatTime(order.paymentDeadline)],
+  order.paidAt && ['paidAt', formatTime(order.paidAt)],
+  order.status === 'paid' && order.releaseDeadline && ['releaseDeadline', formatTime(order.releaseDeadline)],
+  order.completedAt && ['completedAt', formatTime(order.completedAt)],
+  order.cancelledAt && ['cancelledAt', formatTime(order.cancelledAt)],
+  order.cancelReason && ['cancelReason', order.cancelReason],
+].filter(Boolean).map(([key, value]) => ({ label: t(`order.field.${key}`), value }))
+
 const Timeline = ({ orderId }) => {
   const { t } = useTranslation()
   const { data, error } = useRequest(useCallback(() => ordersApi.logs(orderId), [orderId]))
@@ -63,6 +73,7 @@ export const OrderDetail = ({ order: row, onRelease, onClose }) => {
           { label: t('order.field.buyer'), value: maskUid(order.buyerId) },
           { label: t('order.field.listing'), value: `#${order.listingId}` },
           { label: t('order.field.createdAt'), value: formatTime(order.createdAt) },
+          ...lifecycleItems(order, t),
         ]}
       />
       <Timeline orderId={row.id} />
