@@ -26,6 +26,7 @@ describe('商戶充值視窗', () => {
     expect(screen.getByText('僅支援 TRC20 網路的 USDT，其他幣種或網路無法找回')).toBeInTheDocument()
     expect(screen.queryByText(/Memo（轉帳時必須填寫）/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '複製地址' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: '充值地址 QR Code' })).toBeInTheDocument()
   })
 
   it('共用收款地址時顯示 Memo 與提醒', async () => {
@@ -50,5 +51,6 @@ describe('商戶充值視窗', () => {
     render(<DepositDialog onClose={vi.fn()} />)
     expect(await screen.findByText('無法取得充值資訊，充值功能可能尚未開放。')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '複製地址' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: '充值地址 QR Code' })).not.toBeInTheDocument()
   })
 })
