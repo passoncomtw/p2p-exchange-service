@@ -37,7 +37,7 @@ App、營運後台與商戶後台使用各自的 JWT 密鑰（`App.AccessSecret`
 | App | React Native 0.85、Expo SDK 56、React 19、TypeScript 6、Redux + Redux-Saga |
 | Web（兩個後台） | React 19、MUI 9、Vite、JSX、Redux Toolkit + Saga、i18next、Vitest |
 | 共用 | App：`frontend/app/src/shared`（驗證、i18n）；兩個後台：`frontend/pkg/console-web`；Node >= 22 |
-| 部署 | Docker（三個映像容器內聽 3000）、`k8s/` manifest、GitHub Actions（`ci-build-push`、`db-migrate`、`expo-ios-testflight`） |
+| 部署 | Docker（三個映像容器內聽 3000）、`k8s/` manifest、GitHub Actions（`ci-build-push`、`db-migrate`、`expo-ios-testflight`、`release-please`） |
 
 版本以各 manifest 為準。
 
@@ -114,6 +114,50 @@ cd frontend/app && yarn test       # shared 的驗證測試
 ## 已知事項
 
 - `backend/migrations/002_seeds.sql` 的預設帳號密碼（`a12345678`）為刻意保留，由 `cmd/migrate` 與其他 migration 一併套用，不要排除。
+
+## Commit 規範
+
+每次 commit 都依 Conventional Commits 撰寫，`release-please` 依此產生 `CHANGELOG.md` 與版本號。PR 標題套用相同格式（squash 合併時可能成為 commit 標題）。
+
+```text
+<type>(<scope>)!: <繁體中文敘述> (#<issue id>)
+
+<選填內文>
+
+<選填 footer>
+```
+
+- `scope` 選填，使用受影響的範圍，例如 `app`、`backend`、`wallet`、`order`、`console`。
+- 破壞性變更在 `:` 前加 `!`，或在 footer 寫 `BREAKING CHANGE: <說明>`。
+- 有對應的 GitHub issue 才在標題結尾加 `(#<issue id>)`；沒有就不加，不要猜測或捏造編號。需要合併時自動關閉 issue，另加 footer `Closes #<issue id>`。
+
+| type | 用途 | 版本與 changelog |
+|------|------|------------------|
+| `feat` | 新增功能 | 列入，升 minor |
+| `fix` | 修復缺陷 | 列入，升 patch |
+| `perf` | 效能改善 | 列入 |
+| `revert` | 還原先前的 commit | 列入 |
+| `refactor` | 不改變外部行為的重構 | 不列入 |
+| `docs` | 文件 | 不列入 |
+| `style` | 排版，不影響行為 | 不列入 |
+| `test` | 測試 | 不列入 |
+| `build` | 建置系統與相依套件 | 不列入 |
+| `ci` | CI/CD 設定 | 不列入 |
+| `chore` | 其他雜項 | 不列入 |
+
+版本尚未到 1.0.0 前，破壞性變更升 minor。
+
+有 issue：
+
+```text
+feat(app): 待付款頁新增複製虛擬帳號按鈕 (#41)
+```
+
+沒有 issue：
+
+```text
+fix(order): 付款逾時轉為 timeout 時發布即時推播
+```
 
 ## 語言與風格
 
