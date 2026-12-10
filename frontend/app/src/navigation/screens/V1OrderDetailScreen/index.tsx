@@ -493,7 +493,7 @@ function OrderResult({
           <Button label="查看錢包" style={styles.flex} onPress={() => goTab('Wallet')} />
         </View>
       ) : (
-        <Button label="回到市場" style={styles.fullWidth} onPress={() => goTab('Trade')} />
+        <Button label="回到掛單" style={styles.fullWidth} onPress={() => goTab('Trade')} />
       )}
     </Screen>
   );

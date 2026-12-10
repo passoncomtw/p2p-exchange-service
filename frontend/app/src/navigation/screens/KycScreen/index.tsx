@@ -85,7 +85,7 @@ export default function KycScreen({ note: gateNote }: { note?: string }) {
     />
   ) : (
     <Button
-      label="回到市場"
+      label="回到掛單"
       onPress={() => navigation.popTo('Tabs', { screen: 'Trade' })}
       textStyle={styles.submitText}
     />
