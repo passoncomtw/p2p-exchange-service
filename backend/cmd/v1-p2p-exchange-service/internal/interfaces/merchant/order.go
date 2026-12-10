@@ -14,6 +14,31 @@ type ListOrdersResponse struct {
 	List []OrderListItem `json:"list"`
 }
 
+// OrderStatusCounts 本商家各狀態的訂單筆數；沒有訂單的狀態為 0。
+type OrderStatusCounts struct {
+	Matched   int64 `json:"matched" example:"1"`
+	Paid      int64 `json:"paid" example:"2"` // 含放行逾時
+	Releasing int64 `json:"releasing" example:"0"`
+	Completed int64 `json:"completed" example:"12"`
+	Cancelled int64 `json:"cancelled" example:"1"`
+	Timeout   int64 `json:"timeout" example:"0"`
+}
+
+// ListingOrderAmounts 一張掛單由訂單加總的數量（USDT，十進位字串）。
+type ListingOrderAmounts struct {
+	ListingID int64 `json:"listingId" example:"7"`
+	// SoldAmount 已完成訂單的放行數量加總。
+	SoldAmount string `json:"soldAmount" example:"120.5"`
+	// ReservedAmount 進行中（matched、paid、releasing）訂單的數量加總。
+	ReservedAmount string `json:"reservedAmount" example:"10"`
+}
+
+// OrderSummaryResponse 本商家全部訂單的彙總；listings 只列出有訂單的掛單。
+type OrderSummaryResponse struct {
+	StatusCounts OrderStatusCounts     `json:"statusCounts"`
+	Listings     []ListingOrderAmounts `json:"listings"`
+}
+
 // ReceivingAccount 訂單成立時使用的收款帳戶（可能已被更換而停用）。
 type ReceivingAccount struct {
 	BankName      string `json:"bankName" example:"台灣銀行"`

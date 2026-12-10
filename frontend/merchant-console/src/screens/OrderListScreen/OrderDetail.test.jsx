@@ -42,7 +42,26 @@ describe('商戶訂單詳情的收款帳戶', () => {
   it('沒有收款帳戶時不顯示收款欄位', async () => {
     renderDetail({ ...ORDER, paymentChannel: 'ecpay', receivingAccount: null })
     await screen.findByText('P2P0009')
-    expect(ordersApi.get).toHaveBeenCalledWith(9)
+    expect(ordersApi.get).toHaveBeenCalledWith(9, undefined)
     expect(screen.queryByText('收款銀行')).not.toBeInTheDocument()
+  })
+})
+
+describe('商戶訂單詳情即時更新', () => {
+  afterEach(() => vi.resetAllMocks())
+
+  it('訂單版本改變時背景重讀詳情與紀錄', async () => {
+    ordersApi.get.mockResolvedValue(ORDER)
+    ordersApi.logs.mockResolvedValue({ list: [] })
+    const detail = (version) => <OrderDetail order={ORDER} version={version} onRelease={vi.fn()} onClose={vi.fn()} />
+    const { rerender } = render(detail(0))
+    await screen.findByText('等待買家付款。逾時未付款時，系統自動取消並把數量退回掛單。', { exact: false })
+
+    ordersApi.get.mockResolvedValue({ ...ORDER, status: 'paid', paidAmount: '300' })
+    rerender(detail(1))
+
+    expect(await screen.findByRole('button', { name: '確認收款並放行' })).toBeInTheDocument()
+    expect(ordersApi.get).toHaveBeenLastCalledWith(9, { silent: true })
+    expect(ordersApi.logs).toHaveBeenLastCalledWith(9, { silent: true })
   })
 })

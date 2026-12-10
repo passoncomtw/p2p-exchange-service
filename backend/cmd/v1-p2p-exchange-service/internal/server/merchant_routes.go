@@ -46,6 +46,7 @@ func merchantRoutes(h *handlers.MerchantHandler, b *handlers.MerchantBusinessHan
 		{Method: http.MethodPut, Path: "/merchant/listings/:id/resume", Handler: b.ResumeListing},
 		{Method: http.MethodPut, Path: "/merchant/listings/:id/cancel", Handler: b.CancelListing},
 		{Method: http.MethodGet, Path: "/merchant/orders", Handler: b.ListOrders},
+		{Method: http.MethodGet, Path: "/merchant/orders/summary", Handler: b.GetOrderSummary},
 		{Method: http.MethodGet, Path: "/merchant/orders/:id", Handler: b.GetOrder},
 		{Method: http.MethodGet, Path: "/merchant/orders/:id/logs", Handler: b.ListOrderLogs},
 		{Method: http.MethodPut, Path: "/merchant/orders/:id/confirm", Handler: b.ConfirmOrder},

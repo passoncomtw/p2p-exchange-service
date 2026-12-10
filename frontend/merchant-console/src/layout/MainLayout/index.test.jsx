@@ -10,7 +10,9 @@ import LoginScreen from 'src/screens/LoginScreen'
 import { ordersApi } from 'src/apis/orders'
 import { wsTicketApi } from 'src/apis/ws'
 
-vi.mock('src/apis/orders', () => ({ ordersApi: { list: vi.fn(async () => []) } }))
+vi.mock('src/apis/orders', () => ({
+  ordersApi: { summary: vi.fn(async () => ({ statusCounts: { paid: 3 }, listings: [] })) },
+}))
 vi.mock('src/apis/ws', async (importOriginal) => ({
   ...(await importOriginal()),
   wsTicketApi: { issue: vi.fn(async () => ({ ticket: 'ticket-1', expiresIn: 30 })) },
@@ -33,7 +35,7 @@ class FakeWebSocket {
 beforeEach(() => {
   FakeWebSocket.instances = []
   vi.stubGlobal('WebSocket', FakeWebSocket)
-  ordersApi.list.mockClear()
+  ordersApi.summary.mockClear()
   wsTicketApi.issue.mockClear()
 })
 
@@ -85,25 +87,25 @@ describe('訂單即時通知', () => {
     for (let i = 0; i < 5; i += 1) await act(async () => {})
   }
 
-  it('連線成功與收到訂單事件時以背景請求重讀訂單，不輪詢', async () => {
+  it('連線成功與收到訂單事件時以背景請求重讀訂單彙總，不輪詢', async () => {
     const setIntervalSpy = vi.spyOn(globalThis, 'setInterval')
     renderAt('/', ACTIVE_MERCHANT)
     await settle()
     expect(wsTicketApi.issue).toHaveBeenCalledTimes(1)
     expect(FakeWebSocket.instances).toHaveLength(1)
     const ws = FakeWebSocket.instances[0]
-    const before = ordersApi.list.mock.calls.length
+    const before = ordersApi.summary.mock.calls.length
     expect(before).toBeGreaterThan(0)
 
     act(() => ws.onopen())
     await settle()
-    expect(ordersApi.list).toHaveBeenCalledTimes(before + 1)
-    expect(ordersApi.list).toHaveBeenLastCalledWith({ silent: true })
+    expect(ordersApi.summary).toHaveBeenCalledTimes(before + 1)
+    expect(ordersApi.summary).toHaveBeenLastCalledWith({ silent: true })
 
     act(() => ws.onmessage({ data: JSON.stringify({ type: 'order.status.changed', data: { order_id: 1, status: 'paid' } }) }))
     await settle()
-    expect(ordersApi.list).toHaveBeenCalledTimes(before + 2)
-    expect(ordersApi.list).toHaveBeenLastCalledWith({ silent: true })
+    expect(ordersApi.summary).toHaveBeenCalledTimes(before + 2)
+    expect(ordersApi.summary).toHaveBeenLastCalledWith({ silent: true })
 
     expect(setIntervalSpy).not.toHaveBeenCalled()
     setIntervalSpy.mockRestore()

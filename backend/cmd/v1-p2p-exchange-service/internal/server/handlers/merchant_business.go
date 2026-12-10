@@ -533,6 +533,28 @@ func (h *MerchantBusinessHandler) ListOrders(w http.ResponseWriter, r *http.Requ
 	writeMerchantResult(w, r, resp, err)
 }
 
+// GetOrderSummary 商家本人（賣方）的訂單彙總。
+//
+//	@Summary		商家訂單彙總
+//	@Description	本人為賣方的全部訂單：各狀態筆數，以及各掛單已完成的放行數量與進行中保留的數量。
+//	@Tags			merchant-orders
+//	@Security		ApiKeyAuth
+//	@Produce		json
+//	@Success		200	{object}	response.Body{data=merchant_interface.OrderSummaryResponse}
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
+//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302）"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Failure		503	{object}	response.ErrorBody	"商家功能暫不開放"
+//	@Router			/merchant/orders/summary [get]
+func (h *MerchantBusinessHandler) GetOrderSummary(w http.ResponseWriter, r *http.Request) {
+	current, ok := requireMerchant(w, r)
+	if !ok {
+		return
+	}
+	resp, err := h.merchantOrderSvc.Summary(r.Context(), current.AppUserID)
+	writeMerchantResult(w, r, resp, err)
+}
+
 // GetOrder 商家本人（賣方）的訂單詳情。
 //
 //	@Summary		商家訂單詳情

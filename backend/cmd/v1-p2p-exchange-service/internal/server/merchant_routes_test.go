@@ -49,6 +49,7 @@ var expectedMerchantRoutes = map[string]bool{
 	"PUT /merchant/listings/:id/resume":          false,
 	"PUT /merchant/listings/:id/cancel":          false,
 	"GET /merchant/orders":                       false,
+	"GET /merchant/orders/summary":               false,
 	"GET /merchant/orders/:id":                   false,
 	"GET /merchant/orders/:id/logs":              false,
 	"PUT /merchant/orders/:id/confirm":           false,
