@@ -1,5 +1,7 @@
 # 掛單生命週期（Trade/Listing Lifecycle）
 
+> v1.0.0 的 `buy` 掛單可成交，見 [`project.md`](../../../project.md)「v1.0.0 範圍決定」。本文描述現行行為。
+
 ## 狀態機
 
 ### 合法狀態
