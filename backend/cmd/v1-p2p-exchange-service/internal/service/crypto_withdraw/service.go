@@ -18,7 +18,10 @@ import (
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	apierrors "p2p-exchange/internal/errors"
 	"p2p-exchange/internal/money"
+	"p2p-exchange/pkg/appevent"
+	"p2p-exchange/pkg/mq"
 	"p2p-exchange/pkg/tron"
+	pkgws "p2p-exchange/pkg/ws"
 )
 
 // minUSDTWithdraw 單筆最低提幣數量（USDT，含平台手續費）。
@@ -62,6 +65,7 @@ type cryptoWithdrawService struct {
 	walletRepo  walletrepo.WalletRepository
 	repo        cryptowithdrawrepo.CryptoWithdrawRepository
 	settingRepo systemsettingrepo.SystemSettingRepository
+	publisher   mq.Publisher
 }
 
 func New(
@@ -69,8 +73,9 @@ func New(
 	walletRepo walletrepo.WalletRepository,
 	repo cryptowithdrawrepo.CryptoWithdrawRepository,
 	settingRepo systemsettingrepo.SystemSettingRepository,
+	publisher mq.Publisher,
 ) CryptoWithdrawService {
-	return &cryptoWithdrawService{db: db, walletRepo: walletRepo, repo: repo, settingRepo: settingRepo}
+	return &cryptoWithdrawService{db: db, walletRepo: walletRepo, repo: repo, settingRepo: settingRepo, publisher: publisher}
 }
 
 // parseWithdrawAmount 解析提幣數量：十進位正數、不超過鏈上 6 位小數、不低於最低數量。
@@ -172,6 +177,7 @@ func (s *cryptoWithdrawService) RequestWithdraw(ctx context.Context, uid int64, 
 		return nil, apierrors.ErrInternal
 	}
 
+	appevent.BackendChanged(s.publisher, pkgws.EventCryptoWithdrawalChanged)
 	item := toWithdrawalItem(created)
 	return &item, nil
 }

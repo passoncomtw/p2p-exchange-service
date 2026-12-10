@@ -13,7 +13,10 @@ import (
 	paymentanomalyrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_anomaly"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	"p2p-exchange/internal/money"
+	"p2p-exchange/pkg/appevent"
 	"p2p-exchange/pkg/ecpay"
+	"p2p-exchange/pkg/mq"
+	pkgws "p2p-exchange/pkg/ws"
 )
 
 // creditPaymentTypePrefix 綠界信用卡類付款方式（PaymentType）的前綴，例如 Credit_CreditCard。
@@ -49,13 +52,14 @@ type settler struct {
 	repo      fiatdepositrepo.FiatDepositRepository
 	wallets   walletrepo.WalletRepository
 	anomalies paymentanomalyrepo.PaymentAnomalyRepository
+	publisher mq.Publisher
 	now       func() time.Time
 }
 
 // NewSettler 建立充值訂單結案元件。
 func NewSettler(db sqlx.SqlConn, repo fiatdepositrepo.FiatDepositRepository, wallets walletrepo.WalletRepository,
-	anomalies paymentanomalyrepo.PaymentAnomalyRepository) Settler {
-	return &settler{db: db, repo: repo, wallets: wallets, anomalies: anomalies, now: time.Now}
+	anomalies paymentanomalyrepo.PaymentAnomalyRepository, publisher mq.Publisher) Settler {
+	return &settler{db: db, repo: repo, wallets: wallets, anomalies: anomalies, publisher: publisher, now: time.Now}
 }
 
 // settlement 付款確認前（交易外）依不可變欄位（匯率、L）與綠界確認內容決定的處理方式。
@@ -108,6 +112,7 @@ func (s *settler) SettleConfirmedPayment(ctx context.Context, d *entity.FiatDepo
 			outcome, err = s.judgeSettled(ctx, session, d.ID, info)
 			return err
 		})
+		s.notifyAnomaly(outcome, false, err)
 		return outcome, err
 	}
 
@@ -156,7 +161,18 @@ func (s *settler) SettleConfirmedPayment(ctx context.Context, d *entity.FiatDepo
 		outcome, err = s.judgeSettled(ctx, session, d.ID, info)
 		return err
 	})
+	s.notifyAnomaly(outcome, plan.overpaid, err)
 	return outcome, err
+}
+
+// notifyAnomaly 在交易提交後，本次結案有記錄付款異常時通知後台。
+func (s *settler) notifyAnomaly(outcome SettleOutcome, overpaid bool, err error) {
+	if err != nil {
+		return
+	}
+	if outcome == OutcomeRejected || outcome == OutcomeLatePayment || (outcome == OutcomeCredited && overpaid) {
+		appevent.BackendChanged(s.publisher, pkgws.EventPaymentAnomalyChanged)
+	}
 }
 
 // judgeSettled 充值訂單已非 pending（或為舊單）時：已由同一綠界交易結案為冪等；其餘記逾期付款異常，不動錢包。
@@ -173,12 +189,13 @@ func (s *settler) judgeSettled(ctx context.Context, session sqlx.Session, id int
 }
 
 func (s *settler) recordAnomaly(ctx context.Context, session sqlx.Session, d *entity.FiatDeposit, info *ecpay.TradeInfo, kind string) error {
-	return s.anomalies.Create(ctx, session, &entity.PaymentAnomaly{
+	_, err := s.anomalies.Create(ctx, session, &entity.PaymentAnomaly{
 		MerchantTradeNo: d.MerchantTradeNo,
 		GatewayTradeNo:  info.TradeNo,
 		Type:            kind,
 		Amount:          info.TradeAmt,
 	})
+	return err
 }
 
 func (s *settler) ExpireUnpaid(ctx context.Context, d *entity.FiatDeposit) (bool, error) {

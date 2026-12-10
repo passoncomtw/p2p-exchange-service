@@ -124,7 +124,7 @@ func newPayHarnessWith(t *testing.T, publisher mq.Publisher) *payHarness {
 		Config:         cfg,
 	})
 	depositRepo := fiatdepositrepo.New(conn)
-	settler := fiatdeposit_service.NewSettler(conn, depositRepo, k.wallets, anomalies)
+	settler := fiatdeposit_service.NewSettler(conn, depositRepo, k.wallets, anomalies, publisher)
 	depositSvc := fiatdeposit_service.New(fiatdeposit_service.Params{
 		Config:      cfg,
 		DB:          conn,
@@ -178,7 +178,7 @@ func newPayHarnessWith(t *testing.T, publisher mq.Publisher) *payHarness {
 		}
 	}
 	authz := middleware.NewBackendAuthz(backend_auth_service.New(cfg, backenduserrepo.New(conn), nil))
-	anomalyHandler := handlers.NewBackendPaymentAnomalyHandler(paymentanomaly_service.New(anomalies))
+	anomalyHandler := handlers.NewBackendPaymentAnomalyHandler(paymentanomaly_service.New(anomalies, publisher))
 	backendOrders := backend_order_service.New(backend_order_service.Params{
 		DB:            conn,
 		OrderRepo:     orders,

@@ -42,6 +42,7 @@ import (
 	"p2p-exchange/pkg/appevent"
 	"p2p-exchange/pkg/ecpay"
 	"p2p-exchange/pkg/mq"
+	pkgws "p2p-exchange/pkg/ws"
 )
 
 const (
@@ -292,6 +293,8 @@ func (s *ecpayWebhookService) HandleOrderNotify(ctx context.Context, params map[
 	var (
 		outcome orderNotifyOutcome
 		order   *entity.Order
+		// 多付時訂單照常轉為已付款，另記一筆付款異常。
+		overpaid bool
 	)
 	now := s.now()
 	// 鎖序：訂單列 → 付款嘗試列（與建立付款嘗試相同）。訂單逾時與取消以條件式 UPDATE 鎖同一訂單列，
@@ -331,6 +334,7 @@ func (s *ecpayWebhookService) HandleOrderNotify(ctx context.Context, params map[
 			if err := s.recordAnomaly(ctx, session, locked, info, entity.PaymentAnomalyAmountMismatch); err != nil {
 				return err
 			}
+			overpaid = true
 		}
 
 		// 放行期限取自交易內讀到的系統設定；讀不到時整筆回滾，回 0| 讓綠界重送。
@@ -378,6 +382,10 @@ func (s *ecpayWebhookService) HandleOrderNotify(ctx context.Context, params map[
 		return false, "internal error"
 	}
 
+	if outcome == outcomeLatePayment || outcome == outcomeUnreleasableAmount || (outcome == outcomeMarkedPaid && overpaid) {
+		appevent.BackendChanged(s.publisher, pkgws.EventPaymentAnomalyChanged)
+	}
+
 	switch outcome {
 	case outcomeMarkedPaid:
 		logx.WithContext(ctx).Infof("[%s] order paid: order=%d tradeNo=%s", tag, order.ID, payment.MerchantTradeNo)
@@ -404,13 +412,14 @@ func paidRemark(paid, due int64) string {
 
 func (s *ecpayWebhookService) recordAnomaly(ctx context.Context, session sqlx.Session, p *entity.OrderPayment, info *ecpay.TradeInfo, kind string) error {
 	orderID := p.OrderID
-	return s.anomalyRepo.Create(ctx, session, &entity.PaymentAnomaly{
+	_, err := s.anomalyRepo.Create(ctx, session, &entity.PaymentAnomaly{
 		OrderID:         &orderID,
 		MerchantTradeNo: p.MerchantTradeNo,
 		GatewayTradeNo:  info.TradeNo,
 		Type:            kind,
 		Amount:          info.TradeAmt,
 	})
+	return err
 }
 
 func (s *ecpayWebhookService) HandleOrderPaymentInfo(ctx context.Context, params map[string]string) (bool, string) {

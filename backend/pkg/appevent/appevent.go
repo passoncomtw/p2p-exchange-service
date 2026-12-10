@@ -1,4 +1,4 @@
-// Package appevent 發布給 App 使用者的即時事件（WebSocket）與手機推播。
+// Package appevent 發布即時事件（WebSocket）：App 使用者的事件與手機推播，以及後台的清單變動訊號。
 // 事件只是輔助訊息，不是資金異動：一律在交易提交後呼叫，發布失敗不影響已完成的操作。
 package appevent
 
@@ -24,6 +24,19 @@ func Push(publisher mq.Publisher, message notification.Message) {
 		return
 	}
 	publisher.PublishAsync(notification.SubjectPush, data)
+}
+
+// BackendChanged 通知後台某類清單有變動；事件不帶任何資料。
+func BackendChanged(publisher mq.Publisher, eventType string) {
+	if publisher == nil {
+		return
+	}
+	data, err := pkgws.NewMessage(eventType, struct{}{})
+	if err != nil {
+		logx.Errorf("app-event: build backend message %s: %v", eventType, err)
+		return
+	}
+	publisher.PublishAsync(pkgws.SubjectNotifyAdmin, data)
 }
 
 // WalletChanged 通知使用者的錢包或充值、提幣紀錄有變動。

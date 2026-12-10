@@ -19,6 +19,11 @@ const (
 	EventOrderStatusChanged    = "order.status.changed"
 	EventWalletBalanceChanged  = "wallet.balance.changed"
 	EventFiatWithdrawalCreated = "fiat.withdrawal.created"
+
+	// 後台清單變動訊號：廣播給所有後台角色，payload 一律為空物件，收到後由後台依權限重新查詢。
+	EventCryptoWithdrawalChanged = "crypto.withdrawal.changed"
+	EventKYCReviewChanged        = "kyc.review.changed"
+	EventPaymentAnomalyChanged   = "payment.anomaly.changed"
 )
 
 // Message 是 WebSocket 推送的統一訊息格式。

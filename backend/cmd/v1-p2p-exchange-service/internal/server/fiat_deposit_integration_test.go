@@ -28,6 +28,8 @@ import (
 	"p2p-exchange/internal/infra/rdb"
 	"p2p-exchange/pkg/ecpay"
 	"p2p-exchange/pkg/ecpay/ecpaytest"
+	"p2p-exchange/pkg/mq"
+	pkgws "p2p-exchange/pkg/ws"
 )
 
 // 測試匯率 32（kycHarness 寫入的使用中來源同步紀錄）：1000 TWD 鎖定 31.25 USDT。
@@ -120,9 +122,25 @@ func (h *payHarness) notifyDeposit(t *testing.T, fields map[string]string) strin
 	return h.postWebhook(t, "/webhook/ecpay/notify", fields, true)
 }
 
+// anomalySignals 記錄逾期處理程序發出的後台付款異常事件次數。
+type anomalySignals struct{ count int }
+
+func (s *anomalySignals) Publish(context.Context, string, []byte) error { return nil }
+
+func (s *anomalySignals) PublishAsync(_ string, data []byte) {
+	if strings.Contains(string(data), pkgws.EventPaymentAnomalyChanged) {
+		s.count++
+	}
+}
+
 // expiryRunner 以指定的綠界查詢客戶端建立逾期處理程序。
-func (h *payHarness) expiryRunner(q ecpay.TradeInfoQuerier) *fiatdeposit_service.ExpiryRunner {
+func (h *payHarness) expiryRunner(q ecpay.TradeInfoQuerier, publisher ...mq.Publisher) *fiatdeposit_service.ExpiryRunner {
+	var signals mq.Publisher
+	if len(publisher) > 0 {
+		signals = publisher[0]
+	}
 	return fiatdeposit_service.NewExpiryRunner(fiatdeposit_service.ExpiryRunnerParams{
+		Publisher:   signals,
 		Config:      h.cfg,
 		DB:          h.conn,
 		Repo:        fiatdepositrepo.New(h.conn),
@@ -640,10 +658,15 @@ func TestFiatDepositExpiry(t *testing.T) {
 		t.Fatal("callback missing recorded within grace")
 	}
 	h.pastDue(t, kd.MerchantTradeNo, "11 minutes")
-	runner.RunOnce(context.Background())
-	runner.RunOnce(context.Background())
+	signals := &anomalySignals{}
+	notifying := h.expiryRunner(h.gateway.Client(t), signals)
+	notifying.RunOnce(context.Background())
+	notifying.RunOnce(context.Background())
 	if n := h.anomalyCount(t, kd.MerchantTradeNo, entity.PaymentAnomalyCallbackMissing); n != 1 {
 		t.Fatalf("callback missing anomalies = %d", n)
+	}
+	if signals.count != 1 {
+		t.Fatalf("anomaly signals = %d, want 1", signals.count)
 	}
 	if s := h.depositStatus(t, kd.MerchantTradeNo); s != "pending" {
 		t.Fatalf("paid-without-callback status = %s", s)
@@ -824,7 +847,7 @@ func TestFiatDepositLockedNotSpendable(t *testing.T) {
 			},
 		}
 	}
-	withdraws := cryptowithdraw_service.New(h.conn, h.wallets, cryptowithdrawrepo.New(h.conn), systemsettingrepo.New(h.conn))
+	withdraws := cryptowithdraw_service.New(h.conn, h.wallets, cryptowithdrawrepo.New(h.conn), systemsettingrepo.New(h.conn), nil)
 
 	if _, err := h.listings.Create(ctx, u.id, listingInput("1000.5"), guard); err == nil {
 		t.Fatal("listing must not use locked deposit amount")

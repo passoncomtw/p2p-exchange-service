@@ -38,6 +38,22 @@ func TestWalletChangedWithPush(t *testing.T) {
 	}
 }
 
+// 後台事件廣播給所有角色，不得帶任何資料。
+func TestBackendChangedCarriesNoData(t *testing.T) {
+	publisher := &recordingPublisher{published: map[string][]byte{}}
+
+	BackendChanged(publisher, pkgws.EventKYCReviewChanged)
+
+	var event pkgws.Message
+	if err := json.Unmarshal(publisher.published[pkgws.SubjectNotifyAdmin], &event); err != nil {
+		t.Fatalf("backend event: %v", err)
+	}
+	if event.Type != pkgws.EventKYCReviewChanged || string(event.Data) != `{}` {
+		t.Fatalf("event = %s %s", event.Type, event.Data)
+	}
+}
+
 func TestNilPublisherIsIgnored(t *testing.T) {
 	WalletChangedWithPush(nil, 7, "USDT", "標題", "內容")
+	BackendChanged(nil, pkgws.EventKYCReviewChanged)
 }

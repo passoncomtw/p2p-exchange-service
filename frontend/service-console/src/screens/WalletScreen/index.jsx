@@ -5,6 +5,8 @@ import { useSearchParams } from 'react-router'
 import { cryptoWithdrawalsApi } from 'src/apis/cryptoWithdrawals'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
 import { useRequest } from 'console-web/hooks/useRequest'
+import { useReloadOnBackendEvent } from 'src/hooks/useReloadOnBackendEvent'
+import { BACKEND_EVENT } from 'src/constants/events'
 import { usePermission } from 'src/hooks/usePermission'
 import { pushNotification } from 'console-web/slices/notificationSlice'
 import { LEVEL } from 'src/utils/permissions'
@@ -37,6 +39,7 @@ const WalletScreen = () => {
   )
   const withdrawals = useRequest(fetchWithdrawals)
   const total = withdrawals.data?.total ?? 0
+  useReloadOnBackendEvent(BACKEND_EVENT.cryptoWithdrawalChanged, withdrawals.reload)
 
   const changeWithdrawalTab = (next) => {
     setWithdrawalTab(next)
