@@ -448,8 +448,6 @@ export default {
     disable: '停用',
     resetPassword: '重設密碼',
     mustChangePassword: '待改密碼',
-    changeRole: '變更 {{username}} 的角色',
-    roleChanged: '已變更 {{username}} 的角色，對方須重新登入',
     disabledNotice: '已停用 {{username}}',
     enabledNotice: '已啟用 {{username}}',
     confirm: {
@@ -481,7 +479,6 @@ export default {
       ledger: '帳務流水',
       admins: '管理員帳號',
       settings: '系統設定',
-      audit: '稽核紀錄（唯讀）',
     },
     error: { usernameInvalid: '帳號需為 3 至 50 個英數字或 . _ @ -', nameRequired: '請輸入姓名', nameTooLong: '姓名不可超過 100 個字元' },
   },
