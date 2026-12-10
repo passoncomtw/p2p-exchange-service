@@ -18,7 +18,7 @@ COPY --from=builder /app/merchant-console/dist /usr/share/nginx/html
 
 # SPA fallback: 所有路由都回傳 index.html
 RUN printf 'server {\n\
-    listen 80;\n\
+    listen 3000;\n\
     root /usr/share/nginx/html;\n\
     index index.html;\n\
     location / {\n\
@@ -28,6 +28,6 @@ RUN printf 'server {\n\
     gzip_types text/css application/javascript application/json image/svg+xml;\n\
 }\n' > /etc/nginx/conf.d/default.conf
 
-EXPOSE 80
+EXPOSE 3000
 
 CMD ["nginx", "-g", "daemon off;"]

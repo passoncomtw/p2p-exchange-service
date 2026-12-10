@@ -5,14 +5,20 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
+	"strconv"
 	"strings"
 
 	"github.com/zeromicro/go-zero/core/conf"
+	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/service"
 	"github.com/zeromicro/go-zero/rest"
 )
 
 var configFile = flag.String("f", "internal/constants/config.yaml", "the config file")
+
+// httpPortEnv 非空時覆寫設定檔的 REST 監聽埠（容器映像以此固定監聽埠）。
+const httpPortEnv = "HTTP_PORT"
 
 // TronConf 平台 Tron 熱錢包設定（欄位、環境變數、default 值與 legacy internal/config.TronConf 完全一致，
 // 兩邊共用同一組環境變數注入）。全部欄位皆為 optional：功能可處於關閉狀態，不納入 Validate() 必填檢查。
@@ -178,5 +184,19 @@ func isLoopbackHost(host string) bool {
 func NewConfig() *Config {
 	var config Config
 	conf.MustLoad(*configFile, &config) // conf.MustLoad 會自動呼叫 Config.Validate()
+	logx.Must(config.overridePort(os.Getenv(httpPortEnv)))
 	return &config
+}
+
+// overridePort 以 value 覆寫 REST 監聽埠，空字串時沿用設定檔。
+func (c *Config) overridePort(value string) error {
+	if value == "" {
+		return nil
+	}
+	port, err := strconv.Atoi(value)
+	if err != nil || port <= 0 {
+		return fmt.Errorf("config: %s must be a positive integer, got %q", httpPortEnv, value)
+	}
+	c.Port = port
+	return nil
 }

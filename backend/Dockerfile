@@ -26,7 +26,8 @@ COPY --from=builder /app/bin/v1-p2p-exchange-service .
 # cmd/v1-p2p-exchange-service/main.go 的 -f 預設值（internal/constants/config.yaml）對齊
 COPY cmd/v1-p2p-exchange-service/internal/constants/config.yaml internal/constants/config.yaml
 
-# HTTP（REST API）與 WebSocket 各自獨立埠
-EXPOSE 8888
+# REST API 與 WebSocket 共用同一個埠；映像內固定監聽 3000，對外埠由執行環境決定
+ENV HTTP_PORT=3000
+EXPOSE 3000
 
 ENTRYPOINT ["/app/v1-p2p-exchange-service", "-f", "internal/constants/config.yaml"]
