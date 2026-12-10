@@ -21,18 +21,8 @@ func NewFiatWithdrawHandler(svc fiatwithdraw_service.FiatWithdrawService, kyc ky
 
 // Create 建立 TWD 提領申請。
 //
-//	@Summary		建立 TWD 提領申請
-//	@Description	狀態固定為 pending，等待後台審核；申請時會凍結對應餘額。
-//	@Tags			app-fiat-withdraw
-//	@Security		ApiKeyAuth
-//	@Accept			json
-//	@Produce		json
-//	@Param			request	body	app_interface.FiatWithdrawRequest	true	"請求內容"
-//	@Success		200	{object}	response.Body{data=app_interface.FiatWithdrawResponse}
-//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
-//	@Failure		403	{object}	response.ErrorBody	"未通過實名認證（body code 40303）"
-//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
-//	@Router			/app/wallets/fiat/withdraw [post]
+// 未掛載：v1.0.0 只有 USDT 錢包，正式路由不註冊 POST /app/wallets/fiat/withdraw（見 server/app_routes.go）。
+// 保留此 handler 供既有的實名限制整合測試使用。
 func (h *FiatWithdrawHandler) Create(w http.ResponseWriter, r *http.Request) {
 	// 未通過實名不可提領（403，body code 40303）。
 	if !requireKYC(w, r, h.kyc) {

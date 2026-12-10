@@ -26,8 +26,8 @@ type Params struct {
 	PaymentMethodHandler  *handlers.PaymentMethodHandler
 	WalletHandler         *handlers.WalletHandler
 	ExchangeRateHandler   *handlers.ExchangeRateHandler
+	SystemSettingHandler  *handlers.SystemSettingHandler
 	FiatDepositHandler    *handlers.FiatDepositHandler
-	FiatWithdrawHandler   *handlers.FiatWithdrawHandler
 	CryptoDepositHandler  *handlers.CryptoDepositHandler
 	CryptoWithdrawHandler *handlers.CryptoWithdrawHandler
 	ListingHandler        *handlers.ListingHandler
@@ -109,158 +109,8 @@ func NewServer(p Params) *rest.Server {
 	// 付款頁（GET /pay/ecpay/<token>）：由 App 以瀏覽器開啟，不帶 JWT，以一次性連結代碼識別付款嘗試；
 	// 已在 newRestServer 的 paymentPageRouter 註冊。
 
-	// app private routes (JWT: App.AccessSecret)
-	server.AddRoutes(
-		[]rest.Route{
-			{
-				Method:  http.MethodPut,
-				Path:    "/app/profile/push-token",
-				Handler: p.ProfileHandler.UpdatePushToken,
-			},
-			{
-				Method:  http.MethodPost,
-				Path:    "/app/payment-methods",
-				Handler: p.PaymentMethodHandler.Create,
-			},
-			{
-				Method:  http.MethodGet,
-				Path:    "/app/payment-methods",
-				Handler: p.PaymentMethodHandler.List,
-			},
-			{
-				Method:  http.MethodDelete,
-				Path:    "/app/payment-methods/:id",
-				Handler: p.PaymentMethodHandler.Delete,
-			},
-			{
-				Method:  http.MethodGet,
-				Path:    "/app/wallets",
-				Handler: p.WalletHandler.List,
-			},
-			{
-				Method:  http.MethodGet,
-				Path:    "/app/wallets/:currency/ledgers",
-				Handler: p.WalletHandler.ListLedgers,
-			},
-			{
-				Method:  http.MethodGet,
-				Path:    "/app/exchange-rate",
-				Handler: p.ExchangeRateHandler.Get,
-			},
-			// 送審（POST /app/kyc）不在此群組，見 newRestServer。
-			{
-				Method:  http.MethodGet,
-				Path:    "/app/kyc",
-				Handler: p.KYCHandler.Get,
-			},
-			{
-				Method:  http.MethodPost,
-				Path:    "/app/wallets/fiat/deposit",
-				Handler: p.FiatDepositHandler.Create,
-			},
-			{
-				Method:  http.MethodGet,
-				Path:    "/app/wallets/fiat/deposits",
-				Handler: p.FiatDepositHandler.List,
-			},
-			{
-				Method:  http.MethodPost,
-				Path:    "/app/wallets/fiat/withdraw",
-				Handler: p.FiatWithdrawHandler.Create,
-			},
-			{
-				Method:  http.MethodGet,
-				Path:    "/app/wallets/crypto/deposit-info",
-				Handler: p.CryptoDepositHandler.GetInfo,
-			},
-			{
-				Method:  http.MethodGet,
-				Path:    "/app/wallets/crypto/deposits",
-				Handler: p.CryptoDepositHandler.List,
-			},
-			{
-				Method:  http.MethodGet,
-				Path:    "/app/wallets/crypto/withdraw-info",
-				Handler: p.CryptoWithdrawHandler.Info,
-			},
-			{
-				Method:  http.MethodPost,
-				Path:    "/app/wallets/crypto/withdraw",
-				Handler: p.CryptoWithdrawHandler.Create,
-			},
-			{
-				Method:  http.MethodGet,
-				Path:    "/app/wallets/crypto/withdrawals",
-				Handler: p.CryptoWithdrawHandler.List,
-			},
-			{
-				Method:  http.MethodPost,
-				Path:    "/app/listings",
-				Handler: p.ListingHandler.Create,
-			},
-			{
-				Method:  http.MethodGet,
-				Path:    "/app/listings",
-				Handler: p.ListingHandler.List,
-			},
-			{
-				Method:  http.MethodGet,
-				Path:    "/app/listings/mine",
-				Handler: p.ListingHandler.ListMine,
-			},
-			{
-				Method:  http.MethodGet,
-				Path:    "/app/listings/:id",
-				Handler: p.ListingHandler.Get,
-			},
-			{
-				Method:  http.MethodPut,
-				Path:    "/app/listings/:id/cancel",
-				Handler: p.ListingHandler.Cancel,
-			},
-			{
-				Method:  http.MethodPost,
-				Path:    "/app/orders",
-				Handler: p.OrderHandler.Create,
-			},
-			{
-				Method:  http.MethodGet,
-				Path:    "/app/orders",
-				Handler: p.OrderHandler.List,
-			},
-			{
-				Method:  http.MethodGet,
-				Path:    "/app/orders/:id",
-				Handler: p.OrderHandler.Get,
-			},
-			{
-				Method:  http.MethodPut,
-				Path:    "/app/orders/:id/pay",
-				Handler: p.OrderHandler.Pay,
-			},
-			{
-				Method:  http.MethodPut,
-				Path:    "/app/orders/:id/confirm",
-				Handler: p.OrderHandler.Confirm,
-			},
-			{
-				Method:  http.MethodPut,
-				Path:    "/app/orders/:id/cancel",
-				Handler: p.OrderHandler.Cancel,
-			},
-			{
-				Method:  http.MethodPost,
-				Path:    "/app/orders/:id/payment",
-				Handler: p.OrderPaymentHandler.Create,
-			},
-			{
-				Method:  http.MethodGet,
-				Path:    "/app/orders/:id/payment",
-				Handler: p.OrderPaymentHandler.Get,
-			},
-		},
-		rest.WithJwt(p.Config.App.AccessSecret),
-	)
+	// app private routes (JWT: App.AccessSecret)，清單見 app_routes.go。
+	server.AddRoutes(appRoutes(p), rest.WithJwt(p.Config.App.AccessSecret))
 
 	// backend public routes
 	server.AddRoute(rest.Route{

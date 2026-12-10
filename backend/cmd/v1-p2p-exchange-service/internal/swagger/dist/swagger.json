@@ -1477,6 +1477,55 @@
                 }
             }
         },
+        "/app/system-settings": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "回傳系統設定中 App 適用的交易限制子集：付款時限、單筆上下限、進行中訂單上限、每日取消上限、信用卡充值上下限。\n金額為 TWD 十進位字串。後台修改設定後立即反映。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "app-system-settings"
+                ],
+                "summary": "查詢交易限制",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.SystemSettingsResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
         "/app/wallets": {
             "get": {
                 "security": [
@@ -1971,75 +2020,6 @@
                     },
                     "400": {
                         "description": "請求格式錯誤或驗證失敗",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    },
-                    "500": {
-                        "description": "內部錯誤",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    }
-                }
-            }
-        },
-        "/app/wallets/fiat/withdraw": {
-            "post": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
-                "description": "狀態固定為 pending，等待後台審核；申請時會凍結對應餘額。",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "app-fiat-withdraw"
-                ],
-                "summary": "建立 TWD 提領申請",
-                "parameters": [
-                    {
-                        "description": "請求內容",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/app_interface.FiatWithdrawRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/response.Body"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/app_interface.FiatWithdrawResponse"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "400": {
-                        "description": "請求格式錯誤或驗證失敗",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    },
-                    "403": {
-                        "description": "未通過實名認證（body code 40303）",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -8639,44 +8619,6 @@
                 }
             }
         },
-        "app_interface.FiatWithdrawRequest": {
-            "type": "object",
-            "properties": {
-                "accountName": {
-                    "type": "string",
-                    "example": "王小明"
-                },
-                "amount": {
-                    "description": "字串，範圍 100 ~ 100000 TWD",
-                    "type": "string",
-                    "example": "1000"
-                },
-                "bankAccount": {
-                    "description": "6~20 位數字",
-                    "type": "string",
-                    "example": "123456789012"
-                },
-                "bankCode": {
-                    "description": "3 位數字",
-                    "type": "string",
-                    "example": "004"
-                }
-            }
-        },
-        "app_interface.FiatWithdrawResponse": {
-            "type": "object",
-            "properties": {
-                "id": {
-                    "type": "integer",
-                    "example": 1
-                },
-                "status": {
-                    "description": "固定為 pending，等待後台審核",
-                    "type": "string",
-                    "example": "pending"
-                }
-            }
-        },
         "app_interface.GetCryptoDepositInfoResponse": {
             "type": "object",
             "properties": {
@@ -9357,6 +9299,46 @@
                     "description": "去除前後空白後 1 至 50 字",
                     "type": "string",
                     "example": "測試用戶"
+                }
+            }
+        },
+        "app_interface.SystemSettingsResponse": {
+            "type": "object",
+            "properties": {
+                "cardDepositMaxFiat": {
+                    "description": "信用卡充值上限",
+                    "type": "string",
+                    "example": "50000"
+                },
+                "cardDepositMinFiat": {
+                    "description": "信用卡充值下限",
+                    "type": "string",
+                    "example": "100"
+                },
+                "maxActiveOrders": {
+                    "description": "同時進行中訂單上限",
+                    "type": "integer",
+                    "example": 1
+                },
+                "maxDailyCancellations": {
+                    "description": "每日取消上限",
+                    "type": "integer",
+                    "example": 3
+                },
+                "orderMaxFiat": {
+                    "description": "單筆上限",
+                    "type": "string",
+                    "example": "500000"
+                },
+                "orderMinFiat": {
+                    "description": "單筆下限",
+                    "type": "string",
+                    "example": "500"
+                },
+                "paymentTimeLimitMinutes": {
+                    "description": "買家付款時限（分鐘）",
+                    "type": "integer",
+                    "example": 15
                 }
             }
         },

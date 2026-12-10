@@ -31,7 +31,7 @@ pending → rejected  (後台 review action=reject，退還餘額)
 3. **rejected 退款**：rejected 時系統將申請金額退回 available_balance。
 4. **用戶銀行帳號**：出金申請必須包含目標銀行帳號資訊（用戶自填），後台審核時可見。
 5. **後台審核者標記**：approved/rejected 需記錄操作的後台帳號 ID（審計用）。
-6. **實名認證**：App 申請法幣提領（`POST /app/wallets/fiat/withdraw`）須已通過實名，否則回 HTTP 403、body `code` 為 `40303`，不鎖定餘額（見 [`app/kyc`](../../app/kyc/spec.md)）。
+6. **App 不開放申請**：v1.0.0 只有 USDT 錢包，正式路由不註冊 `POST /app/wallets/fiat/withdraw`（帶有效 App JWT 呼叫回 404）。handler（含實名檢查：未通過回 HTTP 403、body `code` 為 `40303`，不鎖定餘額）保留但未掛載；後台審核端點不變。
 
 ### 邊界條件
 
@@ -128,11 +128,10 @@ sending|broadcasting → failed    (簽章前失敗／固化收據失敗／過�
 
 ## API 摘要
 
-### 法幣出金申請
+### 法幣出金申請（v1.0.0 未開放）
 `POST /app/wallets/fiat/withdraw`
 
-請求：`{ amount: string, currency: "TWD", bankCode: string, bankAccount: string, accountName: string }`
-回應：FiatWithdrawal 記錄（status=pending）
+v1.0.0 只有 USDT 錢包，此路由未註冊，呼叫回 404；handler（`handlers/fiat_withdraw.go`）保留但未掛載。
 
 ### 加密貨幣出金費用資訊
 `GET /app/wallets/crypto/withdraw-info`
