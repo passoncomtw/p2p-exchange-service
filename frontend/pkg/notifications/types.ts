@@ -23,4 +23,6 @@ export interface INotificationProvider {
   onNotificationTap(cb: (message: NotificationMessage) => void): () => void
   /** App 從完全關閉狀態被通知喚起，取得那則通知（cold start） */
   getInitialNotification(): Promise<NotificationMessage | null>
+  /** 停用本裝置的推播（登出時使用），重新啟動 App 也不會自動恢復；下次 setup() 會重新啟用 */
+  deactivate(): Promise<void>
 }
