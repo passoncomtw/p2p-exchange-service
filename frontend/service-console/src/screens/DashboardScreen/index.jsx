@@ -107,7 +107,7 @@ const DashboardScreen = () => {
     { id: 'turnover', value: formatTwd(data.todayTradeAmount) },
     { id: 'completed', value: data.todayTradeCount },
     { id: 'inProgress', value: data.activeOrderCount },
-    { id: 'abnormal', value: data.pendingAnomalyCount, alert: data.pendingAnomalyCount > 0, to: canOpenOrders ? '/payment-anomalies' : undefined },
+    { id: 'abnormal', value: data.pendingAnomalyCount, alert: data.pendingAnomalyCount > 0 },
     { id: 'pendingWithdrawals', value: data.pendingWithdrawalCount },
     { id: 'pendingFiatWithdrawals', value: data.pendingFiatWithdrawalCount },
     { id: 'pendingKyc', value: data.pendingKycCount },

@@ -105,17 +105,10 @@ describe('營運總覽', () => {
     expect(dashboardApi.summary).toHaveBeenCalledTimes(2)
   })
 
-  it('有訂單權限時待處理異常指標連到異常頁，沒有時不是連結', async () => {
-    cryptoWithdrawalsApi.list.mockResolvedValue({ list: [], total: 0 })
-    renderScreen('finance')
-    await screen.findByText('待處理異常')
-    expect(screen.getByText('尚未標記為已處理的付款異常')).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /待處理異常/ })).not.toBeInTheDocument()
-  })
-
-  it('客服可從待處理異常指標進入異常頁', async () => {
+  it('付款異常頁已移除，待處理異常指標不是連結', async () => {
     renderScreen('cs')
-    expect(await screen.findByRole('link', { name: /待處理異常/ })).toHaveAttribute('href', '/payment-anomalies')
+    await screen.findByText('待處理異常')
+    expect(screen.queryByRole('link', { name: /待處理異常/ })).not.toBeInTheDocument()
   })
 
   it('指標載入失敗時顯示錯誤', async () => {

@@ -2,8 +2,6 @@
 export const NAV_ITEMS = [
   { id: 'dashboard', path: '/', module: 'dashboard' },
   { id: 'orders', path: '/orders', module: 'orders' },
-  // 付款異常的後端權限同訂單查詢，沿用 orders 模組
-  { id: 'paymentAnomalies', path: '/payment-anomalies', module: 'orders' },
   { id: 'listings', path: '/listings', module: 'listings' },
   { id: 'wallet', path: '/wallet', module: 'wallet' },
   { id: 'merchants', path: '/merchants', module: 'merchants' },
@@ -12,9 +10,6 @@ export const NAV_ITEMS = [
   { id: 'ledger', path: '/ledger', module: 'ledger' },
   { id: 'admins', path: '/admins', module: 'admins' },
   { id: 'settings', path: '/settings', module: 'settings' },
-  { id: 'platformWallet', path: '/platform-wallet', module: 'wallet' },
-  // 稽核紀錄唯讀，只給超級管理員
-  { id: 'auditLogs', path: '/audit-logs', module: 'audit' },
 ]
 
 // 不在側邊欄、但需要頁面標題的路由
