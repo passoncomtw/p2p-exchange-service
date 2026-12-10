@@ -12,7 +12,7 @@ const pageItems = (page, pageCount) => {
   return sorted.flatMap((p, index) => (index > 0 && p - sorted[index - 1] > 1 ? ['gap', p] : [p]))
 }
 
-const buttonSx = { minHeight: 40, px: '12px', fontSize: 14 }
+const buttonSx = { minHeight: 40, px: '12px', fontSize: 14, borderRadius: '8px' }
 
 const pageSx = (current) => ({
   ...buttonSx,
