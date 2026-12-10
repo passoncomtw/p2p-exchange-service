@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { demoMerchant } from '@/apis/demo/demoApi';
+import { listingsApi } from '@/apis/listingsApi';
 import { p2pOrdersApi } from '@/apis/p2pOrdersApi';
 import { Card, Chip, Heading, Hint, Loading, Num, Screen, Segmented } from '@/components/kit';
 import { ACTIVE_ORDER_STATUSES, ORDER_STATUS_META } from '@/constants/orderStatus';
@@ -20,14 +20,21 @@ const TAB_STATUSES: Record<Tab, Order['status'][]> = {
   closed: ['cancelled', 'timeout'],
 };
 
-const loadOrders = () => p2pOrdersApi.list({ limit: 100 });
-
 export default function V1OrdersTabScreen() {
   const navigation = useNavigation<any>();
   const userId = useAppSelector((s) => s.auth.user?.id);
   const [tab, setTab] = React.useState<Tab>('active');
-  const { data, loading, reload } = useFocusData(loadOrders);
-  const rows = data?.filter((o) => TAB_STATUSES[tab].includes(o.status));
+
+  // 訂單不含商家名稱，改以訂單的掛單查詢；只有購買的訂單需要顯示商家
+  const loader = React.useCallback(async () => {
+    const orders = await p2pOrdersApi.list({ limit: 100 });
+    const merchantNames = await listingsApi.merchantNames(
+      orders.filter((o) => o.sellerId !== userId).map((o) => o.listingId),
+    );
+    return { orders, merchantNames };
+  }, [userId]);
+  const { data, loading, reload } = useFocusData(loader);
+  const rows = data?.orders.filter((o) => TAB_STATUSES[tab].includes(o.status));
 
   return (
     <Screen refreshing={loading && !!data} onRefresh={reload} contentStyle={styles.content}>
@@ -62,7 +69,7 @@ export default function V1OrdersTabScreen() {
             </View>
             <View style={styles.between}>
               <Hint>
-                {order.sellerId === userId ? '' : `${demoMerchant(order.sellerId).name} · `}NT${' '}
+                {order.sellerId === userId ? '' : `${data?.merchantNames.get(order.listingId) ?? `商家 #${order.sellerId}`} · `}NT${' '}
                 <Text style={textStyles.num}>{formatTwd(order.totalAmount)}</Text>
               </Hint>
               <Num style={styles.time}>{formatShortTime(order.createdAt)}</Num>
