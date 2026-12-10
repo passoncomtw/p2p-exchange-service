@@ -1,5 +1,6 @@
 import * as React from 'react';
-import { Clipboard, StyleSheet, Text, View } from 'react-native';
+import { Clipboard, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import * as WebBrowser from 'expo-web-browser';
 import QRCode from 'react-native-qrcode-svg';
 import { exchangeRateApi } from '@/apis/exchangeRateApi';
@@ -7,6 +8,7 @@ import { kycApi } from '@/apis/kycApi';
 import { walletApi } from '@/apis/walletApi';
 import CurrencySelect from '@/components/CurrencySelect';
 import { Bullets, Button, Card, Chip, ErrorText, Field, Hint, Loading, Num, Row, Screen, Segmented } from '@/components/kit';
+import { FIAT_DEPOSIT_STATUS } from '@/constants/fiatDeposit';
 import { isKycApproved } from '@/constants/kyc';
 import { useCountdown } from '@/hooks/useCountdown';
 import { useFocusData } from '@/hooks/useFocusData';
@@ -18,20 +20,13 @@ import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import type { CryptoDepositInfo, CryptoDepositItem, FiatDepositItem } from '@/interfaces/wallet';
 import { EXCHANGE_RATE_SOURCE_LABEL } from '@/interfaces/exchangeRate';
 import { colors, fonts, fontSize, radius, spacing, textStyles, type Tone } from '@/theme';
-import { formatUsdt, twdToUsdt } from '@/utils/decimal';
+import { formatTwd, formatUsdt, twdToUsdt } from '@/utils/decimal';
 import { formatCountdown, formatShortTime } from '@/utils/format';
 
 const TOPUP_MIN = 100;
 const TOPUP_MAX = 50000;
 
 type Tab = 'chain' | 'card';
-
-const FIAT_STATUS: Record<FiatDepositItem['status'], { label: string; tone: Tone }> = {
-  pending: { label: '待付款', tone: 'warning' },
-  paid: { label: '已完成', tone: 'success' },
-  failed: { label: '失敗', tone: 'muted' },
-  expired: { label: '已逾期', tone: 'muted' },
-};
 
 const DEPOSIT_STATUS: Record<CryptoDepositItem['status'], { label: string; tone: Tone }> = {
   pending: { label: '確認中', tone: 'warning' },
@@ -41,6 +36,7 @@ const DEPOSIT_STATUS: Record<CryptoDepositItem['status'], { label: string; tone:
 
 export default function CryptoDepositScreen() {
   const dispatch = useAppDispatch();
+  const navigation = useNavigation<any>();
   const [tab, setTab] = React.useState<Tab>('chain');
   const [amount, setAmount] = React.useState('');
 
@@ -78,6 +74,8 @@ export default function CryptoDepositScreen() {
   }, [reloadDeposits, reloadFiat]);
   useRealtimeReload(reloadRecords, WALLET_EVENTS);
 
+  const openDeposit = (id: number) => navigation.navigate('FiatDeposit', { id });
+
   if (!kyc) {
     return <Screen title="充值 USDT">{loading ? <Loading /> : <Hint>無法取得充值資訊</Hint>}</Screen>;
   }
@@ -108,6 +106,7 @@ export default function CryptoDepositScreen() {
       setAmount('');
       dispatch(pushNotification({ type: 'success', message: '充值訂單已建立，請於 30 分鐘內完成付款' }));
       await WebBrowser.openBrowserAsync(deposit.paymentUrl);
+      openDeposit(deposit.id);
     } catch (e: any) {
       const status = e?.response?.status;
       const message = e?.response?.data?.message || '建立充值訂單失敗，請稍後再試';
@@ -152,7 +151,7 @@ export default function CryptoDepositScreen() {
         </>
       ) : (
         <>
-          {pendingDeposit ? <PendingDeposit deposit={pendingDeposit} onExpire={reloadFiat} /> : null}
+          {pendingDeposit ? <PendingDeposit deposit={pendingDeposit} onExpire={reloadFiat} onOpen={openDeposit} /> : null}
           <Card style={styles.form}>
             <View style={styles.amountField}>
               <Field
@@ -199,11 +198,13 @@ export default function CryptoDepositScreen() {
           <Bullets
             items={[
               '僅支援信用卡，金額為新台幣整數',
+              '建立訂單後 USDT 先記入鎖定額度，不能使用',
+              '收到綠界付款成功通知後轉為可用；付款失敗或逾期則移除',
               '建立訂單後請於 30 分鐘內完成付款，逾期訂單自動失效',
               '實際取得的 USDT 以建立訂單時鎖定的匯率為準',
             ]}
           />
-          <FiatDepositRecords deposits={fiatDeposits} loading={fiatLoading} />
+          <FiatDepositRecords deposits={fiatDeposits} loading={fiatLoading} onOpen={openDeposit} />
         </>
       )}
     </Screen>
@@ -263,22 +264,39 @@ function ChainDeposit({ info }: { info: CryptoDepositInfo }) {
   );
 }
 
-function PendingDeposit({ deposit, onExpire }: { deposit: FiatDepositItem; onExpire: () => void }) {
+function PendingDeposit({
+  deposit,
+  onExpire,
+  onOpen,
+}: {
+  deposit: FiatDepositItem;
+  onExpire: () => void;
+  onOpen: (id: number) => void;
+}) {
   const seconds = useCountdown(deposit.expiresAt ?? deposit.createdAt, onExpire);
   return (
     <Card style={styles.pending}>
       <Text style={textStyles.label}>您有一筆待付款的充值訂單</Text>
-      <Row label="金額" value={`NT$ ${deposit.amount}`} mono size={fontSize.md} />
+      <Row label="金額" value={`NT$ ${formatTwd(deposit.amount)}`} mono size={fontSize.md} />
       {deposit.lockedUsdt ? (
         <Row label="預計取得" value={`${formatUsdt(deposit.lockedUsdt)} USDT`} mono size={fontSize.md} />
       ) : null}
       <Row label="剩餘付款時間" value={formatCountdown(seconds)} mono size={fontSize.md} />
       <Hint>付款頁連結只能開啟一次；若尚未完成付款，請於訂單逾期後重新建立。</Hint>
+      <Button label="查看訂單" variant="outline" onPress={() => onOpen(deposit.id)} />
     </Card>
   );
 }
 
-function FiatDepositRecords({ deposits, loading }: { deposits: FiatDepositItem[] | null; loading: boolean }) {
+function FiatDepositRecords({
+  deposits,
+  loading,
+  onOpen,
+}: {
+  deposits: FiatDepositItem[] | null;
+  loading: boolean;
+  onOpen: (id: number) => void;
+}) {
   const empty = () => {
     if (deposits) return <Hint>尚無充值記錄</Hint>;
     return loading ? <Loading /> : <Hint>無法取得充值記錄</Hint>;
@@ -288,9 +306,14 @@ function FiatDepositRecords({ deposits, loading }: { deposits: FiatDepositItem[]
       <Text style={textStyles.label}>信用卡充值記錄</Text>
       {deposits?.length
         ? deposits.map((deposit) => (
-            <View key={deposit.id} style={styles.record}>
+            <Pressable
+              key={deposit.id}
+              style={styles.record}
+              onPress={() => onOpen(deposit.id)}
+              accessibilityRole="button"
+            >
               <View style={styles.recordText}>
-                <Num style={styles.orderNo}>{`NT$ ${deposit.amount}`}</Num>
+                <Num style={styles.orderNo}>{`NT$ ${formatTwd(deposit.amount)}`}</Num>
                 <Num style={styles.time}>{`建立 ${formatShortTime(deposit.createdAt)}`}</Num>
                 {deposit.expiresAt ? <Num style={styles.time}>{`到期 ${formatShortTime(deposit.expiresAt)}`}</Num> : null}
               </View>
@@ -300,9 +323,13 @@ function FiatDepositRecords({ deposits, loading }: { deposits: FiatDepositItem[]
                 ) : deposit.lockedUsdt ? (
                   <Num>{`鎖定 ${formatUsdt(deposit.lockedUsdt)} USDT`}</Num>
                 ) : null}
-                <Chip {...FIAT_STATUS[deposit.status]} style={styles.chip} />
+                <Chip
+                  tone={FIAT_DEPOSIT_STATUS[deposit.status].tone}
+                  label={FIAT_DEPOSIT_STATUS[deposit.status].label}
+                  style={styles.chip}
+                />
               </View>
-            </View>
+            </Pressable>
           ))
         : empty()}
     </Card>
