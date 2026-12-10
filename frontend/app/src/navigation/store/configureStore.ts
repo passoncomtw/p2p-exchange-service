@@ -5,7 +5,6 @@ import { persistStore, persistReducer } from 'redux-persist';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import authReducer from './slices/authSlices';
 import ordersReducer from './slices/ordersSlice';
-import bankCardsReducer from './slices/bankCardsSlice';
 import walletReducer from './slices/walletSlice';
 import notificationReducer from './slices/notificationSlice';
 import rootSaga from './sagas';
@@ -16,7 +15,6 @@ import rootSaga from './sagas';
 const rootReducer = combineReducers({
   auth: authReducer,
   orders: ordersReducer,
-  bankCards: bankCardsReducer,
   wallet: walletReducer,
   notification: notificationReducer,
 });
