@@ -54,7 +54,7 @@ App 使用者不能建立掛單（`POST /app/listings` 回 403）。
 
 ### 2.3 營運後台
 
-- 總覽指標（待審實名、待審提幣、放行逾時、異常付款、今日成交等）
+- 總覽指標（待審實名、待審提幣、待審法幣提領、放行逾時、待處理異常、今日成交等）
 - 訂單：查詢、詳情、放行逾時催辦（5 分鐘冷卻）、強制取消待付款訂單
 - 掛單：查詢、強制下架
 - 錢包：提幣審核（通過、駁回）、鏈上與法幣充值列表
@@ -62,7 +62,9 @@ App 使用者不能建立掛單（`POST /app/listings` 回 403）。
 - 會員：列表、暫停與恢復下單
 - 實名審核（查看個資會留下紀錄）
 - 帳務流水、管理員帳號、系統設定、個人資料與改密碼、平台錢包資訊
-- 手動入金（會員頁）、法幣提領審核（錢包頁）、付款異常列表
+- 手動入金（會員頁）、法幣提領審核（錢包頁，新申請即時更新）
+- 付款異常：列表、依狀態與類型篩選、填寫說明標記為已處理（只記錄，不移動款項）
+- 稽核紀錄（唯讀）：訂單狀態、登入、掛單與商家操作、實名查看與審核、停權紀錄
 
 權限（`full` 可寫入、`view` 唯讀、`-` 無權限）：
 
@@ -76,9 +78,10 @@ App 使用者不能建立掛單（`POST /app/listings` 回 403）。
 | 會員 | full | full | - |
 | 實名審核 | full | full | - |
 | 帳務流水 | full | - | view |
+| 稽核紀錄 | view | - | - |
 | 管理員、系統設定 | full | - | - |
 
-手動入金、強制下架掛單、強制取消訂單只有超級管理員可執行。
+手動入金、強制下架掛單、強制取消訂單只有超級管理員可執行。信用卡充值的付款異常需訂單與錢包皆有寫入權限才能標記為已處理。
 
 ---
 
@@ -188,7 +191,7 @@ matched ──> paid ──> releasing ──> completed
 | 路由 | 說明 |
 |------|------|
 | `GET /dashboard`；`GET /me`、`PUT /me/password` | 總覽、本人帳號 |
-| `GET /orders`、`/orders/:id`；`POST /orders/:id/remind`、`/force-cancel`；`GET /payment-anomalies` | 訂單與付款異常 |
+| `GET /orders`、`/orders/:id`；`POST /orders/:id/remind`、`/force-cancel`；`GET /payment-anomalies`；`POST /payment-anomalies/:id/resolve` | 訂單與付款異常 |
 | `GET /listings`；`POST /listings/:id/force-cancel` | 掛單 |
 | `GET /members`；`POST /members/:id/deposit`、`/suspend`、`/resume` | 會員 |
 | `GET /kyc`、`/kyc/:id`、`/kyc/:id/photos/:side`；`POST /kyc/:id/approve`、`/reject` | 實名審核 |
@@ -196,6 +199,7 @@ matched ──> paid ──> releasing ──> completed
 | `GET /crypto-withdrawals`；`POST /crypto-withdrawals/:id/approve`、`/reject` | 提幣審核 |
 | `GET /fiat-withdrawals`；`PUT /fiat-withdrawals/:id/review` | 法幣提領審核 |
 | `GET /crypto-deposits`、`/fiat-deposits`、`/ledgers`、`/platform/wallet-info` | 充值、流水、平台錢包 |
+| `GET /audit-logs` | 稽核紀錄 |
 | `GET`、`PUT /settings` | 系統設定 |
 | `GET`、`POST /admins`；`PUT /admins/:id`；`POST /admins/:id/reset-password` | 管理員 |
 
@@ -227,7 +231,7 @@ matched ──> paid ──> releasing ──> completed
 | App 分頁 | 市場、訂單、錢包、我的 |
 | App 其他 | 掛單詳情、訂單詳情、充值、提幣、實名 |
 | 商戶後台 | 登入、首次設定、訂單（首頁）、掛單、帳務流水、帳戶 |
-| 營運後台 | 登入、改密碼、總覽、訂單、付款異常、掛單、錢包、商家（含新增）、會員、實名審核、帳務流水、管理員、系統設定、平台錢包、個人資料 |
+| 營運後台 | 登入、改密碼、總覽、訂單、付款異常、稽核紀錄、掛單、錢包、商家（含新增）、會員、實名審核、帳務流水、管理員、系統設定、平台錢包、個人資料 |
 
 ---
 
