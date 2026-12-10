@@ -65,7 +65,7 @@ const SettingsForm = ({ settings, onSaved }) => {
 
   return (
     <Box component="form" noValidate onSubmit={save} sx={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      <FormGrid>
+      <FormGrid rowGap={24}>
         {FIELDS.map((field) => {
           const error = errors[field]
           return (
@@ -74,7 +74,7 @@ const SettingsForm = ({ settings, onSaved }) => {
               label={t(`settings.field.${field}`)}
               value={values[field]}
               error={Boolean(error)}
-              helperText={error ? t(`settings.error.${error.rule}`, error) : undefined}
+              helperText={error ? t(`settings.error.${error.rule}`, error) : t(`settings.fieldHint.${field}`, '')}
               onChange={(e) => setValues({ ...values, [field]: e.target.value })}
               slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'decimal' } }}
             />

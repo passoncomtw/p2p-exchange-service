@@ -505,6 +505,10 @@ export default {
       statusNormal: '同步狀態：正常',
       statusPaused: '同步狀態：超過 180 分鐘沒有成功同步，匯率暫停使用',
     },
+    fieldHint: {
+      // 依後端實際扣收：只收平台手續費，鏈上網路費由平台負擔
+      withdrawFee: '鏈上網路費由平台負擔',
+    },
     error: {
       required: '請填寫此欄位',
       integer: '請輸入整數',
@@ -518,8 +522,7 @@ export default {
       orderMaxFiat: '平台單筆最高（TWD）',
       maxActiveOrders: '使用者同時進行中訂單上限',
       maxDailyCancellations: '每日取消達幾次暫停下單',
-      // 依後端實際扣收：只收平台手續費，鏈上網路費由平台負擔
-      withdrawFee: '下發平台手續費（USDT，鏈上網路費由平台負擔）',
+      withdrawFee: '下發平台手續費（USDT）',
       withdrawAutoApproveThreshold: '小額下發自動通過門檻（USDT）',
       cardDepositMinFiat: '信用卡充值單筆下限（TWD）',
       cardDepositMaxFiat: '信用卡充值單筆上限（TWD）',

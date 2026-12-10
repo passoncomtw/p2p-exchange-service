@@ -50,6 +50,11 @@ describe('營運系統設定', () => {
     expect(screen.getByText('同步狀態：正常')).toBeInTheDocument()
   })
 
+  it('手續費欄名簡短，網路費負擔說明放在欄位下方', async () => {
+    renderScreen()
+    expect(await screen.findByLabelText('下發平台手續費（USDT）')).toHaveAccessibleDescription('鏈上網路費由平台負擔')
+  })
+
   it('匯率超過 180 分鐘未同步時顯示暫停', async () => {
     settingsApi.get.mockResolvedValue({ ...SETTINGS, rateAvailable: false })
     renderScreen()
