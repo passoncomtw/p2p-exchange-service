@@ -69,6 +69,7 @@ import (
 	"p2p-exchange/internal/infra/rdb"
 	"p2p-exchange/internal/money"
 	"p2p-exchange/migrations"
+	"p2p-exchange/pkg/database_module/postgresql"
 	"p2p-exchange/pkg/mq"
 	pkgws "p2p-exchange/pkg/ws"
 )
@@ -130,7 +131,7 @@ func newBizHarness(t *testing.T) *bizHarness {
 		t.Skipf("%s not set; skipping PostgreSQL merchant business integration test", bizDSNEnv)
 	}
 	logx.Disable()
-	return newBizHarnessOn(t, sqlx.NewSqlConn("pgx", dsn), nil)
+	return newBizHarnessOn(t, postgresql.NewConn(dsn), nil)
 }
 
 // newBizHarnessOn 在既有連線上組出商家路由與服務（端對端旅程與其他服務共用同一個資料庫）；

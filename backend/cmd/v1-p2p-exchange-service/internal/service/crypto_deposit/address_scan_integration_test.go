@@ -29,6 +29,7 @@ import (
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	kyc_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/kyc"
 	"p2p-exchange/migrations"
+	"p2p-exchange/pkg/database_module/postgresql"
 	"p2p-exchange/pkg/tron"
 	"p2p-exchange/pkg/tron/trontest"
 )
@@ -84,7 +85,7 @@ func newScratchConn(t *testing.T, before string, seed func(ctx context.Context, 
 	_ = migrateConn.Close(ctx)
 
 	connName := stdlib.RegisterConnConfig(cfg)
-	conn := sqlx.NewSqlConn("pgx", connName)
+	conn := postgresql.NewConn(connName)
 	t.Cleanup(func() {
 		if raw, err := conn.RawDB(); err == nil {
 			_ = raw.Close()

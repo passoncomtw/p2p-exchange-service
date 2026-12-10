@@ -23,6 +23,7 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
 	cryptodepositaddressrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_deposit_address"
 	"p2p-exchange/migrations"
+	"p2p-exchange/pkg/database_module/postgresql"
 	"p2p-exchange/pkg/tron"
 	"p2p-exchange/pkg/tron/trontest"
 )
@@ -75,7 +76,7 @@ func newAddressHarness(t *testing.T) *addressHarness {
 	_ = migrateConn.Close(ctx)
 
 	connName := stdlib.RegisterConnConfig(cfg)
-	conn := sqlx.NewSqlConn("pgx", connName)
+	conn := postgresql.NewConn(connName)
 	t.Cleanup(func() {
 		if raw, err := conn.RawDB(); err == nil {
 			_ = raw.Close()

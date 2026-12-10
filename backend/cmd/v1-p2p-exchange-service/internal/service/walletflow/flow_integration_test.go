@@ -3,7 +3,7 @@
 // 本版只有 active 商家的 sell 掛單可建立與成交：掛單者一律以 SQL 開通為商家（略過開通流程），
 // 舊資料（buy 掛單、非商家的掛單）以 SQL 直接寫入。
 //
-// 環境變數 TEST_DATABASE_DSN 指向已套用全部 migration 的拋棄式 PostgreSQL；未設定時整個套件略過。
+// 環境變數 TEST_DATABASE_DSN 指向可建立資料庫的拋棄式 PostgreSQL（套件在其上建立暫時資料庫）；未設定時整個套件略過。
 // Redis 一律傳 nil，並發情境只靠資料庫守衛（列鎖、條件式 UPDATE、非負約束）成立。
 // 每個情境建立自己的使用者，不清除資料；斷言只針對該情境建立的使用者與掛單。
 package walletflow
@@ -21,7 +21,6 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/shopspring/decimal"
-	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 
 	app_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/app"
@@ -38,18 +37,13 @@ import (
 	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	apierrors "p2p-exchange/internal/errors"
 	"p2p-exchange/internal/money"
+	"p2p-exchange/pkg/database_module/postgresql"
 )
 
 const (
 	dsnEnv   = "TEST_DATABASE_DSN"
 	currency = "USDT"
 )
-
-// TestMain 關閉 go-zero 的 SQL 日誌，讓失敗訊息不被每條 SQL 淹沒。
-func TestMain(m *testing.M) {
-	logx.Disable()
-	os.Exit(m.Run())
-}
 
 type harness struct {
 	conn        sqlx.SqlConn
@@ -67,7 +61,7 @@ func newHarness(t *testing.T) *harness {
 	if dsn == "" {
 		t.Skipf("%s not set; skipping PostgreSQL wallet flow integration test", dsnEnv)
 	}
-	conn := sqlx.NewSqlConn("pgx", dsn)
+	conn := postgresql.NewConn(dsn)
 	wallets := walletrepo.New(conn, nil)
 	listings := listingrepo.New(conn)
 	orders := orderrepo.New(conn)

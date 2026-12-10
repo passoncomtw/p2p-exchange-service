@@ -39,6 +39,7 @@ import (
 	notification_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/notification"
 	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	"p2p-exchange/internal/infra/rdb"
+	"p2p-exchange/pkg/database_module/postgresql"
 	"p2p-exchange/pkg/mq"
 	pkgws "p2p-exchange/pkg/ws"
 )
@@ -119,7 +120,7 @@ func newMerchantWSEnv(t *testing.T) *wsEnv {
 	}
 	logx.Disable()
 	bus := newMemoryBus()
-	h := newBizHarnessOn(t, sqlx.NewSqlConn("pgx", dsn), bus)
+	h := newBizHarnessOn(t, postgresql.NewConn(dsn), bus)
 	h.wsHandler.SetPingPeriod(wsTestPingPeriod)
 	notification_service.RegisterWsEventConsumer(notification_service.WsEventDeps{Subscriber: bus, Hub: h.hub})
 

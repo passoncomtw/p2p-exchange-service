@@ -68,6 +68,7 @@ import (
 	"p2p-exchange/internal/infra/rdb"
 	"p2p-exchange/internal/response"
 	"p2p-exchange/migrations"
+	"p2p-exchange/pkg/database_module/postgresql"
 )
 
 // kycHarness 以獨立的暫存資料庫組出與 NewServer 相同的 App 路由（送審路由經 kycSubmitRouter 攔截）
@@ -136,7 +137,7 @@ func newKYCHarness(t *testing.T, keyEnabled bool) *kycHarness {
 		max_active_orders = 100, max_daily_cancellations = 100 WHERE id = 1`); err != nil {
 		t.Fatal(err)
 	}
-	conn := sqlx.NewSqlConn("pgx", scratchDSN)
+	conn := postgresql.NewConn(scratchDSN)
 	t.Cleanup(func() {
 		if db, err := conn.RawDB(); err == nil {
 			_ = db.Close()

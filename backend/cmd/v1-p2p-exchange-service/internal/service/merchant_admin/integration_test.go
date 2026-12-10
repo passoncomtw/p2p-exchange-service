@@ -40,6 +40,7 @@ import (
 	cryptowithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_withdraw"
 	merchant_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_auth"
 	apierrors "p2p-exchange/internal/errors"
+	"p2p-exchange/pkg/database_module/postgresql"
 )
 
 const dsnEnv = "TEST_DATABASE_DSN"
@@ -85,7 +86,7 @@ func newHarness(t *testing.T, settings config.MerchantSettings) *harness {
 	if dsn == "" {
 		t.Skipf("%s not set; skipping PostgreSQL merchant integration test", dsnEnv)
 	}
-	conn := sqlx.NewSqlConn("pgx", dsn)
+	conn := postgresql.NewConn(dsn)
 	repo := merchantrepo.New(conn)
 	c := &clock{}
 	// 從 30 分鐘前開始並對齊到時間步起點：推進時間後簽發的 token 仍不晚於真實時間（iat）且尚未過期（exp）。

@@ -25,6 +25,7 @@ import (
 	userrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/user"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	"p2p-exchange/internal/infra/rdb"
+	"p2p-exchange/pkg/database_module/postgresql"
 	"p2p-exchange/pkg/tron"
 	"p2p-exchange/pkg/tron/trontest"
 )
@@ -58,7 +59,7 @@ func newScanHarness(t *testing.T) *scanHarness {
 	if dsn == "" || redisAddr == "" {
 		t.Skip("TEST_DATABASE_DSN or TEST_REDIS_ADDR not set; skipping tron scanner integration test")
 	}
-	conn := sqlx.NewSqlConn("pgx", dsn)
+	conn := postgresql.NewConn(dsn)
 	redisClient := rdb.NewFromConfig(rdb.Config{Addr: redisAddr})
 	node := trontest.NewNode()
 	cfg := &config.Config{Tron: config.TronConf{
