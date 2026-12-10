@@ -14,6 +14,8 @@ import (
 	cryptowithdrawrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_withdraw"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	"p2p-exchange/internal/infra/rdb"
+	"p2p-exchange/pkg/appevent"
+	"p2p-exchange/pkg/mq"
 	"p2p-exchange/pkg/tron"
 )
 
@@ -56,6 +58,7 @@ type TronWithdrawRunner struct {
 	withdrawRepo cryptowithdrawrepo.CryptoWithdrawRepository
 	walletRepo   walletrepo.WalletRepository
 	cfg          *config.Config
+	publisher    mq.Publisher
 
 	// sign 以熱錢包私鑰簽署 raw_data_hex；獨立成欄位讓測試能確認驗證失敗時不會簽章。
 	sign func(rawDataHex, privateKeyHex string) (string, error)
@@ -68,6 +71,7 @@ func NewTronWithdrawRunner(
 	withdrawRepo cryptowithdrawrepo.CryptoWithdrawRepository,
 	walletRepo walletrepo.WalletRepository,
 	cfg *config.Config,
+	publisher mq.Publisher,
 ) *TronWithdrawRunner {
 	return &TronWithdrawRunner{
 		db:           db,
@@ -75,6 +79,7 @@ func NewTronWithdrawRunner(
 		withdrawRepo: withdrawRepo,
 		walletRepo:   walletRepo,
 		cfg:          cfg,
+		publisher:    publisher,
 		sign:         tron.SignRawDataHex,
 		now:          time.Now,
 	}
@@ -292,6 +297,7 @@ func (r *TronWithdrawRunner) markFailedAndUnfreeze(ctx context.Context, w *entit
 		logx.Infof("[tron-withdraw] id=%d not in sending, skip unfreeze", w.ID)
 		return
 	}
+	appevent.WalletChangedWithPush(r.publisher, w.UserID, w.Currency, "提幣失敗", "提幣訂單 "+w.OrderNo+" 失敗，款項已退回可用餘額")
 	logx.Infof("[tron-withdraw] failed id=%d user=%d amount=%s unfrozen", w.ID, w.UserID, w.Amount)
 }
 
@@ -381,7 +387,8 @@ func (r *TronWithdrawRunner) confirmAndDeduct(ctx context.Context, w *entity.Cry
 	if err != nil {
 		return err
 	}
-	return r.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
+	deducted := false
+	err = r.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		affected, err := r.withdrawRepo.ConfirmInTx(ctx, session, w.ID, confirmedAt)
 		if err != nil {
 			return err
@@ -389,7 +396,12 @@ func (r *TronWithdrawRunner) confirmAndDeduct(ctx context.Context, w *entity.Cry
 		if affected == 0 {
 			return nil
 		}
+		deducted = true
 		return r.walletRepo.DeductFrozenForWithdrawalInTx(ctx, session,
 			w.UserID, w.Currency, receive, fee, w.OrderNo, txHash)
 	})
+	if err == nil && deducted {
+		appevent.WalletChangedWithPush(r.publisher, w.UserID, w.Currency, "提幣完成", "提幣訂單 "+w.OrderNo+" 已完成")
+	}
+	return err
 }

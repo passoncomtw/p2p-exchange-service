@@ -7,9 +7,13 @@ import logger from '@pkg/logger'
 
 const manager = new NotificationManager(new ExpoNotificationProvider())
 
-function navigateToOrder(orderId: unknown) {
-  if (orderId && navigationRef.isReady()) {
+/** 訂單通知開啟該筆訂單；其餘通知（orderId 為 0）開啟錢包。 */
+function openNotificationTarget(orderId: unknown) {
+  if (!navigationRef.isReady()) return
+  if (Number(orderId) > 0) {
     navigationRef.navigate('OrderDetail', { id: Number(orderId) })
+  } else {
+    navigationRef.navigate('Tabs', { screen: 'Wallet' })
   }
 }
 
@@ -33,7 +37,7 @@ export function usePushNotifications(isAuthenticated: boolean): void {
       .catch((err) => logger.warn('取得 push token 失敗', err))
 
     manager.getInitialNotification().then((msg) => {
-      if (msg) navigateToOrder(msg.data?.orderId)
+      if (msg) openNotificationTarget(msg.data?.orderId)
     })
 
     unsubscribers.current = [
@@ -41,7 +45,7 @@ export function usePushNotifications(isAuthenticated: boolean): void {
         logger.info('收到推送通知', { title: msg.title, body: msg.body })
       }),
       manager.onNotificationTap((msg) => {
-        navigateToOrder(msg.data?.orderId)
+        openNotificationTarget(msg.data?.orderId)
       }),
     ]
 

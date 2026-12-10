@@ -3,14 +3,18 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { listingsApi } from '@/apis/listingsApi';
 import { p2pOrdersApi } from '@/apis/p2pOrdersApi';
-import { Card, Chip, Heading, Hint, Loading, Num, Screen, Segmented } from '@/components/kit';
+import { Button, Card, Chip, Heading, Hint, Loading, Num, Screen, Segmented } from '@/components/kit';
 import { ACTIVE_ORDER_STATUSES, ORDER_STATUS_META } from '@/constants/orderStatus';
 import { useFocusData } from '@/hooks/useFocusData';
+import { useRealtimeReload } from '@/hooks/useRealtimeReload';
+import { ORDER_EVENTS } from '@/constants/realtime';
 import { useAppSelector } from '@/navigation/store/hooks';
 import type { Order } from '@/interfaces/order';
 import { colors, fontSize, spacing, textStyles } from '@/theme';
 import { formatOptionalUsdt, formatTwd, formatUsdt } from '@/utils/decimal';
 import { formatShortTime } from '@/utils/format';
+
+const PAGE_SIZE = 20;
 
 type Tab = 'active' | 'done' | 'closed';
 
@@ -26,14 +30,21 @@ export default function V1OrdersTabScreen() {
   const [tab, setTab] = React.useState<Tab>('active');
 
   // 訂單不含商家名稱，改以訂單的掛單查詢；只有購買的訂單需要顯示商家
+  const [limit, setLimit] = React.useState(PAGE_SIZE);
+
   const loader = React.useCallback(async () => {
-    const orders = await p2pOrdersApi.list({ limit: 100 });
+    const orders = await p2pOrdersApi.list({ limit });
     const merchantNames = await listingsApi.merchantNames(
       orders.filter((o) => o.sellerId !== userId).map((o) => o.listingId),
     );
-    return { orders, merchantNames };
-  }, [userId]);
+    // 買賣兩方各取 limit 筆，任一方取滿代表可能還有更舊的訂單
+    const hasMore = [true, false].some(
+      (selling) => orders.filter((o) => (o.sellerId === userId) === selling).length >= limit,
+    );
+    return { orders, merchantNames, hasMore };
+  }, [userId, limit]);
   const { data, loading, reload } = useFocusData(loader);
+  useRealtimeReload(reload, ORDER_EVENTS);
   const rows = data?.orders.filter((o) => TAB_STATUSES[tab].includes(o.status));
 
   return (
@@ -77,6 +88,9 @@ export default function V1OrdersTabScreen() {
           </Card>
         </TouchableOpacity>
       ))}
+      {data?.hasMore ? (
+        <Button label="載入更多" variant="outline" onPress={() => setLimit((v) => v + PAGE_SIZE)} />
+      ) : null}
     </Screen>
   );
 }

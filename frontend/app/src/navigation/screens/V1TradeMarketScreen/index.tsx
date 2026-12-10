@@ -4,26 +4,33 @@ import { useNavigation } from '@react-navigation/native';
 import { listingsApi } from '@/apis/listingsApi';
 import { Button, Card, Heading, Hint, Loading, Num, Screen } from '@/components/kit';
 import { useFocusData } from '@/hooks/useFocusData';
+import { useRealtimeReload } from '@/hooks/useRealtimeReload';
+import { ORDER_EVENTS } from '@/constants/realtime';
 import { useAppSelector } from '@/navigation/store/hooks';
 import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
 import { formatTwd, formatUsdt, maxOrderTwd } from '@/utils/decimal';
+
+const PAGE_SIZE = 20;
 
 export default function V1TradeMarketScreen() {
   const navigation = useNavigation<any>();
   const userId = useAppSelector((s) => s.auth.user?.id);
 
+  const [limit, setLimit] = React.useState(PAGE_SIZE);
+
   const loader = React.useCallback(async () => {
-    const list = await listingsApi.list({ limit: 100 });
-    return list.filter((l) => l.userId !== userId);
-  }, [userId]);
+    const list = await listingsApi.list({ limit });
+    return { listings: list.filter((l) => l.userId !== userId), hasMore: list.length >= limit };
+  }, [userId, limit]);
   const { data, loading, reload } = useFocusData(loader);
+  useRealtimeReload(reload, ORDER_EVENTS);
 
   return (
     <Screen refreshing={loading && !!data} onRefresh={reload} contentStyle={styles.content}>
       <Heading title="購買 USDT" subtitle="以新台幣向商家購買，交易不收手續費" />
       {loading && !data ? <Loading /> : null}
-      {data?.length === 0 ? <Hint style={styles.empty}>目前沒有可購買的掛單</Hint> : null}
-      {data?.map((listing) => (
+      {data?.listings.length === 0 ? <Hint style={styles.empty}>目前沒有可購買的掛單</Hint> : null}
+      {data?.listings.map((listing) => (
         <Card key={listing.id} style={styles.card}>
           <View style={styles.between}>
             <View style={styles.merchant}>
@@ -63,6 +70,9 @@ export default function V1TradeMarketScreen() {
           </View>
         </Card>
       ))}
+      {data?.hasMore ? (
+        <Button label="載入更多" variant="outline" onPress={() => setLimit((v) => v + PAGE_SIZE)} />
+      ) : null}
     </Screen>
   );
 }

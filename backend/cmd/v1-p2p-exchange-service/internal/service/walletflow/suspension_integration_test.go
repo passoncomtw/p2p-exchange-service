@@ -33,7 +33,7 @@ const suspendedMessage = "您的下單功能已暫停，原因：" + suspendReas
 
 func (h *harness) adminService() backend_admin_service.BackendAdminService {
 	return backend_admin_service.New(h.conn, &config.Config{}, listingrepo.New(h.conn), orderrepo.New(h.conn),
-		h.wallets, userrepo.New(h.conn), fiatwithdrawrepo.New(h.conn), h.suspensions)
+		h.wallets, userrepo.New(h.conn), fiatwithdrawrepo.New(h.conn), h.suspensions, nil)
 }
 
 var operatorSeq atomic.Int64
