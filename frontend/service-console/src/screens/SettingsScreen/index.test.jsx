@@ -45,14 +45,20 @@ describe('營運系統設定', () => {
     expect(screen.queryByLabelText(/付款時限/)).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
-    expect(screen.getByText('匯率來源：幣安 USDT 法幣報價（每小時同步）')).toBeInTheDocument()
+    expect(screen.getByText('匯率來源：幣安（每小時同步）')).toBeInTheDocument()
     expect(screen.getByText(/^最後同步：/)).toHaveTextContent(/12\/10 \d{2}:\d{2}$/)
     expect(screen.getByText('同步狀態：正常')).toBeInTheDocument()
   })
 
-  it('手續費欄名簡短，網路費負擔說明放在欄位下方', async () => {
+  it('欄位順序與名稱依設計稿，不附說明與最後更新時間', async () => {
+    settingsApi.get.mockResolvedValue({ ...SETTINGS, updatedBy: 1 })
     renderScreen()
-    expect(await screen.findByLabelText('下發平台手續費（USDT）')).toHaveAccessibleDescription('鏈上網路費由平台負擔')
+    await screen.findByLabelText('放行逾時告警（分鐘）')
+    expect([...document.querySelectorAll('label')].map((label) => label.textContent)).toEqual([
+      '放行逾時告警（分鐘）', '平台單筆最低（TWD）', '平台單筆最高（TWD）', '使用者同時進行中訂單上限', '每日取消達幾次暫停下單',
+      '下發平台手續費（另加鏈上實際網路費）', '小額下發自動通過門檻（USDT）', '信用卡／匯款充值單筆下限（TWD）', '信用卡／匯款充值單筆上限（TWD）',
+    ])
+    expect(screen.queryByText(/只套用於之後建立的訂單|最後修改|鏈上網路費由平台負擔/)).not.toBeInTheDocument()
   })
 
   it('匯率超過 180 分鐘未同步時顯示暫停', async () => {
