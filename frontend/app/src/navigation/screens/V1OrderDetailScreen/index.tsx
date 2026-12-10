@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Alert, AppState, StyleSheet, Text, View } from 'react-native';
+import { Alert, AppState, Clipboard, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as WebBrowser from 'expo-web-browser';
@@ -248,10 +248,16 @@ function EcpayPendingPayment({
   const pending = payment?.status === 'pending' ? payment : null;
   const [method, setMethod] = React.useState<OrderPaymentMethod>(pending?.method ?? 'atm');
   const [opening, setOpening] = React.useState(false);
+  const [accountCopied, setAccountCopied] = React.useState(false);
   const atmAccount =
     pending?.method === 'atm' && pending.bankCode && pending.virtualAccount
       ? { bankCode: pending.bankCode, virtualAccount: pending.virtualAccount }
       : null;
+
+  const copyVirtualAccount = (virtualAccount: string) => {
+    Clipboard.setString(virtualAccount);
+    setAccountCopied(true);
+  };
 
   // 每次點擊都重新取得付款頁連結（一次性）；付款結果以綠界通知為準，不依瀏覽器結果判定
   const openPaymentPage = async () => {
@@ -297,7 +303,13 @@ function EcpayPendingPayment({
               <AccountRow label="銀行代碼" value={atmAccount.bankCode} />
               <AccountRow label="虛擬帳號" value={atmAccount.virtualAccount} />
               <AccountRow label="轉帳金額" value={`NT$ ${formatTwd(order.totalAmount)}`} />
-              <Text style={[textStyles.caption, styles.copyHint]}>長按帳號文字即可選取複製；虛擬帳號僅限本筆訂單。</Text>
+              <Button
+                label={accountCopied ? '已複製虛擬帳號' : '複製虛擬帳號'}
+                variant="outline"
+                onPress={() => copyVirtualAccount(atmAccount.virtualAccount)}
+                style={styles.copyButton}
+              />
+              <Text style={[textStyles.caption, styles.copyHint]}>虛擬帳號僅限本筆訂單。</Text>
             </View>
           ) : (
             <Text style={styles.description}>
@@ -512,6 +524,7 @@ const styles = StyleSheet.create({
     borderTopColor: colors.borderSoft,
   },
   copyValue: { fontSize: fontSize.lg },
+  copyButton: { alignSelf: 'stretch', minHeight: 46, borderRadius: radius.md, marginTop: spacing.md },
   copyHint: { lineHeight: 19, paddingTop: spacing.xs },
   notice: {
     backgroundColor: colors.warningSoft,
