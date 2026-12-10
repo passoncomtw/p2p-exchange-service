@@ -4,7 +4,8 @@ package server
 // handler 與服務接真實資料庫，從 HTTP 層驗證。營運操作經由 merchant_admin 與 backend_admin 服務。
 //
 // 環境變數 TEST_DATABASE_DSN 指向已套用全部 migration 的拋棄式 PostgreSQL；未設定時略過。
-// 每個情境建立自己的商家、使用者與管理員，不清除資料；斷言只針對該情境建立的資料。Redis 一律為 nil。
+// 每個情境建立自己的商家、使用者與管理員，不清除資料；斷言只針對該情境建立的資料。
+// Redis 只用於商家即時通知票券（TEST_REDIS_ADDR，未設定時取票券回 503），其餘服務一律為 nil。
 
 import (
 	"bytes"
@@ -65,9 +66,11 @@ import (
 	payment_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/payment_method"
 	wallet_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/wallet"
 	apierrors "p2p-exchange/internal/errors"
+	"p2p-exchange/internal/infra/rdb"
 	"p2p-exchange/internal/money"
 	"p2p-exchange/migrations"
 	"p2p-exchange/pkg/mq"
+	pkgws "p2p-exchange/pkg/ws"
 )
 
 const (
@@ -97,8 +100,12 @@ type bizHarness struct {
 	orderSvc     order_service.OrderService
 	expired      order_service.ExpiredOrderConsumerDeps
 	router       http.Handler
-	superID      int64
-	csID         int64
+	// hub、wsTickets、wsHandler 商家即時通知；/ws/merchant 已掛在 router 上。
+	hub       *pkgws.Hub
+	wsTickets merchant_auth_service.WSTicketService
+	wsHandler *handlers.MerchantWSHandler
+	superID   int64
+	csID      int64
 }
 
 // activeMerchant 已完成首次設定的商家與其目前的 token、二次驗證秘密。
@@ -172,16 +179,28 @@ func newBizHarnessOn(t *testing.T, conn sqlx.SqlConn, publisher mq.Publisher) *b
 		SettingRepo:    systemsettingrepo.New(conn),
 		KYCRepo:        kycrepo.New(conn),
 	})
-	trade := merchant_trade_service.New(merchants, payments, auth, listingSvc, withdrawSvc)
+	trade := merchant_trade_service.New(merchants, payments, listings, orders, auth, listingSvc, withdrawSvc)
 	business := handlers.NewMerchantBusinessHandler(wallet_service.New(wallets), depositSvc, withdrawSvc,
 		payment_service.New(payments), listingSvc, orderSvc, trade,
-		merchant_order_service.New(orders, orderpaymentrepo.New(conn), statusLogs))
+		merchant_order_service.New(orders, orderpaymentrepo.New(conn), statusLogs, payments))
+
+	var wsRedis *rdb.Client
+	if addr := os.Getenv("TEST_REDIS_ADDR"); addr != "" {
+		wsRedis = rdb.NewFromConfig(rdb.Config{Addr: addr})
+		t.Cleanup(func() { _ = wsRedis.Close() })
+	}
+	wsTickets := merchant_auth_service.NewWSTicketServiceWithClock(settings, merchants, wsRedis, clock.Now)
+	hub := pkgws.NewHub()
+	wsHandler := handlers.NewMerchantWSHandler(wsTickets, hub)
 
 	rt := router.NewRouter()
-	for _, r := range wrapMerchantRoutes(merchantRoutes(handlers.NewMerchantHandler(auth), business), settings, middleware.NewMerchantAuthz(auth)) {
+	for _, r := range wrapMerchantRoutes(merchantRoutes(handlers.NewMerchantHandler(auth), business, wsHandler), settings, middleware.NewMerchantAuthz(auth)) {
 		if err := rt.Handle(r.Method, r.Path, r.Handler); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := rt.Handle(http.MethodGet, "/ws/merchant", http.HandlerFunc(wsHandler.Connect)); err != nil {
+		t.Fatal(err)
 	}
 
 	h := &bizHarness{
@@ -198,8 +217,12 @@ func newBizHarnessOn(t *testing.T, conn sqlx.SqlConn, publisher mq.Publisher) *b
 		orderSvc: orderSvc,
 		expired: order_service.ExpiredOrderConsumerDeps{
 			DB: conn, OrderRepo: orders, ListingRepo: listings, WalletRepo: wallets, StatusLogRepo: statusLogs,
+			Publisher: publisher,
 		},
-		router: rt,
+		router:    rt,
+		hub:       hub,
+		wsTickets: wsTickets,
+		wsHandler: wsHandler,
 	}
 	h.superID = h.newBackendUser(t, "super")
 	h.csID = h.newBackendUser(t, "cs")

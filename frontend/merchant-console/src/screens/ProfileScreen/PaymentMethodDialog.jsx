@@ -8,12 +8,12 @@ import { Field } from 'src/components/Field'
 import { Modal, ModalActions } from 'src/components/Modal'
 import { tokens } from 'src/theme/tokens'
 
-const FIELDS = ['bankName', 'accountName', 'accountNumber']
+export const FIELDS = ['bankName', 'accountName', 'accountNumber']
 // 欄位長度上限與資料表 payment_methods 一致
-const MAX_LENGTH = { bankName: 100, accountName: 100, accountNumber: 50 }
+export const MAX_LENGTH = { bankName: 100, accountName: 100, accountNumber: 50 }
 
 // 回傳 i18n key 的最後一段，無錯誤時回傳空字串
-const findFormError = (values) => {
+export const findFormError = (values) => {
   const missing = FIELDS.find((field) => !values[field])
   if (missing) return `${missing}Required`
   const tooLong = FIELDS.find((field) => [...values[field]].length > MAX_LENGTH[field])

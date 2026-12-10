@@ -41,6 +41,7 @@ var expectedMerchantRoutes = map[string]bool{
 	"POST /merchant/wallets/crypto/withdraw":     false,
 	"GET /merchant/payment-methods":              false,
 	"POST /merchant/payment-methods":             false,
+	"PUT /merchant/payment-methods/:id":          false,
 	"GET /merchant/listings":                     false,
 	"POST /merchant/listings":                    false,
 	"PUT /merchant/listings/:id":                 false,
@@ -51,6 +52,7 @@ var expectedMerchantRoutes = map[string]bool{
 	"GET /merchant/orders/:id":                   false,
 	"GET /merchant/orders/:id/logs":              false,
 	"PUT /merchant/orders/:id/confirm":           false,
+	"POST /merchant/ws-ticket":                   false,
 }
 
 var publicMerchantRoutes = map[string]bool{
@@ -108,7 +110,7 @@ func merchantProbe(w http.ResponseWriter, r *http.Request) {
 func buildMerchantRoutes(t *testing.T, settings config.MerchantSettings, merchants *fakeMerchants) map[string]http.Handler {
 	t.Helper()
 	authz := middleware.NewMerchantAuthz(merchant_auth_service.New(settings, merchants))
-	routes := merchantRoutes(nil, nil)
+	routes := merchantRoutes(nil, nil, nil)
 	for i := range routes {
 		routes[i].Handler = merchantProbe
 	}
@@ -148,7 +150,7 @@ func signHS256(t *testing.T, secret string, claims map[string]any) string {
 // TestMerchantRouteTable 已註冊的 /merchant/* 路由與期望表完全一致。
 func TestMerchantRouteTable(t *testing.T) {
 	seen := make(map[string]bool)
-	for _, r := range merchantRoutes(nil, nil) {
+	for _, r := range merchantRoutes(nil, nil, nil) {
 		key := r.Method + " " + r.Path
 		if seen[key] {
 			t.Errorf("duplicate route %s", key)

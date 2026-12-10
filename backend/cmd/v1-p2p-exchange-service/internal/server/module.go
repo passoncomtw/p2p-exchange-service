@@ -43,6 +43,7 @@ var Module = fx.Module("server",
 	fx.Provide(handlers.NewMerchantBusinessHandler),
 	fx.Provide(middleware.NewMerchantAuthz),
 	fx.Provide(handlers.NewWSHandler),
+	fx.Provide(handlers.NewMerchantWSHandler),
 	fx.Provide(NewServer),
 	fx.Invoke(func(*rest.Server) {}),
 )

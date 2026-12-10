@@ -6590,7 +6590,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "只回本人為賣方的訂單；不是本人的訂單與不存在的訂單回相同的 404。\n訂單欄位另含最近一次營運催辦時間（remindedAt）、付款方式（paymentMethod）與綠界交易編號（gatewayTradeNo），\n不含虛擬帳號、銀行代碼與付款連結。",
+                "description": "只回本人為賣方的訂單；不是本人的訂單與不存在的訂單回相同的 404。\n訂單欄位另含最近一次營運催辦時間（remindedAt）、付款方式（paymentMethod）與綠界交易編號（gatewayTradeNo），\nmanual 訂單另含收款帳戶（receivingAccount：訂單成立時的帳戶，更換收款帳戶後仍為原帳戶），其餘為 null。\n不含虛擬帳號、銀行代碼與付款連結。",
                 "produces": [
                     "application/json"
                 ],
@@ -6953,6 +6953,107 @@
                     },
                     "409": {
                         "description": "已有收款方式",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "商家功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
+        "/merchant/payment-methods/{id}": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "須附二次驗證碼（totpCode），與提幣相同：未帶、錯誤或已使用過皆回 400 且不異動；與登入共用失敗計數，連續 5 次鎖定 15 分鐘（429）。\n驗證通過後在同一交易內停用本人全部啟用中的收款方式、新增新帳戶（type 固定 bank_transfer），並把上架中與暫停中的掛單改用新帳戶；\n既有訂單不改寫，仍使用原帳戶。路徑 id 須為本人啟用中的收款方式，否則 404 且不異動（驗證碼已使用）。\nbankName、accountName、accountNumber 去除前後空白後必填，長度上限 100 / 100 / 50 字，帳號只允許數字與連字號。\n回應含新帳戶 id 與本人為賣方的進行中訂單（matched、paid、releasing）筆數。",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant-payment-methods"
+                ],
+                "summary": "更換商家收款帳戶",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 1,
+                        "description": "目前啟用中的收款方式 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "新的收款帳戶與二次驗證碼",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/merchant_interface.ChangePaymentMethodRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/merchant_interface.ChangePaymentMethodResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "請求格式錯誤、欄位不合法、驗證碼缺漏或錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效（含停權）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "尚未完成首次設定（code 40302）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "收款方式不存在、不是本人的或已停用",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "429": {
+                        "description": "失敗次數過多",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -7509,6 +7610,67 @@
                 }
             }
         },
+        "/merchant/ws-ticket": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "以商家 token 換取一次性連線票券，30 秒內以 GET /ws/merchant?ticket=\u003cticket\u003e 連線，使用一次即失效。\n只開放正常（active）商家。連線後收到本商家為賣方的訂單狀態事件（order.status.changed）。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant-ws"
+                ],
+                "summary": "取得即時通知連線票券",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/merchant_interface.WSTicketResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效（含停權）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "尚未完成首次設定（code 40302）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "商家功能暫不開放，或即時通知暫不可用（Redis 未設定或無法使用）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
         "/pay/ecpay/deposit/{token}": {
             "get": {
                 "description": "App 以瀏覽器開啟 POST /app/wallets/fiat/deposit 回傳的 paymentUrl。不需 JWT；連結 5 分鐘內有效且只能開啟一次。\n回傳 HTML：自動以 POST 表單導向綠界信用卡付款頁（ChoosePayment=Credit），另有可手動點擊的送出鈕。\n連結無效、已使用、已過期，或充值訂單已非待付款、已逾付款期限時一律回相同的 404 頁面；訂單付款頁的連結代碼在此無效。",
@@ -7880,6 +8042,50 @@
                         "description": "須先修改密碼",
                         "schema": {
                             "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/ws/merchant": {
+            "get": {
+                "description": "以 POST /merchant/ws-ticket 取得的一次性票券連線（不接受商家 token）。票券兌換後以 DB 現況確認：\n商家未停權、token_version 與簽發票券時相同、狀態為正常、商家 token 未過期，通過後才升級為 WebSocket。\n連線期間每個 ping 週期（50 秒）重查上述條件，不符或查詢失敗時以 1008 關閉。\n訊息格式：{\"type\":\"order.status.changed\",\"data\":{\"order_id\":1,\"status\":\"paid\",\"buyer_id\":2,\"seller_id\":3}}。",
+                "tags": [
+                    "websocket"
+                ],
+                "summary": "商家後台 WebSocket 連線",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "一次性連線票券",
+                        "name": "ticket",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "101": {
+                        "description": "Switching Protocols",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "401": {
+                        "description": "票券缺少、無效、已使用或已過期，或商家已不符合連線條件",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "商家功能暫不開放，或即時通知暫不可用",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
                         }
                     }
                 }
@@ -11391,6 +11597,46 @@
                 }
             }
         },
+        "merchant_interface.ChangePaymentMethodRequest": {
+            "type": "object",
+            "properties": {
+                "accountName": {
+                    "description": "去除前後空白後必填，最多 100 字",
+                    "type": "string",
+                    "example": "王小明"
+                },
+                "accountNumber": {
+                    "description": "去除前後空白後必填，最多 50 字，只允許數字與連字號",
+                    "type": "string",
+                    "example": "123-456789012"
+                },
+                "bankName": {
+                    "description": "去除前後空白後必填，最多 100 字",
+                    "type": "string",
+                    "example": "台灣銀行"
+                },
+                "totpCode": {
+                    "description": "6 位數二次驗證碼；未帶時回 400",
+                    "type": "string",
+                    "example": "123456"
+                }
+            }
+        },
+        "merchant_interface.ChangePaymentMethodResponse": {
+            "type": "object",
+            "properties": {
+                "activeOrderCount": {
+                    "description": "ActiveOrderCount 本人為賣方的進行中訂單（matched、paid、releasing）筆數；這些訂單仍使用更換前的收款帳戶。",
+                    "type": "integer",
+                    "example": 1
+                },
+                "id": {
+                    "description": "ID 新的收款帳戶 id（之後成立的訂單使用此帳戶）。",
+                    "type": "integer",
+                    "example": 2
+                }
+            }
+        },
         "merchant_interface.ConfirmTOTPRequest": {
             "type": "object",
             "properties": {
@@ -11655,6 +11901,15 @@
                 "price": {
                     "type": "number",
                     "example": 32.5
+                },
+                "receivingAccount": {
+                    "description": "ReceivingAccount 買方轉帳的收款帳戶（訂單成立時的帳戶，更換後仍顯示原帳戶）；只有 manual 訂單有值，其餘為 null。",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/merchant_interface.ReceivingAccount"
+                        }
+                    ],
+                    "x-nullable": true
                 },
                 "releasableAmount": {
                     "description": "ReleasableAmount 預計放行數量（依實付金額換算、不超過 cryptoAmount），只有 paid 訂單有值，其餘為 null。",
@@ -11926,6 +12181,23 @@
                 }
             }
         },
+        "merchant_interface.ReceivingAccount": {
+            "type": "object",
+            "properties": {
+                "accountName": {
+                    "type": "string",
+                    "example": "王小明"
+                },
+                "accountNumber": {
+                    "type": "string",
+                    "example": "123456789012"
+                },
+                "bankName": {
+                    "type": "string",
+                    "example": "台灣銀行"
+                }
+            }
+        },
         "merchant_interface.TOTPSetupResponse": {
             "type": "object",
             "properties": {
@@ -11985,6 +12257,20 @@
                     "description": "字串，必須大於 0，最多 8 位小數",
                     "type": "string",
                     "example": "32.6"
+                }
+            }
+        },
+        "merchant_interface.WSTicketResponse": {
+            "type": "object",
+            "properties": {
+                "expiresIn": {
+                    "description": "票券有效秒數",
+                    "type": "integer",
+                    "example": 30
+                },
+                "ticket": {
+                    "type": "string",
+                    "example": "q3Vn0b2c9cWm8YJ7xg5yq0m3e2b6r1t4u8w9z0a1b2c"
                 }
             }
         },

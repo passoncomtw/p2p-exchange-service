@@ -297,6 +297,42 @@ func (h *MerchantBusinessHandler) CreatePaymentMethod(w http.ResponseWriter, r *
 	writeMerchantResult(w, r, resp, err)
 }
 
+// ChangePaymentMethod 更換商家收款帳戶。
+//
+//	@Summary		更換商家收款帳戶
+//	@Description	須附二次驗證碼（totpCode），與提幣相同：未帶、錯誤或已使用過皆回 400 且不異動；與登入共用失敗計數，連續 5 次鎖定 15 分鐘（429）。
+//	@Description	驗證通過後在同一交易內停用本人全部啟用中的收款方式、新增新帳戶（type 固定 bank_transfer），並把上架中與暫停中的掛單改用新帳戶；
+//	@Description	既有訂單不改寫，仍使用原帳戶。路徑 id 須為本人啟用中的收款方式，否則 404 且不異動（驗證碼已使用）。
+//	@Description	bankName、accountName、accountNumber 去除前後空白後必填，長度上限 100 / 100 / 50 字，帳號只允許數字與連字號。
+//	@Description	回應含新帳戶 id 與本人為賣方的進行中訂單（matched、paid、releasing）筆數。
+//	@Tags			merchant-payment-methods
+//	@Security		ApiKeyAuth
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path	int												true	"目前啟用中的收款方式 ID"	Example(1)
+//	@Param			request	body	merchant_interface.ChangePaymentMethodRequest	true	"新的收款帳戶與二次驗證碼"
+//	@Success		200	{object}	response.Body{data=merchant_interface.ChangePaymentMethodResponse}
+//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤、欄位不合法、驗證碼缺漏或錯誤"
+//	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
+//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302）"
+//	@Failure		404	{object}	response.ErrorBody	"收款方式不存在、不是本人的或已停用"
+//	@Failure		429	{object}	response.ErrorBody	"失敗次數過多"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Failure		503	{object}	response.ErrorBody	"商家功能暫不開放"
+//	@Router			/merchant/payment-methods/{id} [put]
+func (h *MerchantBusinessHandler) ChangePaymentMethod(w http.ResponseWriter, r *http.Request) {
+	current, ok := requireMerchant(w, r)
+	if !ok {
+		return
+	}
+	var req merchant_interface.ChangePaymentMethodRequest
+	if !parseMerchantRequest(w, r, &req) {
+		return
+	}
+	resp, err := h.tradeSvc.ChangePaymentMethod(r.Context(), tradeMerchant(current), req)
+	writeMerchantResult(w, r, resp, err)
+}
+
 // ListListings 商家本人的掛單。
 //
 //	@Summary		商家本人的掛單
@@ -502,6 +538,7 @@ func (h *MerchantBusinessHandler) ListOrders(w http.ResponseWriter, r *http.Requ
 //	@Summary		商家訂單詳情
 //	@Description	只回本人為賣方的訂單；不是本人的訂單與不存在的訂單回相同的 404。
 //	@Description	訂單欄位另含最近一次營運催辦時間（remindedAt）、付款方式（paymentMethod）與綠界交易編號（gatewayTradeNo），
+//	@Description	manual 訂單另含收款帳戶（receivingAccount：訂單成立時的帳戶，更換收款帳戶後仍為原帳戶），其餘為 null。
 //	@Description	不含虛擬帳號、銀行代碼與付款連結。
 //	@Tags			merchant-orders
 //	@Security		ApiKeyAuth
