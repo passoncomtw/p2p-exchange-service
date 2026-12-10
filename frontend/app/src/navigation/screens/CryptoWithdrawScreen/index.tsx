@@ -139,6 +139,7 @@ export default function CryptoWithdrawScreen() {
         </View>
         <View style={styles.fees}>
           <Row label="平台手續費" value={`${formatUsdt(info.fee)} USDT`} size={fontSize.md} />
+          <Row label="鏈上網路費" value="平台負擔" size={fontSize.md} />
           <Row
             label="預估到帳"
             value={receive !== null && isPositive(receive) ? `${formatUsdt(receive)} USDT` : '—'}
@@ -150,7 +151,7 @@ export default function CryptoWithdrawScreen() {
         <ErrorText>{error}</ErrorText>
       </Card>
       <Text style={styles.note}>
-        送出後金額轉入「提幣審核中」，鏈上網路費由平台負擔。符合條件者自動通過並出金，其餘由營運審核；駁回或出金失敗時全額退回可用餘額。
+        送出後金額轉入「提幣審核中」。小額自動通過並出金；超過門檻由營運審核，駁回時退回可用餘額。
       </Text>
     </Screen>
   );

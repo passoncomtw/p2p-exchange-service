@@ -1,7 +1,6 @@
-import httpClient, { httpClientWithAuth } from './httpClient';
+import { httpClientWithAuth } from './httpClient';
 import type { ApiResponse } from '@/interfaces/store';
 import type {
-  ListingItem,
   ListListingsParams,
   ListListingsResponse,
   MarketListingItem,
@@ -35,17 +34,5 @@ export const listingsApi = {
       }
     });
     return names;
-  },
-
-  mine: async (params?: ListListingsParams): Promise<ListingItem[]> => {
-    const response = await httpClientWithAuth.getWithToken<ApiResponse<ListListingsResponse>>(
-      '/app/listings/mine',
-      { params }
-    );
-    return response.data.data.list;
-  },
-
-  cancel: async (id: number): Promise<void> => {
-    await httpClientWithAuth.putWithToken(`/app/listings/${id}/cancel`);
   },
 };

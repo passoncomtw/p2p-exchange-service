@@ -9,7 +9,6 @@ export interface FundRecord {
   amount: string;
   kind: 'in' | 'out';
   status: { label: string; tone: Tone };
-  detail?: string;
 }
 
 const LEDGER_TITLE: Record<string, string> = {
@@ -23,12 +22,27 @@ const LEDGER_TITLE: Record<string, string> = {
   withdraw: '提幣扣款',
 };
 
+// 提幣與信用卡充值改以各自的紀錄呈現（含狀態），其流水不重複列出
+const LEDGER_HIDDEN = ['crypto_withdraw', 'fiat_dep_lock', 'fiat_dep_credit', 'fiat_dep_release'];
+
+const REVIEWING = { label: '審核中', tone: 'warning' } as const;
+const PENDING = { label: '待入帳', tone: 'warning' } as const;
+const DONE = { label: '已完成', tone: 'success' } as const;
+const UNFINISHED = { label: '未完成', tone: 'muted' } as const;
+
 const WITHDRAW_STATUS: Record<CryptoWithdrawalItem['status'], FundRecord['status']> = {
-  reviewing: { label: '審核中', tone: 'warning' },
+  reviewing: REVIEWING,
   processing: { label: '處理中', tone: 'info' },
-  completed: { label: '已完成', tone: 'success' },
+  completed: DONE,
   rejected: { label: '已駁回', tone: 'muted' },
-  failed: { label: '失敗', tone: 'muted' },
+  failed: UNFINISHED,
+};
+
+const TOPUP_STATUS: Record<FiatDepositItem['status'], FundRecord['status']> = {
+  pending: PENDING,
+  paid: DONE,
+  failed: UNFINISHED,
+  expired: UNFINISHED,
 };
 
 /** 信用卡待付款訂單鎖定的 USDT */
@@ -43,53 +57,36 @@ export const sumWithdrawing = (withdrawals: CryptoWithdrawalItem[]) =>
       .map((w) => w.amount),
   );
 
-const TOPUP_STATUS: Record<FiatDepositItem['status'], FundRecord['status']> = {
-  pending: { label: '待付款', tone: 'warning' },
-  paid: { label: '已完成', tone: 'success' },
-  failed: { label: '未完成', tone: 'muted' },
-  expired: { label: '已逾期', tone: 'muted' },
-};
-
-const CRYPTO_DEPOSIT_STATUS: Record<CryptoDepositItem['status'], FundRecord['status']> = {
-  pending: { label: '待入帳', tone: 'warning' },
-  confirmed: { label: '已完成', tone: 'success' },
-  failed: { label: '失敗', tone: 'muted' },
-};
-
-const withdrawalDetail = (w: CryptoWithdrawalItem) =>
-  [
-    `單號 ${w.orderNo}`,
-    `手續費 ${formatUsdt(w.fee)}，預估到帳 ${formatUsdt(w.receiveAmount)}`,
-    w.status === 'rejected' && w.rejectReason ? `駁回原因：${w.rejectReason}` : null,
-  ]
-    .filter(Boolean)
-    .join('\n');
-
-const signed = (amount: string) => `${isPositive(amount) ? '+' : ''}${formatUsdt(amount)}`;
+const signed = (amount: string) => `${isPositive(amount) ? '+' : '−'}${formatUsdt(amount.replace(/^-/, ''))}`;
 
 export function buildFundRecords(
   ledgers: WalletLedgerItem[],
   withdrawals: CryptoWithdrawalItem[],
   topups: FiatDepositItem[],
   deposits: CryptoDepositItem[],
+  /** 訂單編號對應的商家名稱 */
+  orderMerchants: Map<string, string>,
 ): FundRecord[] {
-  // 提幣改以提幣紀錄呈現（含費用與狀態），其鎖定、解除、扣款與手續費流水不重複列出
   const withdrawalOrderNos = new Set(withdrawals.map((w) => w.orderNo));
+  const ledgerTitle = (l: WalletLedgerItem) => {
+    const merchant = l.refOrderNo ? orderMerchants.get(l.refOrderNo) : undefined;
+    if (merchant) return isPositive(l.amount) ? `向 ${merchant} 購買` : `出售給 ${merchant}`;
+    return LEDGER_TITLE[l.type] ?? l.type;
+  };
   return [
     ...ledgers
-      .filter((l) => l.type !== 'crypto_withdraw' && !(l.refOrderNo && withdrawalOrderNos.has(l.refOrderNo)))
+      .filter((l) => !LEDGER_HIDDEN.includes(l.type) && !(l.refOrderNo && withdrawalOrderNos.has(l.refOrderNo)))
       .map((l, i) => ({
         key: `ledger-${i}`,
-        title: LEDGER_TITLE[l.type] ?? l.type,
+        title: ledgerTitle(l),
         time: l.createdAt,
         amount: signed(l.amount),
         kind: isPositive(l.amount) ? ('in' as const) : ('out' as const),
-        status: { label: '已完成', tone: 'success' as Tone },
+        status: DONE,
       })),
     ...withdrawals.map((w) => ({
       key: `withdraw-${w.id}`,
       title: `提幣到 ${w.toAddress.slice(0, 4)}…${w.toAddress.slice(-4)}`,
-      detail: withdrawalDetail(w),
       time: w.createdAt,
       amount: `−${formatUsdt(w.amount)}`,
       kind: 'out' as const,
@@ -101,20 +98,19 @@ export function buildFundRecords(
       .map((d) => ({
         key: `deposit-${d.id}`,
         title: '充值（TRC20）',
-        detail: `單號 ${d.orderNo}`,
         time: d.createdAt,
         amount: signed(d.amount),
         kind: 'in' as const,
-        status: CRYPTO_DEPOSIT_STATUS[d.status],
+        status: d.status === 'pending' ? PENDING : UNFINISHED,
       })),
-    // 已入帳的信用卡充值已有錢包流水，這裡只列尚未入帳的訂單
+    // 改版前的舊訂單沒有 USDT 數量，不列出
     ...topups
-      .filter((t) => t.status !== 'paid' && t.lockedUsdt !== null)
+      .filter((t) => (t.creditedUsdt ?? t.lockedUsdt) !== null)
       .map((t) => ({
         key: `topup-${t.id}`,
         title: '充值（信用卡）',
         time: t.createdAt,
-        amount: signed(t.lockedUsdt ?? '0'),
+        amount: signed(t.creditedUsdt ?? t.lockedUsdt ?? '0'),
         kind: 'in' as const,
         status: TOPUP_STATUS[t.status],
       })),
