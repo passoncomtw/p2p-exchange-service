@@ -31,7 +31,7 @@ App、營運後台與商戶後台使用各自的 JWT 密鑰（`App.AccessSecret`
 
 | 層級 | 技術 |
 |------|------|
-| Backend | Go 1.25、go-zero v1.10.1、uber-fx（依賴注入）、gorilla/websocket |
+| Backend | Go 1.27、go-zero v1.10.1、uber-fx（依賴注入）、gorilla/websocket |
 | 資料 | PostgreSQL（pgx v5，Neon）、Redis（go-redis v9）、NATS JetStream |
 | 外部整合 | ECPay（法幣入金 webhook）、Tron（鏈上掃描、熱錢包出金） |
 | App | React Native 0.85、Expo SDK 56、React 19、TypeScript 6、Redux + Redux-Saga |

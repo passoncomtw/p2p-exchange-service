@@ -16,7 +16,7 @@ App 的型別、驗證與 i18n 程式位於 `frontend/app/src/shared/`（放在 
 
 ## 本機啟動
 
-需要 Node 22 以上、Go 1.25 以上、Docker，以及可連線的 PostgreSQL。
+需要 Node 22 以上、Go 1.27 以上、Docker，以及可連線的 PostgreSQL。
 
 啟動 Redis 與 NATS：
 
@@ -187,7 +187,7 @@ matched ──[買方付款]──> paid ──[賣方確認收款]──> relea
 | 身分 | 帳號 | 密碼 |
 |------|------|------|
 | App | `testdemo001`、`testdemo002`、`testdemo003` | `a12345678` |
-| 後台 | `admin001` | 種子雜湊與註解所寫密碼不符，重設方式見 `docs/RUNBOOK-v1.md` 6.1 |
+| 後台 | `admin001` | `a12345678`，首次登入須修改密碼 |
 
 ---
 
