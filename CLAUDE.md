@@ -1,23 +1,23 @@
 # P2P Exchange Service
 
-P2P C2C 加密貨幣交易平台：用戶之間撮合買賣加密貨幣與法幣，平台擔任擔保方（escrow）。
+P2P C2C 加密貨幣交易平台：商家掛單賣出 USDT，買方以新台幣購買，平台擔任擔保方（escrow）。
 
 ## 系統組成
 
 | 元件 | 路徑 | 使用者 | API 前綴 | WebSocket |
 |------|------|--------|----------|-----------|
 | 營運管理後台（Web） | `frontend/service-console` | 客服人員 | `/backend/*` | `/ws/backend` |
-| 商戶後台（Web） | `frontend/merchant-console` | 商家 | `/app/*`（後端沒有商家角色，沿用 App 帳號） | 未使用 |
+| 商戶後台（Web） | `frontend/merchant-console` | 商家 | `/merchant/*` | 未使用 |
 | 交易 App | `frontend/app` | 買賣雙方 | `/app/*` | `/ws/app` |
 | 後端服務 | `backend` | 供後台與 App 呼叫 | 上述兩組 API | 內含 WS 模組 |
 
-App 與後台使用各自的 JWT 密鑰（`App.AccessSecret`、`Backend.AccessSecret`）。
+App、營運後台與商戶後台使用各自的 JWT 密鑰（`App.AccessSecret`、`Backend.AccessSecret`、`Merchant.AccessSecret`）。
 
 ### WebSocket 模組
 
 - 前端實際連線的實作與 REST 同埠（8888）：路由在 `server/server.go`，handler 在 `server/handlers/ws_handler.go`，連線管理在 `backend/pkg/ws`。
 - 事件流向：service 發布至 NATS `notify.*` -> `service/notification/ws_event_consumer.go` -> `pkg/ws` Hub -> 後台全體廣播，或推送給指定的 App 用戶。
-- 另有 `wsserver/`（埠 8889）搭配 `backend/pkg/notification_module/ws_notification`，提供相同路徑，但程式中沒有任何地方向它推送訊息。
+- 後端不會自動建立 NATS stream，環境中需先有涵蓋 `notify.>`、`order.>`、`notification.>` 的 stream（retention 用 `limits`）。
 
 ## Agent 角色與工作範圍
 
@@ -36,10 +36,10 @@ App 與後台使用各自的 JWT 密鑰（`App.AccessSecret`、`Backend.AccessSe
 | 外部整合 | ECPay（法幣入金 webhook）、Tron（鏈上掃描、熱錢包出金） |
 | App | React Native 0.85、Expo SDK 56、React 19、TypeScript 6、Redux + Redux-Saga |
 | Web（兩個後台） | React 19、MUI 9、Vite、JSX、Redux Toolkit + Saga、i18next、Vitest |
-| 共用 | `shared/`（`@p2p/shared`）：型別、驗證、API 契約、i18n、設計 token，Node >= 22 |
-| 部署 | Docker、`k8s/` manifest、GitHub Actions（`ci-build-push`、`db-migrate`、`expo-ios-testflight`） |
+| 共用 | App：`frontend/app/src/shared`（驗證、i18n）；兩個後台：`frontend/pkg/console-web`；Node >= 22 |
+| 部署 | Docker（三個映像容器內聽 3000）、`k8s/` manifest、GitHub Actions（`ci-build-push`、`db-migrate`、`expo-ios-testflight`） |
 
-注意：`openspec/project.md` 的技術棧版本（Go 1.23、React 18、MUI v5）已落後，以各 manifest 為準。
+版本以各 manifest 為準。
 
 ## 目錄結構
 
@@ -53,20 +53,18 @@ backend/
       service/                        商業邏輯層
       interfaces/{app,backend,v1}/    Request / Response 結構
       server/handlers/                HTTP 與 WebSocket handler
-      wsserver/                       獨立埠 8889 的 WebSocket 伺服器
       swagger/                        產生的 spec
     Makefile                          swagger 產生（swaggo/swag）
   internal/{errors,response,infra}    共用基礎
   pkg/                                ecpay、tron、mq、ws、notification、schedule 等
   cmd/migrate/                        獨立 migration 執行檔（Dockerfile.migrate、db-migrate.yml 使用）
-  migrations/                         001-004 SQL + migrations.go
+  migrations/                         001-025 SQL + migrations.go
 frontend/app/    買賣雙方使用的 Expo App（有自己的 CLAUDE.md / AGENTS.md）
 frontend/service-console/   客服使用的營運管理後台
 frontend/merchant-console/  商家使用的商戶後台
-frontend/pkg/    notifications
-shared/src/      api design domain dto i18n validation
+frontend/pkg/    notifications（App 用）、console-web（兩個後台共用）
 openspec/        規格（specs/）與專案概覽
-docs/            RUNBOOK-v1、HANDOFF-*、product_spec
+docs/            RUNBOOK-v1、E2E-v1、product_spec
 k8s/             backend 與 local（nats、redis）
 ```
 
@@ -79,7 +77,7 @@ docker compose up -d
 # 產生 Swagger（需 swag：go install github.com/swaggo/swag/cmd/swag@latest）
 cd backend/cmd/v1-p2p-exchange-service && make swagger
 
-# 後端測試（目前僅 16 個 _test.go）
+# 後端測試（整合測試需 TEST_DATABASE_DSN、TEST_REDIS_ADDR、TEST_NATS_URL，未設定時略過）
 cd backend && go test ./...
 
 # Web
@@ -88,12 +86,10 @@ cd frontend/merchant-console && yarn dev   # port 3001，另有 yarn build、yar
 
 # App
 cd frontend/app && yarn start      # android / ios / web 同名 script
-
-# shared 型別檢查
-cd shared && npm run typecheck
+cd frontend/app && yarn test       # shared 的驗證測試
 ```
 
-後端與 App 目前沒有 lint 或測試的統一 script，App 有 `eslint.config.js` 但 package.json 未定義 lint script。兩個後台有 `yarn test`（Vitest，目前沒有測試檔），沒有 lint 設定。
+後端與 App 沒有 lint script，App 有 `eslint.config.js` 但 package.json 未定義。兩個後台用 Vitest 測試，沒有 lint 設定。
 
 ## 後端慣例
 
@@ -106,19 +102,18 @@ cd shared && npm run typecheck
 ## 前端慣例
 
 - App：API 成功/失敗訊息統一透過 Redux `pushNotification`，不在 component 直接呼叫 `Alert.alert`（需使用者確認、帶導航、input validation 除外）。細節見 `frontend/app/CLAUDE.md`。
-- 型別、驗證、i18n、設計 token 優先放 `shared/`，App 與 Web 共用，避免重複定義。
-- 視覺依 `DESIGN.md` 設計系統與 `shared/src/design` token。
+- App 的型別、驗證、i18n 放 `frontend/app/src/shared`（EAS Build 只打包 App 目錄內的檔案）；兩個後台的共用元件與工具放 `frontend/pkg/console-web`。
+- 視覺依 `DESIGN.md` 設計系統；token 由各平台的 `theme/` 各自維護。
 
 ## 核心領域狀態機
 
-- Order：`matched -> paid -> releasing -> completed`，另有 `cancelled`、`timeout`、`disputed`。
+- Order：`matched -> paid -> releasing -> completed`，另有 `cancelled`、`timeout`。
 - Listing：`active <-> paused`，`active -> completed | cancelled`。
 - 完整定義見 `openspec/project.md` 與 `openspec/specs/`。
 
 ## 已知事項
 
 - `backend/migrations/002_seeds.sql` 的預設帳號密碼（`a12345678`）為刻意保留，由 `cmd/migrate` 與其他 migration 一併套用，不要排除。
-- 法幣提領的後台通知有缺陷（尚未修正，由程式碼判讀）：`service/fiat_withdraw` 以 `{type, data}` 包裝訊息發布至 `notify.admin.order`，`ws_event_consumer.go` 的 `pushToBackend` 一律解析為訂單事件，因此後台收到欄位皆為零值的 `order.status.changed`，收不到 `fiat.withdrawal.created`。
 
 ## 語言與風格
 
