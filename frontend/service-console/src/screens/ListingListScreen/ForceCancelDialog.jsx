@@ -4,7 +4,7 @@ import { useDispatch } from 'react-redux'
 import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle } from '@mui/material'
 import { listingsApi } from 'src/apis/listings'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
-import { pushNotification } from 'src/slices/notificationSlice'
+import { pushNotification } from 'console-web/slices/notificationSlice'
 import { formatUsdt } from 'src/utils/format'
 
 export const ForceCancelDialog = ({ listing, onClose }) => {

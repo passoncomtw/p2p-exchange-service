@@ -186,7 +186,6 @@ func (h *OrderHandler) Cancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uid := ctxUID(r)
-	req.ID = req.ID
 	if err := h.svc.Cancel(r.Context(), uid, req); err != nil {
 		code := appErrCode(err)
 		httpx.WriteJsonCtx(r.Context(), w, code, response.Fail(code, err.Error()))
@@ -194,4 +193,3 @@ func (h *OrderHandler) Cancel(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.OkJsonCtx(r.Context(), w, response.Success(nil))
 }
-

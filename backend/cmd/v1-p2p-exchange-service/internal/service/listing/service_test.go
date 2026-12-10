@@ -35,13 +35,18 @@ type createSession struct {
 	sqlx.Session
 }
 
-// fakeWalletRepo 只實作 FreezeInTx 並記錄呼叫，其餘方法沿用內嵌的 nil 介面（誤用即 panic）。
+// fakeWalletRepo 只實作 AcquireLocks 與 FreezeInTx，AcquireLocks 回傳 lockErr，其餘方法沿用內嵌的 nil 介面（誤用即 panic）。
 type fakeWalletRepo struct {
 	walletrepo.WalletRepository
 	freezeCalls  int
 	freezeAmount string
 	freezeRef    string
 	freezeErr    error
+	lockErr      error
+}
+
+func (r *fakeWalletRepo) AcquireLocks(context.Context, []int64, string) (func(), error) {
+	return func() {}, r.lockErr
 }
 
 func (r *fakeWalletRepo) FreezeInTx(_ context.Context, session sqlx.Session, _ int64, _ string, amount string, refOrderNo string) error {
@@ -144,7 +149,7 @@ func newCreateDeps() *createDeps {
 		suspensions: &fakeSuspensionRepo{},
 		payments:    &fakePaymentRepo{},
 	}
-	d.svc = New(createTxConn{txCount: d.txCount}, nil, d.listings, d.wallet, d.suspensions, d.payments, fakeSettingRepo{})
+	d.svc = New(createTxConn{txCount: d.txCount}, d.listings, d.wallet, d.suspensions, d.payments, fakeSettingRepo{})
 	return d
 }
 

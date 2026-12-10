@@ -1,831 +1,240 @@
 # 產品規格書 — P2P Exchange Service
 
-本文件描述截至目前已實作的產品功能，並包含 v0.2.0 規劃內容，涵蓋資料庫、後端 API、Web 後台、App 前端。
+本文件只描述目前程式中已實作的功能。業務規則細節見 `openspec/specs/`，請求與回應格式見後端 Swagger UI（`/swagger`），資料表定義以 `backend/migrations/` 為準。
+
+本版為 Demo（Tron Nile 測試網、綠界測試站）：只有商家可以掛賣出單，沒有申訴與仲裁功能。
 
 ---
 
-## 一、系統架構
+## 一、系統組成
 
-| 層級 | 技術選型 |
-|------|---------|
-| 後端框架 | go-zero (REST) |
-| 資料庫 | PostgreSQL (Neon, pgx driver) |
-| Web 後台 | React 19 + Redux Toolkit + Redux-Saga + MUI + Vite 8 |
-| App 前端 | React Native (Expo SDK 56) + Redux Toolkit + Redux-Saga + React Navigation |
-| API 文件 | Swagger UI (OAS 2.0, 內嵌於後端 /swagger) |
+| 元件 | 路徑 | 使用者 | API | 本機埠 |
+|------|------|--------|-----|--------|
+| 後端（REST 與 WebSocket 同埠） | `backend/` | 全部前端 | `/app/*`、`/merchant/*`、`/backend/*`、`/ws/*` | 8888 |
+| 營運管理後台 | `frontend/service-console/` | 客服、財務、超級管理員 | `/backend/*`、`/ws/backend` | 3000 |
+| 商戶後台 | `frontend/merchant-console/` | 商家 | `/merchant/*` | 3001 |
+| 交易 App | `frontend/app/` | 買方 | `/app/*`、`/ws/app` | 8081（Metro） |
 
----
+兩個後台的共用程式放在 `frontend/pkg/console-web`。三個 Docker 映像（後端、營運後台、商戶後台）容器內都聽 3000，後端以環境變數 `HTTP_PORT` 覆寫埠號，映像預設 3000。
 
-## 二、資料庫結構
-
-所有表定義於 `backend/migrations/001_init.sql`。
-
-### 2.1 app_users（App 使用者）
-
-| 欄位 | 型別 | 說明 |
-|------|------|------|
-| id | BIGSERIAL PK | 自增主鍵 |
-| username | VARCHAR(50) UNIQUE NOT NULL | 帳號 |
-| password_hash | VARCHAR(255) NOT NULL | 密碼雜湊（bcrypt） |
-| email | VARCHAR(255) | 電子郵件（可為 NULL） |
-| expo_push_token | VARCHAR(255) | Expo Push Notification Token（可為 NULL） |
-| created_at | TIMESTAMPTZ | 建立時間 |
-| updated_at | TIMESTAMPTZ | 更新時間 |
-
-### 2.2 backend_users（後台管理員）
-
-| 欄位 | 型別 | 說明 |
-|------|------|------|
-| id | BIGSERIAL PK | 自增主鍵 |
-| username | VARCHAR(50) UNIQUE NOT NULL | 帳號 |
-| password_hash | VARCHAR(255) NOT NULL | 密碼雜湊（bcrypt） |
-| email | VARCHAR(255) | 電子郵件（可為 NULL） |
-| role | VARCHAR(50) DEFAULT 'admin' | 角色 |
-| created_at | TIMESTAMPTZ | 建立時間 |
-| updated_at | TIMESTAMPTZ | 更新時間 |
-
-### 2.3 payment_methods（收款方式）
-
-歸屬 app_users（賣家綁定），一人可多筆。
-
-| 欄位 | 型別 | 說明 |
-|------|------|------|
-| id | BIGSERIAL PK | 自增主鍵 |
-| user_id | BIGINT FK → app_users | 所屬使用者 |
-| type | VARCHAR(50) DEFAULT 'bank_transfer' | 收款類型（目前僅 bank_transfer） |
-| bank_name | VARCHAR(100) NOT NULL | 銀行名稱 |
-| account_name | VARCHAR(100) NOT NULL | 戶名 |
-| account_number | VARCHAR(50) NOT NULL | 帳號 |
-| is_active | BOOLEAN DEFAULT TRUE | 是否啟用（軟刪除用） |
-| created_at | TIMESTAMPTZ | 建立時間 |
-| updated_at | TIMESTAMPTZ | 更新時間 |
-
-### 2.4 currencies（幣種）
-
-平台支援的幣種註冊表，`listings`、`orders`、`escrow_records`、`wallets` 的幣種欄位皆 FK 至此表。
-
-| 欄位 | 型別 | 說明 |
-|------|------|------|
-| code | VARCHAR(20) PK | 幣種識別碼（USDT / BTC / ETH / TWD / USD / JPY） |
-| display_name | VARCHAR(100) | 顯示名稱 |
-| type | VARCHAR(10) | crypto / fiat |
-| is_active | BOOLEAN DEFAULT true | 是否開放交易 |
-| created_at | TIMESTAMPTZ | 建立時間 |
-
-初始資料：USDT、BTC、ETH（crypto）；TWD、USD、JPY（fiat）。
-
-### 2.5 listings（掛單）
-
-使用者發布的買/賣掛單。
-
-| 欄位 | 型別 | 說明 |
-|------|------|------|
-| id | BIGSERIAL PK | 自增主鍵 |
-| user_id | BIGINT FK → app_users | 掛單者 |
-| type | VARCHAR(10) | buy / sell |
-| crypto_currency | VARCHAR(20) DEFAULT 'USDT' FK → currencies | 加密貨幣幣種 |
-| fiat_currency | VARCHAR(20) DEFAULT 'TWD' FK → currencies | 法幣幣種 |
-| total_amount | NUMERIC(38,18) | 掛單總量 |
-| remaining_amount | NUMERIC(38,18) | 剩餘可交易量 |
-| price | NUMERIC(20,8) | 單價（法幣/加密貨幣） |
-| min_order_fiat | NUMERIC(20,4) | 最低交易金額（法幣） |
-| max_order_fiat | NUMERIC(20,4) | 最高交易金額（法幣） |
-| platform_fee_base | NUMERIC(20,4) DEFAULT 0 | 平台固定基礎費 |
-| platform_fee_rate | NUMERIC(10,8) DEFAULT 0 | 平台比例費率 |
-| payment_fee_base | NUMERIC(20,4) DEFAULT 0 | 管道固定基礎費 |
-| payment_fee_rate | NUMERIC(10,8) DEFAULT 0 | 管道比例費率 |
-| payment_time_limit | INT DEFAULT 30 | 付款時限（分鐘） |
-| payment_method_id | BIGINT FK → payment_methods | 掛賣單的收款方式（buy 時為 NULL） |
-| payment_method_label | VARCHAR(50) | v1 付款方式字串（bank_transfer / convenience_store） |
-| status | VARCHAR(20) DEFAULT 'active' | active / paused / completed / cancelled |
-| created_at | TIMESTAMPTZ | 建立時間 |
-| updated_at | TIMESTAMPTZ | 更新時間 |
-
-### 2.6 orders（訂單）
-
-接單後由系統產生，一筆 listing 可對應多筆 order（部分成交）。
-
-| 欄位 | 型別 | 說明 |
-|------|------|------|
-| id | BIGSERIAL PK | 自增主鍵 |
-| order_no | VARCHAR(30) UNIQUE | 訂單編號（P2P + YYYYMMDD + 8位序號） |
-| listing_id | BIGINT FK → listings | 來源掛單 |
-| listing_type | VARCHAR(10) | buy / sell |
-| seller_id | BIGINT FK → app_users | 賣家 |
-| buyer_id | BIGINT FK → app_users | 買家 |
-| crypto_currency | VARCHAR(20) DEFAULT 'USDT' FK → currencies | 加密貨幣 |
-| fiat_currency | VARCHAR(20) DEFAULT 'TWD' FK → currencies | 法幣 |
-| crypto_amount | NUMERIC(38,18) | 交易加密貨幣數量 |
-| price | NUMERIC(20,8) | 成交單價 |
-| fiat_amount | NUMERIC(20,4) | 純交易法幣金額 |
-| platform_fee_base | NUMERIC(20,4) DEFAULT 0 | 平台固定基礎費 |
-| platform_fee_amount | NUMERIC(20,4) DEFAULT 0 | 平台比例費金額 |
-| payment_fee_base | NUMERIC(20,4) DEFAULT 0 | 管道固定基礎費 |
-| payment_fee_amount | NUMERIC(20,4) DEFAULT 0 | 管道比例費金額 |
-| total_fee | NUMERIC(20,4) DEFAULT 0 | 手續費合計 |
-| total_amount | NUMERIC(20,4) DEFAULT 0 | 買家實際應付金額 |
-| payment_method_id | BIGINT FK → payment_methods | 收款方式 |
-| status | VARCHAR(20) DEFAULT 'matched' | matched / paid / releasing / completed / cancelled / timeout |
-| payment_deadline | TIMESTAMPTZ | 付款截止時間 |
-| paid_at | TIMESTAMPTZ | 買家點「已付款」時間 |
-| confirmed_at | TIMESTAMPTZ | 賣家確認收款時間 |
-| completed_at | TIMESTAMPTZ | 訂單完成時間 |
-| cancelled_at | TIMESTAMPTZ | 取消時間 |
-| cancel_reason | TEXT | 取消原因 |
-| created_at | TIMESTAMPTZ | 建立時間 |
-| updated_at | TIMESTAMPTZ | 更新時間 |
-
-### 2.7 escrow_records（托管記錄）
-
-記錄每次鎖幣 / 放行 / 退還。
-
-| 欄位 | 型別 | 說明 |
-|------|------|------|
-| id | BIGSERIAL PK | 自增主鍵 |
-| order_id | BIGINT FK → orders | 關聯訂單 |
-| crypto_currency | VARCHAR(20) DEFAULT 'USDT' FK → currencies | 幣種 |
-| amount | NUMERIC(38,18) | 數量 |
-| action | VARCHAR(20) | lock / release / refund |
-| status | VARCHAR(20) DEFAULT 'pending' | pending / completed / failed |
-| tx_ref | VARCHAR(100) | 預留區塊鏈 tx hash（目前為 NULL） |
-| remark | TEXT | 備註 |
-| created_at | TIMESTAMPTZ | 建立時間 |
-| updated_at | TIMESTAMPTZ | 更新時間 |
-
-### 2.9 wallets（錢包）
-
-v0.2.0 新增。一人一幣種一錢包。
-
-| 欄位 | 型別 | 說明 |
-|------|------|------|
-| id | BIGSERIAL PK | |
-| user_id | BIGINT FK → app_users | 所屬使用者 |
-| currency | VARCHAR(20) FK → currencies | 幣種 |
-| available_balance | NUMERIC(38,18) DEFAULT 0 | 可用餘額 |
-| frozen_balance | NUMERIC(38,18) DEFAULT 0 | 凍結餘額 |
-| on_chain_address | VARCHAR(100) | 預留（v0.3.0）；熱錢包/MPC 為 NULL，AA 為合約地址 |
-| created_at | TIMESTAMPTZ | 建立時間 |
-| updated_at | TIMESTAMPTZ | 更新時間 |
-| UNIQUE(user_id, currency) | | 一人一幣種一錢包 |
-
-### 2.10 wallet_ledgers（帳本流水）
-
-v0.2.0 新增。Append-only，不可修改刪除。
-
-| 欄位 | 型別 | 說明 |
-|------|------|------|
-| id | BIGSERIAL PK | |
-| wallet_id | BIGINT FK → wallets | 對應錢包 |
-| type | VARCHAR(20) NOT NULL | freeze / unfreeze / transfer_in / transfer_out / fee_deduct / deposit / withdraw / crypto_deposit / crypto_withdraw / fiat_deposit / fiat_withdraw |
-| amount | NUMERIC(38,18) NOT NULL | 變動金額（正數增加，負數減少） |
-| balance_after | NUMERIC(38,18) NOT NULL | 異動後 available_balance 快照 |
-| ref_order_no | VARCHAR(30) | 關聯訂單編號 |
-| tx_hash | VARCHAR(100) | 內部轉帳為 NULL，充值/提領為鏈上 tx hash |
-| created_at | TIMESTAMPTZ | 建立時間（無 updated_at） |
-
-### 2.12 crypto_deposits（鏈上 USDT 充值記錄）
-
-v0.3.0 新增。記錄每筆鏈上充值偵測與入帳流程。
-
-| 欄位 | 型別 | 說明 |
-|------|------|------|
-| id | BIGSERIAL PK | |
-| user_id | BIGINT FK → app_users | 充值使用者 |
-| currency | VARCHAR(20) DEFAULT 'USDT' | 幣種 |
-| amount | NUMERIC(38,18) NOT NULL | 充值金額 |
-| tx_hash | VARCHAR(100) UNIQUE NOT NULL | 鏈上 transaction hash |
-| from_address | VARCHAR(100) NOT NULL | 來源地址 |
-| memo | VARCHAR(50) | 識別使用者的備注 |
-| status | VARCHAR(20) DEFAULT 'pending' | pending / confirmed / failed |
-| confirmed_at | TIMESTAMPTZ | 確認入帳時間 |
-| created_at | TIMESTAMPTZ | 建立時間 |
-| updated_at | TIMESTAMPTZ | 更新時間 |
-
-### 2.13 crypto_withdrawals（鏈上 USDT 提領記錄）
-
-v0.3.0 新增。記錄每筆鏈上提領申請與廣播流程。
-
-| 欄位 | 型別 | 說明 |
-|------|------|------|
-| id | BIGSERIAL PK | |
-| user_id | BIGINT FK → app_users | 提領使用者 |
-| currency | VARCHAR(20) DEFAULT 'USDT' | 幣種 |
-| amount | NUMERIC(38,18) NOT NULL | 提領金額 |
-| to_address | VARCHAR(100) NOT NULL | 目標地址 |
-| tx_hash | VARCHAR(100) UNIQUE | 鏈上 transaction hash（廣播後填入） |
-| status | VARCHAR(20) DEFAULT 'pending' | pending / broadcasting / confirmed / failed |
-| broadcast_at | TIMESTAMPTZ | 廣播時間 |
-| confirmed_at | TIMESTAMPTZ | 確認到帳時間 |
-| created_at | TIMESTAMPTZ | 建立時間 |
-| updated_at | TIMESTAMPTZ | 更新時間 |
-
-### 2.14 fiat_deposits（ECPay TWD 入金記錄）
-
-v0.3.0 新增。記錄每筆 ECPay 法幣入金申請與 Webhook 確認。
-
-| 欄位 | 型別 | 說明 |
-|------|------|------|
-| id | BIGSERIAL PK | |
-| user_id | BIGINT FK → app_users | 入金使用者 |
-| currency | VARCHAR(10) DEFAULT 'TWD' | 幣種 |
-| amount | NUMERIC(18,2) NOT NULL | 入金金額 |
-| ecpay_order_no | VARCHAR(50) | ECPay 回傳訂單編號 |
-| merchant_trade_no | VARCHAR(50) UNIQUE NOT NULL | 平台產生的唯一交易號 |
-| status | VARCHAR(20) DEFAULT 'pending' | pending / paid / failed |
-| payment_type | VARCHAR(30) | ECPay 付款方式 |
-| paid_at | TIMESTAMPTZ | 付款確認時間 |
-| created_at | TIMESTAMPTZ | 建立時間 |
-| updated_at | TIMESTAMPTZ | 更新時間 |
-
-### 2.15 fiat_withdrawals（TWD 提領申請記錄）
-
-v0.3.0 新增。記錄每筆 TWD 提領申請與後台審核結果。
-
-| 欄位 | 型別 | 說明 |
-|------|------|------|
-| id | BIGSERIAL PK | |
-| user_id | BIGINT FK → app_users | 提領使用者 |
-| currency | VARCHAR(10) DEFAULT 'TWD' | 幣種 |
-| amount | NUMERIC(18,2) NOT NULL | 提領金額 |
-| bank_code | VARCHAR(10) NOT NULL | 銀行代碼 |
-| bank_account | VARCHAR(30) NOT NULL | 銀行帳號 |
-| account_name | VARCHAR(50) NOT NULL | 戶名 |
-| status | VARCHAR(20) DEFAULT 'pending' | pending / approved / rejected |
-| reviewed_by | BIGINT FK → backend_users | 審核管理員 |
-| reviewed_at | TIMESTAMPTZ | 審核時間 |
-| reject_reason | TEXT | 拒絕原因 |
-| created_at | TIMESTAMPTZ | 建立時間 |
-| updated_at | TIMESTAMPTZ | 更新時間 |
-
-### 2.11 order_status_logs（訂單狀態日誌）
-
-Append-only，記錄每次狀態轉換。
-
-| 欄位 | 型別 | 說明 |
-|------|------|------|
-| id | BIGSERIAL PK | 自增主鍵 |
-| order_id | BIGINT FK → orders | 關聯訂單 |
-| from_status | VARCHAR(20) | 原狀態（初始建立時為 NULL） |
-| to_status | VARCHAR(20) NOT NULL | 新狀態 |
-| operator_type | VARCHAR(20) | buyer / seller / admin / system |
-| operator_id | BIGINT | 操作者 ID |
-| remark | TEXT | 備註 |
-| created_at | TIMESTAMPTZ | 建立時間 |
-
----
-
-## 三、後端 API
-
-基底路徑：`/`，Port：`8888`，統一回傳格式：`{ code, message, data }`。
-
-### 3.1 App 端
-
-**公開路由：**
-
-| Method | Path | 說明 |
-|--------|------|------|
-| POST | /app/auth/login | App 使用者登入（回傳 JWT + 使用者資訊） |
-
-**需登入路由（JWT: App.AccessSecret）：**
-
-| Method | Path | 說明 |
-|--------|------|------|
-| GET | /app/profile | 取得個人資料 |
-| POST | /app/payment-methods | 新增收款方式 |
-| GET | /app/payment-methods | 列出收款方式 |
-| DELETE | /app/payment-methods/:id | 刪除收款方式（軟刪除） |
-| POST | /app/listings | 建立掛單 |
-| GET | /app/listings | 列出掛單（市場） |
-| GET | /app/listings/mine | 我的掛單 |
-| GET | /app/listings/:id | 掛單詳情 |
-| PUT | /app/listings/:id/cancel | 取消掛單 |
-| POST | /app/orders | 建立訂單（接單） |
-| GET | /app/orders | 列出訂單 |
-| GET | /app/orders/:id | 訂單詳情 |
-| PUT | /app/orders/:id/pay | 標記已付款 |
-| PUT | /app/orders/:id/confirm | 確認收款（賣家放行） |
-| PUT | /app/orders/:id/cancel | 取消訂單 |
-
-### 3.2 Backend 後台端
-
-**公開路由：**
-
-| Method | Path | 說明 |
-|--------|------|------|
-| POST | /backend/auth/login | 後台管理員登入（回傳 JWT） |
-
-**需登入路由（JWT: Backend.AccessSecret）：**
-
-| Method | Path | 說明 |
-|--------|------|------|
-| GET | /backend/dashboard | 儀表板（回傳管理員資訊） |
-| GET | /backend/members | 會員列表（支援 keyword 搜尋、分頁） |
-| GET | /backend/listings | 掛單列表 |
-| GET | /backend/orders | 訂單列表（支援 keyword/status 搜尋、分頁、total） |
-
-### 3.3 v1 掛單（免登入，沿用 listings 表）
-
-| Method | Path | 說明 |
-|--------|------|------|
-| POST | /v1/orders | 建立 v1 掛單（createdBy 固定 demo_user） |
-| GET | /v1/orders/mine | 我的掛單列表 |
-| POST | /v1/orders/:id/cancel | 取消掛單 |
-| GET | /v1/admin/orders | 管理員查看所有掛單 |
-| GET | /v1/admin/orders/:id | 管理員查看單筆掛單 |
-| POST | /v1/admin/orders/:id/complete | 管理員完成掛單 |
-
----
-
-## 四、Web 後台（管理端）
-
-技術棧：React 19 + Redux Toolkit + Redux-Saga + MUI + Vite 8 + react-router + react-i18next。
-
-### 4.1 頁面結構
-
-| 路由 | 頁面 | 說明 |
-|------|------|------|
-| /login | LoginScreen | 後台登入（帳號 + 密碼） |
-| / | DashboardScreen | 首頁儀表板 |
-| /members | MemberListScreen | 會員列表 |
-| /orders | OrderListScreen | 訂單列表 |
-
-登入後套用 MainLayout（側邊欄 + Header），受 ProtectedRoute 保護。
-
-### 4.2 側邊欄
-
-- 會員管理（展開子項）
-  - 會員列表
-- 訂單管理
-
-### 4.3 會員列表功能
-
-- 關鍵字搜尋（帳號、信箱 ILIKE 模糊搜尋）
-- 表格欄位：帳號、電子郵件、建立時間、更新時間
-- 分頁（每頁筆數可選 10/20/50，顯示總數與頁數）
-
-### 4.4 訂單列表功能
-
-- 關鍵字搜尋（訂單編號 ILIKE 模糊搜尋）
-- 狀態篩選下拉（全部 / 待付款 / 已付款 / 已完成 / 已取消）
-- 表格欄位：訂單編號、類型（買入/賣出）、數位貨幣、法幣金額、單價、狀態（彩色 Chip）、建立時間
-- 分頁（每頁筆數可選 10/20/50，顯示總數與頁數）
-
-### 4.5 多語系
-
-支援繁體中文（zh-TW）與簡體中文（zh-CN）。
-
----
-
-## 五、App 前端（使用者端）
-
-技術棧：React Native (Expo SDK 56) + Redux Toolkit + Redux-Saga + React Navigation + redux-persist。
-
-State 管理：auth / orders / bankCards 三個 slice，auth 持久化至 AsyncStorage。
-
-### 5.1 導航結構
-
-**公開頁面（未登入）：**
-
-| 畫面 | 說明 |
+| 層級 | 技術 |
 |------|------|
-| LoginScreen | 登入頁（帳號 + 密碼） |
-| RegisterScreen | 註冊頁 |
+| 後端 | Go、go-zero、uber-fx、gorilla/websocket |
+| 資料 | PostgreSQL（Neon，pgx）、Redis、NATS JetStream |
+| 外部整合 | 綠界 ECPay、Tron、幣安公開匯率 |
+| 兩個後台 | React 19、MUI 9、Vite 8、Redux Toolkit、Redux-Saga、react-router、i18next |
+| App | React Native 0.85、Expo SDK 56、React 19、TypeScript、Redux、Redux-Saga、React Navigation |
 
-**已登入 — 底部 Tab：**
-
-| Tab | 畫面 | 說明 |
-|-----|------|------|
-| 錢包 | WalletScreen | 錢包首頁 |
-| 交易 | TradeScreen | 交易市場（買/賣掛單列表） |
-| 掛單 | OrdersScreen | 我的掛單管理 |
-| 訂單 | OrderListScreen | 我的訂單列表 |
-| 我 | ProfileScreen | 個人資料 |
-
-**已登入 — Stack 頁面：**
-
-| 畫面 | 說明 |
-|------|------|
-| CreateOrderScreen | 建立買/賣掛單（透過 route name CreateOrderBuy / CreateOrderSell 區分） |
-| ConfirmOrderScreen | 確認接單（傳入 listingId + cryptoAmount，呼叫 POST /app/orders） |
-| OrderDetailScreen | 訂單詳情（顯示完整訂單資訊，依角色顯示操作按鈕） |
-
-### 5.2 API 整合（Saga 流程）
-
-App 已完成從 v1 API 遷移至 P2P API，所有訂單/掛單操作透過 Redux-Saga 處理。
-
-| Saga | API 模組 | 後端路徑 | 說明 |
-|------|----------|---------|------|
-| createListingSaga | listingsApi.create | POST /app/listings | 建立掛單 |
-| createOrderSaga | p2pOrdersApi.create | POST /app/orders | 建立訂單（接單） |
-| fetchOrderListSaga | p2pOrdersApi.list | GET /app/orders | 取得訂單列表 |
-| markOrderAsPaidSaga | p2pOrdersApi.markPaid | PUT /app/orders/:id/pay | 標記已付款 |
-| applyOrderSaga | p2pOrdersApi.confirm | PUT /app/orders/:id/confirm | 確認收款放行 |
-
-### 5.3 前端 API 模組
-
-| 模組 | 對接路徑 | 說明 |
-|------|---------|------|
-| authApi | /app/auth/login | 登入、登出 |
-| userApi | /app/profile | 個人資料 |
-| listingsApi | /app/listings, /app/listings/mine, /app/listings/:id, /app/listings/:id/cancel | 掛單 CRUD |
-| p2pOrdersApi | /app/orders, /app/orders/:id/pay, /app/orders/:id/confirm, /app/orders/:id/cancel | 訂單 CRUD 與狀態操作 |
-| paymentMethodsApi | /app/payment-methods | 收款方式 CRUD |
-| bankCardsApi | — | 銀行卡（前端 store 定義，資料來自登入回傳） |
-
-### 5.4 前端資料型別
-
-**Order（訂單）：**
-
-| 欄位 | 型別 | 說明 |
-|------|------|------|
-| id | number | 訂單 ID |
-| orderNo | string | 訂單編號 |
-| listingId | number | 來源掛單 ID |
-| listingType | 'buy' \| 'sell' | 掛單類型 |
-| sellerId | number | 賣家 ID |
-| buyerId | number | 買家 ID |
-| cryptoCurrency | string | 加密貨幣 |
-| fiatCurrency | string | 法幣 |
-| cryptoAmount | number | 交易數量 |
-| price | number | 成交單價 |
-| fiatAmount | number | 法幣金額 |
-| totalFee | number | 手續費合計 |
-| totalAmount | number | 買家實付金額 |
-| status | string | matched / paid / releasing / completed / cancelled / timeout |
-| paymentDeadline | string | 付款截止時間 |
-
-**ListingItem（掛單）：**
-
-| 欄位 | 型別 | 說明 |
-|------|------|------|
-| id | number | 掛單 ID |
-| userId | number | 掛單者 ID |
-| type | 'buy' \| 'sell' | 類型 |
-| totalAmount | number | 總量 |
-| remainingAmount | number | 剩餘量 |
-| price | number | 單價 |
-| minOrderFiat | number | 最低金額 |
-| maxOrderFiat | number | 最高金額 |
-| status | string | active / paused / completed / cancelled |
-
-**CreateListingParams（建立掛單請求）：**
-
-| 欄位 | 型別 | 說明 |
-|------|------|------|
-| type | 'buy' \| 'sell' | 類型 |
-| totalAmount | number | 總量 |
-| price | number | 單價 |
-| minOrderFiat | number | 最低金額 |
-| maxOrderFiat | number | 最高金額 |
-| paymentTimeLimit | number（可選） | 付款時限 |
-| paymentMethodId | number \| null（可選） | 收款方式（僅 sell） |
-
-**CreateOrderParams（建立訂單請求）：**
-
-| 欄位 | 型別 | 說明 |
-|------|------|------|
-| listingId | number | 掛單 ID |
-| cryptoAmount | number | 交易數量 |
-
-### 5.5 訂單詳情頁邏輯
-
-OrderDetailScreen 的 OrderContent 元件依據當前使用者角色（buyerId / sellerId vs user.id）顯示不同操作按鈕：
-
-| 訂單狀態 | 買家操作 | 賣家操作 |
-|---------|---------|---------|
-| matched | 標記已付款 | — |
-| paid | — | 確認收款放行 |
-| 其他狀態 | 僅檢視 | 僅檢視 |
-
-### 5.6 v1 模式（保留但非主流程）
-
-App 保留 v1 導航（v1.tsx），包含簡化版交易流程，對接 /v1/* API：
-
-| 畫面 | 說明 |
-|------|------|
-| V1LoginScreen | v1 登入 |
-| V1TradeMarketScreen | v1 交易市場 |
-| V1CreateOrderScreen | v1 建立掛單 |
-| V1OrdersScreen | v1 掛單列表 |
-| V1MyOrdersScreen | v1 我的掛單 |
-| V1OrderDetailScreen | v1 掛單詳情 |
-| V1ListingDetailScreen | v1 掛單詳情 |
-| V1AddPaymentMethodScreen | v1 新增付款方式 |
+身分驗證：App、營運後台、商戶後台各用獨立的 JWT 密鑰。商戶另需 TOTP 二次驗證。回應格式為 `{ code, message, data }`（`/healthz` 除外）。
 
 ---
 
-## 六、預設帳號
+## 二、功能
 
-| 平台 | 帳號 | 密碼 | 角色 |
-|------|------|------|------|
-| 後台 | admin001 | admin@1234 | admin |
-| App | testdemo001 | a12345678 | 使用者 |
-| App | testdemo002 | a12345678 | 使用者 |
-| App | testdemo003 | a12345678 | 使用者 |
+### 2.1 App（買方）
 
-種子資料定義於 `backend/migrations/002_seeds.sql`。
-執行方式：`go run backend/cmd/seed/main.go -f backend/etc/config.yaml`（seed 工具額外建立 demo_user、trader_alice/bob/carol 與樣本掛單）。
+- 以台灣手機號碼註冊、登入（種子帳號可用帳號名登入）
+- 實名認證：送出姓名、身分證字號、身分證正反面照片，由營運後台人工審核
+- 市場：瀏覽可成交的商家賣單，以新台幣整數金額下單
+- 訂單：付款（手動標記，或綠界 ATM／信用卡）、取消、查看狀態；即時更新
+- 錢包：USDT 可用與鎖定額度、帳本流水、充值與提幣紀錄
+- 充值：鏈上充值（專屬地址）、綠界信用卡充值（建單先鎖定，付款確認後轉可用）
+- 提幣：USDT（Tron），最低 10 USDT，收系統設定的手續費
+- 登出、推播 token 登記
 
----
+App 使用者不能建立掛單（`POST /app/listings` 回 403）。
 
-## 七、手續費設計（第一階段均為 0）
+### 2.2 商戶後台（商家）
 
-每筆訂單的手續費由四個部分組成：
+- 由營運開通；首次登入須修改密碼並綁定二次驗證
+- 訂單：列表、詳情、紀錄、放行（需勾選確認，放行不可撤回）、放行逾時與催辦標示
+- 掛單：建立、修改單價與單筆上下限、暫停、恢復、下架
+- 帳務流水
+- 帳戶頁：錢包、鏈上充值地址、提幣（需二次驗證碼）、單一收款方式。頁面中的新台幣結算區塊是示意資料，後端沒有對應 API
 
-```
-total_fee = platform_fee_base + platform_fee_amount + payment_fee_base + payment_fee_amount
-total_amount = fiat_amount + total_fee（買家實際應付金額）
-```
+### 2.3 營運後台
 
-| 項目 | 說明 |
-|------|------|
-| platform_fee_base | 平台固定基礎費（TWD） |
-| platform_fee_amount | 平台比例費金額 = fiat_amount x platform_fee_rate |
-| payment_fee_base | 收款管道固定基礎費（TWD） |
-| payment_fee_amount | 收款管道比例費金額 = fiat_amount x payment_fee_rate |
+- 總覽指標（待審實名、待審提幣、放行逾時、異常付款、今日成交等）
+- 訂單：查詢、詳情、放行逾時催辦（5 分鐘冷卻）、強制取消待付款訂單
+- 掛單：查詢、強制下架
+- 錢包：提幣審核（通過、駁回）、鏈上與法幣充值列表
+- 商家管理：開通、停權、恢復、重設密碼、重設二次驗證
+- 會員：列表、暫停與恢復下單
+- 實名審核（查看個資會留下紀錄）
+- 帳務流水、管理員帳號、系統設定、個人資料與改密碼、平台錢包資訊
 
-費率設定在 listing 上，建立訂單時快照計算後寫入 order。
+僅有 API、沒有畫面：手動入金（`POST /backend/members/:id/deposit`）、法幣提領審核與付款異常列表。
 
----
+權限（`full` 可寫入、`view` 唯讀、`-` 無權限）：
 
-## 八、訂單狀態流轉
+| 模組 | super | cs | finance |
+|------|-------|----|---------|
+| 總覽 | full | view | view |
+| 訂單（含付款異常） | full | full | - |
+| 掛單 | full | - | - |
+| 錢包 | full | - | full |
+| 商家 | full | - | - |
+| 會員 | full | full | - |
+| 實名審核 | full | full | - |
+| 帳務流水 | full | - | view |
+| 管理員、系統設定 | full | - | - |
 
-```
-matched → paid → releasing → completed
-    ↓
-cancelled
-    ↑
-  timeout
-```
-
-| 狀態 | 說明 |
-|------|------|
-| matched | 已配對，等待買家付款 |
-| paid | 買家已點擊「已付款」 |
-| releasing | 賣家確認收款，系統放行中 |
-| completed | 虛擬貨幣已到買家帳戶 |
-| cancelled | 主動取消 |
-| timeout | 付款超時自動取消 |
-
----
-
-## 九、掛單狀態
-
-| 狀態 | 說明 |
-|------|------|
-| active | 可接單 |
-| paused | 暫停 |
-| completed | 額度用盡 |
-| cancelled | 主動撤單 |
+手動入金、強制下架掛單、強制取消訂單只有超級管理員可執行。
 
 ---
 
-## 十、部署架構
+## 三、業務規則摘要
 
-| 項目 | 說明 |
-|------|------|
-| K8s Cluster | DigitalOcean SGP1 (do-sgp1-k8s-1-35-1-do-5-passontw) |
-| 後端 Image | ghcr.io/passoncomtw/p2p-exchange-service/backend |
-| Namespace | p2p-exchange |
-| Pods | p2p-backend (2 replicas) + p2p-web (1 replica) |
-| 資料庫 | Neon PostgreSQL (ap-southeast-1) |
-| 域名 | p2p-exchange-api.passon.tw（後端 API）|
-| Reverse Proxy | Cloudflare → nginx-ingress |
-| Swagger | https://p2p-exchange-api.passon.tw/swagger（非 pro mode） |
+### 3.1 下單與放行
 
----
+- 可成交掛單：賣單、`active`、擁有者為正常（`active`）商家。
+- 下單者須通過實名且未被暫停下單；受單筆上下限（掛單與系統）、進行中訂單數與每日取消次數限制。
+- 掛單建立時鎖定總量；訂單依單價換算 USDT（無條件捨去），本版訂單手續費為 0。
+- 付款管道：綠界已設定且有 `ECPAY_PUBLIC_BASE_URL` 時，新訂單為 `ecpay`，只能由綠界付款通知轉為已付款；否則為 `manual`，由買方標記。
+- 放行數量依實付金額換算且不超過訂單數量，未放行部分退回掛單。
+- 逾期付款、金額不符、付款方式不符、回調缺漏記入付款異常。
+- 放行逾時不是訂單狀態，只在 `paid` 超過放行期限時標示。
 
-## 十一、v0.2.0 規劃 — 補齊交易閉環
+### 3.2 系統設定（超級管理員可調整，初始值）
 
-### 11.1 目標
-
-補齊掛單 → 接單 → 付款 → 放行的完整閉環，建立內部帳本（Virtual Balance）支撐餘額流轉，並補上缺失的註冊 API 與付款超時機制。充值/提領留待後續版本處理。
-
-### 11.2 內部帳本架構（Virtual Balance）
-
-採用內部 DB 帳本，不上鏈。支援多國、多幣種、多錢包擴展。
-
-**設計原則：**
-- 每位使用者可擁有多個錢包，每個錢包對應一種幣種
-- 餘額分為 `available`（可用）與 `frozen`（凍結，交易中鎖定）
-- 所有餘額變動透過 `wallet_ledgers` append-only 記錄，不可修改刪除
-- `total = available + frozen`，不另存欄位
-
-**餘額流轉：**
-
-```
-賣家建立 sell listing
-  └→ freeze: 賣家 USDT available → frozen
-
-買家接單（create order）
-  └→ 無餘額變動（等待法幣線下付款）
-
-買家標記已付款（pay）
-  └→ 無鏈上動作
-
-賣家確認收款（confirm → completed）
-  └→ unfreeze + deduct: 賣家 frozen 扣減
-  └→ transfer_in: 買家 available 增加
-
-取消 / 超時（cancel / timeout）
-  └→ unfreeze: 賣家 frozen → available（退還）
-```
-
-### 11.3 新增資料表
-
-**wallets（錢包）**
-
-| 欄位 | 型別 | 說明 |
-|------|------|------|
-| id | BIGSERIAL PK | |
-| user_id | BIGINT FK → app_users | 所屬使用者 |
-| currency | VARCHAR(20) FK → currencies | 幣種（USDT / BTC / ETH / TWD ...） |
-| available_balance | NUMERIC(38,18) DEFAULT 0 | 可用餘額 |
-| frozen_balance | NUMERIC(38,18) DEFAULT 0 | 凍結餘額 |
-| on_chain_address | VARCHAR(100) | 預留（v0.3.0 充提用）；熱錢包/MPC 為 NULL，AA 為使用者合約地址 |
-| created_at | TIMESTAMPTZ | 建立時間 |
-| updated_at | TIMESTAMPTZ | 更新時間 |
-| UNIQUE(user_id, currency) | | 一人一幣種一錢包 |
-
-**wallet_ledgers（帳本）**
-
-| 欄位 | 型別 | 說明 |
-|------|------|------|
-| id | BIGSERIAL PK | |
-| wallet_id | BIGINT FK → wallets | 對應錢包 |
-| type | VARCHAR(20) NOT NULL | freeze / unfreeze / transfer_in / transfer_out / fee_deduct |
-| amount | NUMERIC(38,18) NOT NULL | 變動金額（正數為增加，負數為減少） |
-| balance_after | NUMERIC(38,18) NOT NULL | 異動後 available_balance 快照（稽核用） |
-| ref_order_no | VARCHAR(30) | 關聯訂單編號 |
-| tx_hash | VARCHAR(100) | 預留（v0.3.0 充提用）；內部轉帳為 NULL，充值/提領填鏈上 tx hash |
-| created_at | TIMESTAMPTZ | 建立時間（Append-only，無 updated_at） |
-
-### 11.4 後端新增 API
-
-**App 端（公開）：**
-
-| Method | Path | 說明 |
-|--------|------|------|
-| POST | /app/auth/register | 使用者註冊（建立帳號並自動建立 USDT 錢包） |
-
-**App 端（需登入）：**
-
-| Method | Path | 說明 |
-|--------|------|------|
-| GET | /app/wallets | 列出使用者所有錢包與餘額 |
-| GET | /app/wallets/:currency/ledgers | 指定幣種的帳本記錄（分頁） |
-
-**Backend 端（需登入）：**
-
-| Method | Path | 說明 |
-|--------|------|------|
-| POST | /backend/members/:id/deposit | 管理員對指定使用者充值（測試用） |
-
-### 11.5 修改現有流程
-
-| 流程 | 修改點 |
+| 項目 | 初始值 |
 |------|--------|
-| 建立 sell listing | 驗證賣家 USDT available 足夠，freeze 對應金額 |
-| 接單（create order） | 驗證賣家 frozen 仍足夠 |
-| 確認收款（confirm） | unfreeze 賣家 frozen，transfer_in 買家 available |
-| 取消訂單（cancel） | unfreeze 退還賣家 available |
-| 付款超時（timeout job） | 定時掃描 payment_deadline 過期，自動 cancel 並 unfreeze |
+| 付款時限、放行期限 | 各 15 分鐘（可設 5 至 60） |
+| 單筆下限、上限（TWD） | 500、500000 |
+| 同時進行中訂單、每日取消次數 | 1、3 |
+| 提幣手續費、自動通過門檻（USDT） | 1、100 |
+| 信用卡充值下限、上限（TWD） | 100、50000 |
+| 匯率來源 | `binance_fiat_price`（每小時同步） |
 
-### 11.6 付款超時機制
+### 3.3 狀態機
 
-後端新增定時 Job（go-zero cron 或獨立 goroutine），每分鐘掃描：
+訂單：
 
-```sql
-SELECT id FROM orders
-WHERE status = 'matched'
-  AND payment_deadline < NOW()
+```
+matched ──> paid ──> releasing ──> completed
+   ├──> cancelled   （使用者取消或營運強制取消）
+   └──> timeout     （付款逾時）
 ```
 
-對每筆超時訂單執行：
-1. 更新 status → `timeout`
-2. unfreeze 賣家餘額
-3. 寫入 wallet_ledger + order_status_log
-4. 更新 listing.remaining_amount（退還接單扣減的量）
+| 其他物件 | 狀態 |
+|----------|------|
+| 掛單 | `active` ⇌ `paused`；剩餘量 0 且無進行中訂單 -> `completed`；`active`/`paused` -> `cancelled` |
+| 商家 | `pending` -> `active`；可停權 `suspended` 與恢復 |
+| 實名 | `pending` -> `approved` / `rejected` |
+| 提幣 | 超過門檻 `pending_review` -> `approved` / `rejected`；門檻內直接 `approved`；`approved` -> `sending` -> `confirmed` / `failed`（`broadcasting` 僅限升級前資料） |
+| 提幣（App 與商戶顯示） | `reviewing`、`processing`、`completed`、`failed`、`rejected` |
+| 鏈上充值 | `pending`、`confirmed`、`failed` |
+| 信用卡充值 | `pending` -> `paid` / `failed` / `expired` |
+| 訂單付款嘗試 | `pending`、`paid`、`void` |
+| 法幣提領 | `pending` -> `approved` / `rejected` |
 
-### 11.7 App 新增畫面
+### 3.4 即時通知
 
-| 畫面 | 說明 |
-|------|------|
-| WalletScreen（更新） | 顯示各幣種錢包餘額（available / frozen）、帳本記錄列表 |
-| RegisterScreen（串接） | 呼叫 POST /app/auth/register，成功後自動登入 |
-
-### 11.8 後台新增功能
-
-| 功能 | 說明 |
-|------|------|
-| 管理員充值 | 後台會員詳情頁可對指定使用者 USDT 錢包充值（開發測試用） |
-
-### 11.9 與 escrow_records 的關係
-
-| | escrow_records | wallet_ledgers |
-|--|----------------|----------------|
-| 職責 | 記錄托管事件（lock / release / refund） | 記錄餘額變動明細 |
-| 粒度 | 每筆訂單一筆 | 每次餘額變動一筆 |
-| 關聯 | ref_type=order + ref_id | ref_type=order + ref_id |
-| 未來 | 串接鏈上 tx_ref | 純內部帳務，可退化為快取層 |
-
-### 11.10 v0.2.0 不包含
-
-- 真實充值/提領（鏈上出入金）
-- 手續費計算啟用（目前費率仍為 0）
-- 法幣錢包（TWD 等）
-- KYC / 實名驗證
+- WebSocket 事件來自 NATS `notify.*`：訂單狀態變更推送給買賣雙方與全體後台；法幣提領建立通知後台。
+- 付款逾時由 `order.timeout.check`（每 60 秒）觸發。
+- `notification.push`（Expo 推播）目前只有訂閱端，沒有任何程式發布訊息。
+- `NATS_URL` 未設定時沒有即時推播與付款逾時處理。
 
 ---
 
-## 十二、v0.3.0 規劃 — 充值 / 提領（上鏈）
+## 四、API 路由
 
-### 12.1 技術方案選型
+路徑中的 `:id` 等為參數。
 
-| 方案 | 私鑰管理 | 使用者地址 | 支援 TRC20 | 實作難度 | 適合規模 |
-|------|---------|-----------|-----------|---------|---------|
-| 熱錢包 | 平台持有（建議用 KMS） | 共用 + memo | 是 | 低 | 小型 / MVP |
-| MPC | 多方分片，無單點 | 共用 + memo | 是 | 中（用服務商） | 中大型 |
-| AA 合約錢包 | 無私鑰概念 | 每人獨立地址 | 否（僅 EVM） | 高 | 中型 EVM 生態 |
+### 4.1 公開與系統
 
-### 12.2 建議方案：熱錢包 + Tron 節點
+| 路由 | 說明 |
+|------|------|
+| `GET /healthz`、`GET /api/v1/version`、`GET /swagger` | 健康檢查、版本、API 文件 |
+| `POST /app/auth/register`、`POST /app/auth/login` | App 註冊、登入 |
+| `POST /merchant/auth/login`、`POST /backend/auth/login` | 商戶、後台登入 |
+| `POST /webhook/ecpay/notify`、`/order-notify`、`/order-payment-info` | 綠界通知（CheckMacValue 驗證） |
+| `GET /pay/ecpay/...` | 付款頁一次性連結 |
+| `GET /ws/app`、`GET /ws/backend` | WebSocket |
 
-以目前平台定位（亞洲市場 P2P、USDT-TRC20 為主幣種）：
+### 4.2 App（`/app`，需登入）
 
-**選用熱錢包，私鑰存放 AWS KMS / GCP Cloud HSM。**
+| 路由 | 說明 |
+|------|------|
+| `GET /profile`、`PUT /profile/push-token` | 個人資料、推播 token |
+| `GET /kyc`、`POST /kyc` | 實名狀態、送審 |
+| `GET`、`POST /payment-methods`；`DELETE /payment-methods/:id` | 收款方式 |
+| `GET /wallets`、`GET /wallets/:currency/ledgers` | 錢包、帳本 |
+| `GET /exchange-rate` | 匯率 |
+| `POST /wallets/fiat/deposit`、`GET /wallets/fiat/deposits` | 信用卡充值 |
+| `POST /wallets/fiat/withdraw`、`GET /wallets/fiat/withdrawals` | 法幣提領（App 沒有對應畫面） |
+| `GET /wallets/crypto/deposit-info`、`/deposits` | 鏈上充值 |
+| `GET /wallets/crypto/withdraw-info`、`/withdrawals`；`POST /wallets/crypto/withdraw` | 提幣 |
+| `GET /listings`、`/listings/mine`、`/listings/:id`；`PUT /listings/:id/cancel`；`POST /listings`（固定 403） | 掛單 |
+| `GET`、`POST /orders`；`GET /orders/:id` | 訂單 |
+| `PUT /orders/:id/pay`、`/confirm`、`/cancel` | 付款標記、賣方確認、取消 |
+| `GET`、`POST /orders/:id/payment` | 綠界付款資訊 |
 
-理由：
-- USDT-TRC20 是亞洲 P2P 最主流幣種，手續費極低（< $0.01）
-- 實作成本最低，可快速驗證商業模式
-- 私鑰交由 KMS 管理，降低單點風險，不需要自建 MPC
-- 等交易量成長後再評估遷移至 MPC（Fireblocks 等）
+### 4.3 商戶（`/merchant`，需登入）
 
-### 12.3 充值流程
+| 路由 | 說明 |
+|------|------|
+| `GET /me`、`PUT /me/password`、`POST /me/totp`、`POST /me/totp/confirm` | 帳號與首次設定 |
+| `GET /wallets`、`/wallets/USDT/ledgers` | 錢包、帳本 |
+| `GET /wallets/crypto/deposit-info`、`/deposits`、`/withdraw-info`、`/withdrawals`；`POST /wallets/crypto/withdraw` | 充值與提幣 |
+| `GET`、`POST /payment-methods` | 收款方式 |
+| `GET`、`POST /listings`；`PUT /listings/:id`、`/:id/pause`、`/:id/resume`、`/:id/cancel` | 掛單 |
+| `GET /orders`、`/orders/:id`、`/orders/:id/logs`；`PUT /orders/:id/confirm` | 訂單與放行 |
 
-```
-1. 使用者請求充值地址
-   → 後端回傳平台熱錢包地址 + 專屬 memo（使用者 ID 或 hash）
+### 4.4 營運後台（`/backend`，需登入與權限）
 
-2. 使用者轉帳至平台地址，備注填 memo
-
-3. 後端掃鏈（polling Tron full node 或 TronGrid webhook）
-   → 比對 memo 識別使用者
-   → 確認 N 個區塊確認數後入帳
-
-4. 寫入 wallet_ledgers（type=deposit，tx_hash 填鏈上 hash）
-5. 更新 wallets.available_balance
-```
-
-### 12.4 提領流程
-
-```
-1. 使用者送出提領請求（目標地址 + 金額）
-2. 後端驗證 available_balance 足夠
-3. 凍結對應金額（available → frozen）
-4. 後端用 KMS 簽名，廣播至 Tron 網路
-5. 監聽交易確認
-   → 成功：扣減 frozen，寫入 ledger（type=withdraw，tx_hash）
-   → 失敗：解凍，通知使用者
-```
-
-### 12.5 v0.2.0 預留欄位說明
-
-| 欄位 | 所在表 | v0.3.0 用途 |
-|------|--------|------------|
-| on_chain_address | wallets | 熱錢包方案不使用（NULL）；AA 方案填使用者合約地址 |
-| tx_hash | wallet_ledgers | 充值/提領的鏈上 transaction hash；內部轉帳為 NULL |
+| 路由 | 說明 |
+|------|------|
+| `GET /dashboard`；`GET /me`、`PUT /me/password` | 總覽、本人帳號 |
+| `GET /orders`、`/orders/:id`；`POST /orders/:id/remind`、`/force-cancel`；`GET /payment-anomalies` | 訂單與付款異常 |
+| `GET /listings`；`POST /listings/:id/force-cancel` | 掛單 |
+| `GET /members`；`POST /members/:id/deposit`、`/suspend`、`/resume` | 會員 |
+| `GET /kyc`、`/kyc/:id`、`/kyc/:id/photos/:side`；`POST /kyc/:id/approve`、`/reject` | 實名審核 |
+| `GET`、`POST /merchants`；`GET /merchants/:id`；`POST /merchants/:id/suspend`、`/resume`、`/reset-password`、`/reset-totp` | 商家 |
+| `GET /crypto-withdrawals`；`POST /crypto-withdrawals/:id/approve`、`/reject` | 提幣審核 |
+| `GET /fiat-withdrawals`；`PUT /fiat-withdrawals/:id/review` | 法幣提領審核 |
+| `GET /crypto-deposits`、`/fiat-deposits`、`/ledgers`、`/platform/wallet-info` | 充值、流水、平台錢包 |
+| `GET`、`PUT /settings` | 系統設定 |
+| `GET`、`POST /admins`；`PUT /admins/:id`；`POST /admins/:id/reset-password` | 管理員 |
 
 ---
 
-## 十三、v0.4.0 規劃 — 即時通知（PEP-8）
+## 五、資料表
 
-### 13.1 目標
+| 分類 | 資料表 |
+|------|--------|
+| 帳號 | `app_users`、`backend_users`、`backend_login_logs` |
+| 商家 | `merchants`、`merchant_operation_logs` |
+| 實名與停權 | `user_kyc`、`user_kyc_review_logs`、`user_kyc_access_logs`、`user_order_suspension_logs` |
+| 掛單與訂單 | `listings`、`listing_operation_logs`、`orders`、`order_status_logs`、`order_reminders`、`escrow_records`、`payment_methods` |
+| 付款 | `order_payments`、`payment_anomalies` |
+| 錢包 | `currencies`、`wallets`、`wallet_ledgers` |
+| 充值與提領 | `crypto_deposits`、`crypto_deposit_addresses`、`crypto_deposit_scan_cursors`、`crypto_deposit_anomalies`、`crypto_withdrawals`、`fiat_deposits`、`fiat_withdrawals` |
+| 設定與匯率 | `system_settings`、`system_setting_changes`、`exchange_rate_syncs` |
+| 工具 | `schema_migrations` |
 
-訂單狀態變更時，買賣雙方即時收到通知，無需手動重整頁面。
+金額、價格欄位多為 `NUMERIC(38,18)`（`006`）；錢包可用與鎖定額度不得為負（`008`）；`wallet_ledgers` 只新增不修改。
 
-### 13.2 範疇
+---
 
-**後端**
-- WebSocket handler（go-zero websocket）：維持連線、廣播訂單狀態事件
-- WebSocket 連線中斷自動重連機制
+## 六、畫面
 
-**Web 後台**
-- 訂單列表訂閱 WebSocket，狀態變更時自動更新，無需手動重整
-
-**Mobile App**
-- Expo Notifications 整合（Push Notification）
-- 前景與背景均可接收通知
-
-**通知觸發事件**
-
-| 事件 | 說明 |
+| 前端 | 畫面 |
 |------|------|
-| 訂單狀態變更 | matched / paid / completed / cancelled |
-| 收款確認請求 | 買家標記已付款，通知賣家確認 |
+| App 未登入 | 登入、註冊 |
+| App 分頁 | 市場、訂單、錢包、我的 |
+| App 其他 | 掛單詳情、訂單詳情、充值、提幣、實名 |
+| 商戶後台 | 登入、首次設定、訂單（首頁）、掛單、帳務流水、帳戶 |
+| 營運後台 | 登入、改密碼、總覽、訂單、掛單、錢包、商家（含新增）、會員、實名審核、帳務流水、管理員、系統設定、平台錢包、個人資料 |
 
-### 13.3 完成條件
+---
 
-- Web 後台訂單列表在狀態變更時自動更新
-- Mobile App 前景與背景均可接收 Push Notification
-- WebSocket 連線中斷時有自動重連機制
+## 七、種子帳號
 
+`backend/migrations/002_seeds.sql`，密碼皆為 `a12345678`：營運後台 `admin001`（首次登入須改密碼）；App `testdemo001`、`testdemo002`、`testdemo003`、`seller001`、`buyer001`。執行方式見 [`RUNBOOK-v1.md`](RUNBOOK-v1.md)。
+
+---
+
+## 八、部署
+
+K8s manifest 在 `k8s/`；`ci-build-push`、`db-migrate`、`expo-ios-testflight` 三個 workflow 皆手動觸發。步驟與環境變數見 [`RUNBOOK-v1.md`](RUNBOOK-v1.md)。

@@ -4,7 +4,7 @@ import { loginApi } from 'src/apis/auth'
 import { meApi } from 'src/apis/me'
 import { isHandledGlobally } from 'src/apis/errors'
 import { profileLoaded, signInSuccess, signInError, signOut } from 'src/slices/authSlice'
-import { pushNotification } from 'src/slices/notificationSlice'
+import { pushNotification } from 'console-web/slices/notificationSlice'
 
 export function* signInSaga({ payload }) {
   try {

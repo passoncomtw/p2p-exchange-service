@@ -3,7 +3,7 @@ import i18n from 'src/i18n'
 import { loginApi, meApi } from 'src/apis/auth'
 import { apiErrorMessage, isHandledGlobally, TOTP_REQUIRED_CODE } from 'src/apis/index'
 import { profileLoaded, signInSuccess, signInError, signOut } from 'src/slices/authSlice'
-import { pushNotification } from 'src/slices/notificationSlice'
+import { pushNotification } from 'console-web/slices/notificationSlice'
 
 export function* signInSaga({ payload }) {
   try {

@@ -6,7 +6,7 @@ import {
 } from '@mui/material'
 import { ordersApi } from 'src/apis/orders'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
-import { pushNotification } from 'src/slices/notificationSlice'
+import { pushNotification } from 'console-web/slices/notificationSlice'
 import { isOrderCancelReason, ORDER_CANCEL_REASON_MAX_LENGTH } from 'src/utils/validators'
 
 // 不論成敗皆由 onDone 關閉並重新載入：失敗多半代表訂單狀態已改變

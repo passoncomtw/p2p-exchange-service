@@ -80,7 +80,7 @@ func newHarness(t *testing.T) *harness {
 		wallets:     wallets,
 		suspensions: suspensions,
 		settings:    settings,
-		listingSvc:  listing_service.New(conn, nil, listings, wallets, suspensions, paymentrepo.New(conn), settings),
+		listingSvc:  listing_service.New(conn, listings, wallets, suspensions, paymentrepo.New(conn), settings),
 		orderSvc: order_service.New(order_service.Params{
 			DB:             conn,
 			OrderRepo:      orders,

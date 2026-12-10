@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { render, screen } from '@testing-library/react'
 import 'src/i18n'
 import authReducer from 'src/slices/authSlice'
-import notificationReducer from 'src/slices/notificationSlice'
+import notificationReducer from 'console-web/slices/notificationSlice'
 import ProtectedRoute from 'src/components/ProtectedRoute'
 import LoginScreen from 'src/screens/LoginScreen'
 

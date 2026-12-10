@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { render, screen } from '@testing-library/react'
 import 'src/i18n'
 import authReducer from 'src/slices/authSlice'
-import notificationReducer from 'src/slices/notificationSlice'
+import notificationReducer from 'console-web/slices/notificationSlice'
 import MainLayout from 'src/layout/MainLayout'
 import LoginScreen from 'src/screens/LoginScreen'
 

@@ -3,11 +3,11 @@ import { useDispatch, useSelector } from 'react-redux'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@mui/material'
 import { apiErrorMessage } from 'src/apis/errors'
-import { AuthCard, AuthError, AuthField, AuthNote, AuthSubmit } from 'src/components/AuthCard'
+import { AuthCard, AuthError, AuthField, AuthNote, AuthSubmit } from 'console-web/components/AuthCard'
 import { useChangePassword } from 'src/hooks/useChangePassword'
 import { signOut } from 'src/slices/authSlice'
 import { tokens } from 'src/theme/tokens'
-import { findPasswordFormError } from 'src/utils/password'
+import { findPasswordFormError } from 'console-web/utils/password'
 
 const EMPTY_FORM = { current: '', next: '', confirm: '' }
 
