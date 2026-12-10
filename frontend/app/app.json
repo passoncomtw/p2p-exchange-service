@@ -49,6 +49,14 @@
       ],
       "./plugins/withPodfilePostInstall",
       "expo-image",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "用於選取實名檢查的身分證照片",
+          "cameraPermission": "用於拍攝實名檢查的身分證照片",
+          "microphonePermission": false
+        }
+      ],
       "expo-web-browser",
       "expo-font"
     ],

@@ -7,6 +7,8 @@ import CurrencySelect from '@/components/CurrencySelect';
 import { Button, Card, ErrorText, Field, Hint, InlineButton, Loading, Row, Screen } from '@/components/kit';
 import { isKycApproved } from '@/constants/kyc';
 import { useFocusData } from '@/hooks/useFocusData';
+import { useRealtimeReload } from '@/hooks/useRealtimeReload';
+import { BALANCE_EVENTS } from '@/constants/realtime';
 import KycScreen from '@/navigation/screens/KycScreen';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { fetchWalletsRequest } from '@/navigation/store/actions/walletActions';
@@ -36,7 +38,8 @@ export default function CryptoWithdrawScreen() {
     setInfo(withdrawInfo);
     return status;
   }, [dispatch]);
-  const { data: kyc, loading } = useFocusData(loader);
+  const { data: kyc, loading, reload } = useFocusData(loader);
+  useRealtimeReload(reload, BALANCE_EVENTS);
 
   if (!kyc || !info) return <Screen title="提幣">{loading ? <Loading /> : <Hint>無法載入</Hint>}</Screen>;
   if (!isKycApproved(kyc.status)) return <KycScreen note="完成實名檢查後才能提幣" />;

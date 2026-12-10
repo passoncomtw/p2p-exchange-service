@@ -124,7 +124,7 @@ func newCWHarness(t *testing.T) *cwHarness {
 	repo := cryptowithdrawrepo.New(conn)
 	kycSvc := kyc_service.New(config.KYCSettings{DisabledReason: "test: key unset"}, kycrepo.New(conn))
 	appHandler := handlers.NewCryptoWithdrawHandler(cryptowithdraw_service.New(conn, wallets, repo, systemsettingrepo.New(conn)), kycSvc)
-	backendHandler := handlers.NewBackendCryptoWithdrawHandler(cryptowithdraw_service.NewReviewService(conn, wallets, repo))
+	backendHandler := handlers.NewBackendCryptoWithdrawHandler(cryptowithdraw_service.NewReviewService(conn, wallets, repo, nil))
 	depositHandler := handlers.NewBackendDepositHandler(backenddeposit_service.New(cryptodepositrepo.New(conn), fiatdepositrepo.New(conn)))
 	ledgerHandler := handlers.NewBackendLedgerHandler(backendledger_service.New(wallets))
 	orderRepo := orderrepo.New(conn)
@@ -133,7 +133,7 @@ func newCWHarness(t *testing.T) *cwHarness {
 		PaymentRepo: orderpaymentrepo.New(conn), StatusLogRepo: orderstatuslogrepo.New(conn),
 	})
 	adminSvc := backend_admin_service.New(conn, cfg, listingrepo.New(conn), orderRepo, wallets, userrepo.New(conn),
-		fiatwithdrawrepo.New(conn), ordersuspensionrepo.New())
+		fiatwithdrawrepo.New(conn), ordersuspensionrepo.New(), nil)
 	dashboardHandler := handlers.NewBackendHandler(nil, adminSvc, nil, kycSvc, backendOrders,
 		backenddashboard_service.New(dashboardrepo.New(conn)))
 	orderHandler := handlers.NewBackendOrderHandler(backendOrders)

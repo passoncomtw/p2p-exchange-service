@@ -103,18 +103,6 @@ export interface ListFiatDepositsResponse {
   total: number;
 }
 
-export interface FiatWithdrawRequest {
-  amount: string;
-  bank_code: string;
-  bank_account: string;
-  account_name: string;
-}
-
-export interface FiatWithdrawResponse {
-  id: number;
-  status: string;
-}
-
 export interface CryptoDepositItem {
   id: number;
   orderNo: string;

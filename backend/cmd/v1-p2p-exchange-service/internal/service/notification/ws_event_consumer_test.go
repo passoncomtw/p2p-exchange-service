@@ -147,3 +147,17 @@ func TestOrderStatusChangedReachesBackendBuyerAndSeller(t *testing.T) {
 		expectMessage(t, received, pkgws.EventOrderStatusChanged, want)
 	}
 }
+
+func TestUserEventReachesOnlyThatUser(t *testing.T) {
+	subscriber, hub := newConsumer()
+	buyer := connectClient(t, hub, buyerID, "app")
+
+	want := pkgws.WalletBalanceChangedData{UserID: buyerID, Currency: "USDT"}
+	data, err := pkgws.NewMessage(pkgws.EventWalletBalanceChanged, want)
+	if err != nil {
+		t.Fatalf("build message: %v", err)
+	}
+	deliver(t, subscriber, "notify.user.*", data)
+
+	expectMessage(t, buyer, pkgws.EventWalletBalanceChanged, want)
+}

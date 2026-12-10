@@ -132,7 +132,7 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 	authSvc := auth_service.New(ph.cfg, userrepo.New(conn), ph.wallets, merchantrepo.New(conn), ph.rdb)
 	withdrawRepo := cryptowithdrawrepo.New(conn)
 	appWithdraw := handlers.NewCryptoWithdrawHandler(cryptowithdraw_service.New(conn, ph.wallets, withdrawRepo, systemsettingrepo.New(conn)), ph.svc)
-	backendWithdraw := handlers.NewBackendCryptoWithdrawHandler(cryptowithdraw_service.NewReviewService(conn, ph.wallets, withdrawRepo))
+	backendWithdraw := handlers.NewBackendCryptoWithdrawHandler(cryptowithdraw_service.NewReviewService(conn, ph.wallets, withdrawRepo, nil))
 	depositSvc := cryptodeposit_service.New(e.tronCfg, cryptodepositrepo.New(conn), allocator, ph.svc)
 	appDeposit := handlers.NewCryptoDepositHandler(depositSvc, ph.svc)
 	backendDeposit := handlers.NewBackendDepositHandler(backenddeposit_service.New(cryptodepositrepo.New(conn), fiatdepositrepo.New(conn)))
@@ -765,7 +765,7 @@ func TestE2EJourney(t *testing.T) {
 		availBefore, _ := e.usdt(t, buyer.kycUser)
 
 		runner := cryptodeposit_service.NewTronScannerRunner(e.conn, nil, cryptodepositrepo.New(e.conn), cryptodepositaddressrepo.New(e.conn),
-			e.wallets, userrepo.New(e.conn), e.allocator, e.tronCfg)
+			e.wallets, userrepo.New(e.conn), e.allocator, e.tronCfg, nil)
 		e2eRunUntil(t, "crypto deposit credited", runner.Run, func() bool {
 			return e.count(t, `SELECT COUNT(*) FROM crypto_deposits WHERE tx_hash = $1 AND status = 'confirmed'`, txID) == 1
 		}, 2500*time.Millisecond)
@@ -829,7 +829,7 @@ func TestE2EJourney(t *testing.T) {
 		e.assertConserved(t, "withdrawal rejected")
 
 		e.setTronTrigger()
-		runner := cryptowithdraw_service.NewTronWithdrawRunner(e.conn, nil, cryptowithdrawrepo.New(e.conn), e.wallets, e.tronCfg)
+		runner := cryptowithdraw_service.NewTronWithdrawRunner(e.conn, nil, cryptowithdrawrepo.New(e.conn), e.wallets, e.tronCfg, nil)
 		ctxRun, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
 		go func() { defer close(done); runner.Run(ctxRun) }()

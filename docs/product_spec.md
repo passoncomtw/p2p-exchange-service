@@ -130,9 +130,9 @@ matched ──> paid ──> releasing ──> completed
 
 ### 3.4 即時通知
 
-- WebSocket 事件來自 NATS `notify.*`：訂單狀態變更推送給買賣雙方與全體後台；法幣提領建立通知後台。
+- WebSocket 事件來自 NATS `notify.*`：訂單狀態變更推送給買賣雙方與全體後台；法幣提領建立通知後台；充值入帳、提幣審核與結果、營運入金以 `wallet.balance.changed` 推送給該使用者。
 - 付款逾時由 `order.timeout.check`（每 60 秒）觸發。
-- `notification.push`（Expo 推播）目前只有訂閱端，沒有任何程式發布訊息。
+- `notification.push`（Expo 推播）：訂單成立、付款、完成、取消、逾時，以及充值入帳、提幣結果、營運入金。
 - `NATS_URL` 未設定時沒有即時推播與付款逾時處理。
 
 ---
