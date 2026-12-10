@@ -15,10 +15,9 @@ import { FilterTabs } from 'src/components/FilterTabs'
 import { PageStack } from 'console-web/components/PageStack'
 import { Pager } from 'src/components/Pager'
 import { DepositPanel } from './DepositPanel'
-import { FiatWithdrawalPanel } from './FiatWithdrawalPanel'
 import { RejectWithdrawalDialog } from './RejectWithdrawalDialog'
 import { WithdrawalTable } from './WithdrawalTable'
-import { PAGE_SIZE, WALLET_TABS, WITHDRAWAL_TABS } from './review'
+import { PAGE_SIZE, WALLET_TABS } from './review'
 
 const WalletScreen = () => {
   const { t } = useTranslation()
@@ -28,23 +27,18 @@ const WalletScreen = () => {
   const requestedTab = searchParams.get('tab')
   const tab = WALLET_TABS.includes(requestedTab) ? requestedTab : 'withdraw'
   const setTab = (next) => setSearchParams({ tab: next })
-  const [withdrawalTab, setWithdrawalTab] = useState('pending_review')
   const [page, setPage] = useState(1)
   const [busyId, setBusyId] = useState(null)
   const [rejecting, setRejecting] = useState(null)
 
+  // 依設計稿以單一表格列出全部下發，待審核的列可直接通過或駁回
   const fetchWithdrawals = useCallback(
-    () => cryptoWithdrawalsApi.list({ tab: withdrawalTab, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),
-    [withdrawalTab, page],
+    () => cryptoWithdrawalsApi.list({ tab: 'all', limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),
+    [page],
   )
   const withdrawals = useRequest(fetchWithdrawals)
   const total = withdrawals.data?.total ?? 0
   useReloadOnBackendEvent(BACKEND_EVENT.cryptoWithdrawalChanged, withdrawals.reload)
-
-  const changeWithdrawalTab = (next) => {
-    setWithdrawalTab(next)
-    setPage(1)
-  }
 
   const notify = (type, message) => dispatch(pushNotification({ type, message }))
 
@@ -69,22 +63,15 @@ const WalletScreen = () => {
 
   return (
     <PageStack>
-      {tab !== 'fiatWithdraw' && <CurrencySelect />}
+      <CurrencySelect />
       <FilterTabs
         label={t('wallet.tabsLabel')}
         value={tab}
         onChange={setTab}
         options={WALLET_TABS.map((value) => ({ value, label: t(`wallet.tab.${value}`) }))}
       />
-      {tab === 'fiatWithdraw' && <FiatWithdrawalPanel canOperate={canOperate} />}
       {tab === 'withdraw' && (
         <>
-          <FilterTabs
-            label={t('wallet.withdrawalTabsLabel')}
-            value={withdrawalTab}
-            onChange={changeWithdrawalTab}
-            options={WITHDRAWAL_TABS.map((value) => ({ value, label: t(`wallet.withdrawalTab.${value}`) }))}
-          />
           <WithdrawalTable
             rows={withdrawals.data?.list}
             loading={withdrawals.loading}

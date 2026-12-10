@@ -3,7 +3,7 @@ import { Box, Button, Typography } from '@mui/material'
 import { DataTable } from 'console-web/components/DataTable'
 import { StatusChip } from 'src/components/StatusChip'
 import { WITHDRAWAL_STATUS_TONE } from 'src/constants/status'
-import { EMPTY, formatDateTime, formatUsdt } from 'src/utils/format'
+import { formatDateTime, formatUsdt } from 'src/utils/format'
 import { tokens } from 'src/theme/tokens'
 import { canReviewWithdrawal } from './review'
 
@@ -15,6 +15,7 @@ export const WithdrawalTable = ({ rows, loading, error, canOperate, busyId, onAp
     { key: 'username', label: t('wallet.column.applicant'), render: (w) => `${w.username} (#${w.userId})` },
     { key: 'toAddress', label: t('wallet.column.address'), mono: true },
     { key: 'amount', label: t('wallet.column.amount'), align: 'right', mono: true, render: (w) => formatUsdt(w.amount) },
+    // 手續費與預估到帳依後端實際扣收顯示
     { key: 'fee', label: t('wallet.column.fee'), align: 'right', mono: true, render: (w) => formatUsdt(w.fee) },
     { key: 'receiveAmount', label: t('wallet.column.receive'), align: 'right', mono: true, render: (w) => formatUsdt(w.receiveAmount) },
     { key: 'createdAt', label: t('wallet.column.requestedAt'), mono: true, render: (w) => formatDateTime(w.createdAt) },
@@ -28,11 +29,6 @@ export const WithdrawalTable = ({ rows, loading, error, canOperate, busyId, onAp
           {w.rejectReason && <Box sx={{ fontSize: 12, color: tokens.textMuted, wordBreak: 'break-word' }}>{w.rejectReason}</Box>}
         </Box>
       ),
-    },
-    {
-      key: 'reviewer',
-      label: t('wallet.column.reviewer'),
-      render: (w) => (w.reviewedAt ? `${w.reviewerName || EMPTY}・${formatDateTime(w.reviewedAt)}` : EMPTY),
     },
     {
       key: 'action',
@@ -49,7 +45,7 @@ export const WithdrawalTable = ({ rows, loading, error, canOperate, busyId, onAp
 
   return (
     <>
-      <DataTable columns={columns} rows={rows} loading={loading} error={error} emptyText={t('wallet.withdrawalEmpty')} />
+      <DataTable columns={columns} rows={rows} loading={loading} error={error} emptyText={t('wallet.withdrawalEmpty')} minWidth={1100} />
       <Typography sx={{ fontSize: 13, color: tokens.textMuted }}>{t('wallet.withdrawalHint')}</Typography>
     </>
   )

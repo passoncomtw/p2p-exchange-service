@@ -14,7 +14,7 @@ describe('useReloadOnBackendEvent', () => {
     renderHook(() => useReloadOnBackendEvent(BACKEND_EVENT.kycReviewChanged, reload))
     const [onMessage] = vi.mocked(useBackendWebSocket).mock.calls.at(-1)
 
-    onMessage({ type: BACKEND_EVENT.paymentAnomalyChanged })
+    onMessage({ type: BACKEND_EVENT.cryptoWithdrawalChanged })
     expect(reload).not.toHaveBeenCalled()
 
     onMessage({ type: BACKEND_EVENT.kycReviewChanged })
