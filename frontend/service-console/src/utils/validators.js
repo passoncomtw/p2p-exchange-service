@@ -77,3 +77,8 @@ export const toSettingsPayload = (values) => ({
 export const MERCHANT_FIELD_MAX_LENGTH = { name: 100, legalEntity: 100, contactName: 50 }
 const CONTACT_PHONE_MAX_LENGTH = 30
 export const isContactPhone = (value) => value.length <= CONTACT_PHONE_MAX_LENGTH && /^\+?[0-9][0-9 -]{5,29}$/.test(value)
+
+// 手動入金金額：正數，最多 6 位小數（後端另驗證為正數）
+export const MANUAL_DEPOSIT_DECIMALS = 6
+export const isManualDepositAmount = (value) =>
+  new RegExp(`^\\d+(\\.\\d{1,${MANUAL_DEPOSIT_DECIMALS}})?$`).test(value) && Number(value) > 0

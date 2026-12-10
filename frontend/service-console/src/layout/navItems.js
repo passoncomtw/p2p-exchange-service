@@ -2,6 +2,8 @@
 export const NAV_ITEMS = [
   { id: 'dashboard', path: '/', module: 'dashboard' },
   { id: 'orders', path: '/orders', module: 'orders' },
+  // 付款異常的後端權限同訂單查詢，沿用 orders 模組
+  { id: 'paymentAnomalies', path: '/payment-anomalies', module: 'orders' },
   { id: 'listings', path: '/listings', module: 'listings' },
   { id: 'wallet', path: '/wallet', module: 'wallet' },
   { id: 'merchants', path: '/merchants', module: 'merchants' },

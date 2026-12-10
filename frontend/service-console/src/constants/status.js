@@ -26,6 +26,9 @@ export const WITHDRAWAL_STATUS_TONE = {
   rejected: 'neutral',
 }
 
+// 法幣提領的後端狀態值
+export const FIAT_WITHDRAWAL_STATUS_TONE = { pending: 'warning', approved: 'success', rejected: 'neutral' }
+
 // 信用卡充值對外狀態（後端推導）
 export const FIAT_DEPOSIT_STATUS_TONE = {
   waiting_payment: 'neutral',
