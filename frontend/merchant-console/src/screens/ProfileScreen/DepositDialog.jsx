@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 import { Alert, Box, Typography } from '@mui/material'
+import { QRCodeSVG } from 'qrcode.react'
 import { useTranslation } from 'react-i18next'
 import { useRequest } from 'src/hooks/useRequest'
 import { tokens } from 'src/theme/tokens'
@@ -31,6 +32,17 @@ const Value = ({ label, value, copyLabel, copiedLabel }) => {
       <Typography sx={{ fontSize: 12, color: tokens.textMuted }}>{label}</Typography>
       <Typography sx={{ fontSize: 14, wordBreak: 'break-all', ...monoSx }}>{value ?? EMPTY}</Typography>
       {value && <SecondaryButton sx={{ alignSelf: 'flex-start', mt: '4px' }} onClick={copy}>{copied ? copiedLabel : copyLabel}</SecondaryButton>}
+    </Box>
+  )
+}
+
+const QR_SIZE = 168
+
+const AddressQrCode = ({ address }) => {
+  const { t } = useTranslation()
+  return (
+    <Box sx={{ display: 'flex', justifyContent: 'center', p: '12px', bgcolor: tokens.bgCard, borderRadius: '10px' }}>
+      <QRCodeSVG value={address} size={QR_SIZE} role="img" aria-label={t('profile.deposit.qrCode')} />
     </Box>
   )
 }
@@ -69,6 +81,7 @@ export const DepositDialog = ({ onClose }) => {
         <CurrencySelect />
       </Box>
       {info.error && <Alert severity="error">{t('profile.deposit.loadFailed')}</Alert>}
+      {info.data?.address && <AddressQrCode address={info.data.address} />}
       <Value
         label={info.data ? t('profile.deposit.addressWithNetwork', { label: addressLabel, network: info.data.network }) : t('profile.deposit.address')}
         value={info.data?.address}

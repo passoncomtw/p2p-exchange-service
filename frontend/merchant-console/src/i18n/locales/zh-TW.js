@@ -307,6 +307,7 @@ export default {
       loadFailed: '無法取得充值資訊，充值功能可能尚未開放。',
       address: 'TRC20 充值地址',
       addressDedicated: '專屬 TRC20 充值地址',
+      qrCode: '充值地址 QR Code',
       addressWithNetwork: '{{label}}（{{network}}）',
       memo: 'Memo（轉帳時必須填寫）',
       copyAddress: '複製地址',
