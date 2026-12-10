@@ -129,13 +129,13 @@ describe('依角色控管選單、路由與僅可檢視提示', () => {
 
   it('須改密碼時任何頁面都導向改密碼頁', async () => {
     renderAt('/orders', { role: 'cs', mustChangePassword: true })
-    expect(await screen.findByRole('heading', { name: '請修改密碼' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '更新密碼並進入後台' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
   })
 
   it('不須改密碼時進入改密碼頁會導回首頁', async () => {
     renderAt('/change-password', { role: 'super' })
     expect(await screen.findByRole('navigation')).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '請修改密碼' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '更新密碼並進入後台' })).not.toBeInTheDocument()
   })
 })

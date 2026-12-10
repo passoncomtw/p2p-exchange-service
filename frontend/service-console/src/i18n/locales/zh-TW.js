@@ -577,7 +577,7 @@ export default {
     },
   },
   changePassword: {
-    title: '請修改密碼',
-    description: '這是首次登入或密碼已被重設，修改密碼後才能使用後台。',
+    notice: '{{username}} 正在使用預設或臨時密碼，請先設定新密碼。',
+    submit: '更新密碼並進入後台',
   },
 }
