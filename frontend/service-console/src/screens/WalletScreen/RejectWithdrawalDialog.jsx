@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, TextField } from '@mui/material'
+import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle } from '@mui/material'
+import { Field } from 'src/components/Field'
 import { isValidWithdrawalRejectReason, REJECT_REASON_MAX_LENGTH } from './review'
 
 // USDT 下發與法幣提領共用；送出由呼叫端處理（含失敗後重新載入），busy 期間停用按鈕避免重複送出
@@ -20,13 +21,12 @@ export const RejectWithdrawalDialog = ({ title, body, busy, onCancel, onSubmit }
       <DialogTitle>{title}</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
         <DialogContentText>{body}</DialogContentText>
-        <TextField
+        <Field
           label={t('wallet.rejectDialog.reason')}
           helperText={t('wallet.rejectDialog.reasonHint', { max: REJECT_REASON_MAX_LENGTH })}
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           error={reason !== '' && !valid}
-          required
           multiline
           minRows={2}
           autoFocus
