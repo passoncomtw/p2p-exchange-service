@@ -51,28 +51,26 @@ type Node struct {
 	mu        sync.Mutex
 	pages     [][]tron.TRC20Transfer
 	listReply *Reply
-	// addrPages / addrReplies 依清單請求路徑中的地址分別設定；未設定的地址沿用 pages / listReply。
-	addrPages   map[string][][]tron.TRC20Transfer
-	addrReplies map[string]*Reply
-	listAddrs   []string
-	infos       map[string]Reply
-	txs         map[string]Reply
-	solidHead   Reply
-	trigger     func(TriggerRequest) Reply
-	broadcast   func(map[string]json.RawMessage) Reply
-	calls       []string
-	listMins    []int64
+	// addrPages 依清單請求路徑中的地址分別設定；未設定的地址沿用 pages / listReply。
+	addrPages map[string][][]tron.TRC20Transfer
+	listAddrs []string
+	infos     map[string]Reply
+	txs       map[string]Reply
+	solidHead Reply
+	trigger   func(TriggerRequest) Reply
+	broadcast func(map[string]json.RawMessage) Reply
+	calls     []string
+	listMins  []int64
 }
 
 // NewNode 啟動假節點；呼叫端負責 Close。
 // 預設：清單為空、交易未固化、固化區塊為目前時間、trigger 回合法交易、broadcast 回成功。
 func NewNode() *Node {
 	n := &Node{
-		addrPages:   map[string][][]tron.TRC20Transfer{},
-		addrReplies: map[string]*Reply{},
-		infos:       map[string]Reply{},
-		txs:         map[string]Reply{},
-		solidHead:   JSON(SolidHeadJSON(100, time.Now())),
+		addrPages: map[string][][]tron.TRC20Transfer{},
+		infos:     map[string]Reply{},
+		txs:       map[string]Reply{},
+		solidHead: JSON(SolidHeadJSON(100, time.Now())),
 		trigger: func(req TriggerRequest) Reply {
 			spec := LegitSpec(req, time.Now())
 			return TriggerReply(spec, spec)
@@ -95,17 +93,6 @@ func (n *Node) SetAddressTransferPages(address string, pages ...[]tron.TRC20Tran
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.addrPages[address] = pages
-}
-
-// SetAddressListReply 非 nil 時指定地址的清單一律回此內容；nil 時取消設定。
-func (n *Node) SetAddressListReply(address string, r *Reply) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if r == nil {
-		delete(n.addrReplies, address)
-		return
-	}
-	n.addrReplies[address] = r
 }
 
 // ListedAddresses 依收到順序回傳每次清單請求的地址。
@@ -255,9 +242,6 @@ func (n *Node) listLocked(address string, q url.Values) Reply {
 	minTs, _ := strconv.ParseInt(q.Get("min_timestamp"), 10, 64)
 	n.listMins = append(n.listMins, minTs)
 	n.listAddrs = append(n.listAddrs, address)
-	if r, ok := n.addrReplies[address]; ok {
-		return *r
-	}
 	pages, ok := n.addrPages[address]
 	if !ok {
 		if n.listReply != nil {

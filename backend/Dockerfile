@@ -27,6 +27,6 @@ COPY --from=builder /app/bin/v1-p2p-exchange-service .
 COPY cmd/v1-p2p-exchange-service/internal/constants/config.yaml internal/constants/config.yaml
 
 # HTTP（REST API）與 WebSocket 各自獨立埠
-EXPOSE 8888 8889
+EXPOSE 8888
 
 ENTRYPOINT ["/app/v1-p2p-exchange-service", "-f", "internal/constants/config.yaml"]

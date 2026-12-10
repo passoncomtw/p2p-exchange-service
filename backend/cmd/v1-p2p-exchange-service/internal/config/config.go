@@ -105,11 +105,6 @@ type Config struct {
 		Password string `json:"password,optional,env=REDIS_PASSWORD"`
 		PoolSize int    `json:"poolSize"`
 	} `json:"redis"`
-	WebSocket struct {
-		Enabled bool   `json:"enabled"`
-		Host    string `json:"host"`
-		Port    int    `json:"port"`
-	} `json:"webSocket"`
 	// Nats 為 optional 區塊：URL 空字串時 NATS 功能關閉（mq.NewNats 回傳 nil），服務仍可啟動。
 	// 機敏欄位（CredsPath/User/Password）透過環境變數注入，與 legacy 使用相同的環境變數名稱。
 	Nats struct {
