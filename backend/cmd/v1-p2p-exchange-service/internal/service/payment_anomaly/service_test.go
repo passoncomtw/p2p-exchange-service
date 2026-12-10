@@ -95,7 +95,7 @@ func TestResolveNoteLength(t *testing.T) {
 	}
 	for _, c := range cases {
 		repo := newFakeRepo()
-		err := New(repo).Resolve(context.Background(), operatorID, perm.RoleSuper, orderAnomalyID, c.note)
+		err := New(repo, nil).Resolve(context.Background(), operatorID, perm.RoleSuper, orderAnomalyID, c.note)
 		if c.ok {
 			if err != nil {
 				t.Fatalf("%s: %v", c.label, err)
@@ -128,7 +128,7 @@ func TestResolvePermissionByAnomalySource(t *testing.T) {
 	}
 	for _, c := range cases {
 		repo := newFakeRepo()
-		err := New(repo).Resolve(context.Background(), operatorID, c.role, c.id, "已確認")
+		err := New(repo, nil).Resolve(context.Background(), operatorID, c.role, c.id, "已確認")
 		if c.ok {
 			if err != nil {
 				t.Fatalf("%s on %d: %v", c.role, c.id, err)
@@ -147,7 +147,7 @@ func TestResolvePermissionByAnomalySource(t *testing.T) {
 
 func TestResolveNotFoundAndConflict(t *testing.T) {
 	repo := newFakeRepo()
-	svc := New(repo)
+	svc := New(repo, nil)
 	ctx := context.Background()
 
 	requireAppError(t, "missing", svc.Resolve(ctx, operatorID, perm.RoleSuper, 404, "已確認"), apierrors.ErrNotFound)
@@ -173,7 +173,7 @@ func TestListFilterValidation(t *testing.T) {
 		{Status: "open"}, {Status: "PENDING"}, {Status: "all"}, {Type: "refund"}, {Type: "late_payment' OR 1=1 --"},
 	} {
 		repo := newFakeRepo()
-		_, err := New(repo).List(ctx, req)
+		_, err := New(repo, nil).List(ctx, req)
 		var appErr *apierrors.AppError
 		if !errors.As(err, &appErr) || appErr.Code != 400 {
 			t.Fatalf("%+v: err = %v, want 400", req, err)
@@ -181,13 +181,13 @@ func TestListFilterValidation(t *testing.T) {
 	}
 
 	repo := newFakeRepo()
-	if _, err := New(repo).List(ctx, backend_interface.BackendListPaymentAnomaliesRequest{Status: "resolved", Type: "callback_missing"}); err != nil {
+	if _, err := New(repo, nil).List(ctx, backend_interface.BackendListPaymentAnomaliesRequest{Status: "resolved", Type: "callback_missing"}); err != nil {
 		t.Fatal(err)
 	}
 	if repo.lastFilter != (paymentanomalyrepo.ListFilter{Status: "resolved", Type: "callback_missing"}) {
 		t.Fatalf("filter = %+v", repo.lastFilter)
 	}
-	if _, err := New(repo).List(ctx, backend_interface.BackendListPaymentAnomaliesRequest{}); err != nil {
+	if _, err := New(repo, nil).List(ctx, backend_interface.BackendListPaymentAnomaliesRequest{}); err != nil {
 		t.Fatal(err)
 	}
 	if repo.lastFilter != (paymentanomalyrepo.ListFilter{}) {

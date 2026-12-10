@@ -7,13 +7,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/zeromicro/go-zero/core/stores/sqlx"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
 	app_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/app"
 	backend_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/backend"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	kycrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/kyc"
 	apierrors "p2p-exchange/internal/errors"
+
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
 type fakeRepo struct {
@@ -101,7 +102,7 @@ func validSubmitRequest(t *testing.T) app_interface.SubmitKYCRequest {
 
 func TestKeyDisabledFailsClosed(t *testing.T) {
 	repo := &fakeRepo{state: &entity.KYCUserState{UserExists: true, Status: entity.KYCStatusNone}}
-	svc := New(config.KYCSettings{}, repo)
+	svc := New(config.KYCSettings{}, repo, nil)
 	ctx := context.Background()
 
 	if err := svc.PrecheckSubmit(ctx, 1); err != ErrUnavailable {
@@ -143,17 +144,17 @@ func TestKeyDisabledFailsClosed(t *testing.T) {
 
 func TestRequireVerified(t *testing.T) {
 	ctx := context.Background()
-	if err := New(enabledSettings(), &fakeRepo{verified: true}).RequireVerified(ctx, 5); err != nil {
+	if err := New(enabledSettings(), &fakeRepo{verified: true}, nil).RequireVerified(ctx, 5); err != nil {
 		t.Errorf("verified err = %v", err)
 	}
-	if err := New(enabledSettings(), &fakeRepo{}).RequireVerified(ctx, 5); err != ErrVerificationRequired {
+	if err := New(enabledSettings(), &fakeRepo{}, nil).RequireVerified(ctx, 5); err != ErrVerificationRequired {
 		t.Errorf("unverified err = %v", err)
 	}
-	if err := New(enabledSettings(), &fakeRepo{verifiedErr: errors.New("db down")}).RequireVerified(ctx, 5); statusCode(t, err) != http.StatusInternalServerError {
+	if err := New(enabledSettings(), &fakeRepo{verifiedErr: errors.New("db down")}, nil).RequireVerified(ctx, 5); statusCode(t, err) != http.StatusInternalServerError {
 		t.Errorf("lookup failure err = %v", err)
 	}
 	repo := &fakeRepo{verified: true}
-	if err := New(enabledSettings(), repo).RequireVerified(ctx, 0); statusCode(t, err) != http.StatusUnauthorized || len(repo.calls) != 0 {
+	if err := New(enabledSettings(), repo, nil).RequireVerified(ctx, 0); statusCode(t, err) != http.StatusUnauthorized || len(repo.calls) != 0 {
 		t.Errorf("uid 0 err = %v calls = %v", err, repo.calls)
 	}
 }
@@ -170,7 +171,7 @@ func TestPrecheckSubmitBlocksPendingApprovedAndMerchant(t *testing.T) {
 		"merchant": {&entity.KYCUserState{UserExists: true, IsMerchant: true, Status: entity.KYCStatusNone}, ErrAlreadyApproved},
 	}
 	for name, tc := range cases {
-		err := New(enabledSettings(), &fakeRepo{state: tc.state}).PrecheckSubmit(context.Background(), 1)
+		err := New(enabledSettings(), &fakeRepo{state: tc.state}, nil).PrecheckSubmit(context.Background(), 1)
 		if err != tc.want {
 			t.Errorf("%s: err = %v, want %v", name, err, tc.want)
 		}
@@ -180,7 +181,7 @@ func TestPrecheckSubmitBlocksPendingApprovedAndMerchant(t *testing.T) {
 func TestSubmitEncryptsAllPersonalData(t *testing.T) {
 	repo := &fakeRepo{submitOK: true}
 	req := validSubmitRequest(t)
-	resp, err := New(enabledSettings(), repo).Submit(context.Background(), 11, req)
+	resp, err := New(enabledSettings(), repo, nil).Submit(context.Background(), 11, req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,12 +210,12 @@ func TestSubmitEncryptsAllPersonalData(t *testing.T) {
 
 func TestSubmitConditionalWriteLostReturns409(t *testing.T) {
 	repo := &fakeRepo{submitOK: false, state: &entity.KYCUserState{UserExists: true, Status: entity.KYCStatusPending}}
-	_, err := New(enabledSettings(), repo).Submit(context.Background(), 11, validSubmitRequest(t))
+	_, err := New(enabledSettings(), repo, nil).Submit(context.Background(), 11, validSubmitRequest(t))
 	if err != ErrAlreadyPending {
 		t.Fatalf("err = %v, want ErrAlreadyPending", err)
 	}
 	repo = &fakeRepo{submitOK: false, state: &entity.KYCUserState{UserExists: true, Status: entity.KYCStatusApproved}}
-	if _, err := New(enabledSettings(), repo).Submit(context.Background(), 11, validSubmitRequest(t)); err != ErrAlreadyApproved {
+	if _, err := New(enabledSettings(), repo, nil).Submit(context.Background(), 11, validSubmitRequest(t)); err != ErrAlreadyApproved {
 		t.Fatalf("err = %v, want ErrAlreadyApproved", err)
 	}
 }
@@ -233,7 +234,7 @@ func TestSubmitValidationBeforeWrite(t *testing.T) {
 		repo := &fakeRepo{submitOK: true}
 		req := validSubmitRequest(t)
 		tc.mutate(&req)
-		if _, err := New(enabledSettings(), repo).Submit(context.Background(), 1, req); err != tc.want {
+		if _, err := New(enabledSettings(), repo, nil).Submit(context.Background(), 1, req); err != tc.want {
 			t.Errorf("%s: err = %v, want %v", name, err, tc.want)
 		}
 		if repo.submitted != nil {
@@ -245,25 +246,25 @@ func TestSubmitValidationBeforeWrite(t *testing.T) {
 func TestReviewOutcomes(t *testing.T) {
 	ctx := context.Background()
 	repo := &fakeRepo{changed: true, exists: true}
-	if err := New(enabledSettings(), repo).Reject(ctx, 2, 11, "  照片模糊 "); err != nil {
+	if err := New(enabledSettings(), repo, nil).Reject(ctx, 2, 11, "  照片模糊 "); err != nil {
 		t.Fatal(err)
 	}
 	if repo.reviewArgs[0] != entity.KYCReviewActionReject || repo.reviewArgs[1] != "照片模糊" {
 		t.Fatalf("review args = %v", repo.reviewArgs)
 	}
-	if err := New(enabledSettings(), &fakeRepo{exists: true}).Approve(ctx, 2, 11); err != ErrNotPending {
+	if err := New(enabledSettings(), &fakeRepo{exists: true}, nil).Approve(ctx, 2, 11); err != ErrNotPending {
 		t.Errorf("not pending err = %v", err)
 	}
-	if err := New(enabledSettings(), &fakeRepo{}).Approve(ctx, 2, 11); statusCode(t, err) != http.StatusNotFound {
+	if err := New(enabledSettings(), &fakeRepo{}, nil).Approve(ctx, 2, 11); statusCode(t, err) != http.StatusNotFound {
 		t.Errorf("missing err = %v", err)
 	}
 	for _, reason := range []string{"", "   ", strings.Repeat("因", 101)} {
 		repo := &fakeRepo{changed: true, exists: true}
-		if err := New(enabledSettings(), repo).Reject(ctx, 2, 11, reason); err != ErrRejectReasonInvalid || len(repo.calls) != 0 {
+		if err := New(enabledSettings(), repo, nil).Reject(ctx, 2, 11, reason); err != ErrRejectReasonInvalid || len(repo.calls) != 0 {
 			t.Errorf("reason %q: err = %v calls = %v", reason, err, repo.calls)
 		}
 	}
-	if err := New(enabledSettings(), &fakeRepo{changed: true, exists: true}).Reject(ctx, 2, 11, strings.Repeat("因", 100)); err != nil {
+	if err := New(enabledSettings(), &fakeRepo{changed: true, exists: true}, nil).Reject(ctx, 2, 11, strings.Repeat("因", 100)); err != nil {
 		t.Errorf("100 字原因應通過: %v", err)
 	}
 }
@@ -274,7 +275,7 @@ func TestGetStatusMasksIDNumber(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := &fakeRepo{state: &entity.KYCUserState{UserExists: true, Status: entity.KYCStatusRejected, RejectReason: "照片模糊", IDNumberEnc: enc}}
-	resp, err := New(enabledSettings(), repo).GetStatus(context.Background(), 11)
+	resp, err := New(enabledSettings(), repo, nil).GetStatus(context.Background(), 11)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,14 +284,14 @@ func TestGetStatusMasksIDNumber(t *testing.T) {
 	}
 
 	merchant := &fakeRepo{state: &entity.KYCUserState{UserExists: true, IsMerchant: true, Status: entity.KYCStatusNone}}
-	resp, err = New(enabledSettings(), merchant).GetStatus(context.Background(), 11)
+	resp, err = New(enabledSettings(), merchant, nil).GetStatus(context.Background(), 11)
 	if err != nil || resp.Status != entity.KYCStatusApproved {
 		t.Fatalf("merchant resp = %+v, %v", resp, err)
 	}
 }
 
 func TestListValidatesStatusAndClampsLimit(t *testing.T) {
-	svc := New(enabledSettings(), &fakeRepo{})
+	svc := New(enabledSettings(), &fakeRepo{}, nil)
 	if _, err := svc.List(context.Background(), backend_interface.ListKYCRequest{Status: "none"}); err != ErrStatusInvalid {
 		t.Fatalf("err = %v", err)
 	}
@@ -302,7 +303,7 @@ func TestListValidatesStatusAndClampsLimit(t *testing.T) {
 
 func TestGetPhotoValidatesSide(t *testing.T) {
 	repo := &fakeRepo{}
-	if _, err := New(enabledSettings(), repo).GetPhoto(context.Background(), 1, 1, "selfie"); err != ErrPhotoSideInvalid || len(repo.calls) != 0 {
+	if _, err := New(enabledSettings(), repo, nil).GetPhoto(context.Background(), 1, 1, "selfie"); err != ErrPhotoSideInvalid || len(repo.calls) != 0 {
 		t.Fatalf("err = %v calls = %v", err, repo.calls)
 	}
 }

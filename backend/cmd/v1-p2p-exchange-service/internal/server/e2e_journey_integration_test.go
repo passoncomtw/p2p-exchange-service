@@ -134,7 +134,7 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 	ph.cfg.App.AccessExpire = 3600
 	authSvc := auth_service.New(ph.cfg, userrepo.New(conn), ph.wallets, merchantrepo.New(conn), ph.rdb)
 	withdrawRepo := cryptowithdrawrepo.New(conn)
-	appWithdraw := handlers.NewCryptoWithdrawHandler(cryptowithdraw_service.New(conn, ph.wallets, withdrawRepo, systemsettingrepo.New(conn)), ph.svc)
+	appWithdraw := handlers.NewCryptoWithdrawHandler(cryptowithdraw_service.New(conn, ph.wallets, withdrawRepo, systemsettingrepo.New(conn), nil), ph.svc)
 	backendWithdraw := handlers.NewBackendCryptoWithdrawHandler(cryptowithdraw_service.NewReviewService(conn, ph.wallets, withdrawRepo, nil))
 	depositSvc := cryptodeposit_service.New(e.tronCfg, cryptodepositrepo.New(conn), allocator, ph.svc)
 	appDeposit := handlers.NewCryptoDepositHandler(depositSvc, ph.svc)

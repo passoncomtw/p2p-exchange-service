@@ -17,6 +17,9 @@ import (
 	paymentanomalyrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_anomaly"
 	perm "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_permission"
 	apierrors "p2p-exchange/internal/errors"
+	"p2p-exchange/pkg/appevent"
+	"p2p-exchange/pkg/mq"
+	pkgws "p2p-exchange/pkg/ws"
 )
 
 const (
@@ -62,12 +65,13 @@ type PaymentAnomalyService interface {
 }
 
 type paymentAnomalyService struct {
-	repo paymentanomalyrepo.PaymentAnomalyRepository
-	now  func() time.Time
+	repo      paymentanomalyrepo.PaymentAnomalyRepository
+	publisher mq.Publisher
+	now       func() time.Time
 }
 
-func New(repo paymentanomalyrepo.PaymentAnomalyRepository) PaymentAnomalyService {
-	return &paymentAnomalyService{repo: repo, now: time.Now}
+func New(repo paymentanomalyrepo.PaymentAnomalyRepository, publisher mq.Publisher) PaymentAnomalyService {
+	return &paymentAnomalyService{repo: repo, publisher: publisher, now: time.Now}
 }
 
 // CanResolve 角色是否可處理此異常：一律需 orders full；沒有訂單（信用卡充值）的異常另需 wallet full。
@@ -135,6 +139,7 @@ func (s *paymentAnomalyService) Resolve(ctx context.Context, operatorID int64, r
 	if err := s.repo.Resolve(ctx, anomalyID, operatorID, note, s.now()); err != nil {
 		return s.resolveError(ctx, operatorID, anomalyID, err)
 	}
+	appevent.BackendChanged(s.publisher, pkgws.EventPaymentAnomalyChanged)
 	logx.WithContext(ctx).Infof("[payment-anomaly] resolved id=%d operator=%d", anomalyID, operatorID)
 	return nil
 }

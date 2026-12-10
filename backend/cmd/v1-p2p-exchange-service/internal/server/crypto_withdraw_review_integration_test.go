@@ -122,8 +122,8 @@ func newCWHarness(t *testing.T) *cwHarness {
 
 	wallets := walletrepo.New(conn, nil)
 	repo := cryptowithdrawrepo.New(conn)
-	kycSvc := kyc_service.New(config.KYCSettings{DisabledReason: "test: key unset"}, kycrepo.New(conn))
-	appHandler := handlers.NewCryptoWithdrawHandler(cryptowithdraw_service.New(conn, wallets, repo, systemsettingrepo.New(conn)), kycSvc)
+	kycSvc := kyc_service.New(config.KYCSettings{DisabledReason: "test: key unset"}, kycrepo.New(conn), nil)
+	appHandler := handlers.NewCryptoWithdrawHandler(cryptowithdraw_service.New(conn, wallets, repo, systemsettingrepo.New(conn), nil), kycSvc)
 	backendHandler := handlers.NewBackendCryptoWithdrawHandler(cryptowithdraw_service.NewReviewService(conn, wallets, repo, nil))
 	depositHandler := handlers.NewBackendDepositHandler(backenddeposit_service.New(cryptodepositrepo.New(conn), fiatdepositrepo.New(conn)))
 	ledgerHandler := handlers.NewBackendLedgerHandler(backendledger_service.New(wallets))
@@ -137,7 +137,7 @@ func newCWHarness(t *testing.T) *cwHarness {
 	dashboardHandler := handlers.NewBackendHandler(nil, adminSvc, nil, kycSvc, backendOrders,
 		backenddashboard_service.New(dashboardrepo.New(conn)))
 	orderHandler := handlers.NewBackendOrderHandler(backendOrders)
-	anomalyHandler := handlers.NewBackendPaymentAnomalyHandler(paymentanomaly_service.New(paymentanomalyrepo.New(conn)))
+	anomalyHandler := handlers.NewBackendPaymentAnomalyHandler(paymentanomaly_service.New(paymentanomalyrepo.New(conn), nil))
 
 	unauthorized := handler.WithUnauthorizedCallback(func(w http.ResponseWriter, r *http.Request, _ error) {
 		httpx.WriteJsonCtx(r.Context(), w, http.StatusUnauthorized, response.Fail(http.StatusUnauthorized, "Unauthorized"))

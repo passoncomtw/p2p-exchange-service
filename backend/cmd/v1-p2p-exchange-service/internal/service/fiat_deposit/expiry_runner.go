@@ -12,7 +12,10 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	fiatdepositrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/fiat_deposit"
 	paymentanomalyrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_anomaly"
+	"p2p-exchange/pkg/appevent"
 	"p2p-exchange/pkg/ecpay"
+	"p2p-exchange/pkg/mq"
+	pkgws "p2p-exchange/pkg/ws"
 )
 
 const (
@@ -37,6 +40,7 @@ type ExpiryRunnerParams struct {
 	Settler     Settler
 	AnomalyRepo paymentanomalyrepo.PaymentAnomalyRepository
 	Querier     ecpay.TradeInfoQuerier `optional:"true"`
+	Publisher   mq.Publisher
 }
 
 // ExpiryRunner 每 60 秒處理已逾付款期限的 pending 充值訂單：
@@ -53,6 +57,7 @@ type ExpiryRunner struct {
 	settler   Settler
 	anomalies paymentanomalyrepo.PaymentAnomalyRepository
 	querier   ecpay.TradeInfoQuerier
+	publisher mq.Publisher
 }
 
 func NewExpiryRunner(p ExpiryRunnerParams) *ExpiryRunner {
@@ -70,7 +75,7 @@ func NewExpiryRunner(p ExpiryRunnerParams) *ExpiryRunner {
 			querier = client
 		}
 	}
-	return &ExpiryRunner{cfg: p.Config, db: p.DB, repo: p.Repo, settler: p.Settler, anomalies: p.AnomalyRepo, querier: querier}
+	return &ExpiryRunner{cfg: p.Config, db: p.DB, repo: p.Repo, settler: p.Settler, anomalies: p.AnomalyRepo, querier: querier, publisher: p.Publisher}
 }
 
 func (r *ExpiryRunner) Name() string { return "fiat-deposit-expiry" }
@@ -123,14 +128,19 @@ func (r *ExpiryRunner) processOne(ctx context.Context, row *fiatdepositrepo.Expi
 		if !row.PastGrace {
 			return
 		}
-		if err := r.anomalies.Create(ctx, r.db, &entity.PaymentAnomaly{
+		inserted, err := r.anomalies.Create(ctx, r.db, &entity.PaymentAnomaly{
 			MerchantTradeNo: d.MerchantTradeNo,
 			GatewayTradeNo:  info.TradeNo,
 			Type:            entity.PaymentAnomalyCallbackMissing,
 			Amount:          info.TradeAmt,
-		}); err != nil {
+		})
+		if err != nil {
 			logx.WithContext(ctx).Errorf("[fiat-deposit-expiry] record callback missing: tradeNo=%s: %v", d.MerchantTradeNo, err)
 			return
+		}
+		// 同一筆異常每輪都會重新寫入並被忽略，只在首次新增時通知。
+		if inserted {
+			appevent.BackendChanged(r.publisher, pkgws.EventPaymentAnomalyChanged)
 		}
 		logx.WithContext(ctx).Errorf("[fiat-deposit-expiry] paid but no callback: tradeNo=%s", d.MerchantTradeNo)
 	case unpaidTradeStatuses[info.TradeStatus]:
