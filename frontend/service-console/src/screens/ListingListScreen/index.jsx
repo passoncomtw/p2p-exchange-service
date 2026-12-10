@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useSelector } from 'react-redux'
+import { useDispatch, useSelector } from 'react-redux'
 import { Button, Typography } from '@mui/material'
 import { listingsApi } from 'src/apis/listings'
+import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
+import { pushNotification } from 'console-web/slices/notificationSlice'
 import { selectRole } from 'src/hooks/usePermission'
 import { canForceCancelListing } from 'src/utils/permissions'
 import { useRequest } from 'console-web/hooks/useRequest'
@@ -16,7 +18,6 @@ import { SmallText, StrongText } from 'src/components/CellText'
 import { fetchAll, paginate } from 'src/utils/fetchAll'
 import { formatPrice } from 'src/utils/format'
 import { tokens } from 'src/theme/tokens'
-import { ForceCancelDialog } from './ForceCancelDialog'
 import { listingQuota } from './quota'
 import { QuotaBar } from './QuotaBar'
 
@@ -32,10 +33,11 @@ const inSide = (listing, side) => side === ALL || listing.type === side
 
 const ListingListScreen = () => {
   const { t } = useTranslation()
+  const dispatch = useDispatch()
   const [tab, setTab] = useState(ALL)
   const [side, setSide] = useState(ALL)
   const [page, setPage] = useState(1)
-  const [takingDown, setTakingDown] = useState(null)
+  const [busyId, setBusyId] = useState(null)
   const canTakeDown = canForceCancelListing(useSelector(selectRole))
 
   const { data, loading, error, reload } = useRequest(fetchListings)
@@ -46,6 +48,22 @@ const ListingListScreen = () => {
   const changeFilter = (setFilter) => (next) => {
     setFilter(next)
     setPage(1)
+  }
+
+  const notify = (type, message) => dispatch(pushNotification({ type, message }))
+
+  // 後端錯誤（例如已下架）顯示後端訊息；401/403 由全域處理
+  const takeDown = async (listing) => {
+    setBusyId(listing.id)
+    try {
+      await listingsApi.forceCancel(listing.id)
+      notify('success', t('listing.takenDown', { id: listing.id }))
+    } catch (requestError) {
+      if (!isHandledGlobally(requestError)) notify('error', apiErrorMessage(requestError, t('common.loadFailed')))
+    } finally {
+      setBusyId(null)
+      reload()
+    }
   }
 
   const columns = [
@@ -69,7 +87,7 @@ const ListingListScreen = () => {
       label: t('common.action'),
       align: 'right',
       render: (l) => TAKE_DOWN_STATUSES.includes(l.status) && (
-        <Button variant="outlined" color="error" size="small" onClick={() => setTakingDown(l)}>{t('listing.takeDown')}</Button>
+        <Button variant="outlined" color="error" size="small" disabled={busyId !== null} onClick={() => takeDown(l)}>{t('listing.takeDown')}</Button>
       ),
     }] : []),
   ]
@@ -99,7 +117,6 @@ const ListingListScreen = () => {
       <DataTable columns={columns} rows={rows} loading={loading && !data} error={error} minWidth={1040} />
       <Pager page={page} hasNext={hasNext} onChange={setPage} />
       <Typography sx={{ fontSize: 13, color: tokens.textMuted }}>{t('listing.takeDownHint')}</Typography>
-      {takingDown && <ForceCancelDialog listing={takingDown} onClose={() => { setTakingDown(null); reload() }} />}
     </PageStack>
   )
 }

@@ -168,31 +168,23 @@ describe('開通商家與商家詳情', () => {
     expect(screen.queryByRole('button', { name: '重設二次驗證' })).not.toBeInTheDocument()
   })
 
-  it('停權確認視窗顯示重新取得的待付款與待放行筆數，確認後呼叫 merchants.suspend', async () => {
-    merchantsApi.detail
-      .mockResolvedValueOnce(DETAIL)
-      .mockResolvedValue({ ...DETAIL, stats: { ...DETAIL.stats, matchedOrders: 3, paidOrders: 4 } })
+  it('詳情按停權直接呼叫 merchants.suspend，不跳確認', async () => {
     merchantsApi.suspend.mockResolvedValue({})
     const onChanged = vi.fn()
     renderWithStore(<MerchantDrawer merchantId={3} onClose={() => {}} onChanged={onChanged} />)
 
     fireEvent.click(await screen.findByRole('button', { name: '停權' }))
-    const dialog = await screen.findByRole('dialog', { name: '停權商家' })
-    expect(dialog).toHaveTextContent('待買家付款 3 筆、待放行 4 筆')
-
-    fireEvent.click(within(dialog).getByRole('button', { name: '停權' }))
+    expect(screen.queryByRole('dialog', { name: '停權商家' })).not.toBeInTheDocument()
     await waitFor(() => expect(merchantsApi.suspend).toHaveBeenCalledWith(3))
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
   })
 
-  it('已停權商家顯示解除停權，確認後呼叫 merchants.resume', async () => {
+  it('已停權商家顯示解除停權，按下直接呼叫 merchants.resume', async () => {
     merchantsApi.detail.mockResolvedValue({ ...DETAIL, status: 'suspended', statusBeforeSuspend: 'active' })
     merchantsApi.resume.mockResolvedValue({})
     renderWithStore(<MerchantDrawer merchantId={3} onClose={() => {}} onChanged={() => {}} />)
 
     fireEvent.click(await screen.findByRole('button', { name: '解除停權' }))
-    const dialog = await screen.findByRole('dialog', { name: '解除停權' })
-    fireEvent.click(within(dialog).getByRole('button', { name: '解除停權' }))
     await waitFor(() => expect(merchantsApi.resume).toHaveBeenCalledWith(3))
     expect(merchantsApi.suspend).not.toHaveBeenCalled()
   })

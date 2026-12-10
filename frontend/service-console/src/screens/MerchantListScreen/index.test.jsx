@@ -63,24 +63,22 @@ describe('營運商家列表', () => {
     expect(merchantsApi.list).toHaveBeenCalledTimes(1)
   })
 
-  it('列表上可直接停權，確認後呼叫 merchants.suspend 並重新載入', async () => {
+  it('列表上按停權直接呼叫 merchants.suspend 並重新載入，不跳確認', async () => {
     merchantsApi.suspend.mockResolvedValue({})
     renderScreen()
     const row = within((await screen.findByText('金穗兌換')).closest('tr'))
     fireEvent.click(row.getByRole('button', { name: '停權' }))
-    const dialog = await screen.findByRole('dialog', { name: '停權商家' })
-    expect(dialog).toHaveTextContent('待放行 1 筆')
-    fireEvent.click(within(dialog).getByRole('button', { name: '停權' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await waitFor(() => expect(merchantsApi.suspend).toHaveBeenCalledWith(3))
     await waitFor(() => expect(merchantsApi.list).toHaveBeenCalledTimes(2))
   })
 
-  it('已停權的列顯示解除停權，確認後呼叫 merchants.resume', async () => {
+  it('已停權的列顯示解除停權，按下直接呼叫 merchants.resume', async () => {
     merchantsApi.resume.mockResolvedValue({})
     renderScreen()
     const row = within((await screen.findByText('遠東商行')).closest('tr'))
     fireEvent.click(row.getByRole('button', { name: '解除停權' }))
-    fireEvent.click(within(await screen.findByRole('dialog', { name: '解除停權' })).getByRole('button', { name: '解除停權' }))
+    expect(screen.queryByRole('dialog', { name: '解除停權' })).not.toBeInTheDocument()
     await waitFor(() => expect(merchantsApi.resume).toHaveBeenCalledWith(4))
   })
 })

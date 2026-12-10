@@ -74,7 +74,7 @@ const MerchantListScreen = () => {
                 color={action === 'suspend' ? 'error' : 'inherit'}
                 size="small"
                 disabled={toggle.busy}
-                onClick={() => toggle.ask(m)}
+                onClick={() => toggle.run(m)}
               >
                 {t(`merchant.action.${action}`)}
               </Button>
@@ -105,7 +105,6 @@ const MerchantListScreen = () => {
       {openId !== null && (
         <MerchantDrawer merchantId={openId} onClose={() => setOpenId(null)} onChanged={reload} />
       )}
-      {toggle.dialog}
     </PageStack>
   )
 }
