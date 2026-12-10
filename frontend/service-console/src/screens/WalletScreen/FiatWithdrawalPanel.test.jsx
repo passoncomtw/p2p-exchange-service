@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { AxiosError } from 'axios'
 import 'src/i18n'
 import { fiatWithdrawalsApi } from 'src/apis/fiatWithdrawals'
-import notificationReducer from 'src/slices/notificationSlice'
+import notificationReducer from 'console-web/slices/notificationSlice'
 import { FiatWithdrawalPanel } from './FiatWithdrawalPanel'
 
 vi.mock('src/apis/fiatWithdrawals', () => ({
