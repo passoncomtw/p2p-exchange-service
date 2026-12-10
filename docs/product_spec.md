@@ -47,7 +47,7 @@ App 使用者不能建立掛單（`POST /app/listings` 回 403）。
 ### 2.2 商戶後台（商家）
 
 - 由營運開通；首次登入須修改密碼並綁定二次驗證
-- 訂單：列表、詳情（`manual` 訂單顯示收款帳戶）、紀錄、放行（需勾選確認，放行不可撤回）、放行逾時與催辦標示；訂單列表即時更新
+- 訂單：列表、詳情（`manual` 訂單顯示收款帳戶）、紀錄、放行（需勾選確認，放行不可撤回）、放行逾時與催辦標示；列表分頁（每頁 20 筆），列表與開啟中的詳情即時更新
 - 掛單：建立、修改單價與單筆上下限、暫停、恢復、下架
 - 帳務流水
 - 帳戶頁：錢包、鏈上充值地址、提幣（需二次驗證碼）、單一收款方式（可用二次驗證碼更換，既有訂單保留舊帳戶）。頁面中的新台幣結算區塊是示意資料，後端沒有對應 API
@@ -183,7 +183,7 @@ matched ──> paid ──> releasing ──> completed
 | `GET /wallets/crypto/deposit-info`、`/deposits`、`/withdraw-info`、`/withdrawals`；`POST /wallets/crypto/withdraw` | 充值與提幣 |
 | `GET`、`POST /payment-methods`；`PUT /payment-methods/:id` | 收款方式（`PUT` 為更換，需二次驗證碼） |
 | `GET`、`POST /listings`；`PUT /listings/:id`、`/:id/pause`、`/:id/resume`、`/:id/cancel` | 掛單 |
-| `GET /orders`、`/orders/:id`、`/orders/:id/logs`；`PUT /orders/:id/confirm` | 訂單與放行 |
+| `GET /orders`、`/orders/summary`、`/orders/:id`、`/orders/:id/logs`；`PUT /orders/:id/confirm` | 訂單、彙總與放行 |
 | `POST /ws-ticket` | 取得 WebSocket 票券 |
 
 ### 4.4 營運後台（`/backend`，需登入與權限）

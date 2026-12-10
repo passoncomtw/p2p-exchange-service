@@ -60,7 +60,7 @@ suspended → suspended (營運重設密碼或重設二次驗證：狀態不變�
 - **連線身分**：連線一律以 DB 的 `merchants.app_user_id` 登記在 Hub 的商家分區（與 App 連線分開），不使用 `merchants.id`。
 - **連線期間**：每個 ping 週期（50 秒）重查上述 DB 條件與 JWT 到期時間，不符或查詢失敗即以 1008 關閉。停權、重設密碼、重設二次驗證、商家改密碼等使 `token_version + 1` 的操作，最遲在下一個週期斷線（最多約 50 秒）；跨副本不另外通知，各副本各自重查。
 - **事件**：建單（`matched`）、付款（含綠界，`paid`）、取消（`cancelled`）、逾時（`timeout`）、放行（`completed`）都發布到 `notify.seller.<賣方 app_users.id>`；消費者同時推給該使用者的 App 連線與商家後台連線。訊息格式為 `{"type":"order.status.changed","data":{"order_id","status","buyer_id","seller_id"}}`。
-- **多副本**：`notify.*` 以 core NATS 一般訂閱（非 durable、非 queue group），每個副本都收到每一則事件並推給本副本上的連線。斷線期間的事件不補送，前端每次連線成功（`onopen`）、收到訂單事件、分頁回到可見時重讀訂單列表。
+- **多副本**：`notify.*` 以 core NATS 一般訂閱（非 durable、非 queue group），每個副本都收到每一則事件並推給本副本上的連線。斷線期間的事件不補送，前端每次連線成功（`onopen`）、收到訂單事件、分頁回到可見時重讀訂單彙總與畫面上的訂單資料（列表本頁、開啟中的詳情、掛單列表）。
 - **前端**：取票券後連線；斷線以指數退避重連（不限次數，上限 30 秒，連線成功後歸零）；取票券回 401 走既有登出；token 更換時重連；卸載時關閉；不使用定時輪詢。WebSocket 網址由 `VITE_API_URL` 推導（`http` → `ws`、`https` → `wss`）。
 - **本版不做**：Origin 白名單、連線數上限、payload 縮小、營運提醒推播。
 
@@ -173,7 +173,8 @@ suspended → suspended (營運重設密碼或重設二次驗證：狀態不變�
 | PUT | `/merchant/listings/:id/pause` | 正常商家 | 暫停本人 `active` 掛單 |
 | PUT | `/merchant/listings/:id/resume` | 正常商家 | 恢復本人 `paused` 掛單 |
 | PUT | `/merchant/listings/:id/cancel` | 正常商家 | 下架本人掛單（有進行中訂單也可下架，只解除剩餘量） |
-| GET | `/merchant/orders` | 正常商家 | `status`、`limit`、`offset`；本人為賣方的訂單 |
+| GET | `/merchant/orders` | 正常商家 | `status`、`limit`、`offset`；本人為賣方的訂單，建立時間新到舊（同時間依 id） |
+| GET | `/merchant/orders/summary` | 正常商家 | 本人為賣方的各狀態訂單筆數，以及各掛單已完成的放行數量（`soldAmount`）與進行中保留數量（`reservedAmount`） |
 | GET | `/merchant/orders/:id` | 正常商家 | 本人為賣方的訂單詳情（含 `paidAmount`、`releasableAmount`、`releasedAmount`、`paymentMethod`、`gatewayTradeNo`，`manual` 訂單另含 `receivingAccount`）；非本人與不存在回相同 404 |
 | GET | `/merchant/orders/:id/logs` | 正常商家 | 本人為賣方的訂單處理紀錄；非本人與不存在回相同 404 |
 | PUT | `/merchant/orders/:id/confirm` | 正常商家 | 放行本人已付款的訂單（依實付金額，未放行數量退回） |
