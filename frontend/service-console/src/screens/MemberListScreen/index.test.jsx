@@ -50,12 +50,12 @@ describe('營運使用者管理', () => {
     expect(rowOf(3).getByText('—')).toBeInTheDocument()
   })
 
-  it('下單狀態：正常與暫停（含原因）', async () => {
+  it('下單狀態：正常與暫停，不附原因與時間', async () => {
     renderScreen()
     await screen.findByText('091****678')
     expect(rowOf(3).getByText('正常')).toBeInTheDocument()
     expect(rowOf(5).getByText('暫停下單')).toBeInTheDocument()
-    expect(rowOf(5).getByText('原因：交易糾紛處理中')).toBeInTheDocument()
+    expect(rowOf(5).queryByText(/交易糾紛處理中|暫停時間/)).not.toBeInTheDocument()
   })
 
   it('暫停下單填寫原因後呼叫 members.suspendOrdering', async () => {
