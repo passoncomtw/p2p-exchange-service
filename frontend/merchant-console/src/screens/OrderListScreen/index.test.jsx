@@ -5,6 +5,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import 'src/i18n'
 import { ordersApi } from 'src/apis/orders'
 import notificationReducer from 'console-web/slices/notificationSlice'
+import { formatTime } from 'src/utils/records'
 import OrderListScreen from '.'
 
 vi.mock('src/apis/orders', () => ({
@@ -132,5 +133,39 @@ describe('商戶訂單放行', () => {
 
     expect(screen.queryByText('待放行・已逾時')).not.toBeInTheDocument()
     expect(screen.queryByText('營運已催辦')).not.toBeInTheDocument()
+  })
+  const openDetail = async (order, detail) => {
+    renderScreen(order, detail)
+    fireEvent.click(screen.getByRole('tab', { name: /全部/ }))
+    fireEvent.click(screen.getByRole('button', { name: '詳情' }))
+    const drawer = within(await screen.findByRole('dialog', { name: ORDER.orderNo }))
+    await waitFor(() => expect(ordersApi.get).toHaveBeenCalled())
+    return drawer
+  }
+
+  it('詳情顯示付款時間與放行期限', async () => {
+    const times = { paidAt: '2026-12-09T02:10:00Z', releaseDeadline: '2026-12-09T02:40:00Z' }
+    const drawer = await openDetail({ ...ORDER, ...times }, { ...DETAIL, ...times })
+
+    expect(drawer.getByText('付款時間').nextSibling).toHaveTextContent(formatTime(times.paidAt))
+    expect(drawer.getByText('放行期限').nextSibling).toHaveTextContent(formatTime(times.releaseDeadline))
+    expect(drawer.queryByText('付款期限')).not.toBeInTheDocument()
+    expect(drawer.queryByText('取消原因')).not.toBeInTheDocument()
+  })
+
+  it('已取消訂單顯示取消時間與原因', async () => {
+    const cancelled = { status: 'cancelled', releasableAmount: null, cancelledAt: '2026-12-09T02:20:00Z', cancelReason: '買方無法付款' }
+    const drawer = await openDetail({ ...ORDER, ...cancelled }, { ...DETAIL, ...cancelled })
+
+    expect(drawer.getByText('取消時間').nextSibling).toHaveTextContent(formatTime(cancelled.cancelledAt))
+    expect(drawer.getByText('取消原因').nextSibling).toHaveTextContent('買方無法付款')
+    expect(drawer.queryByText('放行期限')).not.toBeInTheDocument()
+  })
+
+  it('待付款訂單顯示付款期限', async () => {
+    const matched = { status: 'matched', paidAmount: null, releasableAmount: null, paymentDeadline: '2026-12-09T02:15:00Z' }
+    const drawer = await openDetail({ ...ORDER, ...matched }, { ...DETAIL, ...matched })
+
+    expect(drawer.getByText('付款期限').nextSibling).toHaveTextContent(formatTime(matched.paymentDeadline))
   })
 })
