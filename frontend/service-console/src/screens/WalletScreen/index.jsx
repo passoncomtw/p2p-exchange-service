@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch } from 'react-redux'
+import { useSearchParams } from 'react-router'
 import { cryptoWithdrawalsApi } from 'src/apis/cryptoWithdrawals'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
 import { useRequest } from 'console-web/hooks/useRequest'
@@ -15,13 +16,16 @@ import { DepositPanel } from './DepositPanel'
 import { FiatWithdrawalPanel } from './FiatWithdrawalPanel'
 import { RejectWithdrawalDialog } from './RejectWithdrawalDialog'
 import { WithdrawalTable } from './WithdrawalTable'
-import { PAGE_SIZE, WITHDRAWAL_TABS } from './review'
+import { PAGE_SIZE, WALLET_TABS, WITHDRAWAL_TABS } from './review'
 
 const WalletScreen = () => {
   const { t } = useTranslation()
   const dispatch = useDispatch()
   const canOperate = usePermission('wallet') === LEVEL.full
-  const [tab, setTab] = useState('withdraw')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedTab = searchParams.get('tab')
+  const tab = WALLET_TABS.includes(requestedTab) ? requestedTab : 'withdraw'
+  const setTab = (next) => setSearchParams({ tab: next })
   const [withdrawalTab, setWithdrawalTab] = useState('pending_review')
   const [page, setPage] = useState(1)
   const [busyId, setBusyId] = useState(null)
@@ -67,11 +71,7 @@ const WalletScreen = () => {
         label={t('wallet.tabsLabel')}
         value={tab}
         onChange={setTab}
-        options={[
-          { value: 'deposit', label: t('wallet.tab.deposit') },
-          { value: 'withdraw', label: t('wallet.tab.withdraw') },
-          { value: 'fiatWithdraw', label: t('wallet.tab.fiatWithdraw') },
-        ]}
+        options={WALLET_TABS.map((value) => ({ value, label: t(`wallet.tab.${value}`) }))}
       />
       {tab === 'fiatWithdraw' && <FiatWithdrawalPanel canOperate={canOperate} />}
       {tab === 'withdraw' && (

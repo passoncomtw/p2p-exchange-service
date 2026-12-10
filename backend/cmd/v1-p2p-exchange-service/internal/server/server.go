@@ -46,10 +46,12 @@ type Params struct {
 	BackendCryptoWithdraw *handlers.BackendCryptoWithdrawHandler
 	BackendDeposit        *handlers.BackendDepositHandler
 	BackendLedger         *handlers.BackendLedgerHandler
+	BackendAuditLog       *handlers.BackendAuditLogHandler
 	KYCHandler            *handlers.KYCHandler
 	MerchantHandler       *handlers.MerchantHandler
 	MerchantBusiness      *handlers.MerchantBusinessHandler
 	MerchantAuthz         *middleware.MerchantAuthz
+	MerchantWS            *handlers.MerchantWSHandler
 	MerchantSettings      config.MerchantSettings
 	WSHandler             *handlers.WSHandler
 	LC                    fx.Lifecycle
@@ -270,13 +272,13 @@ func NewServer(p Params) *rest.Server {
 	// backend admin routes (JWT: Backend.AccessSecret)
 	// 每條路由都必須宣告權限，由 BackendAuthz 以 DB 現況授權；未宣告者一律 403。
 	server.AddRoutes(
-		wrapBackendRoutes(backendRoutes(p.BackendHandler, p.BackendAccountHandler, p.BackendMerchant, p.BackendKYC, p.BackendPaymentAnomaly, p.BackendOrder, p.BackendCryptoWithdraw, p.BackendDeposit, p.BackendLedger), p.BackendAuthz),
+		wrapBackendRoutes(backendRoutes(p.BackendHandler, p.BackendAccountHandler, p.BackendMerchant, p.BackendKYC, p.BackendPaymentAnomaly, p.BackendOrder, p.BackendCryptoWithdraw, p.BackendDeposit, p.BackendLedger, p.BackendAuditLog), p.BackendAuthz),
 		rest.WithJwt(p.Config.Backend.AccessSecret),
 	)
 
 	// merchant routes (Merchant.AccessSecret，由 MerchantAuthz 自行驗證，不使用 rest.WithJwt)
 	// 商家設定停用時全部回 503，不以空或不合法的密鑰建立任何 JWT 驗證。
-	server.AddRoutes(wrapMerchantRoutes(merchantRoutes(p.MerchantHandler, p.MerchantBusiness), p.MerchantSettings, p.MerchantAuthz))
+	server.AddRoutes(wrapMerchantRoutes(merchantRoutes(p.MerchantHandler, p.MerchantBusiness, p.MerchantWS), p.MerchantSettings, p.MerchantAuthz))
 
 	// WebSocket routes
 	server.AddRoute(rest.Route{
@@ -288,6 +290,12 @@ func NewServer(p Params) *rest.Server {
 		Method:  http.MethodGet,
 		Path:    "/ws/backend",
 		Handler: p.WSHandler.BackendWS,
+	})
+	// 商家後台：以 POST /merchant/ws-ticket 取得的一次性票券連線（不帶商家 token）；商家設定停用時回 503。
+	server.AddRoute(rest.Route{
+		Method:  http.MethodGet,
+		Path:    "/ws/merchant",
+		Handler: p.MerchantWS.Connect,
 	})
 
 	if p.Config.RestConf.Mode != "prod" {

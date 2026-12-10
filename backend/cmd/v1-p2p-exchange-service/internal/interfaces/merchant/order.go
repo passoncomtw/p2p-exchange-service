@@ -14,10 +14,19 @@ type ListOrdersResponse struct {
 	List []OrderListItem `json:"list"`
 }
 
-// OrderDetailResponse 商家訂單詳情：訂單欄位、最近一次營運催辦時間、綠界付款方式與綠界交易編號。
+// ReceivingAccount 訂單成立時使用的收款帳戶（可能已被更換而停用）。
+type ReceivingAccount struct {
+	BankName      string `json:"bankName" example:"台灣銀行"`
+	AccountName   string `json:"accountName" example:"王小明"`
+	AccountNumber string `json:"accountNumber" example:"123456789012"`
+}
+
+// OrderDetailResponse 商家訂單詳情：訂單欄位、最近一次營運催辦時間、綠界付款方式、綠界交易編號與收款帳戶。
 // 不含 ATM 虛擬帳號、銀行代碼與付款連結。
 type OrderDetailResponse struct {
 	OrderListItem
+	// ReceivingAccount 買方轉帳的收款帳戶（訂單成立時的帳戶，更換後仍顯示原帳戶）；只有 manual 訂單有值，其餘為 null。
+	ReceivingAccount *ReceivingAccount `json:"receivingAccount" extensions:"x-nullable"`
 	// PaymentMethod 綠界付款方式：已確認付款的付款嘗試，沒有時為最新的付款嘗試；manual 訂單或尚未選擇付款方式為 null。
 	PaymentMethod *string `json:"paymentMethod" enums:"atm,credit" swaggertype:"string" extensions:"x-nullable" example:"atm"`
 	// GatewayTradeNo 綠界交易編號，只有已確認付款的訂單有值，其餘為 null。

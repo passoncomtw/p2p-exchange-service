@@ -1,7 +1,7 @@
 // Package merchant_order_service 商家查詢本人（賣方）訂單的詳情與處理紀錄。
 //
 // 只認訂單的賣方為目前商家的專屬 app_users.id；不是本人的訂單與不存在的訂單回相同的 404，不透露訂單是否存在。
-// 回應不含 ATM 虛擬帳號、銀行代碼與付款連結。
+// 回應不含 ATM 虛擬帳號、銀行代碼與付款連結；manual 訂單附訂單成立時的收款帳戶。
 package merchant_order_service
 
 import (
@@ -16,6 +16,7 @@ import (
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
 	orderpaymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_payment"
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
+	paymentmethodrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_method"
 	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	apierrors "p2p-exchange/internal/errors"
 )
@@ -30,17 +31,19 @@ type MerchantOrderService interface {
 }
 
 type merchantOrderService struct {
-	orderRepo     orderrepo.OrderRepository
-	paymentRepo   orderpaymentrepo.OrderPaymentRepository
-	statusLogRepo orderstatuslogrepo.OrderStatusLogRepository
+	orderRepo         orderrepo.OrderRepository
+	paymentRepo       orderpaymentrepo.OrderPaymentRepository
+	statusLogRepo     orderstatuslogrepo.OrderStatusLogRepository
+	paymentMethodRepo paymentmethodrepo.PaymentMethodRepository
 }
 
 func New(
 	orderRepo orderrepo.OrderRepository,
 	paymentRepo orderpaymentrepo.OrderPaymentRepository,
 	statusLogRepo orderstatuslogrepo.OrderStatusLogRepository,
+	paymentMethodRepo paymentmethodrepo.PaymentMethodRepository,
 ) MerchantOrderService {
-	return &merchantOrderService{orderRepo: orderRepo, paymentRepo: paymentRepo, statusLogRepo: statusLogRepo}
+	return &merchantOrderService{orderRepo: orderRepo, paymentRepo: paymentRepo, statusLogRepo: statusLogRepo, paymentMethodRepo: paymentMethodRepo}
 }
 
 // ownOrder 讀取訂單並確認賣方為 sellerID；不存在與非本人回相同的 404。
@@ -92,6 +95,14 @@ func (s *merchantOrderService) Get(ctx context.Context, sellerID, orderID int64)
 		return nil, err
 	}
 	resp := &merchant_interface.OrderDetailResponse{OrderListItem: toListItem(order)}
+	if order.PaymentChannel == entity.PaymentChannelManual {
+		account, err := s.receivingAccount(ctx, order)
+		if err != nil {
+			return nil, err
+		}
+		resp.ReceivingAccount = account
+		return resp, nil
+	}
 	if order.PaymentChannel != entity.PaymentChannelECPay {
 		return resp, nil
 	}
@@ -109,6 +120,29 @@ func (s *merchantOrderService) Get(ctx context.Context, sellerID, orderID int64)
 		resp.GatewayTradeNo = &tradeNo
 	}
 	return resp, nil
+}
+
+// receivingAccount 訂單成立時記錄的收款帳戶（orders.payment_method_id，不論目前是否仍啟用）。
+// 帳戶不存在或不屬於訂單賣方時不回傳（null）。
+func (s *merchantOrderService) receivingAccount(ctx context.Context, order *entity.Order) (*merchant_interface.ReceivingAccount, error) {
+	if order.PaymentMethodID <= 0 {
+		return nil, nil
+	}
+	pm, err := s.paymentMethodRepo.FindByID(ctx, order.PaymentMethodID)
+	if errors.Is(err, sqlx.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if pm.UserID != order.SellerID {
+		return nil, nil
+	}
+	return &merchant_interface.ReceivingAccount{
+		BankName:      pm.BankName,
+		AccountName:   pm.AccountName,
+		AccountNumber: pm.AccountNumber,
+	}, nil
 }
 
 func (s *merchantOrderService) ListLogs(ctx context.Context, sellerID, orderID int64) (*merchant_interface.OrderLogsResponse, error) {

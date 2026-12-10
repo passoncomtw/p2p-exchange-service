@@ -106,6 +106,23 @@ type CryptoWithdrawRequest struct {
 	TOTPCode    string `json:"totpCode,optional" example:"123456"` // 6 位數二次驗證碼；未帶時回 400
 }
 
+// ChangePaymentMethodRequest 更換本人唯一啟用中的收款帳戶；須附二次驗證碼。type 由伺服器固定為 bank_transfer。
+type ChangePaymentMethodRequest struct {
+	ID            int64  `path:"id" swaggerignore:"true"`
+	BankName      string `json:"bankName" example:"台灣銀行"`               // 去除前後空白後必填，最多 100 字
+	AccountName   string `json:"accountName" example:"王小明"`             // 去除前後空白後必填，最多 100 字
+	AccountNumber string `json:"accountNumber" example:"123-456789012"` // 去除前後空白後必填，最多 50 字，只允許數字與連字號
+	TOTPCode      string `json:"totpCode,optional" example:"123456"`    // 6 位數二次驗證碼；未帶時回 400
+}
+
+// ChangePaymentMethodResponse 更換收款帳戶的結果。
+type ChangePaymentMethodResponse struct {
+	// ID 新的收款帳戶 id（之後成立的訂單使用此帳戶）。
+	ID int64 `json:"id" example:"2"`
+	// ActiveOrderCount 本人為賣方的進行中訂單（matched、paid、releasing）筆數；這些訂單仍使用更換前的收款帳戶。
+	ActiveOrderCount int64 `json:"activeOrderCount" example:"1"`
+}
+
 // ListLedgersRequest 商家 USDT 帳本流水查詢。
 type ListLedgersRequest struct {
 	// Category 流水分類：deposit 充值、lock 掛單與訂單的鎖定與解除、release 放行轉出、withdraw 提幣（含提幣的鎖定與解除、手續費）；未帶為全部。
@@ -114,4 +131,10 @@ type ListLedgersRequest struct {
 	Ref    string `form:"ref,optional" example:"P2P20261209"`
 	Limit  int64  `form:"limit,optional,default=20" default:"20" example:"20"`
 	Offset int64  `form:"offset,optional,default=0" default:"0" example:"0"`
+}
+
+// WSTicketResponse 商家後台 WebSocket 連線票券：以 GET /ws/merchant?ticket=<ticket> 連線，只能使用一次。
+type WSTicketResponse struct {
+	Ticket    string `json:"ticket" example:"q3Vn0b2c9cWm8YJ7xg5yq0m3e2b6r1t4u8w9z0a1b2c"`
+	ExpiresIn int64  `json:"expiresIn" example:"30"` // 票券有效秒數
 }

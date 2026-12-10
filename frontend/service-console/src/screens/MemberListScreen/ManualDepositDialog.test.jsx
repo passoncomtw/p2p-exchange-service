@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import 'src/i18n'
 import { membersApi } from 'src/apis/members'
-import notificationReducer from 'src/slices/notificationSlice'
+import notificationReducer from 'console-web/slices/notificationSlice'
 import MemberListScreen from '.'
 
 vi.mock('src/apis/members', () => ({

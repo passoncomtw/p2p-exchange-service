@@ -12,7 +12,7 @@
 |------|------|--------|-----|--------|
 | 後端（REST 與 WebSocket 同埠） | `backend/` | 全部前端 | `/app/*`、`/merchant/*`、`/backend/*`、`/ws/*` | 8888 |
 | 營運管理後台 | `frontend/service-console/` | 客服、財務、超級管理員 | `/backend/*`、`/ws/backend` | 3000 |
-| 商戶後台 | `frontend/merchant-console/` | 商家 | `/merchant/*` | 3001 |
+| 商戶後台 | `frontend/merchant-console/` | 商家 | `/merchant/*`、`/ws/merchant` | 3001 |
 | 交易 App | `frontend/app/` | 買方 | `/app/*`、`/ws/app` | 8081（Metro） |
 
 兩個後台的共用程式放在 `frontend/pkg/console-web`。三個 Docker 映像（後端、營運後台、商戶後台）容器內都聽 3000，後端以環境變數 `HTTP_PORT` 覆寫埠號，映像預設 3000。
@@ -47,14 +47,14 @@ App 使用者不能建立掛單（`POST /app/listings` 回 403）。
 ### 2.2 商戶後台（商家）
 
 - 由營運開通；首次登入須修改密碼並綁定二次驗證
-- 訂單：列表、詳情、紀錄、放行（需勾選確認，放行不可撤回）、放行逾時與催辦標示
+- 訂單：列表、詳情（`manual` 訂單顯示收款帳戶）、紀錄、放行（需勾選確認，放行不可撤回）、放行逾時與催辦標示；訂單列表即時更新
 - 掛單：建立、修改單價與單筆上下限、暫停、恢復、下架
 - 帳務流水
-- 帳戶頁：錢包、鏈上充值地址、提幣（需二次驗證碼）、單一收款方式。頁面中的新台幣結算區塊是示意資料，後端沒有對應 API
+- 帳戶頁：錢包、鏈上充值地址、提幣（需二次驗證碼）、單一收款方式（可用二次驗證碼更換，既有訂單保留舊帳戶）。頁面中的新台幣結算區塊是示意資料，後端沒有對應 API
 
 ### 2.3 營運後台
 
-- 總覽指標（待審實名、待審提幣、放行逾時、異常付款、今日成交等）
+- 總覽指標（待審實名、待審提幣、待審法幣提領、放行逾時、待處理異常、今日成交等）
 - 訂單：查詢、詳情、放行逾時催辦（5 分鐘冷卻）、強制取消待付款訂單
 - 掛單：查詢、強制下架
 - 錢包：提幣審核（通過、駁回）、鏈上與法幣充值列表
@@ -62,8 +62,9 @@ App 使用者不能建立掛單（`POST /app/listings` 回 403）。
 - 會員：列表、暫停與恢復下單
 - 實名審核（查看個資會留下紀錄）
 - 帳務流水、管理員帳號、系統設定、個人資料與改密碼、平台錢包資訊
-
-僅有 API、沒有畫面：手動入金（`POST /backend/members/:id/deposit`）、法幣提領審核與付款異常列表。
+- 手動入金（會員頁）、法幣提領審核（錢包頁，新申請即時更新）
+- 付款異常：列表、依狀態與類型篩選、填寫說明標記為已處理（只記錄，不移動款項）
+- 稽核紀錄（唯讀）：訂單狀態、登入、掛單與商家操作、實名查看與審核、停權紀錄
 
 權限（`full` 可寫入、`view` 唯讀、`-` 無權限）：
 
@@ -77,9 +78,10 @@ App 使用者不能建立掛單（`POST /app/listings` 回 403）。
 | 會員 | full | full | - |
 | 實名審核 | full | full | - |
 | 帳務流水 | full | - | view |
+| 稽核紀錄 | view | - | - |
 | 管理員、系統設定 | full | - | - |
 
-手動入金、強制下架掛單、強制取消訂單只有超級管理員可執行。
+手動入金、強制下架掛單、強制取消訂單只有超級管理員可執行。信用卡充值的付款異常需訂單與錢包皆有寫入權限才能標記為已處理。
 
 ---
 
@@ -131,6 +133,8 @@ matched ──> paid ──> releasing ──> completed
 ### 3.4 即時通知
 
 - WebSocket 事件來自 NATS `notify.*`：訂單狀態變更推送給買賣雙方與全體後台；法幣提領建立通知後台；充值入帳、提幣審核與結果、營運入金以 `wallet.balance.changed` 推送給該使用者。
+- 訂單狀態變更同時推送給賣方商家的後台（`/ws/merchant`，以一次性票券連線）；停權或憑證失效的連線於 50 秒內關閉。
+- 每個後端副本都訂閱 `notify.*`，只推送給本副本上的連線。
 - 付款逾時由 `order.timeout.check`（每 60 秒）觸發。
 - `notification.push`（Expo 推播）：訂單成立、付款、完成、取消、逾時，以及充值入帳、提幣結果、營運入金。
 - `NATS_URL` 未設定時沒有即時推播與付款逾時處理。
@@ -150,7 +154,7 @@ matched ──> paid ──> releasing ──> completed
 | `POST /merchant/auth/login`、`POST /backend/auth/login` | 商戶、後台登入 |
 | `POST /webhook/ecpay/notify`、`/order-notify`、`/order-payment-info` | 綠界通知（CheckMacValue 驗證） |
 | `GET /pay/ecpay/...` | 付款頁一次性連結 |
-| `GET /ws/app`、`GET /ws/backend` | WebSocket |
+| `GET /ws/app`、`GET /ws/backend`、`GET /ws/merchant` | WebSocket |
 
 ### 4.2 App（`/app`，需登入）
 
@@ -177,16 +181,17 @@ matched ──> paid ──> releasing ──> completed
 | `GET /me`、`PUT /me/password`、`POST /me/totp`、`POST /me/totp/confirm` | 帳號與首次設定 |
 | `GET /wallets`、`/wallets/USDT/ledgers` | 錢包、帳本 |
 | `GET /wallets/crypto/deposit-info`、`/deposits`、`/withdraw-info`、`/withdrawals`；`POST /wallets/crypto/withdraw` | 充值與提幣 |
-| `GET`、`POST /payment-methods` | 收款方式 |
+| `GET`、`POST /payment-methods`；`PUT /payment-methods/:id` | 收款方式（`PUT` 為更換，需二次驗證碼） |
 | `GET`、`POST /listings`；`PUT /listings/:id`、`/:id/pause`、`/:id/resume`、`/:id/cancel` | 掛單 |
 | `GET /orders`、`/orders/:id`、`/orders/:id/logs`；`PUT /orders/:id/confirm` | 訂單與放行 |
+| `POST /ws-ticket` | 取得 WebSocket 票券 |
 
 ### 4.4 營運後台（`/backend`，需登入與權限）
 
 | 路由 | 說明 |
 |------|------|
 | `GET /dashboard`；`GET /me`、`PUT /me/password` | 總覽、本人帳號 |
-| `GET /orders`、`/orders/:id`；`POST /orders/:id/remind`、`/force-cancel`；`GET /payment-anomalies` | 訂單與付款異常 |
+| `GET /orders`、`/orders/:id`；`POST /orders/:id/remind`、`/force-cancel`；`GET /payment-anomalies`；`POST /payment-anomalies/:id/resolve` | 訂單與付款異常 |
 | `GET /listings`；`POST /listings/:id/force-cancel` | 掛單 |
 | `GET /members`；`POST /members/:id/deposit`、`/suspend`、`/resume` | 會員 |
 | `GET /kyc`、`/kyc/:id`、`/kyc/:id/photos/:side`；`POST /kyc/:id/approve`、`/reject` | 實名審核 |
@@ -194,6 +199,7 @@ matched ──> paid ──> releasing ──> completed
 | `GET /crypto-withdrawals`；`POST /crypto-withdrawals/:id/approve`、`/reject` | 提幣審核 |
 | `GET /fiat-withdrawals`；`PUT /fiat-withdrawals/:id/review` | 法幣提領審核 |
 | `GET /crypto-deposits`、`/fiat-deposits`、`/ledgers`、`/platform/wallet-info` | 充值、流水、平台錢包 |
+| `GET /audit-logs` | 稽核紀錄 |
 | `GET`、`PUT /settings` | 系統設定 |
 | `GET`、`POST /admins`；`PUT /admins/:id`；`POST /admins/:id/reset-password` | 管理員 |
 
@@ -225,7 +231,7 @@ matched ──> paid ──> releasing ──> completed
 | App 分頁 | 市場、訂單、錢包、我的 |
 | App 其他 | 掛單詳情、訂單詳情、充值、提幣、實名 |
 | 商戶後台 | 登入、首次設定、訂單（首頁）、掛單、帳務流水、帳戶 |
-| 營運後台 | 登入、改密碼、總覽、訂單、掛單、錢包、商家（含新增）、會員、實名審核、帳務流水、管理員、系統設定、平台錢包、個人資料 |
+| 營運後台 | 登入、改密碼、總覽、訂單、付款異常、稽核紀錄、掛單、錢包、商家（含新增）、會員、實名審核、帳務流水、管理員、系統設定、平台錢包、個人資料 |
 
 ---
 

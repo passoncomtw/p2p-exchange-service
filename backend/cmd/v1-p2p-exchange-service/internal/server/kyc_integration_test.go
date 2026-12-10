@@ -239,7 +239,7 @@ func newKYCHarness(t *testing.T, keyEnabled bool) *kycHarness {
 		StatusLogRepo: orderstatuslogrepo.New(conn),
 	})
 	for _, r := range wrapBackendRoutes(backendRoutes(handlers.NewBackendHandler(nil, nil, nil, kycSvc, backendOrders, backenddashboard_service.New(dashboardrepo.New(conn))), nil, nil,
-		handlers.NewBackendKYCHandler(kycSvc), nil, nil, nil, nil, nil), authz) {
+		handlers.NewBackendKYCHandler(kycSvc), nil, nil, nil, nil, nil, nil), authz) {
 		if r.Path != "/backend/dashboard" && !strings.HasPrefix(r.Path, "/backend/kyc") {
 			continue
 		}

@@ -2,6 +2,7 @@ package ws
 
 import (
 	"encoding/json"
+	"sync"
 	"testing"
 	"time"
 
@@ -152,3 +153,97 @@ func TestNewMessage(t *testing.T) {
 
 // Ensure websocket import is available (compile-time).
 var _ = websocket.CloseMessage
+
+func TestHubSendToMerchantUsesSeparatePartition(t *testing.T) {
+	hub := NewHub()
+	merchant := makeConn(hub, 30, PlatformMerchant)
+	app := makeConn(hub, 30, PlatformApp)
+	other := makeConn(hub, 31, PlatformMerchant)
+	hub.Register(merchant)
+	hub.Register(app)
+	hub.Register(other)
+
+	msg := []byte(`{"type":"order.status.changed"}`)
+	hub.SendToMerchant(30, msg)
+
+	select {
+	case received := <-merchant.send:
+		if string(received) != string(msg) {
+			t.Fatalf("expected %q, got %q", msg, received)
+		}
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("merchant conn did not receive the message")
+	}
+	for name, c := range map[string]*Conn{"app conn with the same id": app, "other merchant": other} {
+		select {
+		case received := <-c.send:
+			t.Fatalf("%s must not receive merchant message, got %q", name, received)
+		default:
+		}
+	}
+
+	hub.SendToUser(30, msg)
+	select {
+	case received := <-merchant.send:
+		t.Fatalf("SendToUser must not reach merchant conns, got %q", received)
+	default:
+	}
+}
+
+func TestHubUnregisterMerchantReleasesResources(t *testing.T) {
+	hub := NewHub()
+	c := makeConn(hub, 40, PlatformMerchant)
+	hub.Register(c)
+	hub.Unregister(c)
+	// 重複移除不可 panic（不重複關閉 send）。
+	hub.Unregister(c)
+
+	hub.mu.RLock()
+	_, exists := hub.merchantConns[40]
+	hub.mu.RUnlock()
+	if exists {
+		t.Fatal("expected merchant 40 to be removed from hub")
+	}
+	if _, open := <-c.send; open {
+		t.Fatal("expected send channel to be closed after Unregister")
+	}
+	// 移除後再送訊息不可 panic（send on closed channel）。
+	hub.SendToMerchant(40, []byte("x"))
+}
+
+// TestHubConcurrentSendAndUnregister 送訊息與移除連線同時進行時不可 panic，並須通過 -race。
+func TestHubConcurrentSendAndUnregister(t *testing.T) {
+	hub := NewHub()
+	const rounds = 200
+	var wg sync.WaitGroup
+	for i := 0; i < rounds; i++ {
+		conns := []*Conn{
+			makeConn(hub, 1, PlatformApp),
+			makeConn(hub, 1, PlatformMerchant),
+			makeConn(hub, 2, PlatformBackend),
+		}
+		for _, c := range conns {
+			hub.Register(c)
+		}
+		wg.Add(4)
+		go func() {
+			defer wg.Done()
+			hub.SendToUser(1, []byte("u"))
+		}()
+		go func() {
+			defer wg.Done()
+			hub.SendToMerchant(1, []byte("m"))
+		}()
+		go func() {
+			defer wg.Done()
+			hub.BroadcastToBackend([]byte("b"))
+		}()
+		go func() {
+			defer wg.Done()
+			for _, c := range conns {
+				hub.Unregister(c)
+			}
+		}()
+	}
+	wg.Wait()
+}

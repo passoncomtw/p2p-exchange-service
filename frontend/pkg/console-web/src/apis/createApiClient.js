@@ -41,7 +41,8 @@ export const createApiClient = ({ readToken, loginPath, onForbidden }) => {
 
   server.interceptors.request.use((config) => {
     config.requestId = crypto.randomUUID()
-    requestTracker.start(config.requestId)
+    // silent：背景請求（例如輪詢）不顯示全畫面 loading
+    if (!config.silent) requestTracker.start(config.requestId)
     const token = readToken()
     config.sentToken = token
     if (token) config.headers.Authorization = `Bearer ${token}`

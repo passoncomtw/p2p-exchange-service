@@ -39,13 +39,15 @@ var expectedAccess = map[string]map[perm.Role]bool{
 	"POST /backend/orders/:id/remind":       {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
 	"POST /backend/orders/:id/force-cancel": {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
 	"GET /backend/payment-anomalies":        {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
-	"GET /backend/members":                  {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
-	"POST /backend/members/:id/deposit":     {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
-	"POST /backend/members/:id/suspend":     {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
-	"POST /backend/members/:id/resume":      {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
-	"GET /backend/platform/wallet-info":     {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: true},
-	"GET /backend/crypto-deposits":          {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: true},
-	"GET /backend/fiat-deposits":            {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: true},
+	// 標記付款異常已處理：路由層為 orders full；信用卡充值的異常另由 service 要求 wallet full（客服回 403）。
+	"POST /backend/payment-anomalies/:id/resolve": {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
+	"GET /backend/members":                        {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
+	"POST /backend/members/:id/deposit":           {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
+	"POST /backend/members/:id/suspend":           {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
+	"POST /backend/members/:id/resume":            {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
+	"GET /backend/platform/wallet-info":           {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: true},
+	"GET /backend/crypto-deposits":                {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: true},
+	"GET /backend/fiat-deposits":                  {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: true},
 	// 營運帳務流水（issue #46）：沿用錢包模組 view，超級管理員與財務，客服不可。
 	"GET /backend/ledgers":                     {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: true},
 	"GET /backend/fiat-withdrawals":            {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: true},
@@ -54,14 +56,16 @@ var expectedAccess = map[string]map[perm.Role]bool{
 	"GET /backend/crypto-withdrawals":              {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: true},
 	"POST /backend/crypto-withdrawals/:id/approve": {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: true},
 	"POST /backend/crypto-withdrawals/:id/reject":  {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: true},
-	"GET /backend/settings":                        {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
-	"PUT /backend/settings":                        {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
-	"GET /backend/me":                              {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: true},
-	"PUT /backend/me/password":                     {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: true},
-	"GET /backend/admins":                          {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
-	"POST /backend/admins":                         {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
-	"PUT /backend/admins/:id":                      {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
-	"POST /backend/admins/:id/reset-password":      {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
+	// 稽核紀錄（唯讀）：只給超級管理員。
+	"GET /backend/audit-logs":                 {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
+	"GET /backend/settings":                   {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
+	"PUT /backend/settings":                   {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
+	"GET /backend/me":                         {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: true},
+	"PUT /backend/me/password":                {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: true},
+	"GET /backend/admins":                     {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
+	"POST /backend/admins":                    {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
+	"PUT /backend/admins/:id":                 {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
+	"POST /backend/admins/:id/reset-password": {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
 	// 商家管理（issue #37）僅超級管理員。
 	"GET /backend/merchants":                     {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
 	"POST /backend/merchants":                    {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
@@ -157,7 +161,7 @@ func buildRoutes(t *testing.T, users *fakeBackendUsers) map[string]http.Handler 
 	cfg.Backend.AccessSecret = testBackendSecret
 	authz := middleware.NewBackendAuthz(backend_auth_service.New(cfg, users, nil))
 
-	routes := backendRoutes(nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	routes := backendRoutes(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	for i := range routes {
 		routes[i].Handler = reachedHandler
 	}
@@ -192,7 +196,7 @@ func methodOf(key string) string {
 
 // TestEveryBackendRouteDeclaresPermission 已註冊的 /backend/* 路由與期望表完全一致，且每條都有權限宣告。
 func TestEveryBackendRouteDeclaresPermission(t *testing.T) {
-	routes := backendRoutes(nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	routes := backendRoutes(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	seen := make(map[string]bool)
 	for _, r := range routes {
 		key := r.Method + " " + r.Path

@@ -18,9 +18,10 @@ type merchantRoute struct {
 	Handler      http.HandlerFunc
 }
 
-// merchantRoutes 列出全部 /merchant/* 路由。登入與首次設定允許待啟用商家呼叫；業務路由只開放正常（active）商家。
+// merchantRoutes 列出全部 /merchant/* 路由。登入與首次設定允許待啟用商家呼叫；業務路由與即時通知票券只開放正常（active）商家。
 // 刻意不開放：訂單詳情、付款、吃單、取消訂單、公開掛單、法幣出入金。
-func merchantRoutes(h *handlers.MerchantHandler, b *handlers.MerchantBusinessHandler) []merchantRoute {
+// WebSocket 連線（GET /ws/merchant）以票券驗證，不在此表，見 server.go。
+func merchantRoutes(h *handlers.MerchantHandler, b *handlers.MerchantBusinessHandler, ws *handlers.MerchantWSHandler) []merchantRoute {
 	return []merchantRoute{
 		{Method: http.MethodPost, Path: "/merchant/auth/login", Public: true, Handler: h.Login},
 		{Method: http.MethodGet, Path: "/merchant/me", AllowPending: true, Handler: h.Me},
@@ -37,6 +38,7 @@ func merchantRoutes(h *handlers.MerchantHandler, b *handlers.MerchantBusinessHan
 		{Method: http.MethodPost, Path: "/merchant/wallets/crypto/withdraw", Handler: b.Withdraw},
 		{Method: http.MethodGet, Path: "/merchant/payment-methods", Handler: b.ListPaymentMethods},
 		{Method: http.MethodPost, Path: "/merchant/payment-methods", Handler: b.CreatePaymentMethod},
+		{Method: http.MethodPut, Path: "/merchant/payment-methods/:id", Handler: b.ChangePaymentMethod},
 		{Method: http.MethodGet, Path: "/merchant/listings", Handler: b.ListListings},
 		{Method: http.MethodPost, Path: "/merchant/listings", Handler: b.CreateListing},
 		{Method: http.MethodPut, Path: "/merchant/listings/:id", Handler: b.UpdateListing},
@@ -47,6 +49,7 @@ func merchantRoutes(h *handlers.MerchantHandler, b *handlers.MerchantBusinessHan
 		{Method: http.MethodGet, Path: "/merchant/orders/:id", Handler: b.GetOrder},
 		{Method: http.MethodGet, Path: "/merchant/orders/:id/logs", Handler: b.ListOrderLogs},
 		{Method: http.MethodPut, Path: "/merchant/orders/:id/confirm", Handler: b.ConfirmOrder},
+		{Method: http.MethodPost, Path: "/merchant/ws-ticket", Handler: ws.Ticket},
 	}
 }
 
