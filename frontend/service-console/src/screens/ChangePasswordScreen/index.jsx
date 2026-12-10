@@ -54,7 +54,7 @@ const ChangePasswordScreen = () => {
     >
       <Typography
         role="status"
-        sx={{ p: '10px 12px', bgcolor: tokens.warningBg, borderRadius: '10px', fontSize: 13, lineHeight: 1.6, color: tokens.warning }}
+        sx={{ p: '10px 12px', bgcolor: tokens.warningBg, borderRadius: '10px', fontSize: 13, lineHeight: 1.6, color: '#6B3300' }}
       >
         {t('changePassword.notice')}
       </Typography>

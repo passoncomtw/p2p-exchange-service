@@ -21,7 +21,7 @@ const menuPaperSx = {
   borderRadius: '12px',
   boxShadow: '0 12px 32px rgba(15, 33, 64, 0.16)',
 }
-const menuItemSx = { minHeight: 44, px: '12px', borderRadius: `${radius.sm}px`, fontSize: 15 }
+const menuItemSx = { minHeight: { xs: 44, sm: 44 }, px: '12px', borderRadius: `${radius.sm}px`, fontSize: 15 }
 const menuDividerSx = { '&.MuiDivider-root': { my: '6px' } }
 
 const MenuIcon = () => (
