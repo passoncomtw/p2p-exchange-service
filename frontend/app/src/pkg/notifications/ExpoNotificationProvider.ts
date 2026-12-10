@@ -98,6 +98,15 @@ export class ExpoNotificationProvider implements INotificationProvider {
     return () => sub.remove()
   }
 
+  /**
+   * getExpoPushTokenAsync 會把自動伺服器註冊設為啟用並持久化，expo-notifications 在每次載入時
+   * 依此重新註冊裝置；因此必須先關閉自動註冊，再解除註冊，登出後冷啟動才不會恢復推播。
+   */
+  async deactivate(): Promise<void> {
+    await Notifications.setAutoServerRegistrationEnabledAsync(false)
+    await Notifications.unregisterForNotificationsAsync()
+  }
+
   async getInitialNotification(): Promise<NotificationMessage | null> {
     try {
       const response = await Notifications.getLastNotificationResponseAsync()
