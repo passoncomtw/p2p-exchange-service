@@ -3,13 +3,13 @@ import { useTranslation } from 'react-i18next'
 import { useDispatch } from 'react-redux'
 import { Link, useNavigate } from 'react-router'
 import { Alert, Box, Button, TextField } from '@mui/material'
+import { MockNotice } from 'console-web/components/MockNotice'
 import { merchantsApi } from 'src/apis/merchants'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
 import { pushNotification } from 'console-web/slices/notificationSlice'
 import { FormGrid } from 'src/components/FormGrid'
 import { PageStack } from 'console-web/components/PageStack'
 import { SectionCard } from 'console-web/components/SectionCard'
-import { TemporaryPasswordDialog } from 'src/components/TemporaryPasswordDialog'
 import { isContactPhone, isEmail, isTaxId, MERCHANT_FIELD_MAX_LENGTH } from 'src/utils/validators'
 
 const FIELDS = ['name', 'legalEntity', 'taxId', 'contactName', 'contactPhone', 'loginEmail']
@@ -38,8 +38,6 @@ const MerchantNewScreen = () => {
   const [form, setForm] = useState(EMPTY_FORM)
   const [error, setError] = useState(null)
   const [submitting, setSubmitting] = useState(false)
-  // 臨時密碼只存在這個元件的狀態，關閉對話框後離開本頁，不寫入 store 或任何儲存空間
-  const [issued, setIssued] = useState(null)
 
   const change = (field) => (event) => {
     setForm({ ...form, [field]: event.target.value })
@@ -57,9 +55,10 @@ const MerchantNewScreen = () => {
     }
     setSubmitting(true)
     try {
-      const result = await merchantsApi.create(values)
-      setIssued({ loginEmail: result.loginEmail, temporaryPassword: result.temporaryPassword })
+      // 依設計稿初始密碼改由系統寄到登入 Email；回應中的臨時密碼不讀取、不顯示也不保存
+      await merchantsApi.create(values)
       dispatch(pushNotification({ type: 'success', message: t('merchant.created', { name: values.name }) }))
+      navigate('/merchants')
     } catch (requestError) {
       if (!isHandledGlobally(requestError)) setError(apiErrorMessage(requestError, t('common.loadFailed')))
     } finally {
@@ -79,25 +78,18 @@ const MerchantNewScreen = () => {
                 placeholder={t(`merchant.placeholder.${field}`)}
                 value={form[field]}
                 onChange={change(field)}
-                disabled={Boolean(issued)}
               />
             ))}
           </FormGrid>
           <Alert severity="info" icon={false}>{t('merchant.createHint')}</Alert>
+          <MockNotice>{t('merchant.emailNotice')}</MockNotice>
           {error && <Alert severity="error">{error}</Alert>}
           <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
             <Button variant="outlined" color="inherit" component={Link} to="/merchants">{t('common.cancel')}</Button>
-            <Button variant="contained" type="submit" disabled={submitting || Boolean(issued)}>{t('merchant.submit')}</Button>
+            <Button variant="contained" type="submit" disabled={submitting}>{t('merchant.submit')}</Button>
           </Box>
         </Box>
       </SectionCard>
-      {issued && (
-        <TemporaryPasswordDialog
-          username={issued.loginEmail}
-          temporaryPassword={issued.temporaryPassword}
-          onClose={() => { setIssued(null); navigate('/merchants') }}
-        />
-      )}
     </PageStack>
   )
 }

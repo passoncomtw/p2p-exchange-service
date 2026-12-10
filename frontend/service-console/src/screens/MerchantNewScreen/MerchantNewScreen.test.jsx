@@ -10,7 +10,7 @@ import { MerchantDrawer } from 'src/screens/MerchantListScreen/MerchantDrawer'
 
 vi.mock('src/apis/merchants', () => ({
   merchantsApi: {
-    list: vi.fn(), detail: vi.fn(), create: vi.fn(), suspend: vi.fn(), resume: vi.fn(), resetPassword: vi.fn(), resetTotp: vi.fn(),
+    list: vi.fn(), detail: vi.fn(), create: vi.fn(), suspend: vi.fn(), resume: vi.fn(),
   },
 }))
 
@@ -22,7 +22,7 @@ const VALID_FORM = {
   統一編號: '12345678',
   聯絡人: '王小明',
   聯絡電話: '0912345678',
-  '登入 Email': 'owner@example.com',
+  '登入帳號（Email）': 'owner@example.com',
 }
 
 const DETAIL = {
@@ -60,7 +60,7 @@ const renderWithStore = (ui, path = '/') => render(
   </Provider>,
 )
 
-describe('開通商家與重設密碼：臨時密碼只顯示在對話框', () => {
+describe('開通商家與商家詳情', () => {
   let consoleSpies
 
   beforeEach(() => {
@@ -87,14 +87,20 @@ describe('開通商家與重設密碼：臨時密碼只顯示在對話框', () =
     '/merchants/new',
   )
 
-  it('開通成功後顯示一次臨時密碼，關閉後回到列表且不留存', async () => {
+  it('依設計稿說明初始密碼寄到登入 Email，並標示寄信尚未提供', () => {
+    renderNewScreen()
+    expect(screen.getByText(/初始密碼寄到登入 Email/)).toBeInTheDocument()
+    expect(screen.getByRole('note')).toHaveTextContent('系統目前尚未寄送初始密碼信')
+  })
+
+  it('開通仍呼叫 merchants.create，成功後回到列表，不顯示也不保存臨時密碼', async () => {
     merchantsApi.create.mockResolvedValue({ id: 3, loginEmail: 'owner@example.com', status: 'pending', temporaryPassword: TEMPORARY_PASSWORD })
     renderNewScreen()
 
     fillForm(VALID_FORM)
-    fireEvent.click(screen.getByRole('button', { name: '開通並產生初始密碼' }))
+    fireEvent.click(screen.getByRole('button', { name: '開通並寄送初始密碼' }))
 
-    expect(await screen.findByText(TEMPORARY_PASSWORD)).toBeInTheDocument()
+    expect(await screen.findByText('merchant-list')).toBeInTheDocument()
     expect(merchantsApi.create).toHaveBeenCalledWith({
       name: '範例商行',
       legalEntity: '範例商行有限公司',
@@ -103,11 +109,7 @@ describe('開通商家與重設密碼：臨時密碼只顯示在對話框', () =
       contactPhone: '0912345678',
       loginEmail: 'owner@example.com',
     })
-    await expectNotStored(TEMPORARY_PASSWORD, consoleSpies)
-
-    fireEvent.click(screen.getByRole('button', { name: '我已記下' }))
-    expect(await screen.findByText('merchant-list')).toBeInTheDocument()
-    await waitFor(() => expect(screen.queryByText(TEMPORARY_PASSWORD)).not.toBeInTheDocument())
+    expect(screen.queryByText(TEMPORARY_PASSWORD)).not.toBeInTheDocument()
     await expectNotStored(TEMPORARY_PASSWORD, consoleSpies)
   })
 
@@ -115,41 +117,38 @@ describe('開通商家與重設密碼：臨時密碼只顯示在對話框', () =
     renderNewScreen()
 
     fillForm({ ...VALID_FORM, 統一編號: '1234' })
-    fireEvent.click(screen.getByRole('button', { name: '開通並產生初始密碼' }))
+    fireEvent.click(screen.getByRole('button', { name: '開通並寄送初始密碼' }))
 
     expect(await screen.findByText('統一編號須為 8 碼數字')).toBeInTheDocument()
     expect(merchantsApi.create).not.toHaveBeenCalled()
   })
 
-  it('後端拒絕（名稱重複）時顯示後端訊息', async () => {
+  it('後端拒絕（名稱重複）時顯示後端訊息並留在本頁', async () => {
     merchantsApi.create.mockRejectedValue(new AxiosError('conflict', 'ERR_BAD_REQUEST', {}, null, {
       status: 409, data: { code: 409, message: '商戶名稱已存在' }, headers: {}, config: {},
     }))
     renderNewScreen()
 
     fillForm(VALID_FORM)
-    fireEvent.click(screen.getByRole('button', { name: '開通並產生初始密碼' }))
+    fireEvent.click(screen.getByRole('button', { name: '開通並寄送初始密碼' }))
 
     expect(await screen.findByText('商戶名稱已存在')).toBeInTheDocument()
+    expect(screen.queryByText('merchant-list')).not.toBeInTheDocument()
   })
 
-  it('重設密碼的臨時密碼只顯示在對話框，關閉後清除', async () => {
+  it('詳情依設計稿顯示基本資料與三項統計，不提供重設密碼與重設二次驗證', async () => {
     merchantsApi.detail.mockResolvedValue(DETAIL)
-    merchantsApi.resetPassword.mockResolvedValue({ id: 3, loginEmail: 'owner@example.com', status: 'pending', temporaryPassword: TEMPORARY_PASSWORD })
     renderWithStore(<MerchantDrawer merchantId={3} onClose={() => {}} onChanged={() => {}} />)
 
-    fireEvent.click(await screen.findByRole('button', { name: '重設密碼' }))
-    fireEvent.click(within(await screen.findByRole('dialog', { name: '重設商家密碼' })).getByRole('button', { name: '重設密碼' }))
-
-    expect(await screen.findByText(TEMPORARY_PASSWORD)).toBeInTheDocument()
-    expect(merchantsApi.resetPassword).toHaveBeenCalledWith(3)
-    await expectNotStored(TEMPORARY_PASSWORD, consoleSpies)
-
-    fireEvent.click(screen.getByRole('button', { name: '我已記下' }))
-    await waitFor(() => expect(screen.queryByText(TEMPORARY_PASSWORD)).not.toBeInTheDocument())
+    expect(await screen.findByText('範例商行有限公司')).toBeInTheDocument()
+    expect(screen.getByText('上架中掛單').nextSibling).toHaveTextContent('2')
+    expect(screen.getByText('鎖定 USDT').nextSibling).toHaveTextContent('500.00')
+    expect(screen.getByText('進行中訂單').nextSibling).toHaveTextContent('3')
+    expect(screen.queryByRole('button', { name: '重設密碼' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重設二次驗證' })).not.toBeInTheDocument()
   })
 
-  it('停權確認視窗顯示重新取得的待付款與待放行筆數', async () => {
+  it('停權確認視窗顯示重新取得的待付款與待放行筆數，確認後呼叫 merchants.suspend', async () => {
     merchantsApi.detail
       .mockResolvedValueOnce(DETAIL)
       .mockResolvedValue({ ...DETAIL, stats: { ...DETAIL.stats, matchedOrders: 3, paidOrders: 4 } })
@@ -164,5 +163,17 @@ describe('開通商家與重設密碼：臨時密碼只顯示在對話框', () =
     fireEvent.click(within(dialog).getByRole('button', { name: '停權' }))
     await waitFor(() => expect(merchantsApi.suspend).toHaveBeenCalledWith(3))
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
+  })
+
+  it('已停權商家顯示解除停權，確認後呼叫 merchants.resume', async () => {
+    merchantsApi.detail.mockResolvedValue({ ...DETAIL, status: 'suspended', statusBeforeSuspend: 'active' })
+    merchantsApi.resume.mockResolvedValue({})
+    renderWithStore(<MerchantDrawer merchantId={3} onClose={() => {}} onChanged={() => {}} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '解除停權' }))
+    const dialog = await screen.findByRole('dialog', { name: '解除停權' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '解除停權' }))
+    await waitFor(() => expect(merchantsApi.resume).toHaveBeenCalledWith(3))
+    expect(merchantsApi.suspend).not.toHaveBeenCalled()
   })
 })
