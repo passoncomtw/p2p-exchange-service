@@ -1,10 +1,9 @@
 import { useEffect } from 'react'
 import { useDispatch } from 'react-redux'
 import { useTranslation } from 'react-i18next'
-import { Alert, Box, Skeleton } from '@mui/material'
+import { Alert, Box, Skeleton, Typography } from '@mui/material'
 import { meApi } from 'src/apis/me'
 import { useRequest } from 'console-web/hooks/useRequest'
-import { InfoGrid } from 'console-web/components/InfoGrid'
 import { PageStack } from 'console-web/components/PageStack'
 import { SectionCard } from 'console-web/components/SectionCard'
 import { StatusChip } from 'src/components/StatusChip'
@@ -27,6 +26,17 @@ const LoginRow = ({ login }) => {
   )
 }
 
+const ProfileGrid = ({ items }) => (
+  <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: '16px 24px' }}>
+    {items.map(({ label, value }) => (
+      <Box key={label} sx={{ minWidth: 0 }}>
+        <Typography sx={{ fontSize: 12, color: tokens.textMuted }}>{label}</Typography>
+        <Box sx={{ fontSize: 14, wordBreak: 'break-all' }}>{value}</Box>
+      </Box>
+    ))}
+  </Box>
+)
+
 const MeScreen = () => {
   const { t } = useTranslation()
   const dispatch = useDispatch()
@@ -43,7 +53,7 @@ const MeScreen = () => {
   return (
     <PageStack>
       <SectionCard>
-        <InfoGrid
+        <ProfileGrid
           items={[
             { label: t('admin.column.account'), value: data.username },
             { label: t('admin.column.name'), value: data.name || EMPTY },
