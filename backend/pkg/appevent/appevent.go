@@ -1,0 +1,54 @@
+// Package appevent 發布給 App 使用者的即時事件（WebSocket）與手機推播。
+// 事件只是輔助訊息，不是資金異動：一律在交易提交後呼叫，發布失敗不影響已完成的操作。
+package appevent
+
+import (
+	"encoding/json"
+	"strconv"
+
+	"github.com/zeromicro/go-zero/core/logx"
+
+	"p2p-exchange/pkg/mq"
+	"p2p-exchange/pkg/notification"
+	pkgws "p2p-exchange/pkg/ws"
+)
+
+// Push 發布一則手機推播；publisher 為 nil 時不發布。
+func Push(publisher mq.Publisher, message notification.Message) {
+	if publisher == nil {
+		return
+	}
+	data, err := json.Marshal(message)
+	if err != nil {
+		logx.Errorf("app-event: marshal push for user %d: %v", message.RecipientID, err)
+		return
+	}
+	publisher.PublishAsync(notification.SubjectPush, data)
+}
+
+// WalletChanged 通知使用者的錢包或充值、提幣紀錄有變動。
+func WalletChanged(publisher mq.Publisher, userID int64, currency string) {
+	if publisher == nil {
+		return
+	}
+	data, err := pkgws.NewMessage(pkgws.EventWalletBalanceChanged, pkgws.WalletBalanceChangedData{
+		UserID:   userID,
+		Currency: currency,
+	})
+	if err != nil {
+		logx.Errorf("app-event: build wallet message for user %d: %v", userID, err)
+		return
+	}
+	publisher.PublishAsync(pkgws.SubjectNotifyUserPrefix+strconv.FormatInt(userID, 10), data)
+}
+
+// WalletChangedWithPush 發布錢包變動事件，並推播給使用者。
+func WalletChangedWithPush(publisher mq.Publisher, userID int64, currency, title, body string) {
+	WalletChanged(publisher, userID, currency)
+	Push(publisher, notification.Message{
+		RecipientID: userID,
+		Title:       title,
+		Body:        body,
+		Channel:     notification.ChannelSystem,
+	})
+}

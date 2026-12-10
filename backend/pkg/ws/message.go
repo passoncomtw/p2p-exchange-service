@@ -12,6 +12,9 @@ const (
 	SubjectNotifyBuyerPrefix  = "notify.buyer."
 	SubjectNotifySellerPrefix = "notify.seller."
 
+	// SubjectNotifyUserPrefix 用於推送給單一 App 使用者的已包裝訊息，完整 subject 為 prefix + userID。
+	SubjectNotifyUserPrefix = "notify.user."
+
 	// WebSocket message type（前端 event.type 識別用）。
 	EventOrderStatusChanged    = "order.status.changed"
 	EventWalletBalanceChanged  = "wallet.balance.changed"
@@ -32,11 +35,10 @@ type OrderStatusChangedData struct {
 	SellerID int64  `json:"seller_id"`
 }
 
-// WalletBalanceChangedData 是 wallet.balance.changed 事件的 payload。
+// WalletBalanceChangedData 是 wallet.balance.changed 事件的 payload；收到後由客戶端重新查詢餘額與紀錄。
 type WalletBalanceChangedData struct {
 	UserID   int64  `json:"user_id"`
 	Currency string `json:"currency"`
-	Balance  string `json:"balance"`
 }
 
 // FiatWithdrawalCreatedData 是 fiat.withdrawal.created 事件的 payload（廣播給後台）。

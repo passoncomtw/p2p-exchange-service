@@ -18,6 +18,7 @@ import (
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	listing_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/listing"
 	apierrors "p2p-exchange/internal/errors"
+	"p2p-exchange/pkg/mq"
 )
 
 // errListingNotCancellable 掛單已是終態（cancelled / completed），不可再下架。
@@ -61,6 +62,7 @@ type backendAdminService struct {
 	userRepo         userrepo.UserRepository
 	fiatWithdrawRepo fiatwithdrawrepo.FiatWithdrawRepository
 	suspensionRepo   ordersuspensionrepo.OrderSuspensionRepository
+	publisher        mq.Publisher
 }
 
 func New(
@@ -72,6 +74,7 @@ func New(
 	userRepo userrepo.UserRepository,
 	fiatWithdrawRepo fiatwithdrawrepo.FiatWithdrawRepository,
 	suspensionRepo ordersuspensionrepo.OrderSuspensionRepository,
+	publisher mq.Publisher,
 ) BackendAdminService {
 	return &backendAdminService{
 		db:               db,
@@ -82,6 +85,7 @@ func New(
 		userRepo:         userRepo,
 		fiatWithdrawRepo: fiatWithdrawRepo,
 		suspensionRepo:   suspensionRepo,
+		publisher:        publisher,
 	}
 }
 

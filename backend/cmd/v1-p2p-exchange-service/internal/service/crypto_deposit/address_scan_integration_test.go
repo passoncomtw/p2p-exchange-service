@@ -142,7 +142,7 @@ func newAddressScanHarnessOn(t *testing.T, conn sqlx.SqlConn) *addressScanHarnes
 // newRunner 建立不使用 Redis 的掃描器（不靠掃描鎖）。
 func (h *addressScanHarness) newRunner(depositRepo cryptodepositrepo.CryptoDepositRepository) *TronScannerRunner {
 	return NewTronScannerRunner(h.conn, nil, depositRepo, cryptodepositaddressrepo.New(h.conn),
-		walletrepo.New(h.conn, nil), userrepo.New(h.conn), h.allocator, h.cfg)
+		walletrepo.New(h.conn, nil), userrepo.New(h.conn), h.allocator, h.cfg, nil)
 }
 
 func (h *addressScanHarness) newUser() int64 {

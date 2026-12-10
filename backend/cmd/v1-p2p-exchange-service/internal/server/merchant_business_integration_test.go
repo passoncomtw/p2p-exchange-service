@@ -212,7 +212,7 @@ func newBizHarnessOn(t *testing.T, conn sqlx.SqlConn, publisher mq.Publisher) *b
 		auth:      auth,
 		admin:     merchant_admin_service.New(settings, merchants, listings, wallets, depositSvc, withdrawSvc),
 		backendAdmin: backend_admin_service.New(conn, cfg, listings, orders, wallets, userrepo.New(conn),
-			fiatwithdrawrepo.New(conn), suspensions),
+			fiatwithdrawrepo.New(conn), suspensions, nil),
 		trade:    trade,
 		orderSvc: orderSvc,
 		expired: order_service.ExpiredOrderConsumerDeps{

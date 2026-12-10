@@ -28,6 +28,7 @@ func RegisterWsEventConsumer(deps WsEventDeps) {
 		{"notify.admin.*", func(data []byte) error { return pushToBackend(data, deps.Hub) }},
 		{"notify.buyer.*", func(data []byte) error { return pushToBuyer(data, deps.Hub) }},
 		{"notify.seller.*", func(data []byte) error { return pushToSeller(data, deps.Hub) }},
+		{pkgws.SubjectNotifyUserPrefix + "*", func(data []byte) error { return forwardToUser(data, deps.Hub) }},
 	}
 
 	for _, s := range subjects {
@@ -109,4 +110,22 @@ func orderStatusMessage(data []byte, role string) (pkgws.OrderStatusChangedData,
 		return payload, nil, false
 	}
 	return payload, msg, true
+}
+
+// forwardToUser 把 notify.user.* 的訊息原樣推送給 payload 指定的使用者。
+func forwardToUser(data []byte, hub *pkgws.Hub) error {
+	var message pkgws.Message
+	var target struct {
+		UserID int64 `json:"user_id"`
+	}
+	if err := json.Unmarshal(data, &message); err != nil {
+		logx.Errorf("ws-event: unmarshal user notify error: %v", err)
+		return nil
+	}
+	if err := json.Unmarshal(message.Data, &target); err != nil || target.UserID <= 0 {
+		logx.Errorf("ws-event: invalid user notify payload: type=%s", message.Type)
+		return nil
+	}
+	hub.SendToUser(target.UserID, data)
+	return nil
 }

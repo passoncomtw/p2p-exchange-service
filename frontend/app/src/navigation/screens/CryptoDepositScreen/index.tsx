@@ -10,6 +10,8 @@ import { Bullets, Button, Card, Chip, ErrorText, Field, Hint, Loading, Num, Row,
 import { isKycApproved } from '@/constants/kyc';
 import { useCountdown } from '@/hooks/useCountdown';
 import { useFocusData } from '@/hooks/useFocusData';
+import { useRealtimeReload } from '@/hooks/useRealtimeReload';
+import { WALLET_EVENTS } from '@/constants/realtime';
 import KycScreen from '@/navigation/screens/KycScreen';
 import { useAppDispatch } from '@/navigation/store/hooks';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
@@ -62,13 +64,19 @@ export default function CryptoDepositScreen() {
     async () => (passed ? (await walletApi.listCryptoDeposits()).list : null),
     [passed],
   );
-  const { data: deposits, loading: depositsLoading } = useFocusData(depositsLoader);
+  const { data: deposits, loading: depositsLoading, reload: reloadDeposits } = useFocusData(depositsLoader);
 
   const fiatLoader = React.useCallback(
     async () => (passed ? (await walletApi.listFiatDeposits()).list : null),
     [passed],
   );
   const { data: fiatDeposits, loading: fiatLoading, reload: reloadFiat } = useFocusData(fiatLoader);
+
+  const reloadRecords = React.useCallback(() => {
+    reloadDeposits();
+    reloadFiat();
+  }, [reloadDeposits, reloadFiat]);
+  useRealtimeReload(reloadRecords, WALLET_EVENTS);
 
   if (!kyc) {
     return <Screen title="充值 USDT">{loading ? <Loading /> : <Hint>無法取得充值資訊</Hint>}</Screen>;
