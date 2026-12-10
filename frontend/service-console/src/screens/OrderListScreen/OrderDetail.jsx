@@ -4,16 +4,17 @@ import { useDispatch, useSelector } from 'react-redux'
 import { Alert, Box, Button } from '@mui/material'
 import { ordersApi } from 'src/apis/orders'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
-import { OrderDrawer } from 'src/components/OrderDrawer'
 import { selectRole, usePermission } from 'src/hooks/usePermission'
 import { useRequest } from 'console-web/hooks/useRequest'
 import { pushNotification } from 'console-web/slices/notificationSlice'
 import { canForceCancelOrder, LEVEL } from 'src/utils/permissions'
 import { ForceCancelOrderDialog } from './ForceCancelOrderDialog'
 import { toOrderView } from './toOrderView'
+import { OrderDrawer } from './OrderDrawer'
 import { tokens } from 'src/theme/tokens'
 
-const actionSx = { flex: '1 1 180px', minHeight: 46 }
+const actionSx = { flex: '1 1 180px', minHeight: 46, fontSize: 14 }
+const OPEN_STATUSES = ['matched', 'paid']
 
 // 操作按鈕只依詳情端點的最新資料決定，列表列僅作為載入前的顯示
 export const OrderDetail = ({ row, onClose, onChanged }) => {
@@ -26,7 +27,7 @@ export const OrderDetail = ({ row, onClose, onChanged }) => {
   const canForceCancel = canForceCancelOrder(useSelector(selectRole))
   const order = data ? toOrderView(data) : row
   const showRemind = canRemind && data?.releaseOverdue
-  const showForceCancel = canForceCancel && data?.status === 'matched'
+  const showForceCancel = canForceCancel && OPEN_STATUSES.includes(data?.status)
 
   const refresh = () => {
     reload()

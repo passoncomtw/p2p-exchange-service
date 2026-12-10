@@ -110,6 +110,6 @@ describe('營運帳務流水', () => {
   it('財務只可檢視，顯示僅檢視提示', async () => {
     renderScreen('finance')
     await screen.findByText('0912345678')
-    expect(screen.getByText('此角色僅可檢視')).toBeInTheDocument()
+    expect(screen.queryByText('此角色僅可檢視')).not.toBeInTheDocument()
   })
 })

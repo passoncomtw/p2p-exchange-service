@@ -8,7 +8,7 @@ const percentOf = (part, whole) => (whole > 0 ? `${(Number(part) / whole) * 100}
 export const QuotaBar = ({ sold, reserved, remaining }) => {
   const whole = Number(sold) + Number(reserved) + Number(remaining)
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 220 }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: '6px', width: 228 }}>
       <Box aria-hidden="true" sx={{ display: 'flex', height: 8, borderRadius: '4px', overflow: 'hidden', bgcolor: tokens.quotaTrack }}>
         <Box sx={{ width: percentOf(sold, whole), bgcolor: tokens.textPrimary }} />
         <Box sx={{ width: percentOf(reserved, whole), bgcolor: tokens.sidebarBadge }} />

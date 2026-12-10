@@ -15,7 +15,7 @@ export const LISTING_STATUS_TONE = {
   active: 'success',
   paused: 'warning',
   completed: 'neutral',
-  cancelled: 'neutral',
+  cancelled: 'danger',
 }
 
 // 後台下發列表的後端狀態值

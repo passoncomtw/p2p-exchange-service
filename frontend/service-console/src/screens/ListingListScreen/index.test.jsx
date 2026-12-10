@@ -26,19 +26,23 @@ const rowOf = (id) => screen.getByText(`#${id}`).closest('tr')
 describe('掛單管理', () => {
   afterEach(() => vi.clearAllMocks())
 
-  it('狀態分頁與類型分頁對應後端 status 與 type 參數', async () => {
-    renderScreen()
+  it('逐批抓取後以狀態分頁與類型分頁計數、篩選', async () => {
+    renderScreen('super', [SELL, BUY, DONE, { ...SELL, id: 15, status: 'cancelled' }])
     await screen.findByText('#12')
-    expect(listingsApi.list).toHaveBeenLastCalledWith({ type: '', status: '', limit: 20, offset: 0 })
+    expect(listingsApi.list).toHaveBeenCalledWith({ limit: 100, offset: 0 })
     const statusTabs = within(screen.getByRole('tablist', { name: '掛單狀態' }))
     const sideTabs = within(screen.getByRole('tablist', { name: '掛單類型' }))
-    expect(statusTabs.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['全部', '上架中', '已暫停', '已下架'])
-    expect(sideTabs.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['全部類型', '賣幣', '買幣'])
+    const textsOf = (tabs) => tabs.getAllByRole('tab').map((tab) => tab.textContent)
+    expect(textsOf(statusTabs)).toEqual(['全部4', '上架中1', '已暫停1', '已強制下架1'])
+    expect(textsOf(sideTabs)).toEqual(['全部類型4', '賣幣3', '買幣1'])
 
-    fireEvent.click(statusTabs.getByRole('tab', { name: '已下架' }))
-    await waitFor(() => expect(listingsApi.list).toHaveBeenLastCalledWith({ type: '', status: 'cancelled', limit: 20, offset: 0 }))
-    fireEvent.click(sideTabs.getByRole('tab', { name: '買幣' }))
-    await waitFor(() => expect(listingsApi.list).toHaveBeenLastCalledWith({ type: 'buy', status: 'cancelled', limit: 20, offset: 0 }))
+    fireEvent.click(statusTabs.getByRole('tab', { name: /^已強制下架/ }))
+    expect(screen.getByText('#15')).toBeInTheDocument()
+    expect(screen.queryByText('#12')).not.toBeInTheDocument()
+    fireEvent.click(sideTabs.getByRole('tab', { name: /^買幣/ }))
+    expect(textsOf(statusTabs)).toEqual(['全部1', '上架中0', '已暫停1', '已強制下架0'])
+    expect(screen.queryByText('#15')).not.toBeInTheDocument()
+    expect(listingsApi.list).toHaveBeenCalledTimes(1)
   })
 
   it('欄位依設計稿：類型標籤、額度三段數量，不再顯示總量', async () => {
