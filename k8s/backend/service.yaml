@@ -10,11 +10,7 @@ spec:
     - name: http
       protocol: TCP
       port: 80
-      targetPort: 8888
-    - name: ws
-      protocol: TCP
-      port: 8889
-      targetPort: 8889
+      targetPort: 3000
   type: ClusterIP
 ---
 apiVersion: v1

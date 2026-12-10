@@ -5,7 +5,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import 'src/i18n'
 import { cryptoWithdrawalsApi } from 'src/apis/cryptoWithdrawals'
 import { depositsApi } from 'src/apis/deposits'
-import notificationReducer from 'src/slices/notificationSlice'
+import notificationReducer from 'console-web/slices/notificationSlice'
 import WalletScreen from '.'
 
 vi.mock('src/apis/cryptoWithdrawals', () => ({

@@ -136,3 +136,30 @@ func TestTronGridURLValidation(t *testing.T) {
 		t.Fatalf("tron disabled: Validate() = %v", err)
 	}
 }
+
+// TestOverridePort HTTP_PORT 空字串沿用設定檔，正整數覆寫，其他值回錯誤且不改動埠號。
+func TestOverridePort(t *testing.T) {
+	const configured = 8888
+	cases := map[string]struct {
+		value   string
+		port    int
+		wantErr bool
+	}{
+		"unset":       {value: "", port: configured},
+		"override":    {value: "3000", port: 3000},
+		"zero":        {value: "0", port: configured, wantErr: true},
+		"negative":    {value: "-1", port: configured, wantErr: true},
+		"not integer": {value: "30.5", port: configured, wantErr: true},
+		"not number":  {value: "tcp://10.0.0.1:80", port: configured, wantErr: true},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			var c Config
+			c.Port = configured
+			err := c.overridePort(tc.value)
+			if (err != nil) != tc.wantErr || c.Port != tc.port {
+				t.Fatalf("overridePort(%q): port=%d err=%v", tc.value, c.Port, err)
+			}
+		})
+	}
+}

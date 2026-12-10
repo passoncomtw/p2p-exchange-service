@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { render, screen, within } from '@testing-library/react'
 import 'src/i18n'
 import authReducer from 'src/slices/authSlice'
-import notificationReducer from 'src/slices/notificationSlice'
+import notificationReducer from 'console-web/slices/notificationSlice'
 import AppRoutes from 'src/routes'
 
 vi.mock('src/apis/me', () => ({

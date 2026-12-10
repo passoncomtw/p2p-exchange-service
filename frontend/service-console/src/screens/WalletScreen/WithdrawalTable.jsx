@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { Box, Button, Typography } from '@mui/material'
-import { DataTable } from 'src/components/DataTable'
+import { DataTable } from 'console-web/components/DataTable'
 import { StatusChip } from 'src/components/StatusChip'
 import { WITHDRAWAL_STATUS_TONE } from 'src/constants/status'
 import { EMPTY, formatDateTime, formatUsdt } from 'src/utils/format'

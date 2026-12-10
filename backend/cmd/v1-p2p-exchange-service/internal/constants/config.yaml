@@ -37,11 +37,6 @@ Redis:
   Password: ""
   PoolSize: 10
 
-WebSocket:
-  Enabled: true
-  Host: 0.0.0.0
-  Port: 8889
-
 # URL 空字串時 NATS 功能關閉、服務仍可啟動（適合本機開發不需要 NATS 的情境）。
 # 機敏欄位透過環境變數注入：NATS_URL / NATS_CREDS_PATH（Synadia Cloud 等 TLS + creds 檔）
 # 或 NATS_URL / NATS_USER / NATS_PASSWORD（本地 NATS，帳密登入）。

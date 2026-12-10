@@ -11,7 +11,6 @@ import (
 
 // ChoosePayment 的可用值（AioCheckOut V5）。
 const (
-	ChoosePaymentAll    = "ALL"
 	ChoosePaymentATM    = "ATM"
 	ChoosePaymentCredit = "Credit"
 )
@@ -115,39 +114,6 @@ func BuildAioCheckOut(req CheckoutRequest, hashKey, hashIV string) map[string]st
 		if req.PaymentInfoURL != "" {
 			params["PaymentInfoURL"] = req.PaymentInfoURL
 		}
-	}
-	params["CheckMacValue"] = CheckMacValue(params, hashKey, hashIV)
-	return params
-}
-
-// AioCheckOutParams 組出 ECPay AioCheckOut V5 所需的表單參數（ChoosePayment=ALL）。
-//
-// 呼叫方負責填入交易特定欄位（MerchantTradeNo, TotalAmount, TradeDesc,
-// ItemName, ReturnURL, ClientBackURL）；其餘固定欄位由此函式補全。
-func AioCheckOutParams(
-	merchantID string,
-	merchantTradeNo string,
-	merchantTradeDate string, // "yyyy/MM/dd HH:mm:ss"
-	totalAmount int,
-	tradeDesc string,
-	itemName string,
-	returnURL string,
-	clientBackURL string,
-	hashKey string,
-	hashIV string,
-) map[string]string {
-	params := map[string]string{
-		"MerchantID":        merchantID,
-		"MerchantTradeNo":   merchantTradeNo,
-		"MerchantTradeDate": merchantTradeDate,
-		"PaymentType":       "aio",
-		"TotalAmount":       fmt.Sprintf("%d", totalAmount),
-		"TradeDesc":         tradeDesc,
-		"ItemName":          itemName,
-		"ReturnURL":         returnURL,
-		"ClientBackURL":     clientBackURL,
-		"ChoosePayment":     ChoosePaymentAll,
-		"EncryptType":       "1",
 	}
 	params["CheckMacValue"] = CheckMacValue(params, hashKey, hashIV)
 	return params
