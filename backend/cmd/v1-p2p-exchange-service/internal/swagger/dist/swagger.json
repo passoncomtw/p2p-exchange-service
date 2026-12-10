@@ -9920,6 +9920,11 @@
                     "type": "integer",
                     "example": 1
                 },
+                "pendingFiatWithdrawalCount": {
+                    "description": "PendingFiatWithdrawalCount 待審核法幣提領（status = pending）筆數。",
+                    "type": "integer",
+                    "example": 1
+                },
                 "pendingKycCount": {
                     "type": "integer",
                     "example": 3

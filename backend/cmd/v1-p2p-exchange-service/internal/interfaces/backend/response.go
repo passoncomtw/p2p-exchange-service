@@ -29,6 +29,8 @@ type DashboardResponse struct {
 	PendingAnomalyCount int64 `json:"pendingAnomalyCount" example:"1"`
 	// PendingWithdrawalCount 待審核下發（USDT 提幣，status = pending_review）筆數。
 	PendingWithdrawalCount int64 `json:"pendingWithdrawalCount" example:"3"`
+	// PendingFiatWithdrawalCount 待審核法幣提領（status = pending）筆數。
+	PendingFiatWithdrawalCount int64 `json:"pendingFiatWithdrawalCount" example:"1"`
 }
 
 // BackendOrderItem 營運訂單列表的一筆：共用訂單欄位加上最近一次催辦時間。

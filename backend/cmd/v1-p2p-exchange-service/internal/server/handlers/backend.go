@@ -107,15 +107,16 @@ func (h *BackendHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(backend_interface.DashboardResponse{
-		Username:               admin.User.Username,
-		Role:                   admin.User.Role,
-		PendingKYCCount:        pendingKYC,
-		OverdueReleaseCount:    overdueRelease,
-		TodayTradeAmount:       metrics.TodayTradeAmount,
-		TodayTradeCount:        metrics.TodayTradeCount,
-		ActiveOrderCount:       metrics.ActiveOrderCount,
-		PendingAnomalyCount:    metrics.PendingAnomalyCount,
-		PendingWithdrawalCount: metrics.PendingWithdrawalCount,
+		Username:                   admin.User.Username,
+		Role:                       admin.User.Role,
+		PendingKYCCount:            pendingKYC,
+		OverdueReleaseCount:        overdueRelease,
+		TodayTradeAmount:           metrics.TodayTradeAmount,
+		TodayTradeCount:            metrics.TodayTradeCount,
+		ActiveOrderCount:           metrics.ActiveOrderCount,
+		PendingAnomalyCount:        metrics.PendingAnomalyCount,
+		PendingWithdrawalCount:     metrics.PendingWithdrawalCount,
+		PendingFiatWithdrawalCount: metrics.PendingFiatWithdrawalCount,
 	}))
 }
 
