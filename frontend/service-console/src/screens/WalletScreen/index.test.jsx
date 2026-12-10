@@ -34,6 +34,13 @@ const renderScreen = ({ rows = [PENDING], role = 'finance', total = rows.length 
   return store
 }
 
+const approveInDialog = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: '通過下發' }))
+  const confirm = within(await screen.findByRole('dialog')).getByRole('button', { name: '確認通過' })
+  fireEvent.click(confirm)
+  return confirm
+}
+
 const messages = (store) => JSON.stringify(store.getState().notification)
 
 describe('營運下發列表', () => {
@@ -58,12 +65,36 @@ describe('營運下發列表', () => {
     expect(await screen.findByText(PENDING.orderNo)).toBeInTheDocument()
   })
 
-  it('依後端實際扣收顯示手續費與預估到帳，說明不提鏈上網路費由使用者負擔', async () => {
+  it('欄位依設計稿，不含手續費與預估到帳；說明不提鏈上網路費由使用者負擔', async () => {
+    renderScreen()
+    await screen.findByText(PENDING.orderNo)
+    expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent))
+      .toEqual(['下發單號', '申請方', '地址（TRC20）', '數量 USDT', '申請時間', '狀態', '操作'])
+    expect(screen.getByText(/鏈上網路費由平台負擔/)).toBeInTheDocument()
+  })
+
+  it('地址縮短顯示，仍可看到與複製完整地址', async () => {
+    const writeText = vi.fn().mockResolvedValue()
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
     renderScreen()
     const row = within((await screen.findByText(PENDING.orderNo)).closest('tr'))
-    expect(row.getByText('1.00')).toBeInTheDocument()
-    expect(row.getByText('149.00')).toBeInTheDocument()
-    expect(screen.getByText(/鏈上網路費由平台負擔/)).toBeInTheDocument()
+    expect(row.getByText('TXYZop…AeBf')).toHaveAttribute('title', PENDING.toAddress)
+    fireEvent.click(row.getByRole('button', { name: '複製完整地址' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(PENDING.toAddress))
+    expect(await row.findByRole('button', { name: '已複製地址' })).toBeInTheDocument()
+    vi.unstubAllGlobals()
+  })
+
+  it('核可前以對話框顯示手續費、預估到帳與完整地址，取消不送出', async () => {
+    renderScreen()
+    fireEvent.click(await screen.findByRole('button', { name: '通過下發' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByText('1.00')).toBeInTheDocument()
+    expect(dialog.getByText('149.00')).toBeInTheDocument()
+    expect(dialog.getByText(PENDING.toAddress)).toBeInTheDocument()
+    fireEvent.click(dialog.getByRole('button', { name: '取消' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(cryptoWithdrawalsApi.approve).not.toHaveBeenCalled()
   })
 
   it.each(['super', 'finance'])('%s 對待審核單顯示通過與駁回，其他狀態不顯示', async (role) => {
@@ -84,7 +115,7 @@ describe('營運下發列表', () => {
   it('通過後送出請求、提示並重新載入', async () => {
     cryptoWithdrawalsApi.approve.mockResolvedValue({})
     const store = renderScreen()
-    fireEvent.click(await screen.findByRole('button', { name: '通過下發' }))
+    await approveInDialog()
     await waitFor(() => expect(cryptoWithdrawalsApi.approve).toHaveBeenCalledWith(PENDING.id))
     await waitFor(() => expect(cryptoWithdrawalsApi.list).toHaveBeenCalledTimes(2))
     expect(messages(store)).toContain('已通過下發 CW0007')
@@ -94,13 +125,12 @@ describe('營運下發列表', () => {
     let resolve
     cryptoWithdrawalsApi.approve.mockReturnValue(new Promise((r) => { resolve = r }))
     renderScreen()
-    const button = await screen.findByRole('button', { name: '通過下發' })
-    fireEvent.click(button)
-    await waitFor(() => expect(button).toBeDisabled())
-    fireEvent.click(button)
+    const confirm = await approveInDialog()
+    await waitFor(() => expect(confirm).toBeDisabled())
+    fireEvent.click(confirm)
     expect(cryptoWithdrawalsApi.approve).toHaveBeenCalledTimes(1)
     resolve({})
-    await waitFor(() => expect(button).not.toBeDisabled())
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
   it('駁回原因必填，空白不可送出', async () => {
@@ -136,7 +166,7 @@ describe('營運下發列表', () => {
   it('他人已先審核的 409 顯示後端訊息並重新載入', async () => {
     cryptoWithdrawalsApi.approve.mockRejectedValue(apiError(409, '提幣已被審核，請重新整理'))
     const store = renderScreen()
-    fireEvent.click(await screen.findByRole('button', { name: '通過下發' }))
+    await approveInDialog()
     await waitFor(() => expect(messages(store)).toContain('提幣已被審核，請重新整理'))
     await waitFor(() => expect(cryptoWithdrawalsApi.list).toHaveBeenCalledTimes(2))
   })

@@ -14,6 +14,7 @@ import { CurrencySelect } from 'src/components/CurrencySelect'
 import { FilterTabs } from 'src/components/FilterTabs'
 import { PageStack } from 'console-web/components/PageStack'
 import { Pager } from 'src/components/Pager'
+import { ApproveWithdrawalDialog } from './ApproveWithdrawalDialog'
 import { DepositPanel } from './DepositPanel'
 import { RejectWithdrawalDialog } from './RejectWithdrawalDialog'
 import { WithdrawalTable } from './WithdrawalTable'
@@ -29,6 +30,7 @@ const WalletScreen = () => {
   const setTab = (next) => setSearchParams({ tab: next })
   const [page, setPage] = useState(1)
   const [busyId, setBusyId] = useState(null)
+  const [approving, setApproving] = useState(null)
   const [rejecting, setRejecting] = useState(null)
 
   // 依設計稿以單一表格列出全部下發，待審核的列可直接通過或駁回
@@ -53,12 +55,13 @@ const WalletScreen = () => {
       if (!isHandledGlobally(requestError)) notify('error', apiErrorMessage(requestError, t('common.loadFailed')))
     } finally {
       setBusyId(null)
+      setApproving(null)
       setRejecting(null)
       withdrawals.reload()
     }
   }
 
-  const approve = (withdrawal) => review(withdrawal, () => cryptoWithdrawalsApi.approve(withdrawal.id), 'wallet.approved')
+  const approve = () => review(approving, () => cryptoWithdrawalsApi.approve(approving.id), 'wallet.approved')
   const reject = (reason) => review(rejecting, () => cryptoWithdrawalsApi.reject(rejecting.id, reason), 'wallet.rejected')
 
   return (
@@ -78,13 +81,21 @@ const WalletScreen = () => {
             error={withdrawals.error}
             canOperate={canOperate}
             busyId={busyId}
-            onApprove={approve}
+            onApprove={setApproving}
             onReject={setRejecting}
           />
           <Pager page={page} hasNext={page * PAGE_SIZE < total} onChange={setPage} summary={t('wallet.summary', { total, page })} />
         </>
       )}
       {tab === 'deposit' && <DepositPanel />}
+      {approving && (
+        <ApproveWithdrawalDialog
+          withdrawal={approving}
+          busy={busyId !== null}
+          onCancel={() => setApproving(null)}
+          onConfirm={approve}
+        />
+      )}
       {rejecting && (
         <RejectWithdrawalDialog
           title={t('wallet.rejectDialog.title', { orderNo: rejecting.orderNo })}

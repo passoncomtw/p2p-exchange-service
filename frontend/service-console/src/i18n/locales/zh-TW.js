@@ -229,7 +229,13 @@ export default {
     },
     approvalMode: { auto: '自動通過', manual: '人工通過', legacy: '升級前既有' },
     withdrawalEmpty: '目前沒有下發紀錄',
+    copyAddress: '複製完整地址',
+    addressCopied: '已複製地址',
     summary: '共 {{total}} 筆・第 {{page}} 頁',
+    approveDialog: {
+      title: '通過下發 {{orderNo}}',
+      confirm: '確認通過',
+    },
     rejectDialog: {
       title: '駁回下發 {{orderNo}}',
       body: '鎖定的全額會退回使用者可用額度，不收手續費；駁回原因會顯示給使用者。',
