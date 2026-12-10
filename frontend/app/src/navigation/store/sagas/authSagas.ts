@@ -7,7 +7,7 @@ import { handleSagaError } from '@pkg/utils/sagaHelpers';
 import { authApi } from '@/apis';
 import type { LoginCredentials, RegisterCredentials, LoginData } from '@/interfaces/store';
 import { maskPhone } from '@/shared/validation/phone';
-import { notificationManager } from '@pkg/notifications';
+import { notificationManager, invalidatePushSetupRuns } from '@pkg/notifications';
 
 /** 登出時停用推播的等待上限：逾時不阻擋登出，停用動作仍會在背景完成。 */
 const PUSH_DEACTIVATE_TIMEOUT_MS = 3000;
@@ -111,6 +111,8 @@ function* deactivatePushNotifications() {
 function* logoutSaga() {
   logger.info('開始登出流程');
 
+  // 先同步作廢進行中的推播啟用，避免其在停用之後、logout() 之前完成而綁定前一帳號
+  yield call(invalidatePushSetupRuns);
   yield call(deactivatePushNotifications);
 
   try {
