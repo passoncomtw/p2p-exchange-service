@@ -1,11 +1,14 @@
 import { useEffect, useRef } from 'react'
-import { NotificationManager } from '@frontend-pkg/notifications'
-import { ExpoNotificationProvider } from '@pkg/notifications'
+import { notificationManager as manager } from '@pkg/notifications'
 import { navigationRef } from '@/navigation/navigationRef'
 import { profileApi } from '@/apis/profileApi'
 import logger from '@pkg/logger'
 
-const manager = new NotificationManager(new ExpoNotificationProvider())
+/**
+ * 最近一次啟用推播的序號。已取消的舊一輪 setup 若晚於新一輪才完成，
+ * 不可停用推播，否則會把新登入帳號剛啟用的推播關掉。
+ */
+let latestSetupRun = 0
 
 /** 訂單通知開啟該筆訂單；其餘通知（orderId 為 0）開啟錢包。 */
 function openNotificationTarget(orderId: unknown) {
@@ -23,10 +26,20 @@ export function usePushNotifications(isAuthenticated: boolean): void {
   useEffect(() => {
     if (!isAuthenticated) return
 
+    const run = ++latestSetupRun
+    let cancelled = false
+
     manager
       .setup()
       .then(async (token) => {
         if (!token) return
+        if (cancelled) {
+          // setup 期間已登出：setup 會重新啟用自動註冊，需再停用一次；已有新一輪登入時交由新一輪處理。
+          if (run === latestSetupRun) {
+            await manager.deactivate().catch((err) => logger.warn('停用推播失敗', err))
+          }
+          return
+        }
         try {
           await profileApi.registerPushToken(token)
           logger.info('Push token 已註冊', { token })
@@ -50,6 +63,7 @@ export function usePushNotifications(isAuthenticated: boolean): void {
     ]
 
     return () => {
+      cancelled = true
       unsubscribers.current.forEach((unsub) => unsub())
       unsubscribers.current = []
     }
