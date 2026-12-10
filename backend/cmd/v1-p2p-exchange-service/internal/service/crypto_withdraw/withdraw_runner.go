@@ -17,6 +17,7 @@ import (
 	"p2p-exchange/pkg/appevent"
 	"p2p-exchange/pkg/mq"
 	"p2p-exchange/pkg/tron"
+	pkgws "p2p-exchange/pkg/ws"
 )
 
 const (
@@ -298,6 +299,7 @@ func (r *TronWithdrawRunner) markFailedAndUnfreeze(ctx context.Context, w *entit
 		return
 	}
 	appevent.WalletChangedWithPush(r.publisher, w.UserID, w.Currency, "提幣失敗", "提幣訂單 "+w.OrderNo+" 失敗，款項已退回可用餘額")
+	appevent.BackendChanged(r.publisher, pkgws.EventCryptoWithdrawalChanged)
 	logx.Infof("[tron-withdraw] failed id=%d user=%d amount=%s unfrozen", w.ID, w.UserID, w.Amount)
 }
 
@@ -402,6 +404,7 @@ func (r *TronWithdrawRunner) confirmAndDeduct(ctx context.Context, w *entity.Cry
 	})
 	if err == nil && deducted {
 		appevent.WalletChangedWithPush(r.publisher, w.UserID, w.Currency, "提幣完成", "提幣訂單 "+w.OrderNo+" 已完成")
+		appevent.BackendChanged(r.publisher, pkgws.EventCryptoWithdrawalChanged)
 	}
 	return err
 }

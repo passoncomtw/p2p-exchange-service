@@ -117,7 +117,7 @@ func newDBHarness(t *testing.T) *dbHarness {
 		USDTContractAddress: usdtAddr,
 	}}, nil)
 	h := &dbHarness{t: t, conn: conn, repo: repo, wallets: wallets,
-		svc:    New(conn, wallets, repo, systemsettingrepo.New(conn)),
+		svc:    New(conn, wallets, repo, systemsettingrepo.New(conn), nil),
 		review: NewReviewService(conn, wallets, repo, nil),
 		node:   node,
 		client: tron.NewClientWithHTTP(node.URL, "", &http.Client{Timeout: 2 * time.Second}), runner: runner,

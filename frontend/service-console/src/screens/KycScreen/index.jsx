@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { Box, Button } from '@mui/material'
 import { kycApi } from 'src/apis/kyc'
 import { useRequest } from 'console-web/hooks/useRequest'
+import { useReloadOnBackendEvent } from 'src/hooks/useReloadOnBackendEvent'
+import { BACKEND_EVENT } from 'src/constants/events'
 import { DataTable } from 'console-web/components/DataTable'
 import { FilterTabs } from 'src/components/FilterTabs'
 import { PageStack } from 'console-web/components/PageStack'
@@ -28,6 +30,7 @@ const KycScreen = () => {
   )
   const { data, loading, error, reload } = useRequest(fetchApplications)
   const total = data?.total ?? 0
+  useReloadOnBackendEvent(BACKEND_EVENT.kycReviewChanged, reload)
 
   const changeTab = (next) => {
     setTab(next)

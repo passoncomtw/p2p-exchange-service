@@ -179,7 +179,7 @@ func newKYCHarness(t *testing.T, keyEnabled bool) *kycHarness {
 	listings := listingrepo.New(conn)
 	payments := paymentrepo.New(conn)
 	suspensions := ordersuspensionrepo.New()
-	kycSvc := kyc_service.New(settings, kycrepo.New(conn))
+	kycSvc := kyc_service.New(settings, kycrepo.New(conn), nil)
 	orderSvc := order_service.New(order_service.Params{
 		DB:             conn,
 		OrderRepo:      orderrepo.New(conn),
@@ -195,7 +195,7 @@ func newKYCHarness(t *testing.T, keyEnabled bool) *kycHarness {
 
 	kycHandler := handlers.NewKYCHandler(kycSvc)
 	cryptoDeposit := handlers.NewCryptoDepositHandler(cryptodeposit_service.New(cfg, cryptodepositrepo.New(conn), nil, kycSvc), kycSvc)
-	cryptoWithdraw := handlers.NewCryptoWithdrawHandler(cryptowithdraw_service.New(conn, wallets, cryptowithdrawrepo.New(conn), systemsettingrepo.New(conn)), kycSvc)
+	cryptoWithdraw := handlers.NewCryptoWithdrawHandler(cryptowithdraw_service.New(conn, wallets, cryptowithdrawrepo.New(conn), systemsettingrepo.New(conn), nil), kycSvc)
 	fiatDeposit := handlers.NewFiatDepositHandler(fiatdeposit_service.New(fiatdeposit_service.Params{
 		Config:      cfg,
 		DB:          conn,

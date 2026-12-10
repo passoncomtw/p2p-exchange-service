@@ -7,8 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zeromicro/go-zero/core/stores/sqlx"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
+
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
 // ListFilter 列表篩選條件；欄位為空字串時不篩選。值須由呼叫端先驗證為合法列舉。
@@ -20,8 +21,8 @@ type ListFilter struct {
 // PaymentAnomalyRepository 新增、查詢付款異常，以及將待處理的異常標記為已處理。
 type PaymentAnomalyRepository interface {
 	// Create 新增一筆異常；同一交易號、類型與綠界交易編號已存在時不重複新增。
-	// session 可為連線（sqlx.SqlConn）或交易 session。
-	Create(ctx context.Context, session sqlx.Session, a *entity.PaymentAnomaly) error
+	// session 可為連線（sqlx.SqlConn）或交易 session；回傳是否由本次新增。
+	Create(ctx context.Context, session sqlx.Session, a *entity.PaymentAnomaly) (bool, error)
 	// List 依篩選條件、建立時間新到舊分頁查詢，含處理人名稱。
 	List(ctx context.Context, filter ListFilter, limit, offset int64) ([]*entity.PaymentAnomalyRow, error)
 	// Count 回傳符合篩選條件的總筆數。
@@ -44,14 +45,18 @@ func New(db sqlx.SqlConn) PaymentAnomalyRepository {
 const paymentAnomalyColumns = `a.id, a.order_id, a.merchant_trade_no, a.gateway_trade_no, a.type, a.amount,
 	a.status, a.resolved_by, a.resolved_at, a.resolve_note, a.created_at`
 
-func (r *paymentAnomalyRepository) Create(ctx context.Context, session sqlx.Session, a *entity.PaymentAnomaly) error {
-	_, err := session.ExecCtx(ctx,
+func (r *paymentAnomalyRepository) Create(ctx context.Context, session sqlx.Session, a *entity.PaymentAnomaly) (bool, error) {
+	res, err := session.ExecCtx(ctx,
 		`INSERT INTO payment_anomalies (order_id, merchant_trade_no, gateway_trade_no, type, amount)
 		 VALUES ($1, $2, $3, $4, $5)
 		 ON CONFLICT ON CONSTRAINT payment_anomalies_dedup DO NOTHING`,
 		a.OrderID, a.MerchantTradeNo, a.GatewayTradeNo, a.Type, a.Amount,
 	)
-	return err
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
 }
 
 // whereClause 依篩選條件組出 WHERE 子句與參數（一律以參數綁定）。

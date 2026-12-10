@@ -5,6 +5,8 @@ import { Box, Button, MenuItem, TextField, Typography } from '@mui/material'
 import { paymentAnomaliesApi } from 'src/apis/paymentAnomalies'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
 import { useRequest } from 'console-web/hooks/useRequest'
+import { useReloadOnBackendEvent } from 'src/hooks/useReloadOnBackendEvent'
+import { BACKEND_EVENT } from 'src/constants/events'
 import { DataTable } from 'console-web/components/DataTable'
 import { PageStack } from 'console-web/components/PageStack'
 import { pushNotification } from 'console-web/slices/notificationSlice'
@@ -35,6 +37,7 @@ const PaymentAnomalyScreen = () => {
   )
   const { data, loading, error, reload } = useRequest(fetchAnomalies)
   const total = data?.total ?? 0
+  useReloadOnBackendEvent(BACKEND_EVENT.paymentAnomalyChanged, reload)
 
   const changeStatus = (next) => {
     setStatus(next)

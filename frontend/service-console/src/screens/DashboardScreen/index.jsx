@@ -16,6 +16,7 @@ import { DataTable } from 'console-web/components/DataTable'
 import { ViewOnlyNotice } from 'src/components/ViewOnlyNotice'
 import { usePermission } from 'src/hooks/usePermission'
 import { useBackendWebSocket } from 'src/hooks/useBackendWebSocket'
+import { BACKEND_EVENT } from 'src/constants/events'
 import { LEVEL } from 'src/utils/permissions'
 import { formatDateTime, formatTwd, formatUsdt } from 'src/utils/format'
 import { tokens, fontFamily } from 'src/theme/tokens'
@@ -77,11 +78,13 @@ const DashboardScreen = () => {
 
   const { reload: reloadSummary } = summary
   const { reload: reloadFiatWithdrawals } = pendingFiatWithdrawals
-  useBackendWebSocket(useCallback((msg) => {
-    if (msg.type !== 'fiat.withdrawal.created') return
+  const { reload: reloadCryptoWithdrawals } = pendingWithdrawals
+  useBackendWebSocket((msg) => {
+    if (!Object.values(BACKEND_EVENT).includes(msg.type)) return
     reloadSummary()
-    reloadFiatWithdrawals()
-  }, [reloadSummary, reloadFiatWithdrawals]))
+    if (msg.type === BACKEND_EVENT.fiatWithdrawalCreated) reloadFiatWithdrawals()
+    if (msg.type === BACKEND_EVENT.cryptoWithdrawalChanged) reloadCryptoWithdrawals()
+  })
 
   const remind = async (order) => {
     setRemindingId(order.id)

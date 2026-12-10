@@ -157,7 +157,7 @@ func newBizHarnessOn(t *testing.T, conn sqlx.SqlConn, publisher mq.Publisher) *b
 
 	auth := merchant_auth_service.NewWithClock(settings, merchants, clock.Now)
 	depositSvc := cryptodeposit_service.New(cfg, cryptodepositrepo.New(conn), nil, nil)
-	withdrawSvc := cryptowithdraw_service.New(conn, wallets, cryptowithdrawrepo.New(conn), systemsettingrepo.New(conn))
+	withdrawSvc := cryptowithdraw_service.New(conn, wallets, cryptowithdrawrepo.New(conn), systemsettingrepo.New(conn), nil)
 	listingSvc := listing_service.New(conn, listings, wallets, suspensions, payments, systemsettingrepo.New(conn))
 	orderSvc := order_service.New(order_service.Params{
 		DB:             conn,

@@ -17,6 +17,7 @@ import (
 	apierrors "p2p-exchange/internal/errors"
 	"p2p-exchange/pkg/appevent"
 	"p2p-exchange/pkg/mq"
+	pkgws "p2p-exchange/pkg/ws"
 )
 
 const (
@@ -116,6 +117,7 @@ func (s *cryptoWithdrawReviewService) Approve(ctx context.Context, operatorID, w
 		return s.reviewError(ctx, "approve", operatorID, withdrawalID, err)
 	}
 	appevent.WalletChanged(s.publisher, approved.UserID, approved.Currency)
+	appevent.BackendChanged(s.publisher, pkgws.EventCryptoWithdrawalChanged)
 	logx.WithContext(ctx).Infof("[crypto-withdraw-review] approved id=%d operator=%d", withdrawalID, operatorID)
 	return nil
 }
@@ -146,6 +148,7 @@ func (s *cryptoWithdrawReviewService) Reject(ctx context.Context, operatorID, wi
 		return s.reviewError(ctx, "reject", operatorID, withdrawalID, err)
 	}
 	appevent.WalletChangedWithPush(s.publisher, rejected.UserID, rejected.Currency, "提幣申請未通過", "提幣訂單 "+rejected.OrderNo+" 未通過審核，款項已退回可用餘額")
+	appevent.BackendChanged(s.publisher, pkgws.EventCryptoWithdrawalChanged)
 	logx.WithContext(ctx).Infof("[crypto-withdraw-review] rejected id=%d operator=%d", withdrawalID, operatorID)
 	return nil
 }

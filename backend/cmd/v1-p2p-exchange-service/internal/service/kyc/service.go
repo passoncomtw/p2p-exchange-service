@@ -13,13 +13,17 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/zeromicro/go-zero/core/logx"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
 	app_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/app"
 	backend_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/backend"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	kycrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/kyc"
 	apierrors "p2p-exchange/internal/errors"
+	"p2p-exchange/pkg/appevent"
+	"p2p-exchange/pkg/mq"
+	pkgws "p2p-exchange/pkg/ws"
+
+	"github.com/zeromicro/go-zero/core/logx"
 )
 
 // CodeVerificationRequired 未通過實名的使用者呼叫受限功能時，回 HTTP 403 並以此作為 body 的 code。
@@ -77,12 +81,13 @@ type KYCService interface {
 }
 
 type kycService struct {
-	settings config.KYCSettings
-	repo     kycrepo.KYCRepository
+	settings  config.KYCSettings
+	repo      kycrepo.KYCRepository
+	publisher mq.Publisher
 }
 
-func New(settings config.KYCSettings, repo kycrepo.KYCRepository) KYCService {
-	return &kycService{settings: settings, repo: repo}
+func New(settings config.KYCSettings, repo kycrepo.KYCRepository, publisher mq.Publisher) KYCService {
+	return &kycService{settings: settings, repo: repo, publisher: publisher}
 }
 
 func (s *kycService) GetStatus(ctx context.Context, uid int64) (*app_interface.KYCStatusResponse, error) {
@@ -207,6 +212,7 @@ func (s *kycService) Submit(ctx context.Context, uid int64, req app_interface.Su
 		}
 		return nil, ErrAlreadyPending
 	}
+	appevent.BackendChanged(s.publisher, pkgws.EventKYCReviewChanged)
 	logx.WithContext(ctx).Infof("[kyc] submitted user=%d", uid)
 	return &app_interface.KYCStatusResponse{
 		Status:         entity.KYCStatusPending,
@@ -374,6 +380,7 @@ func (s *kycService) review(ctx context.Context, operatorID, userID int64, actio
 		}
 		return ErrNotPending
 	}
+	appevent.BackendChanged(s.publisher, pkgws.EventKYCReviewChanged)
 	logx.WithContext(ctx).Infof("[kyc] %s user=%d operator=%d", action, userID, operatorID)
 	return nil
 }
