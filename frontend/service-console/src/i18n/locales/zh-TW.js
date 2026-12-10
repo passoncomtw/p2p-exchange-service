@@ -43,9 +43,9 @@ export default {
 
   pages: {
     dashboard: { title: '總覽', subtitle: '今日交易概況與需要介入的訂單。' },
-    orders: { title: '訂單管理', subtitle: '查詢所有購買訂單，處理放行逾時。' },
-    listings: { title: '掛單管理', subtitle: '監控各商家掛單的額度使用。' },
-    wallet: { title: '充值與下發列表', subtitle: '使用者與商家的 USDT 充值紀錄、下發申請與法幣提領的審核。' },
+    orders: { title: '訂單管理', subtitle: '查詢賣幣與買幣訂單，處理放行逾時。' },
+    listings: { title: '掛單管理', subtitle: '監控各商家掛單的額度使用，必要時強制下架。' },
+    wallet: { title: '充值與下發列表', subtitle: '使用者與商家的 USDT 充值紀錄，以及下發申請的審核。' },
     merchants: { title: '商家管理', subtitle: '商家帳號開通、狀態與詳情。' },
     merchantNew: { title: '開通商家', subtitle: '建立商家帳號並產生一次性初始密碼。' },
     members: { title: '使用者管理', subtitle: '使用者帳號與下單權限。' },
