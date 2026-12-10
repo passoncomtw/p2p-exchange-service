@@ -2,28 +2,29 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch } from 'react-redux'
 import { Link, useNavigate } from 'react-router'
-import { Alert, Box, Button, TextField } from '@mui/material'
-import { MockNotice } from 'console-web/components/MockNotice'
+import { Box, Button, Typography } from '@mui/material'
 import { merchantsApi } from 'src/apis/merchants'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
 import { pushNotification } from 'console-web/slices/notificationSlice'
+import { Field } from 'src/components/Field'
 import { FormGrid } from 'src/components/FormGrid'
 import { PageStack } from 'console-web/components/PageStack'
 import { SectionCard } from 'console-web/components/SectionCard'
 import { isContactPhone, isEmail, isTaxId, MERCHANT_FIELD_MAX_LENGTH } from 'src/utils/validators'
+import { tokens, radius } from 'src/theme/tokens'
 
 const FIELDS = ['name', 'legalEntity', 'taxId', 'contactName', 'contactPhone', 'loginEmail']
 const EMPTY_FORM = Object.fromEntries(FIELDS.map((field) => [field, '']))
 
 const tooLong = (field, value) => [...value].length > MERCHANT_FIELD_MAX_LENGTH[field]
 
-// 規則與後端 service/merchant_admin 一致（後端仍會再驗證）；回傳 [i18n key, 參數]
+// 統一編號選填與手機格式依設計稿，其餘與後端 service/merchant_admin 一致（後端仍會再驗證）；回傳 [i18n key, 參數]
 const findFormError = (values) => {
   if (!values.name) return ['nameRequired']
   if (tooLong('name', values.name)) return ['nameTooLong', { max: MERCHANT_FIELD_MAX_LENGTH.name }]
   if (!values.legalEntity) return ['legalEntityRequired']
   if (tooLong('legalEntity', values.legalEntity)) return ['legalEntityTooLong', { max: MERCHANT_FIELD_MAX_LENGTH.legalEntity }]
-  if (!isTaxId(values.taxId)) return ['taxIdInvalid']
+  if (values.taxId && !isTaxId(values.taxId)) return ['taxIdInvalid']
   if (!values.contactName) return ['contactNameRequired']
   if (tooLong('contactName', values.contactName)) return ['contactNameTooLong', { max: MERCHANT_FIELD_MAX_LENGTH.contactName }]
   if (!isContactPhone(values.contactPhone)) return ['contactPhoneInvalid']
@@ -68,11 +69,11 @@ const MerchantNewScreen = () => {
 
   return (
     <PageStack>
-      <SectionCard>
+      <SectionCard sx={{ p: '24px' }}>
         <Box component="form" noValidate onSubmit={submit} sx={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
           <FormGrid minWidth={280}>
             {FIELDS.map((field) => (
-              <TextField
+              <Field
                 key={field}
                 label={t(`merchant.form.${field}`)}
                 placeholder={t(`merchant.placeholder.${field}`)}
@@ -81,9 +82,10 @@ const MerchantNewScreen = () => {
               />
             ))}
           </FormGrid>
-          <Alert severity="info" icon={false}>{t('merchant.createHint')}</Alert>
-          <MockNotice>{t('merchant.emailNotice')}</MockNotice>
-          {error && <Alert severity="error">{error}</Alert>}
+          <Typography sx={{ p: '14px 16px', bgcolor: tokens.bgPage, borderRadius: `${radius.md}px`, fontSize: 13, lineHeight: 1.7, color: tokens.textSecondary }}>
+            {t('merchant.createHint')}
+          </Typography>
+          {error && <Typography role="alert" sx={{ fontSize: 13, color: tokens.danger }}>{error}</Typography>}
           <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
             <Button variant="outlined" color="inherit" component={Link} to="/merchants">{t('common.cancel')}</Button>
             <Button variant="contained" type="submit" disabled={submitting}>{t('merchant.submit')}</Button>

@@ -13,6 +13,9 @@ const ACTIONS = {
   resume: { request: merchantsApi.resume, successKey: 'merchant.notice.resumed' },
 }
 
+// 依設計稿，待啟用的商家不提供停權
+export const canToggleStatus = (merchant) => merchant.status !== 'pending'
+
 export const toggleActionOf = (merchant) => (merchant.status === SUSPENDED ? 'resume' : 'suspend')
 
 // 停權的確認內容使用開啟視窗當下重新取得的訂單數
