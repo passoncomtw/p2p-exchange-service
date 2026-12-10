@@ -73,6 +73,7 @@ func newTestDeps(listing entity.Listing) *testDeps {
 			ListingRepo:   listings,
 			WalletRepo:    wallets,
 			StatusLogRepo: logs,
+			Publisher:     fakePublisher{store: st},
 		},
 	}
 }
@@ -588,7 +589,8 @@ func (d *testDeps) timeout() error {
 	if err != nil {
 		return err
 	}
-	return cancelExpiredOrder(context.Background(), d.expired, o)
+	_, err = cancelExpiredOrder(context.Background(), d.expired, o)
+	return err
 }
 
 func (d *testDeps) payAndConfirm() error {
@@ -704,7 +706,7 @@ func TestRepeatedSellCancelThenListingCancelNeverNegative(t *testing.T) {
 		if i%2 == 0 {
 			err = d.svc.Cancel(context.Background(), testBuyerID, app_interface.CancelOrderRequest{ID: o.ID, Reason: "r"})
 		} else {
-			err = cancelExpiredOrder(context.Background(), d.expired, &o)
+			_, err = cancelExpiredOrder(context.Background(), d.expired, &o)
 		}
 		if err != nil {
 			t.Fatalf("round %d release: %v", i, err)
@@ -807,6 +809,46 @@ func TestTimeoutSkipsWhenOrderNoLongerMatched(t *testing.T) {
 			}
 			if !reflect.DeepEqual(d.store.state, before) {
 				t.Fatalf("state must not change")
+			}
+		})
+	}
+}
+
+// TestProcessExpiredOrdersPublishesTimeout 逾時轉換成功時於交易提交後發布 timeout 推播；
+// 訂單已不是 matched（例如已付款）時不發布。
+func TestProcessExpiredOrdersPublishesTimeout(t *testing.T) {
+	cases := []struct {
+		status      string
+		wantPublish bool
+	}{
+		{"matched", true},
+		{"paid", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.status, func(t *testing.T) {
+			d := newDepsFor("sell")
+			seedOrder(d, tc.status)
+
+			if err := ProcessExpiredOrders(context.Background(), d.expired); err != nil {
+				t.Fatalf("expected nil, got %v", err)
+			}
+			if !tc.wantPublish {
+				if len(d.store.publishLog) != 0 {
+					t.Fatalf("must not publish when the order was not timed out, got %v", d.store.publishLog)
+				}
+				return
+			}
+			if got := d.store.state.orders[testOrderID].Status; got != "timeout" {
+				t.Fatalf("status = %s, want timeout", got)
+			}
+			// 後台、買方、賣方各一則，且都在交易提交後。
+			if len(d.store.publishLog) != 3 {
+				t.Fatalf("expected 3 publishes, got %v", d.store.publishLog)
+			}
+			for _, inTx := range d.store.publishLog {
+				if inTx {
+					t.Fatalf("NATS must be published after commit, not inside the transaction")
+				}
 			}
 		})
 	}

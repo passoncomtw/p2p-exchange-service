@@ -31,6 +31,7 @@ type ExpiredOrderConsumerDeps struct {
 	ListingRepo   listingrepo.ListingRepository
 	WalletRepo    walletrepo.WalletRepository
 	StatusLogRepo orderstatuslogrepo.OrderStatusLogRepository
+	Publisher     mq.Publisher `optional:"true"`
 }
 
 // RegisterExpiredOrderConsumer 訂閱 order.timeout.check，批次取消超時訂單。
@@ -50,25 +51,32 @@ func ProcessExpiredOrders(ctx context.Context, deps ExpiredOrderConsumerDeps) er
 		return fmt.Errorf("find expired orders: %w", err)
 	}
 	for _, o := range orders {
-		if err := cancelExpiredOrder(ctx, deps, o); err != nil {
+		timedOut, err := cancelExpiredOrder(ctx, deps, o)
+		if err != nil {
 			logx.Errorf("expired-order: cancel order %d error: %v", o.ID, err)
+			continue
+		}
+		if timedOut {
+			PublishOrderStatusChanged(deps.Publisher, o, "timeout")
 		}
 	}
 	return nil
 }
 
 // cancelExpiredOrder 把逾時的 matched 訂單轉為 timeout，資產處理與使用者取消相同（orderallocation.ReleaseInTx）。
-func cancelExpiredOrder(ctx context.Context, deps ExpiredOrderConsumerDeps, order *entity.Order) error {
+// 回傳本次是否實際完成狀態轉換；已被付款、取消或其他程序處理時回傳 false。
+func cancelExpiredOrder(ctx context.Context, deps ExpiredOrderConsumerDeps, order *entity.Order) (bool, error) {
 	if deps.RDB != nil {
 		lockKey := fmt.Sprintf("processing:order:%d", order.ID)
 		unlock, err := deps.RDB.AcquireLock(ctx, lockKey, expiredOrderLockTTL)
 		if err != nil {
-			return nil
+			return false, nil
 		}
 		defer unlock()
 	}
 
-	return deps.DB.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
+	timedOut := false
+	err := deps.DB.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		result, err := session.ExecCtx(ctx,
 			`UPDATE orders SET status = 'timeout', cancelled_at = NOW(), updated_at = NOW()
 			 WHERE id = $1 AND status = 'matched'`,
@@ -90,11 +98,19 @@ func cancelExpiredOrder(ctx context.Context, deps ExpiredOrderConsumerDeps, orde
 		}
 
 		fromStatus := "matched"
-		return deps.StatusLogRepo.AppendInTx(ctx, session, &orderstatuslogrepo.OrderStatusLog{
+		if err := deps.StatusLogRepo.AppendInTx(ctx, session, &orderstatuslogrepo.OrderStatusLog{
 			OrderID:      order.ID,
 			FromStatus:   &fromStatus,
 			ToStatus:     "timeout",
 			OperatorType: "system",
-		})
+		}); err != nil {
+			return err
+		}
+		timedOut = true
+		return nil
 	})
+	if err != nil {
+		return false, err
+	}
+	return timedOut, nil
 }

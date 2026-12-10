@@ -227,6 +227,16 @@ func (r *fakeOrderRepo) FindByID(_ context.Context, id int64) (*entity.Order, er
 }
 
 // FindByIDForUpdateInTx 模擬鎖定訂單列：必須在交易內呼叫。
+// FindExpired 回傳所有訂單，由 cancelExpiredOrder 的條件式 UPDATE 決定是否逾時，用來模擬查詢後狀態已改變的競速。
+func (r *fakeOrderRepo) FindExpired(_ context.Context) ([]*entity.Order, error) {
+	var out []*entity.Order
+	for _, o := range r.store.state.orders {
+		o := o
+		out = append(out, &o)
+	}
+	return out, nil
+}
+
 func (r *fakeOrderRepo) FindByIDForUpdateInTx(_ context.Context, session sqlx.Session, id int64) (*entity.Order, error) {
 	if err := r.store.requireTx(session); err != nil {
 		return nil, err
