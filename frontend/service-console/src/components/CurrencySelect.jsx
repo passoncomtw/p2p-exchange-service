@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { MenuItem, TextField } from '@mui/material'
 
 const AVAILABLE = 'USDT'
-const UNAVAILABLE = ['ETH', 'TWD', 'HKD']
+const UNAVAILABLE = ['ETH', 'HKD']
 
 export const CurrencySelect = () => {
   const { t } = useTranslation()
