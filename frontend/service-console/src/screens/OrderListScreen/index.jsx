@@ -92,12 +92,7 @@ const OrderListScreen = () => {
       />
       <MockNotice>{t('order.flowNotice')}</MockNotice>
       <DataTable columns={columns} rows={data?.list} loading={loading} error={error} minWidth={1100} />
-      <Pager
-        page={page}
-        hasNext={page * PAGE_SIZE < total}
-        onChange={setPage}
-        summary={t('order.summary', { total, page })}
-      />
+      <Pager page={page} hasNext={page * PAGE_SIZE < total} onChange={setPage} />
       {selected && <OrderDetail row={selected} onClose={() => setSelected(null)} onChanged={reload} />}
     </PageStack>
   )

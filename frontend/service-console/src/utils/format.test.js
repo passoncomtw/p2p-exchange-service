@@ -1,25 +1,25 @@
-import { EMPTY, formatDateTime, formatPrice } from './format'
+import { EMPTY, formatDate, formatDateTime, formatPrice, formatTime, taipeiDay } from './format'
 
 describe('formatDateTime', () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date(2026, 11, 11, 12, 0))
-  })
-  afterEach(() => vi.useRealTimers())
-
-  it('當年度顯示 MM/DD HH:mm，個位數補零且使用 24 小時制', () => {
-    expect(formatDateTime(new Date(2026, 0, 5, 7, 8).toISOString())).toBe('01/05 07:08')
-    expect(formatDateTime(new Date(2026, 9, 17, 23, 40).toISOString())).toBe('10/17 23:40')
-    expect(formatDateTime(new Date(2026, 9, 17, 0, 0).toISOString())).toBe('10/17 00:00')
+  it('以台北時間顯示 MM/DD HH:mm，個位數補零且使用 24 小時制', () => {
+    expect(formatDateTime('2026-01-04T23:08:00Z')).toBe('01/05 07:08')
+    expect(formatDateTime('2026-10-17T15:40:00Z')).toBe('10/17 23:40')
+    expect(formatDateTime('2026-10-16T16:00:00Z')).toBe('10/17 00:00')
   })
 
-  it('非當年度帶年份', () => {
-    expect(formatDateTime(new Date(2025, 11, 31, 23, 59).toISOString())).toBe('2025/12/31 23:59')
-    expect(formatDateTime(new Date(2027, 0, 1, 0, 0).toISOString())).toBe('2027/01/01 00:00')
+  it('非當年度不另外標年份', () => {
+    expect(formatDateTime('2025-12-31T15:59:00Z')).toBe('12/31 23:59')
+  })
+
+  it('只有日期或時間的欄位', () => {
+    expect(formatDate('2026-10-16T16:00:00Z')).toBe('10/17')
+    expect(formatTime('2026-10-16T16:05:00Z')).toBe('00:05')
+    expect(taipeiDay('2026-10-16T16:00:00Z')).toBe('2026-10-17')
   })
 
   it.each([null, undefined, ''])('沒有時間（%s）顯示佔位符號', (value) => {
     expect(formatDateTime(value)).toBe(EMPTY)
+    expect(formatDate(value)).toBe(EMPTY)
   })
 })
 

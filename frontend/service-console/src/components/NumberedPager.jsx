@@ -12,7 +12,10 @@ const pageItems = (page, pageCount) => {
   return sorted.flatMap((p, index) => (index > 0 && p - sorted[index - 1] > 1 ? ['gap', p] : [p]))
 }
 
+const buttonSx = { minHeight: 40, px: '12px', fontSize: 14 }
+
 const pageSx = (current) => ({
+  ...buttonSx,
   minWidth: 40,
   px: '8px',
   ...(current && { bgcolor: tokens.primaryDeep, borderColor: tokens.primaryDeep, color: tokens.bgCard, fontWeight: 600, '&:hover': { bgcolor: tokens.primaryDeep } }),
@@ -26,7 +29,7 @@ export const NumberedPager = ({ label, page, pageCount, onChange, summary }) => 
     <Box component="nav" aria-label={label} sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
       <Typography sx={{ fontSize: 13, color: tokens.textSecondary }}>{summary}</Typography>
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
-        <Button variant="outlined" color="inherit" disabled={page <= 1} onClick={() => onChange(page - 1)}>{t('common.prevPage')}</Button>
+        <Button variant="outlined" color="inherit" sx={buttonSx} disabled={page <= 1} onClick={() => onChange(page - 1)}>{t('common.prevPage')}</Button>
         {pageItems(page, lastPage).map((item, index) => (item === 'gap'
           ? <Typography key={`gap-${index}`} component="span" sx={{ px: '4px', color: tokens.textMuted }}>…</Typography>
           : (
@@ -42,7 +45,7 @@ export const NumberedPager = ({ label, page, pageCount, onChange, summary }) => 
               {item}
             </Button>
           )))}
-        <Button variant="outlined" color="inherit" disabled={page >= lastPage} onClick={() => onChange(page + 1)}>{t('common.nextPage')}</Button>
+        <Button variant="outlined" color="inherit" sx={buttonSx} disabled={page >= lastPage} onClick={() => onChange(page + 1)}>{t('common.nextPage')}</Button>
       </Box>
     </Box>
   )

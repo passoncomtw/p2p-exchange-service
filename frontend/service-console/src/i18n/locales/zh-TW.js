@@ -94,7 +94,6 @@ export default {
   },
 
   order: {
-    summary: '共 {{total}} 筆・第 {{page}} 頁',
     flowNotice: '「額度流向」依掛單類型與訂單狀態推導，僅為示意；實際的可用與鎖定變動以帳務流水為準。',
     column: {
       orderNo: '訂單編號',
@@ -173,7 +172,6 @@ export default {
     takeDown: '強制下架',
     takeDownHint: '賣幣掛單強制下架會解除剩餘數量的鎖定、退回商家可用餘額；買幣掛單建立時不鎖定 USDT，下架後僅停止接單。保留中的數量待訂單結束後處理。',
     notMerchant: '非商家帳號',
-    summary: '共 {{total}} 筆，第 {{page}} 頁',
     statusTabsLabel: '掛單狀態',
     sideTabsLabel: '掛單類型',
     allSides: '全部類型',
@@ -231,7 +229,6 @@ export default {
     withdrawalEmpty: '目前沒有下發紀錄',
     copyAddress: '複製完整地址',
     addressCopied: '已複製地址',
-    summary: '共 {{total}} 筆・第 {{page}} 頁',
     approveDialog: {
       title: '通過下發 {{orderNo}}',
       confirm: '確認通過',
@@ -268,7 +265,6 @@ export default {
     banHint: '停權後商家無法登入，上架中與已暫停的掛單全部下架，剩餘鎖定額度退回商家可用餘額，解除停權後不會恢復；進行中訂單的付款期限與逾時照常，待放行訂單須解除停權後由商家處理。',
     records: '充值與下發紀錄',
     noRecords: '尚無紀錄',
-    summary: '共 {{total}} 筆・第 {{page}} 頁',
     recordKind: { deposit: '充值', withdraw: '下發' },
     recordStatus: {
       deposit: { pending: '等待鏈上確認', confirmed: '已入帳', failed: '入帳失敗' },
@@ -340,7 +336,6 @@ export default {
   },
 
   member: {
-    summary: '共 {{total}} 筆・第 {{page}} 頁',
     suspend: '暫停下單',
     resume: '恢復下單',
     reason: '暫停原因',
@@ -373,7 +368,6 @@ export default {
 
   kyc: {
     empty: '目前沒有此狀態的申請',
-    summary: '共 {{total}} 筆・第 {{page}} 頁',
     detailTitle: '實名資料 UID {{uid}}',
     idNo: '身分證字號',
     idFront: '身分證正面',

@@ -37,7 +37,7 @@ export const DepositPanel = () => {
         options={DEPOSIT_KINDS.map((value) => ({ value, label: t(`wallet.depositKind.${value}`) }))}
       />
       <Table rows={deposits.data?.list} loading={deposits.loading} error={deposits.error} />
-      <Pager page={page} hasNext={page * PAGE_SIZE < total} onChange={setPage} summary={t('wallet.summary', { total, page })} />
+      <Pager page={page} hasNext={page * PAGE_SIZE < total} onChange={setPage} />
     </>
   )
 }

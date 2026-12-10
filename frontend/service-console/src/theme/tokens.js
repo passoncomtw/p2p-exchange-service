@@ -32,6 +32,11 @@ export const tokens = {
   warningBg: '#FDF0E1',
   danger: '#B42318',
   dangerBg: '#FBE9E7',
+  dangerBorder: '#E7B4AE',
+  dangerDeep: '#8F1D14',
+  // 充值等待結果
+  waitingBg: '#FFF1DC',
+  backdrop: 'rgba(15, 33, 64, 0.45)',
   // 待放行・已逾時
   alert: '#9A3412',
   alertBg: '#FCE3D4',

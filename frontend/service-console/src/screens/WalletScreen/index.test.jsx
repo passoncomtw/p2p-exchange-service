@@ -53,7 +53,7 @@ describe('營運下發列表', () => {
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['充值列表', '下發列表'])
     expect(screen.queryByText('法幣提領')).not.toBeInTheDocument()
 
-    await screen.findByText('共 45 筆・第 1 頁')
+    await screen.findByText('第 1 頁')
     fireEvent.click(screen.getByRole('button', { name: '下一頁' }))
     await waitFor(() => expect(cryptoWithdrawalsApi.list).toHaveBeenLastCalledWith({ tab: 'all', limit: 20, offset: 20 }))
   })
