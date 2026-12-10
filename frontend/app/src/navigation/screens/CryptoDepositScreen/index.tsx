@@ -13,7 +13,6 @@ import KycScreen from '@/navigation/screens/KycScreen';
 import { useAppDispatch } from '@/navigation/store/hooks';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import type { CryptoDepositInfo } from '@/interfaces/wallet';
-import { EXCHANGE_RATE_SOURCE_LABEL } from '@/interfaces/exchangeRate';
 import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
 import { formatUsdt, twdToUsdt } from '@/utils/decimal';
 import { formatShortTime } from '@/utils/format';
@@ -145,11 +144,7 @@ export default function CryptoDepositScreen() {
                 size={fontSize.md}
               />
               <Row
-                label={
-                  exchangeRate
-                    ? `每小時同步 · ${EXCHANGE_RATE_SOURCE_LABEL[exchangeRate.source] ?? exchangeRate.source}`
-                    : '每小時同步'
-                }
+                label="每小時同步 · 幣安"
                 value={rateStatus()}
                 mono={rate !== null}
                 size={fontSize.xs}
