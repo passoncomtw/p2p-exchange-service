@@ -1,73 +1,38 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch } from 'react-redux'
-import { Alert, Box, Button, MenuItem, Skeleton, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, Skeleton, TextField, Typography } from '@mui/material'
 import { settingsApi } from 'src/apis/settings'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
 import { useRequest } from 'console-web/hooks/useRequest'
 import { pushNotification } from 'console-web/slices/notificationSlice'
-import { RATE_SOURCES, SETTINGS_RULES, toSettingsPayload, validateSettings } from 'src/utils/validators'
-import { EMPTY, formatDateTime } from 'src/utils/format'
-import { DataTable } from 'console-web/components/DataTable'
+import { SETTINGS_RULES, toSettingsPayload, validateSettings } from 'src/utils/validators'
+import { formatDateTime } from 'src/utils/format'
 import { FormGrid } from 'src/components/FormGrid'
 import { PageStack } from 'console-web/components/PageStack'
 import { SectionCard } from 'console-web/components/SectionCard'
-import { StatusChip } from 'src/components/StatusChip'
+import { tokens, radius } from 'src/theme/tokens'
 
-const FIELDS = Object.keys(SETTINGS_RULES)
+// 設計稿不提供付款時限與匯率來源；後端為整份取代，這兩項以讀回的值原樣送出
+const HIDDEN_FIELDS = ['paymentTimeLimitMinutes']
+const FIELDS = Object.keys(SETTINGS_RULES).filter((field) => !HIDDEN_FIELDS.includes(field))
 
 const toFormValues = (settings) => ({
-  ...Object.fromEntries(FIELDS.map((field) => [field, String(settings[field])])),
+  ...Object.fromEntries(Object.keys(SETTINGS_RULES).map((field) => [field, String(settings[field])])),
   rateSource: settings.rateSource,
 })
 
-// 各匯率來源最近一次同步與最近一次成功；rateAvailable 為使用中來源 180 分鐘內是否有成功同步
-const RateSyncStatus = ({ settings }) => {
+const RateSyncInfo = ({ settings }) => {
   const { t } = useTranslation()
-  const columns = [
-    {
-      key: 'source',
-      label: t('settings.rate.column.source'),
-      render: (r) => (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          {t(`settings.rateSource.${r.source}`)}
-          {r.source === settings.rateSource && <StatusChip tone="info" label={t('settings.rate.inUse')} />}
-        </Box>
-      ),
-    },
-    { key: 'lastSyncAt', label: t('settings.rate.column.lastSyncAt'), mono: true, render: (r) => formatDateTime(r.lastSyncAt) },
-    {
-      key: 'lastSyncSuccess',
-      label: t('settings.rate.column.result'),
-      render: (r) => {
-        if (r.lastSyncSuccess === null || r.lastSyncSuccess === undefined) return EMPTY
-        return (
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            <StatusChip
-              tone={r.lastSyncSuccess ? 'success' : 'danger'}
-              label={t(r.lastSyncSuccess ? 'settings.rate.success' : 'settings.rate.failed')}
-            />
-            {r.lastError && <Typography variant="caption" color="text.secondary">{r.lastError}</Typography>}
-          </Box>
-        )
-      },
-    },
-    {
-      key: 'lastSuccessRate',
-      label: t('settings.rate.column.lastSuccessRate'),
-      mono: true,
-      render: (r) => (r.lastSuccessRate ? t('settings.rate.rateValue', { rate: r.lastSuccessRate }) : EMPTY),
-    },
-    { key: 'lastSuccessAt', label: t('settings.rate.column.lastSuccessAt'), mono: true, render: (r) => formatDateTime(r.lastSuccessAt) },
+  const inUse = settings.exchangeRates?.find((rate) => rate.source === settings.rateSource)
+  const items = [
+    t('settings.rate.source', { source: t(`settings.rateSource.${settings.rateSource}`, { defaultValue: settings.rateSource }) }),
+    t('settings.rate.lastSync', { time: formatDateTime(inUse?.lastSyncAt) }),
+    t(settings.rateAvailable ? 'settings.rate.statusNormal' : 'settings.rate.statusPaused'),
   ]
-
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-      <Typography component="h3" sx={{ fontSize: 15, fontWeight: 600 }}>{t('settings.rate.title')}</Typography>
-      <Alert severity={settings.rateAvailable ? 'success' : 'warning'}>
-        {t(settings.rateAvailable ? 'settings.rate.available' : 'settings.rate.unavailable')}
-      </Alert>
-      <DataTable columns={columns} rows={settings.exchangeRates ?? []} rowKey="source" />
+    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '8px 24px', p: '12px 14px', bgcolor: tokens.bgPage, borderRadius: `${radius.md}px`, fontSize: 13, color: tokens.textSecondary }}>
+      {items.map((text) => <span key={text}>{text}</span>)}
     </Box>
   )
 }
@@ -78,7 +43,8 @@ const SettingsForm = ({ settings, onSaved }) => {
   const [values, setValues] = useState(() => toFormValues(settings))
   const [submitting, setSubmitting] = useState(false)
   const [requestError, setRequestError] = useState(null)
-  const errors = validateSettings(values)
+  // 只檢查畫面上的欄位；隱藏欄位不可編輯，若讀回值不合法由後端回應錯誤
+  const errors = Object.fromEntries(Object.entries(validateSettings(values)).filter(([field]) => FIELDS.includes(field)))
   const hasErrors = Object.keys(errors).length > 0
 
   const save = async (event) => {
@@ -114,27 +80,16 @@ const SettingsForm = ({ settings, onSaved }) => {
             />
           )
         })}
-        <TextField
-          select
-          label={t('settings.field.rateSource')}
-          value={values.rateSource ?? ''}
-          error={Boolean(errors.rateSource)}
-          helperText={errors.rateSource ? t('settings.error.required') : undefined}
-          onChange={(e) => setValues({ ...values, rateSource: e.target.value })}
-          slotProps={{ inputLabel: { shrink: true } }}
-        >
-          {RATE_SOURCES.map((source) => <MenuItem key={source} value={source}>{t(`settings.rateSource.${source}`)}</MenuItem>)}
-        </TextField>
       </FormGrid>
+      <RateSyncInfo settings={settings} />
       {requestError && <Alert severity="error">{requestError}</Alert>}
-      <Alert severity="info" icon={false}>{t('settings.appliesToNewOrders')}</Alert>
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+      <Typography sx={{ fontSize: 13, color: tokens.textMuted }}>{t('settings.appliesToNewOrders')}</Typography>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', pt: '16px', borderTop: `1px solid ${tokens.bgSubtle}` }}>
         <Typography variant="body2" color="text.secondary">
           {settings.updatedBy ? t('settings.lastUpdated', { time: formatDateTime(settings.updatedAt) }) : ''}
         </Typography>
         <Button variant="contained" type="submit" disabled={hasErrors || submitting}>{t('settings.save')}</Button>
       </Box>
-      <RateSyncStatus settings={settings} />
     </Box>
   )
 }
