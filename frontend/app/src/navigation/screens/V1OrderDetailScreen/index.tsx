@@ -372,11 +372,21 @@ function WaitingRelease({ order, payment, isSeller, acting, confirmAction, reloa
       }
     >
       <Card style={styles.paidCard}>
-        <Hint>訂單金額</Hint>
-        <Num style={styles.paidAmount}>NT$ {formatTwd(order.totalAmount)}</Num>
-        <Hint>
-          實付金額 <Text style={styles.secondaryNum}>{formatOptionalTwd(order.paidAmount)}</Text>
-        </Hint>
+        {/* 手動付款的訂單沒有實付金額，改以訂單金額為主 */}
+        {order.paidAmount === null ? (
+          <>
+            <Hint>訂單金額</Hint>
+            <Num style={styles.paidAmount}>NT$ {formatTwd(order.totalAmount)}</Num>
+          </>
+        ) : (
+          <>
+            <Hint>實付金額</Hint>
+            <Num style={styles.paidAmount}>{formatOptionalTwd(order.paidAmount)}</Num>
+            <Hint>
+              訂單金額 <Text style={styles.secondaryNum}>NT$ {formatTwd(order.totalAmount)}</Text>
+            </Hint>
+          </>
+        )}
         <Hint>付款方式 {paymentLabel(order, payment)}</Hint>
         <Hint>
           商家放行後，<Text style={styles.secondaryNum}>{formatOptionalUsdt(order.releasableAmount)}</Text> USDT 將轉入
@@ -384,14 +394,18 @@ function WaitingRelease({ order, payment, isSeller, acting, confirmAction, reloa
         </Hint>
       </Card>
       <Card style={styles.steps}>
-        <Step state="done" title="下單" sub="數量已自掛單保留" />
-        <Step state="done" title="付款完成" sub={isEcpay ? '綠界已確認付款' : '買方已回報付款'} />
+        <Step state="done" title="建立訂單" sub="數量已自掛單保留" />
+        {isEcpay ? (
+          <Step state="done" title="綠界已確認付款" sub="已通知商家放行" />
+        ) : (
+          <Step state="done" title="買方已回報付款" sub="已通知商家放行" />
+        )}
         {order.releaseDeadline ? (
           <ReleaseStep deadline={order.releaseDeadline} />
         ) : (
-          <Step state="now" title="待商家放行" sub="進行中" />
+          <Step state="now" title="商家確認收款並放行" sub="進行中" />
         )}
-        <Step state="todo" title="完成" sub="USDT 到帳" />
+        <Step state="todo" title="USDT 到帳" />
       </Card>
     </Screen>
   );
@@ -402,7 +416,7 @@ function ReleaseStep({ deadline }: { deadline: string }) {
   return (
     <Step
       state="now"
-      title="待商家放行"
+      title="商家確認收款並放行"
       sub={
         seconds > 0
           ? `進行中，剩 ${formatCountdown(seconds)} 達放行時限`
@@ -477,10 +491,10 @@ function OrderResult({
       )}
       <Card style={styles.resultCard}>
         <Row label="訂單金額" value={`NT$ ${formatTwd(order.totalAmount)}`} mono />
+        {completed ? <Row label="實付金額" value={formatOptionalTwd(order.paidAmount)} mono /> : null}
         <Row label="商家" value={merchantName} />
         {completed ? (
           <>
-            <Row label="實付金額" value={formatOptionalTwd(order.paidAmount)} mono />
             <Row label="付款方式" value={paymentLabel(order, payment)} />
             <Row label="手續費" value={formatTwd(order.totalFee)} mono />
           </>

@@ -114,8 +114,6 @@ export default function V1ListingDetailScreen() {
       }
     >
       <Card style={styles.card}>
-        <Row label="商家" value={listing.merchantName} />
-        <Row label="商家成交" value={`${listing.completedOrders} 筆`} />
         <Row
           label="單價"
           mono
@@ -159,7 +157,6 @@ export default function V1ListingDetailScreen() {
             <Text style={styles.kycButtonText}>前往實名檢查</Text>
           </TouchableOpacity>
         ) : null}
-        <Row label="手續費" value="NT$ 0" mono />
         <View style={styles.receive}>
           <Hint>將獲得</Hint>
           <Num style={styles.receiveValue}>

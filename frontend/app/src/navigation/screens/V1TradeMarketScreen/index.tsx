@@ -8,7 +8,7 @@ import { useRealtimeReload } from '@/hooks/useRealtimeReload';
 import { ORDER_EVENTS } from '@/constants/realtime';
 import { useAppSelector } from '@/navigation/store/hooks';
 import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
-import { formatTwd, formatUsdt, maxOrderTwd } from '@/utils/decimal';
+import { formatTwd, formatUsdt, maxOrderTwd, minOrderTwd } from '@/utils/decimal';
 
 const PAGE_SIZE = 20;
 
@@ -20,7 +20,11 @@ export default function V1TradeMarketScreen() {
 
   const loader = React.useCallback(async () => {
     const list = await listingsApi.list({ limit });
-    return { listings: list.filter((l) => l.userId !== userId), hasMore: list.length >= limit };
+    // 剩餘數量換算後低於單筆下限的掛單無法下單，不列出
+    const listings = list.filter(
+      (l) => l.userId !== userId && maxOrderTwd(l.remainingAmount, l.price, l.maxOrderFiat) >= minOrderTwd(l.minOrderFiat),
+    );
+    return { listings, hasMore: list.length >= limit };
   }, [userId, limit]);
   const { data, loading, reload } = useFocusData(loader);
   useRealtimeReload(reload, ORDER_EVENTS);
