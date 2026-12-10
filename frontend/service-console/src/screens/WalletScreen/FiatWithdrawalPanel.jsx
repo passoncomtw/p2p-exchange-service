@@ -5,6 +5,7 @@ import { Box, Button, Dialog, DialogActions, DialogContent, DialogContentText, D
 import { fiatWithdrawalsApi } from 'src/apis/fiatWithdrawals'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
 import { useRequest } from 'console-web/hooks/useRequest'
+import { useBackendWebSocket } from 'src/hooks/useBackendWebSocket'
 import { pushNotification } from 'console-web/slices/notificationSlice'
 import { DataTable } from 'console-web/components/DataTable'
 import { FilterTabs } from 'src/components/FilterTabs'
@@ -60,6 +61,11 @@ export const FiatWithdrawalPanel = ({ canOperate }) => {
   )
   const withdrawals = useRequest(fetchWithdrawals)
   const total = withdrawals.data?.total ?? 0
+  const { reload } = withdrawals
+
+  useBackendWebSocket(useCallback((msg) => {
+    if (msg.type === 'fiat.withdrawal.created') reload()
+  }, [reload]))
 
   const changeStatus = (next) => {
     setStatus(next)
