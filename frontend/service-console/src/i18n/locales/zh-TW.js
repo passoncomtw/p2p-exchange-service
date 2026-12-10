@@ -260,7 +260,6 @@ export default {
       withdraw: { reviewing: '待人工審核', processing: '處理中', completed: '已完成', rejected: '已駁回', failed: '失敗' },
     },
     column: {
-      id: '商家編號',
       name: '商家',
       email: '登入帳號',
       since: '開通日期',
@@ -269,7 +268,6 @@ export default {
     status: { active: '正常', pending: '待啟用', suspended: '已停權' },
     stats: {
       activeListings: '上架中掛單',
-      pausedListings: '已暫停掛單',
       lockedAmount: '鎖定 USDT',
       listingLocked: '掛單鎖定 USDT',
       activeOrders: '進行中訂單',
@@ -364,7 +362,6 @@ export default {
     summary: '第 {{from}}–{{to}} 筆，共 {{total}} 筆・每頁 {{size}} 筆',
     pagerLabel: '流水分頁',
     categoryLabel: '流水類型',
-    withCount: '{{label}} {{count}}',
     column: { time: '時間', wallet: '錢包', type: '類型', side: '掛單類型', available: '可用變動', locked: '鎖定變動', ref: '關聯單號' },
     category: {
       all: '全部',
