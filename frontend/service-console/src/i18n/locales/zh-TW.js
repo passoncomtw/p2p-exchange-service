@@ -334,10 +334,6 @@ export default {
   },
 
   member: {
-    keyword: '關鍵字',
-    keywordPlaceholder: '請輸入帳號或信箱',
-    reset: '重置',
-    filter: '篩選',
     summary: '共 {{total}} 筆・第 {{page}} 頁',
     suspend: '暫停下單',
     resume: '恢復下單',
@@ -361,24 +357,12 @@ export default {
       reasonInvalid: '請填寫暫停原因（1 至 {{max}} 字）',
     },
     column: {
-      username: '帳號',
-      email: '電子郵件',
       phone: '手機號碼',
       completed: '完成訂單',
       cancelledToday: '今日取消',
-      createdAt: '建立時間',
-      status: '下單狀態',
+      status: '狀態',
     },
     status: { normal: '正常', suspended: '暫停下單' },
-    deposit: {
-      action: '手動入金',
-      title: '手動入金',
-      body: '將直接增加 {{username}}（UID {{uid}}）的可用餘額並寫入帳務流水，送出後無法撤銷，請再次確認金額與幣別。',
-      amount: '入金金額',
-      amountInvalid: '請輸入大於 0 的金額，最多 {{decimals}} 位小數',
-      confirm: '確認入金',
-      done: '已為 {{username}} 入金 {{amount}} {{currency}}，目前可用餘額 {{balance}}',
-    },
   },
 
   kyc: {
