@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import { Alert, Box } from '@mui/material'
 import { useTranslation } from 'react-i18next'
+import { MockNotice } from 'console-web/components/MockNotice'
 import { useRequest } from 'console-web/hooks/useRequest'
 import { listingsApi } from 'src/apis/listings'
 import { walletApi } from 'src/apis/wallet'
@@ -82,6 +83,12 @@ export const CreateListingDrawer = ({ onClose, onDone }) => {
 
   // 後端拒絕時保留表單供修改，並重新讀取可用餘額
   const create = async () => {
+    // 後端只接受賣出掛單：買幣僅為示意，不送出任何請求
+    if (buying) {
+      await submit(async () => {}, t('listing.create.mockDone'))
+      onClose()
+      return
+    }
     const result = await submit(() => listingsApi.create({
       type: form.type,
       cryptoCurrency: 'USDT',
@@ -115,6 +122,7 @@ export const CreateListingDrawer = ({ onClose, onDone }) => {
           ))}
         </Box>
       </Box>
+      {buying && <MockNotice>{t('listing.create.mockNotice')}</MockNotice>}
       <Field
         id="f-qty"
         label={t(`listing.create.quantity.${form.type}`)}

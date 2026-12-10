@@ -172,6 +172,8 @@ export default {
       contextFailed: '無法讀取可用餘額，請稍後再試。',
       submit: { sell: '建立並鎖定額度', buy: '建立掛單' },
       done: '掛單已建立',
+      mockNotice: '示意畫面：後端尚未開放買幣掛單，送出後不會建立掛單。',
+      mockDone: '示意畫面：沒有建立買幣掛單',
     },
     edit: {
       action: '編輯',
