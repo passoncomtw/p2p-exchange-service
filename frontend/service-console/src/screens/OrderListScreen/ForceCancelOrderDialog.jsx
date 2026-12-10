@@ -35,7 +35,7 @@ export const ForceCancelOrderDialog = ({ order, onClose, onDone }) => {
     <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="xs" slotProps={{ paper: { component: 'form', noValidate: true, onSubmit: submit } }}>
       <DialogTitle>{t('order.forceCancel.title', { orderNo: order.orderNo })}</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-        <DialogContentText>{t('order.forceCancel.body')}</DialogContentText>
+        <DialogContentText>{t(`order.forceCancel.body.${order.side}`)}</DialogContentText>
         <TextField
           label={t('order.forceCancel.reason')}
           helperText={t('order.forceCancel.reasonHint', { max: ORDER_CANCEL_REASON_MAX_LENGTH })}

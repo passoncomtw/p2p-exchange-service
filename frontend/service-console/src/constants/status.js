@@ -2,11 +2,14 @@ export const ORDER_STATUS_TONE = {
   matched: 'warning',
   paid: 'info',
   releasing: 'info',
-  overdue: 'danger',
+  overdue: 'alert',
   completed: 'success',
   cancelled: 'neutral',
   timeout: 'neutral',
 }
+
+// 掛單類型（後端 listingType / type）
+export const LISTING_SIDE_TONE = { sell: 'sell', buy: 'buy' }
 
 export const LISTING_STATUS_TONE = {
   active: 'success',
@@ -25,9 +28,6 @@ export const WITHDRAWAL_STATUS_TONE = {
   failed: 'danger',
   rejected: 'neutral',
 }
-
-// 法幣提領的後端狀態值
-export const FIAT_WITHDRAWAL_STATUS_TONE = { pending: 'warning', approved: 'success', rejected: 'neutral' }
 
 // 信用卡充值對外狀態（後端推導）
 export const FIAT_DEPOSIT_STATUS_TONE = {

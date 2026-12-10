@@ -15,12 +15,14 @@ vi.mock('src/hooks/useBackendWebSocket', () => ({ useBackendWebSocket: () => {} 
 
 const REMIND = '再次通知商家'
 const FORCE_CANCEL = '強制取消，數量退回掛單'
+const FORCE_CANCEL_BUY = '強制取消，退回使用者可用'
 const CONFIRM = '確認強制取消'
 
 const MATCHED = {
   id: 7,
   orderNo: 'P2P0007',
   listingId: 1,
+  listingType: 'sell',
   sellerId: 3,
   buyerId: 4,
   status: 'matched',
@@ -72,34 +74,56 @@ describe('營運訂單管理', () => {
     await screen.findByText(MATCHED.orderNo)
     expect(ordersApi.list).toHaveBeenLastCalledWith({ limit: 20, offset: 0 })
 
-    for (const [label, tab] of [['待付款', 'matched'], ['待放行', 'paid'], ['放行逾時', 'overdue'], ['已完成', 'completed'], ['已取消', 'cancelled'], ['逾時取消', 'timeout']]) {
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['全部', '待放行', '放行逾時', '已完成', '已取消'])
+    for (const [label, tab] of [['待放行', 'paid'], ['放行逾時', 'overdue'], ['已完成', 'completed'], ['已取消', 'cancelled']]) {
       fireEvent.click(screen.getByRole('tab', { name: label }))
       await waitFor(() => expect(ordersApi.list).toHaveBeenLastCalledWith({ tab, limit: 20, offset: 0 }))
     }
 
     await screen.findByText('共 45 筆・第 1 頁')
     fireEvent.click(screen.getByRole('button', { name: '下一頁' }))
-    await waitFor(() => expect(ordersApi.list).toHaveBeenLastCalledWith({ tab: 'timeout', limit: 20, offset: 20 }))
+    await waitFor(() => expect(ordersApi.list).toHaveBeenLastCalledWith({ tab: 'cancelled', limit: 20, offset: 20 }))
   })
 
-  it('列表顯示後端的賣方與買方名稱與實付金額，缺少名稱時退回使用者 ID', async () => {
+  it('待付款與逾時取消只出現在全部，以實際狀態標示', async () => {
+    ordersApi.list.mockResolvedValue({
+      list: [MATCHED, { ...MATCHED, id: 9, orderNo: 'P2P0009', status: 'timeout' }, { ...OVERDUE, id: 10, orderNo: 'P2P0010' }],
+      total: 3,
+    })
+    const store = configureStore({ reducer: { auth: () => ({ role: 'cs' }), notification: notificationReducer } })
+    render(<Provider store={store}><MemoryRouter><OrderListScreen /></MemoryRouter></Provider>)
+    expect(within((await screen.findByText('P2P0007')).closest('tr')).getByText('待付款')).toBeInTheDocument()
+    expect(within(screen.getByText('P2P0009').closest('tr')).getByText('逾時取消')).toBeInTheDocument()
+    expect(within(screen.getByText('P2P0010').closest('tr')).getByText('待放行・已逾時')).toBeInTheDocument()
+  })
+
+  it('舊網址的 tab=matched 回到全部', async () => {
+    renderScreen({ path: '/orders?tab=matched' })
+    await waitFor(() => expect(ordersApi.list).toHaveBeenCalledWith({ limit: 20, offset: 0 }))
+  })
+
+  it('依掛單類型顯示商家與使用者、類型標籤與示意的額度流向，缺少名稱時退回使用者 ID', async () => {
     ordersApi.list.mockResolvedValue({
       list: [
-        { ...OVERDUE, sellerName: '王大明商行', buyerName: '091****678', paidAmount: '299' },
-        { ...MATCHED, id: 8, orderNo: 'P2P0008' },
+        { ...OVERDUE, sellerName: '王大明商行', buyerName: '091****678' },
+        { ...MATCHED, id: 8, orderNo: 'P2P0008', listingType: 'buy', sellerName: '092****111', buyerName: '收幣商行' },
+        { ...MATCHED, id: 11, orderNo: 'P2P0011', status: 'cancelled' },
       ],
-      total: 2,
+      total: 3,
     })
     ordersApi.detail.mockResolvedValue({})
     const store = configureStore({ reducer: { auth: () => ({ role: 'cs' }), notification: notificationReducer } })
     render(<Provider store={store}><MemoryRouter><OrderListScreen /></MemoryRouter></Provider>)
-    const named = (await screen.findByText(OVERDUE.orderNo)).closest('tr')
-    expect(within(named).getByText('王大明商行')).toBeInTheDocument()
-    expect(within(named).getByText('091****678')).toBeInTheDocument()
-    expect(within(named).getByText(/299/)).toBeInTheDocument()
-    const fallback = screen.getByText('P2P0008').closest('tr')
-    expect(within(fallback).getByText('#3')).toBeInTheDocument()
-    expect(within(fallback).getByText('#4')).toBeInTheDocument()
+    const cellsOf = (orderNo) => [...screen.getByText(orderNo).closest('tr').cells].map((cell) => cell.textContent)
+
+    await screen.findByText(OVERDUE.orderNo)
+    expect(cellsOf(OVERDUE.orderNo).slice(1, 4)).toEqual(['賣幣', '王大明商行', '091****678'])
+    expect(cellsOf(OVERDUE.orderNo)[6]).toBe('商戶鎖定 → 使用者可用')
+    expect(cellsOf('P2P0008').slice(1, 4)).toEqual(['買幣', '收幣商行', '092****111'])
+    expect(cellsOf('P2P0008')[6]).toBe('使用者鎖定 → 商戶可用')
+    expect(cellsOf('P2P0011').slice(2, 4)).toEqual(['#3', '#4'])
+    expect(cellsOf('P2P0011')[6]).toBe('商戶鎖定 → 退回掛單')
+    expect(screen.getByRole('note')).toHaveTextContent('額度流向')
   })
 
   it('網址帶 tab=overdue 時直接查放行逾時', async () => {
@@ -148,6 +172,28 @@ describe('營運訂單管理', () => {
     expect(ordersApi.list).toHaveBeenCalledTimes(2)
   })
 
+  it('買幣掛單的強制取消按鈕與說明為退回使用者可用，仍呼叫原本的強制取消 API', async () => {
+    ordersApi.forceCancel.mockResolvedValue({})
+    renderScreen({ order: { ...MATCHED, listingType: 'buy' } })
+    const drawer = await openDetail()
+    fireEvent.click(drawer.getByRole('button', { name: FORCE_CANCEL_BUY }))
+    const dialog = within(await screen.findByRole('dialog', { name: /強制取消訂單/ }))
+    expect(dialog.getByText('訂單取消後使用者鎖定的數量退回其可用餘額，無法恢復。')).toBeInTheDocument()
+    fireEvent.change(dialog.getByRole('textbox', { name: /取消原因/ }), { target: { value: '原因' } })
+    fireEvent.click(dialog.getByRole('button', { name: CONFIRM }))
+    await waitFor(() => expect(ordersApi.forceCancel).toHaveBeenCalledWith(MATCHED.id, '原因'))
+  })
+
+  it('操作按鈕只依詳情端點的最新狀態：列表為逾時但詳情已非逾時時不顯示催辦', async () => {
+    ordersApi.list.mockResolvedValue({ list: [OVERDUE], total: 1 })
+    ordersApi.detail.mockResolvedValue({ ...OVERDUE, status: 'completed', releaseOverdue: false, logs: [], reminders: [] })
+    const store = configureStore({ reducer: { auth: () => ({ role: 'super' }), notification: notificationReducer } })
+    render(<Provider store={store}><MemoryRouter><OrderListScreen /></MemoryRouter></Provider>)
+    const drawer = await openDetail()
+    expect(drawer.queryByRole('button', { name: REMIND })).not.toBeInTheDocument()
+    expect(drawer.queryByRole('button', { name: FORCE_CANCEL })).not.toBeInTheDocument()
+  })
+
   it.each([
     ['cs', MATCHED, FORCE_CANCEL],
     ['super', OVERDUE, FORCE_CANCEL],
@@ -160,11 +206,12 @@ describe('營運訂單管理', () => {
     expect(drawer.queryByRole('button', { name })).not.toBeInTheDocument()
   })
 
-  it('放行逾時可催辦，顯示最後催辦時間；409 顯示後端訊息', async () => {
+  it('放行逾時可催辦，催辦紀錄併入處理紀錄；409 顯示後端訊息', async () => {
     ordersApi.remind.mockRejectedValue(apiError(409, '5 分鐘內已催辦'))
     const store = renderScreen({ role: 'cs', order: OVERDUE })
+    ordersApi.detail.mockResolvedValue({ ...OVERDUE, logs: [], reminders: [{ adminName: '客服小明', createdAt: OVERDUE.remindedAt }] })
     const drawer = await openDetail()
-    expect(drawer.getByText('最後催辦時間').nextSibling).toHaveTextContent(new Date(OVERDUE.remindedAt).toLocaleString())
+    expect(drawer.getByRole('region', { name: '處理紀錄' })).toHaveTextContent('營運 客服小明 再次通知商家放行')
 
     fireEvent.click(drawer.getByRole('button', { name: REMIND }))
 

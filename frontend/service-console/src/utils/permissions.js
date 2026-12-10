@@ -18,6 +18,3 @@ export const canForceCancelListing = (role) => role === 'super'
 
 // 強制取消訂單同為後端獨立權限（order_force_cancel），只給超級管理員
 export const canForceCancelOrder = (role) => role === 'super'
-
-// 手動入金同為後端獨立權限（manual_deposit），只給超級管理員
-export const canManualDeposit = (role) => role === 'super'

@@ -25,36 +25,55 @@ const renderScreen = (role = 'cs') => {
   render(<Provider store={store}><MemoryRouter><MemberListScreen /></MemoryRouter></Provider>)
 }
 
-const rowOf = (text) => screen.getByText(text, { selector: 'td *, td' }).closest('tr')
+const rowOf = (uid) => within(screen.getAllByRole('row').find((row) => row.cells[0]?.textContent === String(uid)))
 
 describe('營運使用者管理', () => {
   beforeEach(() => membersApi.list.mockResolvedValue({ list: [MEMBER, LEGACY, SUSPENDED], total: 3 }))
   afterEach(() => vi.clearAllMocks())
 
+  it('欄位依設計稿，不提供搜尋與手動入金', async () => {
+    renderScreen('super')
+    await screen.findByText('091****678')
+    expect(membersApi.list).toHaveBeenLastCalledWith({ limit: 20, offset: 0 })
+    expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent))
+      .toEqual(['UID', '手機號碼', '完成訂單', '今日取消', '狀態', '操作'])
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '手動入金' })).not.toBeInTheDocument()
+  })
+
   it('顯示遮蔽後的手機號碼、完成訂單數與今日取消次數；沒有手機號碼顯示 —', async () => {
     renderScreen()
-    await screen.findByText('blocked')
-    const masked = within(screen.getAllByRole('row')[1])
+    await screen.findByText('091****678')
+    const masked = rowOf(12)
     expect(masked.getByText('7')).toBeInTheDocument()
-    expect(masked.getAllByText('091****678')).toHaveLength(2)
     expect(masked.getByText('2')).toBeInTheDocument()
-    expect(within(rowOf('testdemo001')).getByText('—')).toBeInTheDocument()
+    expect(rowOf(3).getByText('—')).toBeInTheDocument()
   })
 
   it('下單狀態：正常與暫停（含原因）', async () => {
     renderScreen()
-    await screen.findByText('blocked')
-    expect(within(rowOf('testdemo001')).getByText('正常')).toBeInTheDocument()
-    const suspended = within(rowOf('blocked'))
-    expect(suspended.getByText('暫停下單')).toBeInTheDocument()
-    expect(suspended.getByText('原因：交易糾紛處理中')).toBeInTheDocument()
+    await screen.findByText('091****678')
+    expect(rowOf(3).getByText('正常')).toBeInTheDocument()
+    expect(rowOf(5).getByText('暫停下單')).toBeInTheDocument()
+    expect(rowOf(5).getByText('原因：交易糾紛處理中')).toBeInTheDocument()
+  })
+
+  it('暫停下單填寫原因後呼叫 members.suspendOrdering', async () => {
+    membersApi.suspendOrdering.mockResolvedValue({})
+    renderScreen()
+    await screen.findByText('091****678')
+    fireEvent.click(rowOf(12).getByRole('button', { name: '暫停下單' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    fireEvent.change(dialog.getByLabelText(/暫停原因/), { target: { value: ' 交易糾紛 ' } })
+    fireEvent.click(dialog.getByRole('button', { name: '暫停下單' }))
+    await waitFor(() => expect(membersApi.suspendOrdering).toHaveBeenCalledWith(12, '交易糾紛'))
   })
 
   it('暫停中的使用者按恢復下單會呼叫 API 並重新載入；已暫停者不提供暫停按鈕', async () => {
     membersApi.resumeOrdering.mockResolvedValue({})
     renderScreen()
-    await screen.findByText('blocked')
-    const row = within(rowOf('blocked'))
+    await screen.findByText('091****678')
+    const row = rowOf(5)
     expect(row.queryByRole('button', { name: '暫停下單' })).not.toBeInTheDocument()
     fireEvent.click(row.getByRole('button', { name: '恢復下單' }))
     const dialog = within(await screen.findByRole('dialog'))
@@ -65,7 +84,7 @@ describe('營運使用者管理', () => {
 
   it('財務沒有操作權限時不顯示暫停與恢復按鈕', async () => {
     renderScreen('finance')
-    await screen.findByText('blocked')
+    await screen.findByText('091****678')
     expect(screen.queryByRole('button', { name: '暫停下單' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '恢復下單' })).not.toBeInTheDocument()
   })

@@ -1,11 +1,12 @@
 import { useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Box, Button } from '@mui/material'
+import { Box, Button, Typography } from '@mui/material'
 import { kycApi } from 'src/apis/kyc'
 import { useRequest } from 'console-web/hooks/useRequest'
 import { useReloadOnBackendEvent } from 'src/hooks/useReloadOnBackendEvent'
 import { BACKEND_EVENT } from 'src/constants/events'
 import { DataTable } from 'console-web/components/DataTable'
+import { MockNotice } from 'console-web/components/MockNotice'
 import { FilterTabs } from 'src/components/FilterTabs'
 import { PageStack } from 'console-web/components/PageStack'
 import { Pager } from 'src/components/Pager'
@@ -16,7 +17,7 @@ import { tokens } from 'src/theme/tokens'
 import { KycDrawer } from './KycDrawer'
 
 const PAGE_SIZE = 20
-const TABS = ['pending', 'approved', 'rejected', 'all']
+const TABS = ['pending', 'approved', 'rejected']
 
 const KycScreen = () => {
   const { t } = useTranslation()
@@ -25,7 +26,7 @@ const KycScreen = () => {
   const [openUserId, setOpenUserId] = useState(null)
 
   const fetchApplications = useCallback(
-    () => kycApi.list({ status: tab === 'all' ? '' : tab, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),
+    () => kycApi.list({ status: tab, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),
     [tab, page],
   )
   const { data, loading, error, reload } = useRequest(fetchApplications)
@@ -39,8 +40,13 @@ const KycScreen = () => {
 
   const columns = [
     { key: 'userId', label: 'UID', mono: true },
-    { key: 'username', label: t('kyc.column.username') },
     { key: 'phone', label: t('kyc.column.phone'), mono: true, render: (k) => k.phone || EMPTY },
+    // 列表沒有姓名，以示意標記占位，實際姓名在詳情
+    {
+      key: 'name',
+      label: t('kyc.column.name'),
+      render: () => <Typography component="span" sx={{ fontSize: 13, color: tokens.textMuted }}>{t('kyc.mockCell')}</Typography>,
+    },
     { key: 'submittedAt', label: t('kyc.column.submittedAt'), mono: true, render: (k) => formatDateTime(k.submittedAt) },
     {
       key: 'status',
@@ -55,11 +61,6 @@ const KycScreen = () => {
       ),
     },
     {
-      key: 'reviewer',
-      label: t('kyc.column.reviewer'),
-      render: (k) => (k.reviewedAt ? `${k.reviewerUsername || EMPTY}・${formatDateTime(k.reviewedAt)}` : EMPTY),
-    },
-    {
       key: 'action',
       label: t('common.action'),
       align: 'right',
@@ -72,12 +73,13 @@ const KycScreen = () => {
   return (
     <PageStack>
       <FilterTabs
-        label={t('kyc.column.status')}
+        label={t('kyc.tabsLabel')}
         value={tab}
         onChange={changeTab}
-        options={TABS.map((value) => ({ value, label: value === 'all' ? t('common.all') : t(`kyc.status.${value}`) }))}
+        options={TABS.map((value) => ({ value, label: t(`kyc.status.${value}`) }))}
       />
-      <DataTable columns={columns} rows={data?.list} rowKey="userId" loading={loading} error={error} emptyText={t('kyc.empty')} />
+      <MockNotice>{t('kyc.nameNotice')}</MockNotice>
+      <DataTable columns={columns} rows={data?.list} rowKey="userId" loading={loading} error={error} emptyText={t('kyc.empty')} minWidth={820} />
       <Pager
         page={page}
         hasNext={page * PAGE_SIZE < total}

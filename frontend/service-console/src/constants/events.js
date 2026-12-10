@@ -2,6 +2,4 @@
 export const BACKEND_EVENT = {
   cryptoWithdrawalChanged: 'crypto.withdrawal.changed',
   kycReviewChanged: 'kyc.review.changed',
-  paymentAnomalyChanged: 'payment.anomaly.changed',
-  fiatWithdrawalCreated: 'fiat.withdrawal.created',
 }

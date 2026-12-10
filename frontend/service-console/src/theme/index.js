@@ -28,7 +28,13 @@ const theme = createTheme({
     },
     MuiButton: {
       defaultProps: { disableElevation: true },
-      styleOverrides: { root: { borderRadius: radius.md } },
+      styleOverrides: {
+        root: {
+          borderRadius: radius.md,
+          // 次要按鈕（外框、中性色）依設計稿使用淺灰框線
+          variants: [{ props: { variant: 'outlined', color: 'inherit' }, style: { borderColor: tokens.borderStrong } }],
+        },
+      },
     },
     MuiPaper: {
       styleOverrides: { rounded: { borderRadius: radius.lg } },

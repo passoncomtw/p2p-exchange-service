@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@mui/material'
+import { Button, Typography } from '@mui/material'
 import { apiErrorMessage } from 'src/apis/errors'
 import { AuthCard, AuthError, AuthField, AuthNote, AuthSubmit } from 'console-web/components/AuthCard'
 import { useChangePassword } from 'src/hooks/useChangePassword'
@@ -46,11 +46,17 @@ const ChangePasswordScreen = () => {
   return (
     <AuthCard
       background={tokens.primaryDeep}
-      eyebrow={username ?? ''}
-      title={t('changePassword.title')}
-      description={t('changePassword.description')}
+      eyebrow={t('login.eyebrow')}
+      title={t('login.title')}
+      description={t('login.description')}
       onSubmit={submit}
     >
+      <Typography
+        role="status"
+        sx={{ p: '10px 12px', bgcolor: tokens.warningBg, borderRadius: '10px', fontSize: 13, lineHeight: 1.6, color: tokens.warning }}
+      >
+        {t('changePassword.notice', { username })}
+      </Typography>
       {FIELDS.map(({ key, autoComplete }) => (
         <AuthField
           key={key}
@@ -64,7 +70,7 @@ const ChangePasswordScreen = () => {
       ))}
       <AuthNote>{t('me.password.rule')}</AuthNote>
       <AuthError>{error}</AuthError>
-      <AuthSubmit disabled={submitting}>{t('me.password.submit')}</AuthSubmit>
+      <AuthSubmit disabled={submitting}>{t('changePassword.submit')}</AuthSubmit>
       <Button color="inherit" onClick={() => dispatch(signOut())}>{t('header.logout')}</Button>
     </AuthCard>
   )
