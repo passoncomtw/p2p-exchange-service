@@ -17,6 +17,8 @@ export default {
   sidebar: {
     brand: '營運管理後台',
     tagline: '平台營運',
+    navLabel: '營運選單',
+    badge: '{{count}} 筆待處理',
     menu: {
       dashboard: '總覽',
       orders: '訂單管理',
@@ -36,6 +38,7 @@ export default {
     openMenu: '開啟選單',
     me: '我的',
     logout: '登出',
+    account: '{{username}} · {{role}}',
   },
 
   pages: {

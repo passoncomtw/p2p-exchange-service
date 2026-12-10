@@ -16,7 +16,7 @@ vi.mock('src/apis/me', () => ({
 
 vi.mock('src/apis/dashboard', () => ({
   dashboardApi: { summary: vi.fn(async () => ({
-      pendingKycCount: 0, overdueReleaseCount: 2, todayTradeAmount: '0', todayTradeCount: 0, activeOrderCount: 0, pendingAnomalyCount: 0, pendingWithdrawalCount: 0,
+      pendingKycCount: 3, overdueReleaseCount: 2, todayTradeAmount: '0', todayTradeCount: 0, activeOrderCount: 0, pendingAnomalyCount: 0, pendingWithdrawalCount: 0,
     })) },
 }))
 
@@ -38,7 +38,7 @@ const renderAt = (path, auth) => {
 
 const sidebarLabels = async () => {
   const nav = await screen.findByRole('navigation')
-  return within(nav).getAllByRole('link').map((link) => link.textContent)
+  return within(nav).getAllByRole('link').map((link) => link.firstChild.textContent)
 }
 
 const VIEW_ONLY = '此角色僅可檢視'
@@ -52,6 +52,15 @@ describe('依角色控管選單、路由與僅可檢視提示', () => {
   ])('%s 的側邊欄只列出可檢視的頁面', async (role, expected) => {
     renderAt('/', { role })
     expect(await sidebarLabels()).toEqual(expected)
+  })
+
+  it('側邊欄徽章顯示總覽 API 的待處理筆數，0 筆不顯示', async () => {
+    renderAt('/', { role: 'super' })
+    const nav = await screen.findByRole('navigation')
+    expect(await within(nav).findByLabelText('2 筆待處理')).toBeInTheDocument()
+    expect(within(nav).getByRole('link', { name: /訂單管理/ })).toHaveTextContent('2')
+    expect(within(nav).getByRole('link', { name: /實名審核/ })).toHaveTextContent('3')
+    expect(within(nav).getByRole('link', { name: /充值與下發列表/ }).textContent).toBe('充值與下發列表')
   })
 
   it.each([

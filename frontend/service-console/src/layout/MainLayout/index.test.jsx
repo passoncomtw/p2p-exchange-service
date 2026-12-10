@@ -1,12 +1,16 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import 'src/i18n'
 import authReducer from 'src/slices/authSlice'
 import notificationReducer from 'console-web/slices/notificationSlice'
 import MainLayout from 'src/layout/MainLayout'
 import LoginScreen from 'src/screens/LoginScreen'
+
+vi.mock('src/apis/dashboard', () => ({
+  dashboardApi: { summary: vi.fn(async () => ({ overdueReleaseCount: 0, pendingWithdrawalCount: 0, pendingKycCount: 0 })) },
+}))
 
 const renderAt = (path, auth) => {
   const store = configureStore({
@@ -47,5 +51,20 @@ describe('帳號選單', () => {
     fireEvent.click(screen.getByRole('button', { name: '開啟選單' }))
     const items = screen.getAllByRole('menuitem').map((item) => item.textContent)
     expect(items).toEqual(['我的', '登出'])
+  })
+
+  it('顯示姓名與「帳號 · 角色」', () => {
+    renderAt('/', { isAuth: true, token: 'x', username: 'cs01', name: '林客服', role: 'cs' })
+    fireEvent.click(screen.getByRole('button', { name: '開啟選單' }))
+    const menu = screen.getByRole('menu')
+    expect(within(menu).getByText('林客服')).toBeInTheDocument()
+    expect(within(menu).getByText('cs01 · 客服')).toBeInTheDocument()
+  })
+})
+
+describe('頁首角色標籤', () => {
+  it.each([['super', '超級管理員'], ['cs', '客服'], ['finance', '財務']])('%s 顯示 %s', (role, label) => {
+    renderAt('/', { isAuth: true, token: 'x', username: 'tester', role })
+    expect(within(screen.getByRole('banner')).getByText(label)).toBeInTheDocument()
   })
 })

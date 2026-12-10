@@ -7,6 +7,9 @@ import { Menu as MenuIcon } from '@mui/icons-material'
 import Sidebar from 'src/layout/Sidebar'
 import { PAGES } from 'src/layout/navItems'
 import { signOut } from 'src/slices/authSlice'
+import { selectRole } from 'src/hooks/usePermission'
+import { StatusChip } from 'src/components/StatusChip'
+import { ADMIN_ROLE_TONE } from 'src/constants/status'
 import { tokens, radius } from 'src/theme/tokens'
 
 const PAGE_GUTTER = 'clamp(16px, 3vw, 40px)'
@@ -14,7 +17,7 @@ const PAGE_GUTTER = 'clamp(16px, 3vw, 40px)'
 const AccountMenu = () => {
   const dispatch = useDispatch()
   const { t } = useTranslation()
-  const username = useSelector((state) => state.auth.username)
+  const { username, name, role } = useSelector((state) => state.auth)
   const [anchorEl, setAnchorEl] = useState(null)
   const close = () => setAnchorEl(null)
 
@@ -37,7 +40,12 @@ const AccountMenu = () => {
         transformOrigin={{ horizontal: 'right', vertical: 'top' }}
         anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
       >
-        <Typography sx={{ px: '16px', py: '8px', fontSize: 14, fontWeight: 600 }}>{username}</Typography>
+        <Box sx={{ px: '16px', pt: '8px', pb: '10px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+          <Typography sx={{ fontSize: 14, fontWeight: 600 }}>{name || username}</Typography>
+          <Typography sx={{ fontSize: 12, color: tokens.textMuted }}>
+            {role ? t('header.account', { username, role: t(`admin.role.${role}`) }) : username}
+          </Typography>
+        </Box>
         <Divider />
         <MenuItem component={Link} to="/me" onClick={close}>{t('header.me')}</MenuItem>
         <Divider />
@@ -47,6 +55,13 @@ const AccountMenu = () => {
       </Menu>
     </>
   )
+}
+
+const RoleChip = () => {
+  const { t } = useTranslation()
+  const role = useSelector(selectRole)
+  if (!role) return null
+  return <StatusChip tone={ADMIN_ROLE_TONE[role]} label={t(`admin.role.${role}`)} />
 }
 
 const Header = () => {
@@ -74,7 +89,10 @@ const Header = () => {
         </Typography>
         <Chip label={t('header.demoBadge')} size="small" sx={{ bgcolor: tokens.warningBg, color: tokens.warning }} />
       </Box>
-      <AccountMenu />
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+        <RoleChip />
+        <AccountMenu />
+      </Box>
     </Box>
   )
 }

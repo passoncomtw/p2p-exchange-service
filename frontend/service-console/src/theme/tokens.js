@@ -9,6 +9,8 @@ export const tokens = {
   sidebarHover: '#1F3A66',
   sidebarActive: '#1F3A66',
   sidebarText: '#AEBBD3',
+  sidebarNavText: '#C4CEE0',
+  sidebarBadge: '#E8833A',
   sidebarTextActive: '#FFFFFF',
 
   textPrimary: '#15191E',
