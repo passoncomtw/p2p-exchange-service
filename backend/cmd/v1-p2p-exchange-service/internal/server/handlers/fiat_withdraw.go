@@ -53,30 +53,3 @@ func (h *FiatWithdrawHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(resp))
 }
-
-// List 查詢 TWD 提領紀錄。
-//
-//	@Summary		查詢 TWD 提領紀錄
-//	@Tags			app-fiat-withdraw
-//	@Security		ApiKeyAuth
-//	@Produce		json
-//	@Param			request	query	app_interface.AppListFiatWithdrawalsRequest	false	"查詢條件"
-//	@Success		200	{object}	response.Body{data=app_interface.AppListFiatWithdrawalsResponse}
-//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
-//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
-//	@Router			/app/wallets/fiat/withdrawals [get]
-func (h *FiatWithdrawHandler) List(w http.ResponseWriter, r *http.Request) {
-	var req app_interface.AppListFiatWithdrawalsRequest
-	if err := httpx.Parse(r, &req); err != nil {
-		httpx.WriteJsonCtx(r.Context(), w, http.StatusBadRequest, response.Fail(http.StatusBadRequest, err.Error()))
-		return
-	}
-	uid := ctxUID(r)
-	resp, err := h.svc.ListWithdrawals(r.Context(), uid, req.Limit, req.Offset)
-	if err != nil {
-		code := appErrCode(err)
-		httpx.WriteJsonCtx(r.Context(), w, code, response.Fail(code, err.Error()))
-		return
-	}
-	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(resp))
-}

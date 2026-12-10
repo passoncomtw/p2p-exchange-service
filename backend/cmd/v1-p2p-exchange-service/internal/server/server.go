@@ -111,11 +111,6 @@ func NewServer(p Params) *rest.Server {
 	server.AddRoutes(
 		[]rest.Route{
 			{
-				Method:  http.MethodGet,
-				Path:    "/app/profile",
-				Handler: p.ProfileHandler.Handle,
-			},
-			{
 				Method:  http.MethodPut,
 				Path:    "/app/profile/push-token",
 				Handler: p.ProfileHandler.UpdatePushToken,
@@ -170,11 +165,6 @@ func NewServer(p Params) *rest.Server {
 				Method:  http.MethodPost,
 				Path:    "/app/wallets/fiat/withdraw",
 				Handler: p.FiatWithdrawHandler.Create,
-			},
-			{
-				Method:  http.MethodGet,
-				Path:    "/app/wallets/fiat/withdrawals",
-				Handler: p.FiatWithdrawHandler.List,
 			},
 			{
 				Method:  http.MethodGet,
