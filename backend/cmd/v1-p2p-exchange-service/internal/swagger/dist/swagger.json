@@ -6583,6 +6583,67 @@
                 }
             }
         },
+        "/merchant/orders/summary": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "本人為賣方的全部訂單：各狀態筆數，以及各掛單已完成的放行數量與進行中保留的數量。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "merchant-orders"
+                ],
+                "summary": "商家訂單彙總",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/merchant_interface.OrderSummaryResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "未登入或登入已失效（含停權）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "尚未完成首次設定（code 40302）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "商家功能暫不開放",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
         "/merchant/orders/{id}": {
             "get": {
                 "security": [
@@ -11723,6 +11784,25 @@
                 }
             }
         },
+        "merchant_interface.ListingOrderAmounts": {
+            "type": "object",
+            "properties": {
+                "listingId": {
+                    "type": "integer",
+                    "example": 7
+                },
+                "reservedAmount": {
+                    "description": "ReservedAmount 進行中（matched、paid、releasing）訂單的數量加總。",
+                    "type": "string",
+                    "example": "10"
+                },
+                "soldAmount": {
+                    "description": "SoldAmount 已完成訂單的放行數量加總。",
+                    "type": "string",
+                    "example": "120.5"
+                }
+            }
+        },
         "merchant_interface.LoginRequest": {
             "type": "object",
             "properties": {
@@ -12178,6 +12258,50 @@
                     "items": {
                         "$ref": "#/definitions/merchant_interface.OrderLogItem"
                     }
+                }
+            }
+        },
+        "merchant_interface.OrderStatusCounts": {
+            "type": "object",
+            "properties": {
+                "cancelled": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "completed": {
+                    "type": "integer",
+                    "example": 12
+                },
+                "matched": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "paid": {
+                    "description": "含放行逾時",
+                    "type": "integer",
+                    "example": 2
+                },
+                "releasing": {
+                    "type": "integer",
+                    "example": 0
+                },
+                "timeout": {
+                    "type": "integer",
+                    "example": 0
+                }
+            }
+        },
+        "merchant_interface.OrderSummaryResponse": {
+            "type": "object",
+            "properties": {
+                "listings": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/merchant_interface.ListingOrderAmounts"
+                    }
+                },
+                "statusCounts": {
+                    "$ref": "#/definitions/merchant_interface.OrderStatusCounts"
                 }
             }
         },

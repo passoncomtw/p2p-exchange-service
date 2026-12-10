@@ -9,6 +9,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 
 	merchant_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/merchant"
@@ -24,6 +25,8 @@ import (
 type MerchantOrderService interface {
 	// List 本人為賣方的訂單（新到舊）；status 為空時不過濾。
 	List(ctx context.Context, sellerID int64, status string, limit, offset int64) (*merchant_interface.ListOrdersResponse, error)
+	// Summary 本人為賣方的全部訂單彙總：各狀態筆數與各掛單的成交、保留數量。
+	Summary(ctx context.Context, sellerID int64) (*merchant_interface.OrderSummaryResponse, error)
 	// Get 本人為賣方的訂單詳情。
 	Get(ctx context.Context, sellerID, orderID int64) (*merchant_interface.OrderDetailResponse, error)
 	// ListLogs 本人為賣方的訂單處理紀錄。
@@ -87,6 +90,63 @@ func toListItem(o *entity.Order) merchant_interface.OrderListItem {
 		OrderItem:  order_service.ToOrderItem(o),
 		RemindedAt: order_service.FormatOptionalTime(o.RemindedAt),
 	}
+}
+
+func (s *merchantOrderService) Summary(ctx context.Context, sellerID int64) (*merchant_interface.OrderSummaryResponse, error) {
+	if sellerID <= 0 {
+		return nil, apierrors.ErrUnauthorized
+	}
+	groups, err := s.orderRepo.GroupBySeller(ctx, sellerID)
+	if err != nil {
+		return nil, err
+	}
+	return summarize(groups), nil
+}
+
+type listingAmounts struct {
+	sold     decimal.Decimal
+	reserved decimal.Decimal
+}
+
+// summarize 把分組結果轉為各狀態筆數與各掛單的成交、保留數量；groups 依掛單排序，輸出維持同一順序。
+func summarize(groups []*orderrepo.SellerOrderGroup) *merchant_interface.OrderSummaryResponse {
+	var counts merchant_interface.OrderStatusCounts
+	countOf := map[string]*int64{
+		"matched":   &counts.Matched,
+		"paid":      &counts.Paid,
+		"releasing": &counts.Releasing,
+		"completed": &counts.Completed,
+		"cancelled": &counts.Cancelled,
+		"timeout":   &counts.Timeout,
+	}
+	var listingIDs []int64
+	amounts := map[int64]*listingAmounts{}
+	for _, g := range groups {
+		if count, ok := countOf[g.Status]; ok {
+			*count += g.Count
+		}
+		a := amounts[g.ListingID]
+		if a == nil {
+			a = &listingAmounts{}
+			amounts[g.ListingID] = a
+			listingIDs = append(listingIDs, g.ListingID)
+		}
+		switch g.Status {
+		case "completed":
+			a.sold = a.sold.Add(g.ReleasedAmount)
+		case "matched", "paid", "releasing":
+			a.reserved = a.reserved.Add(g.CryptoAmount)
+		}
+	}
+	listings := make([]merchant_interface.ListingOrderAmounts, 0, len(listingIDs))
+	for _, id := range listingIDs {
+		listings = append(listings, merchant_interface.ListingOrderAmounts{
+			ListingID:      id,
+			SoldAmount:     amounts[id].sold.String(),
+			ReservedAmount: amounts[id].reserved.String(),
+		})
+	}
+	return &merchant_interface.OrderSummaryResponse{StatusCounts: counts, Listings: listings}
 }
 
 func (s *merchantOrderService) Get(ctx context.Context, sellerID, orderID int64) (*merchant_interface.OrderDetailResponse, error) {

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 )
@@ -82,7 +83,18 @@ type UserName struct {
 	Phone *string `db:"phone"`
 }
 
+// SellerOrderGroup 賣方訂單依掛單與狀態分組的筆數與數量；ReleasedAmount 沒有放行數量的訂單以訂單數量計。
+type SellerOrderGroup struct {
+	ListingID      int64           `db:"listing_id"`
+	Status         string          `db:"status"`
+	Count          int64           `db:"order_count"`
+	CryptoAmount   decimal.Decimal `db:"crypto_amount"`
+	ReleasedAmount decimal.Decimal `db:"released_amount"`
+}
+
 type OrderRepository interface {
+	// GroupBySeller 以一次查詢回傳 sellerID 全部訂單依掛單與狀態分組的彙總。
+	GroupBySeller(ctx context.Context, sellerID int64) ([]*SellerOrderGroup, error)
 	Create(ctx context.Context, o *entity.Order) (int64, error)
 	// CreateInTx 與 Create 相同，但在呼叫端傳入的交易 session 內寫入，
 	// 讓「凍結 + 寫入訂單 + 扣減剩餘量 + 託管紀錄 + 狀態日誌」是同一個原子交易。
@@ -234,11 +246,21 @@ func (r *orderRepository) List(ctx context.Context, userID int64, role, status s
 		args = append(args, status)
 		argIdx++
 	}
-	query += fmt.Sprintf(" ORDER BY created_at DESC LIMIT $%d OFFSET $%d", argIdx, argIdx+1)
+	query += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d", argIdx, argIdx+1)
 	args = append(args, limit, offset)
 
 	var rows []*entity.Order
 	err := r.db.QueryRowsCtx(ctx, &rows, query, args...)
+	return rows, err
+}
+
+const groupBySellerQuery = `SELECT listing_id, status, COUNT(*) AS order_count,
+	SUM(crypto_amount) AS crypto_amount, SUM(COALESCE(released_amount, crypto_amount)) AS released_amount
+	FROM orders WHERE seller_id = $1 GROUP BY listing_id, status ORDER BY listing_id, status`
+
+func (r *orderRepository) GroupBySeller(ctx context.Context, sellerID int64) ([]*SellerOrderGroup, error) {
+	var rows []*SellerOrderGroup
+	err := r.db.QueryRowsCtx(ctx, &rows, groupBySellerQuery, sellerID)
 	return rows, err
 }
 
