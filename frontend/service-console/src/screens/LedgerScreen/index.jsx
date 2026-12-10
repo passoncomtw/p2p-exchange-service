@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next'
 import { ledgersApi } from 'src/apis/ledgers'
 import { useRequest } from 'console-web/hooks/useRequest'
 import { DataTable } from 'console-web/components/DataTable'
-import { ViewOnlyNotice } from 'src/components/ViewOnlyNotice'
 import { PageStack } from 'console-web/components/PageStack'
 import { CurrencySelect } from 'src/components/CurrencySelect'
 import { FilterTabs } from 'src/components/FilterTabs'
@@ -63,7 +62,6 @@ const LedgerScreen = () => {
 
   return (
     <PageStack>
-      <ViewOnlyNotice module="ledger" />
       <CurrencySelect />
       <FilterTabs
         label={t('ledger.categoryLabel')}

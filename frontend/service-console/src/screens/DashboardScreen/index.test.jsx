@@ -75,6 +75,25 @@ describe('營運總覽', () => {
     expect(kpiLabels()).toEqual(expected)
   })
 
+  it('今日成交筆數以今天完成的訂單分賣幣與買幣', async () => {
+    const now = new Date().toISOString()
+    ordersApi.list.mockImplementation(async ({ tab }) => {
+      const list = tab === 'completed'
+        ? [{ listingType: 'sell', completedAt: now }, { listingType: 'buy', completedAt: now }, { listingType: 'sell', completedAt: '2020-01-01T00:00:00Z' }]
+        : []
+      return { list, total: list.length }
+    })
+    renderScreen('cs')
+    expect(await screen.findByText('賣幣 1・買幣 1')).toBeInTheDocument()
+  })
+
+  it('沒有訂單權限時分項顯示 —', async () => {
+    renderScreen('finance')
+    await screen.findByText('今日成交額（TWD）')
+    expect(kpi('今日成交筆數')).toHaveTextContent('賣幣 —・買幣 —')
+    expect(ordersApi.list).not.toHaveBeenCalled()
+  })
+
   it('沒有放行逾時訂單時顯示空狀態', async () => {
     ordersApi.list.mockResolvedValue({ list: [], total: 0 })
     renderScreen('cs')
@@ -104,7 +123,7 @@ describe('營運總覽', () => {
       ordersApi.list.mockResolvedValue({ list: [OVERDUE_ORDER], total: 1 })
       renderScreen('cs', OVERDUE_SUMMARY)
       const card = within((await screen.findByText(OVERDUE_ORDER.orderNo)).parentElement)
-      expect(ordersApi.list).toHaveBeenCalledWith({ tab: 'overdue', limit: 20, offset: 0 })
+      expect(ordersApi.list).toHaveBeenCalledWith({ tab: 'overdue', limit: 100, offset: 0 })
       expect(card.getByText('待放行・已逾時')).toBeInTheDocument()
       expect(card.getByText('王大明商行 · 賣幣掛單 · 091****678')).toBeInTheDocument()
       expect(card.getByText('93.50 USDT · NT$ 3,000')).toBeInTheDocument()
@@ -121,14 +140,15 @@ describe('營運總覽', () => {
       expect(ordersApi.detail).toHaveBeenCalledWith(OVERDUE_ORDER.id)
       fireEvent.click(await drawer.findByRole('button', { name: '再次通知商家' }))
       await waitFor(() => expect(ordersApi.remind).toHaveBeenCalledWith(OVERDUE_ORDER.id))
-      await waitFor(() => expect(ordersApi.list).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(ordersApi.list.mock.calls.filter(([params]) => params.tab === 'overdue')).toHaveLength(2))
       expect(dashboardApi.summary).toHaveBeenCalledTimes(2)
     })
 
-    it('筆數超過列出的數量時提供前往放行逾時分頁的連結', async () => {
-      ordersApi.list.mockResolvedValue({ list: [OVERDUE_ORDER], total: 25 })
+    it('列出全部放行逾時訂單', async () => {
+      const orders = Array.from({ length: 25 }, (_, i) => ({ ...OVERDUE_ORDER, id: i + 1, orderNo: `P2P${2000 + i}` }))
+      ordersApi.list.mockResolvedValue({ list: orders, total: 25 })
       renderScreen('super', { ...SUMMARY, overdueReleaseCount: 25 })
-      expect(await screen.findByRole('link', { name: '查看全部放行逾時訂單' })).toHaveAttribute('href', '/orders?tab=overdue')
+      expect(await screen.findAllByRole('button', { name: '處理' })).toHaveLength(25)
     })
 
     it('財務沒有訂單權限：不查訂單明細，只顯示筆數', async () => {

@@ -69,7 +69,8 @@ const theme = createTheme({
             padding: '12px 16px', fontSize: 12, fontWeight: 500, lineHeight: 'normal', color: tokens.textMuted, borderBottomColor: tokens.borderDefault,
           },
           '& .MuiTableCell-body': { padding: '14px 16px', fontSize: 14, borderBottomColor: tokens.bgSubtle },
-          '& .MuiTableCell-body:has(.MuiButton-sizeSmall)': { paddingTop: 10, paddingBottom: 10 },
+          // 含按鈕的列，儲存格上下留白等同 10px
+          '& .MuiTableCell-body .MuiButton-sizeSmall': { marginTop: -4, marginBottom: -4 },
           '& .MuiTableRow-hover:hover': { backgroundColor: 'transparent' },
         },
       },
