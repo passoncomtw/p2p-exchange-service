@@ -25,7 +25,7 @@
 docker compose up -d     # Redis :6379、NATS :4222（JetStream，監控 :8222）
 ```
 
-NATS 為選用：`NATS_URL` 留空時 NATS 功能關閉，服務仍可啟動，但沒有即時推播與付款逾時處理。
+NATS 為選用：`NATS_URL` 留空時 NATS 功能關閉，服務仍可啟動，但沒有即時推播。
 
 後端不會自動建立 JetStream stream。啟用 NATS 時須在啟動後端前建立涵蓋 `notify.>`、`order.>`、`notification.>` 的 stream（retention 使用 `limits`），否則訂閱失敗（只記錄錯誤日誌）：
 
@@ -120,7 +120,7 @@ cd frontend/app && yarn install && npx expo start
 
 主流程：營運開通商家、商家掛賣單、買方通過實名後下單付款、商家放行。App 使用者不能建立掛單（`POST /app/listings` 一律回 403），只有商家的掛單可被吃單。
 
-前置：第 3 節的商戶與實名變數皆已設定。NATS 未啟用只影響付款逾時與即時推播。
+前置：第 3 節的商戶與實名變數皆已設定。NATS 未啟用只影響即時推播。
 
 ### 6.1 開通商家
 
@@ -150,11 +150,10 @@ SQL
 
 1. 商戶後台 `/listings` 建立賣單，例如總量 100 USDT、單價 32、單筆 500 至 3200（須落在系統設定的單筆上下限內）。預期商家鎖定額度增加 100。
 2. App 以 `testdemo001` 登入，送出實名資料；營運後台 `/kyc` 審核通過。
-3. App 市場選擇該掛單，以新台幣金額下單（例如 640，換得 20 USDT）。
-4. 未設定綠界時付款管道為手動：買方在訂單詳情標記已付款。
-5. 商戶後台訂單列表放行（需勾選確認）。
+3. App 市場選擇該掛單，以新台幣金額下單（例如 640，換得 20 USDT）。訂單建立即為待放行，沒有付款步驟。
+4. 商戶後台訂單列表放行（需勾選確認）。
 
-預期：訂單狀態依序為 `matched`、`paid`、`completed`；買方 USDT 可用額度增加 20，商家鎖定額度減少 20。
+預期：訂單狀態依序為 `matched`、`completed`；買方 USDT 可用額度增加 20，商家鎖定額度減少 20。
 
 ### 6.4 後台檢視與手動入金
 
@@ -247,7 +246,30 @@ curl -s -X POST $B/backend/members/<memberId>/deposit -H "$J" -H "Authorization:
 | #29 綠界信用卡充值 | 建單鎖定額度、開啟綠界測試付款頁（`025`）、使用綠界測試卡付款後回調入帳並由鎖定轉可用；付款失敗或逾時的處理；模擬付款通知在關閉設定下被拒絕 |
 | #41 新台幣下單與綠界付款 | 以新台幣下單、綠界付款通知更新訂單已付金額（`018`、`019`）與放行期限（`020`）；回調網址由 `ECPAY_PUBLIC_BASE_URL` 組成且可由綠界連入 |
 
-### 8.6 轉正式上線前待辦
+### 8.6 訂單改為待放行（B1）的部署與回復
+
+部署：
+
+1. 套用 migration `027_order_pending_release.sql`（`orders.payment_method_id` 改為可為空、調整放行期限索引），再部署後端。
+2. 部署後清查本版之前建立、尚未付款的訂單（放行期限為空，無法放行）：
+
+   ```sql
+   SELECT id, order_no FROM orders WHERE status = 'matched' AND release_deadline IS NULL;
+   ```
+
+3. 由營運在後台強制取消查到的訂單（使用者也可自行取消），重複執行上列查詢直到回傳 0 筆。
+
+回復（只在測試資料庫）：
+
+1. 回復前先放行或強制取消所有 `matched` 訂單，確認下列查詢為 0：
+
+   ```sql
+   SELECT COUNT(*) FROM orders WHERE status = 'matched';
+   ```
+
+2. 只 revert B1 的第 2 至第 9 個 commit（`feat(order): 商家可放行待放行的 matched 訂單` 起至本節文件更新），保留第 1 個 commit `build(db): 訂單收款方式可為空並調整放行期限索引` 與 migration 027，不回復資料表。
+
+### 8.7 轉正式上線前待辦
 
 Demo 轉正式前必須完成，且完成前不得收取真實款項：
 

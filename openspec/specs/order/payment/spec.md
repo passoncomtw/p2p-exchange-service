@@ -1,13 +1,13 @@
 # 訂單綠界付款（Order ECPay Payment）
 
-> v1.0.0 的訂單不收付款、不經綠界，只做錢包額度轉移；綠界只用於入金與出金，見 [`project.md`](../../../project.md)「v1.0.0 範圍決定」。本文描述現行行為。
+> v1.0.0 的訂單不收付款、不經綠界，只做錢包額度轉移；綠界只用於入金與出金，見 [`project.md`](../../../project.md)「v1.0.0 範圍決定」。本文描述現行行為（B1：訂單建立即待放行，App 付款端點已移除，訂單付款通知只記異常）。
 
 ## 付款管道
 
 | 管道 | 說明 |
 |------|------|
-| `manual` | 買方線下轉帳後以 `PUT /app/orders/:id/pay` 標記付款（既有流程） |
-| `ecpay` | 買方經綠界 ATM 或信用卡付款，由綠界通知並經查詢確認後轉為 `paid` |
+| `manual` | 訂單不經綠界 |
+| `ecpay` | 綠界已設定時新訂單的管道值；本版訂單不經綠界付款，此值只影響「賣方不可取消」的規則（見下方「取消」） |
 
 - 訂單建立時決定管道並寫入 `orders.payment_channel`，之後不變。
 - 綠界已設定（`ECPAY_MERCHANT_ID`、`ECPAY_HASH_KEY`、`ECPAY_HASH_IV`）且 `ECPAY_PUBLIC_BASE_URL` 非空時，新訂單為 `ecpay`；否則為 `manual`。
@@ -17,8 +17,10 @@
 | 狀態 | 說明 |
 |------|------|
 | `pending` | 已產生綠界交易，等待付款 |
-| `paid` | 綠界確認付款，訂單已轉為 `paid` |
-| `void` | 被同一訂單的新付款方式或已確認的付款取代 |
+| `paid` | 舊資料：本版之前綠界確認付款，訂單已轉為 `paid`。本版不再寫入 |
+| `void` | 被同一訂單的新付款方式或已確認的付款取代，或訂單被強制取消 |
+
+本版 App 不能建立付款嘗試（`POST /app/orders/:id/payment` 已移除）；既有 `pending` 嘗試在強制取消時同一交易作廢。
 
 ### 不變式
 
@@ -30,15 +32,15 @@
 
 ## 實付金額與放行數量
 
-- `orders.paid_amount`：綠界查詢確認的實付金額（新台幣元，`TradeAmt`），只在訂單由 `matched` 轉為 `paid` 的同一交易寫入一次，之後不變；不採用通知內容的金額。`manual` 訂單與尚未付款的訂單為 null。
+- `orders.paid_amount`：舊資料由綠界確認付款時寫入的實付金額（新台幣元）。本版不再寫入，新訂單為 null。
 - 預計放行數量 = `paid_amount` 為 null 時為 `cryptoAmount`；否則為 min(`cryptoAmount`, `paid_amount` / 單價，無條件捨去到 18 位小數)。
 - 放行時實際轉給買方的數量寫入 `orders.released_amount`；`completed` 且為 null 的訂單（019 套用前已完成，或舊版程式放行）一律視為 `cryptoAmount`。
-- 訂單回應（App、商家、後台訂單列表）：`paidAmount`（字串或 null）、`releasableAmount`（只有 `paid` 訂單有值，為預計放行數量）、`releasedAmount`（只有 `completed` 訂單有值）。
+- 訂單回應（App、商家、後台訂單列表）：`paidAmount`（字串或 null）、`releasableAmount`（只有 `paid` 訂單有值，為預計放行數量；待放行的 `matched` 訂單為 null）、`releasedAmount`（只有 `completed` 訂單有值）。
 
 ## API
 
-### 建立付款
-`POST /app/orders/:id/payment`，body `{ "method": "atm" | "credit" }`
+### 建立付款（App 路由已移除）
+`POST /app/orders/:id/payment` 已不掛載（同路徑仍有 GET，故 POST 回 405）。以下為付款服務仍保留的行為，目前沒有路由呼叫：
 
 - 僅買方；第三人、賣方與不存在的訂單回相同的 404。
 - 前置條件：訂單為 `ecpay` 管道、狀態 `matched`、未逾付款期限；否則回 400。綠界未設定回 503。
@@ -65,10 +67,9 @@
 
 - 僅買方；回傳最新一筆付款嘗試（ATM 含銀行代碼、虛擬帳號與繳費期限）；沒有付款嘗試回 404。
 
-### 手動付款與取消
-- `ecpay` 訂單不可使用 `PUT /app/orders/:id/pay`（回 400）。
-- `ecpay` 訂單在 `matched` 時賣方不可取消（回 400），買方可取消。
-- `manual` 訂單行為不變。
+### 取消
+- `PUT /app/orders/:id/pay` 已移除（404）。
+- `ecpay` 訂單在 `matched` 時賣方不可取消（回 400），買方可取消；`manual` 訂單買賣方皆可取消。
 
 ## 綠界通知
 
@@ -91,15 +92,14 @@
 4. 依 MerchantTradeNo 找到付款嘗試。
 
 ### 付款結果
-- `RtnCode != 1`：回 `1|OK`，不取消訂單、不釋放掛單。
-- `SimulatePaid=1` 且不接受模擬付款：回 `1|OK`，不查詢、狀態不變。服務模式為正式（`Mode=pro`）時一律不接受，`ECPAY_ALLOW_SIMULATED_PAID` 只在非正式模式生效。法幣入金通知同此規則。
-- `RtnCode = 1`：在事務外呼叫綠界 QueryTradeInfo 確認。查詢失敗、TradeStatus 不是 1、MerchantID 或 MerchantTradeNo 不符、TradeNo 與通知不符時回 `0|`，狀態不變。
-- 確認無誤後在單一事務內依序鎖訂單列、付款嘗試列：
-  - 付款嘗試已是 `paid` 且 TradeNo 相同：冪等，不重複轉換。
-  - 訂單已不是 `matched`（逾時、取消等）或付款嘗試已由其他交易確認：記 `late_payment` 異常，回 `1|OK`。
-  - 查詢金額不為正，或依查詢金額換算的放行數量為 0：記 `amount_mismatch` 異常，回 `1|OK`，訂單維持 `matched`、付款嘗試不變，之後照常逾時。
-  - 否則以 `UPDATE ... WHERE status='matched'` 轉為 `paid`、寫入 paidAt 與 `paid_amount`（查詢金額）、將付款嘗試標為 `paid`、作廢其他 `pending` 嘗試、寫入狀態紀錄（system）。少付與多付都轉為 `paid`：狀態紀錄備註註明實付與應付金額（金額相符時為 `ecpay`）；多付另記一筆 `amount_mismatch` 異常，放行數量以 `cryptoAmount` 為上限，超出部分由人工處理。`void` 嘗試在訂單仍為 `matched` 時同樣轉換。
-- 事務提交後發布 `order.status.changed`（status=paid）。不動掛單量與錢包。
+- `RtnCode != 1`：回 `1|OK`，不變更。
+- `SimulatePaid=1` 且不接受模擬付款：回 `1|OK`，不查詢、不記異常。服務模式為正式（`Mode=pro`）時一律不接受，`ECPAY_ALLOW_SIMULATED_PAID` 只在非正式模式生效。法幣入金通知同此規則。
+- `RtnCode = 1`：在事務外呼叫綠界 QueryTradeInfo 確認。查詢失敗、TradeStatus 不是 1、MerchantID 或 MerchantTradeNo 不符、TradeNo 與通知不符時回 `0|`，不變更。
+- 確認無誤後在單一事務內鎖付款嘗試列：
+  - 付款嘗試已是 `paid` 且 TradeNo 相同（舊資料）：冪等，不記異常。
+  - 其餘一律記一筆 `late_payment` 異常（金額為查詢金額），回 `1|OK`。
+- 不改變訂單狀態、`paid_at`、`paid_amount` 與付款嘗試狀態，不動掛單量與錢包，不發布 `order.status.changed`；記錄異常時發布後台付款異常變更事件。
+- 已收款項由人工處理，系統不自動退款。
 
 ### ATM 取號結果
 - 僅 `RtnCode = 2` 且付款嘗試為 `pending` 的 ATM 嘗試寫入銀行代碼、虛擬帳號與繳費期限；其他情況回 `1|OK` 不變更。
@@ -108,8 +108,8 @@
 
 | 類型 | 說明 |
 |------|------|
-| `late_payment` | 綠界確認付款時訂單已非待付款，或付款嘗試已由其他交易確認 |
-| `amount_mismatch` | 訂單付款：多付（訂單照常轉為 `paid`），或金額不為正、換算放行數量為 0（訂單不轉換）；法幣入金：確認金額與記錄金額不符（不入帳，order_id 為空） |
+| `late_payment` | 訂單付款：綠界確認的付款（舊資料中已由同一交易確認者除外）一律記為此類，訂單不變 |
+| `amount_mismatch` | 法幣入金：確認金額與記錄金額不符（不入帳，order_id 為空）；舊資料的訂單多付或金額不符紀錄也是此類，本版訂單付款不再寫入 |
 
 - 以 (merchant_trade_no, type, gateway_trade_no) 去重，重送不重複記錄。
 - 後台查詢：`GET /backend/payment-anomalies?limit=&offset=`，權限同後台訂單查詢（orders 模組 view）。
@@ -122,4 +122,4 @@
 | `ECPAY_PUBLIC_BASE_URL` | 綠界回呼使用的對外網址；空值時新訂單為 `manual` |
 | `ECPAY_ALLOW_SIMULATED_PAID` | 預設 false；開啟且服務模式不是 `pro` 時才接受模擬付款通知，仍須經 QueryTradeInfo 確認 |
 
-付款頁連結存於 Redis；未設定或無法連線 Redis 時，綠界訂單無法建立付款（503）。
+付款頁連結存於 Redis；未設定或無法連線 Redis 時，付款服務建立付款回 503。
