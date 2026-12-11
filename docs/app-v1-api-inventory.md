@@ -156,3 +156,28 @@ API 同「進行中」。`cancelled` 與 `timeout` 併在此分頁。
 本輪未改程式。與設計稿仍不同之處：同「進行中」。
 
 模擬器實看：購買與出售各一筆已取消。未實看：`timeout` 訂單。
+
+## 等待放行：購買（waiting）
+
+| API | 後端 | 欄位是否足夠 |
+|-----|------|--------------|
+| `GET /app/orders/:id` | 存在 `server/app_routes.go:37`，回傳 `OrderItem` | 缺商家名稱。`releaseDeadline` 只在訂單轉為 `paid` 後有值 |
+| `GET /app/listings/:id`（商家名稱） | 存在 `server/app_routes.go:33` | 足夠 |
+| `PUT /app/orders/:id/cancel` `{reason}` | 存在 `server/app_routes.go:40`，`service/order/service.go:578` | 足夠，App 送空字串 |
+| `GET /ws/app` | 存在 `server/server.go:134-138` | 足夠 |
+| `PUT /app/orders/:id/pay`、`POST /app/orders/:id/payment` | 存在 `server/app_routes.go:38`、`41-42` | App 沒有呼叫（設計稿沒有付款步驟） |
+
+流程缺口：App 建立的訂單停在 `matched`。商家放行 `PUT /merchant/orders/:id/confirm`（`server/merchant_routes.go:52`）要求訂單為 `paid`（`service/order/service.go` 的 Confirm），因此依目前 App 流程商家無法放行。需決定：App 加入付款步驟，或後端讓錢包交易訂單可由 `matched` 直接放行。本輪只改前端畫面，未變更行為。
+
+缺少的欄位：`OrderItem.merchantName`、放行時限分鐘數（App 目前以付款時限推算顯示分鐘數）。
+
+本輪未改程式。與設計稿仍不同之處：
+
+| 差異 | 原因 |
+|------|------|
+| 沒有「原型操作」兩顆按鈕 | 設計稿原型控制項，非產品功能 |
+| 取消前多一個確認框，取消後多一個成功提示 | 真實寫入，保留既有行為 |
+| 狀態非 `matched` 時不顯示取消按鈕 | 後端只允許 `matched` 取消 |
+| 倒數以 `releaseDeadline`，沒有時用 `paymentDeadline` | 後端欄位限制 |
+
+模擬器實看：倒數中、已超過時限、取消確認框、取消成功。未實看：`paid`／`releasing` 狀態、取消失敗、載入失敗。
