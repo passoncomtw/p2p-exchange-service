@@ -459,8 +459,8 @@ func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
 	if order.SellerID != uid {
 		return apierrors.ErrForbidden
 	}
-	if order.Status != "paid" {
-		return apierrors.New(400, "order is not in paid status")
+	if !order.AwaitingRelease() {
+		return errNotAwaitingRelease
 	}
 
 	now := time.Now()
@@ -470,17 +470,18 @@ func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
 	}
 	defer unlock()
 
-	fromStatus := "paid"
 	// 鎖序：訂單列（FOR UPDATE 後條件式 UPDATE）→ 掛單列（FOR UPDATE）→ 錢包列。
-	// 放行數量依鎖內讀到的實付金額計算，條件式 UPDATE 同時寫入放行數量；影響 0 列代表已被其他請求放行。
+	// 起始狀態取鎖內讀到的值（matched 或 paid），條件式 UPDATE 以它為條件；取消同樣以條件式 UPDATE 離開 matched，
+	// 兩者只有一個能影響 1 列。放行數量依鎖內讀到的實付金額計算，條件式 UPDATE 同時寫入放行數量。
 	if err := s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		locked, err := s.orderRepo.FindByIDForUpdateInTx(ctx, session, id)
 		if err != nil {
 			return err
 		}
-		if locked.Status != fromStatus || locked.SellerID != uid {
+		if !locked.AwaitingRelease() || locked.SellerID != uid {
 			return errOrderStatusChanged
 		}
+		fromStatus := locked.Status
 		released := orderallocation.ReleasableAmount(locked)
 		if !released.IsPositive() {
 			return errNothingToRelease
@@ -538,6 +539,9 @@ func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
 	s.publishOrderStatusChanged(order, "completed")
 	return nil
 }
+
+// errNotAwaitingRelease 訂單不是待放行（paid，或建立時已有放行期限的 matched）。
+var errNotAwaitingRelease = apierrors.New(400, "order is not awaiting release")
 
 // errNothingToRelease 依實付金額換算的放行數量為 0，訂單不可放行（狀態與資金皆不變）。
 var errNothingToRelease = apierrors.New(409, "order has no releasable amount")

@@ -8,7 +8,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sync"
 	"testing"
+
+	"github.com/shopspring/decimal"
 
 	app_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/app"
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
@@ -82,5 +85,146 @@ func requireNullPaymentMethod(t *testing.T, label string, data json.RawMessage) 
 	}
 	if v, ok := fields["paymentMethodId"]; !ok || string(v) != "null" {
 		t.Fatalf("%s: paymentMethodId = %s (present=%v), want null", label, v, ok)
+	}
+}
+
+// usdtTotal 使用者 USDT 錢包的可用、凍結與兩者合計。
+func (h *payHarness) usdtTotal(t *testing.T, u kycUser) (available, frozen, total decimal.Decimal) {
+	t.Helper()
+	var a, f string
+	if err := h.db.QueryRow(context.Background(), `SELECT available_balance::text, frozen_balance::text FROM wallets
+		WHERE user_id = $1 AND currency = 'USDT'`, u.id).Scan(&a, &f); err != nil {
+		t.Fatal(err)
+	}
+	available, frozen = decimal.RequireFromString(a), decimal.RequireFromString(f)
+	return available, frozen, available.Add(frozen)
+}
+
+func (h *payHarness) orderStatusOf(t *testing.T, orderID int64) string {
+	t.Helper()
+	var status string
+	if err := h.db.QueryRow(context.Background(), `SELECT status FROM orders WHERE id = $1`, orderID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	return status
+}
+
+func (h *payHarness) execSQL(t *testing.T, sql string, args ...any) {
+	t.Helper()
+	if _, err := h.db.Exec(context.Background(), sql, args...); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+}
+
+// pendingReleaseOrder 買方以 300 元（10 USDT）下單；放行期限為建立時寫入的值（期限在未來）。
+func (h *payHarness) pendingReleaseOrder(t *testing.T, p payParties) int64 {
+	t.Helper()
+	orderID := h.createOrder(t, p)
+	h.execSQL(t, `UPDATE orders SET release_deadline = NOW() + INTERVAL '30 minutes' WHERE id = $1`, orderID)
+	return orderID
+}
+
+// TestMerchantReleasesPendingOrder 掛單商家可直接放行待放行（matched）訂單：吃單者放行回 403 且錢包不變；
+// 商家放行後訂單完成，賣方凍結減少、買方可用增加，雙方可用加凍結的總額守恆。
+func TestMerchantReleasesPendingOrder(t *testing.T) {
+	h := newPayHarness(t)
+	p := h.parties(t)
+	orderID := h.pendingReleaseOrder(t, p)
+	path := fmt.Sprintf("/app/orders/%d/confirm", orderID)
+
+	sellerAvail, sellerFrozen, sellerTotal := h.usdtTotal(t, p.seller)
+	buyerAvail, buyerFrozen, buyerTotal := h.usdtTotal(t, p.buyer)
+
+	h.want(t, "taker confirm", http.StatusForbidden, http.MethodPut, path, p.buyer.token, "")
+	if a, f, _ := h.usdtTotal(t, p.seller); !a.Equal(sellerAvail) || !f.Equal(sellerFrozen) {
+		t.Fatalf("seller wallet changed after taker confirm: %s/%s", a, f)
+	}
+	if a, f, _ := h.usdtTotal(t, p.buyer); !a.Equal(buyerAvail) || !f.Equal(buyerFrozen) {
+		t.Fatalf("buyer wallet changed after taker confirm: %s/%s", a, f)
+	}
+	if status := h.orderStatusOf(t, orderID); status != "matched" {
+		t.Fatalf("status after taker confirm = %s", status)
+	}
+
+	h.want(t, "merchant confirm", http.StatusOK, http.MethodPut, path, p.seller.token, "")
+	if status := h.orderStatusOf(t, orderID); status != "completed" {
+		t.Fatalf("status after merchant confirm = %s", status)
+	}
+	ten := decimal.NewFromInt(10)
+	sa, sf, st := h.usdtTotal(t, p.seller)
+	ba, bf, bt := h.usdtTotal(t, p.buyer)
+	if !sa.Equal(sellerAvail) || !sf.Equal(sellerFrozen.Sub(ten)) || !ba.Equal(buyerAvail.Add(ten)) || !bf.Equal(buyerFrozen) {
+		t.Fatalf("wallets after release: seller %s/%s buyer %s/%s", sa, sf, ba, bf)
+	}
+	if !st.Add(bt).Equal(sellerTotal.Add(buyerTotal)) {
+		t.Fatalf("available+frozen not conserved: before %s, after %s", sellerTotal.Add(buyerTotal), st.Add(bt))
+	}
+}
+
+// TestLegacyMatchedOrderCannotBeReleased 部署前遺留的 matched 訂單（release_deadline 為 NULL）放行回 400，狀態與錢包不變。
+func TestLegacyMatchedOrderCannotBeReleased(t *testing.T) {
+	h := newPayHarness(t)
+	p := h.parties(t)
+	orderID := h.createOrder(t, p)
+	h.execSQL(t, `UPDATE orders SET release_deadline = NULL WHERE id = $1`, orderID)
+	_, _, sellerTotal := h.usdtTotal(t, p.seller)
+	sellerAvail, sellerFrozen, _ := h.usdtTotal(t, p.seller)
+	buyerAvail, buyerFrozen, _ := h.usdtTotal(t, p.buyer)
+
+	h.want(t, "legacy confirm", http.StatusBadRequest, http.MethodPut, fmt.Sprintf("/app/orders/%d/confirm", orderID), p.seller.token, "")
+
+	if status := h.orderStatusOf(t, orderID); status != "matched" {
+		t.Fatalf("legacy order status = %s", status)
+	}
+	sa, sf, st := h.usdtTotal(t, p.seller)
+	ba, bf, _ := h.usdtTotal(t, p.buyer)
+	if !sa.Equal(sellerAvail) || !sf.Equal(sellerFrozen) || !ba.Equal(buyerAvail) || !bf.Equal(buyerFrozen) || !st.Equal(sellerTotal) {
+		t.Fatalf("wallets changed: seller %s/%s buyer %s/%s", sa, sf, ba, bf)
+	}
+}
+
+// TestConfirmAndCancelRace 放行與取消同時送出：每筆訂單只有一個成功，終態與錢包一致且總額守恆。
+func TestConfirmAndCancelRace(t *testing.T) {
+	h := newPayHarness(t)
+	ctx := context.Background()
+	p := h.parties(t)
+	ten := decimal.NewFromInt(10)
+	for i := 0; i < 5; i++ {
+		orderID := h.pendingReleaseOrder(t, p)
+		_, sellerFrozen, sellerTotal := h.usdtTotal(t, p.seller)
+		buyerAvail, _, buyerTotal := h.usdtTotal(t, p.buyer)
+
+		var wg sync.WaitGroup
+		var confirmErr, cancelErr error
+		start := make(chan struct{})
+		wg.Add(2)
+		go func() { defer wg.Done(); <-start; confirmErr = h.orders.Confirm(ctx, p.seller.id, orderID) }()
+		go func() {
+			defer wg.Done()
+			<-start
+			cancelErr = h.orders.Cancel(ctx, p.buyer.id, app_interface.CancelOrderRequest{ID: orderID, Reason: "race"})
+		}()
+		close(start)
+		wg.Wait()
+
+		if (confirmErr == nil) == (cancelErr == nil) {
+			t.Fatalf("round %d: confirm=%v cancel=%v, want exactly one success", i, confirmErr, cancelErr)
+		}
+		_, sf, st := h.usdtTotal(t, p.seller)
+		ba, _, bt := h.usdtTotal(t, p.buyer)
+		status := h.orderStatusOf(t, orderID)
+		switch {
+		case confirmErr == nil:
+			if status != "completed" || !sf.Equal(sellerFrozen.Sub(ten)) || !ba.Equal(buyerAvail.Add(ten)) {
+				t.Fatalf("round %d confirm won: status=%s seller frozen=%s buyer available=%s", i, status, sf, ba)
+			}
+		default:
+			if status != "cancelled" || !sf.Equal(sellerFrozen) || !ba.Equal(buyerAvail) {
+				t.Fatalf("round %d cancel won: status=%s seller frozen=%s buyer available=%s", i, status, sf, ba)
+			}
+		}
+		if !st.Add(bt).Equal(sellerTotal.Add(buyerTotal)) {
+			t.Fatalf("round %d: available+frozen not conserved", i)
+		}
 	}
 }

@@ -738,7 +738,7 @@ func TestRepeatConfirmAndCancel(t *testing.T) {
 	if err := h.orderSvc.Confirm(ctx, seller.id, confirmed.id); err != nil {
 		t.Fatalf("first confirm: %v", err)
 	}
-	requireAppError(t, "second confirm", h.orderSvc.Confirm(ctx, seller.id, confirmed.id), 400, "order is not in paid status")
+	requireAppError(t, "second confirm", h.orderSvc.Confirm(ctx, seller.id, confirmed.id), 400, "order is not awaiting release")
 
 	cancelled := h.placeOrder(t, buyer, listingID, "600")
 	if err := h.cancelOrder(buyer.id, cancelled); err != nil {

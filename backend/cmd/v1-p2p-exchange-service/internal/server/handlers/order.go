@@ -133,17 +133,19 @@ func (h *OrderHandler) Pay(w http.ResponseWriter, r *http.Request) {
 	httpx.OkJsonCtx(r.Context(), w, response.Success(nil))
 }
 
-// Confirm 確認收款。
+// Confirm 放行訂單。
 //
-//	@Summary		確認收款
-//	@Description	訂單必須為 paid 狀態且呼叫者為賣方，成功後轉為 completed：依實付金額換算的數量（不超過訂單數量）放行給買方，
+//	@Summary		放行訂單
+//	@Description	訂單必須為待放行（paid，或建立時已有放行期限的 matched）且呼叫者為賣方，成功後轉為 completed；
+//	@Description	部署前遺留、沒有放行期限的 matched 訂單回 400。依實付金額換算的數量（沒有實付金額時為訂單數量）放行給買方，
 //	@Description	未放行的數量退回掛單（掛單已下架或完成時解除鎖定）。放行不可撤回；同一訂單只會放行一次。
 //	@Tags			app-orders
 //	@Security		ApiKeyAuth
 //	@Produce		json
 //	@Param			id	path		int	true	"訂單 ID"	Example(1)
 //	@Success		200	{object}	response.Body
-//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
+//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤，或訂單不是待放行"
+//	@Failure		403	{object}	response.ErrorBody	"呼叫者不是賣方"
 //	@Failure		404	{object}	response.ErrorBody	"訂單不存在"
 //	@Failure		409	{object}	response.ErrorBody	"訂單狀態已變更，或沒有可放行的數量"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"

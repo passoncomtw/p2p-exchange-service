@@ -54,6 +54,12 @@ type Order struct {
 	UpdatedAt  time.Time  `db:"updated_at"`
 }
 
+// AwaitingRelease 訂單是否可由賣方放行：paid，或建立時已寫入放行期限的 matched（v1.0.0 起的待放行訂單）。
+// 部署前遺留的 matched 訂單放行期限為 NULL，仍須付款，不可放行。
+func (o *Order) AwaitingRelease() bool {
+	return o.Status == "paid" || (o.Status == "matched" && o.ReleaseDeadline != nil)
+}
+
 // IsReleaseOverdue 訂單是否放行逾時：status 為 paid 且已超過放行期限。放行逾時不是訂單狀態，不影響放行。
 func (o *Order) IsReleaseOverdue(now time.Time) bool {
 	return o.Status == "paid" && o.ReleaseDeadline != nil && o.ReleaseDeadline.Before(now)
