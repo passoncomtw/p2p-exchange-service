@@ -321,3 +321,22 @@ API 同「訂單完成」，另有 `PUT /app/orders/:id/cancel`（`server/app_ro
 本輪未改程式（金額框高度修改與信用卡共用，見上一節）。與設計稿仍不同之處：同信用卡充值；送出後多一個示意提示框。
 
 模擬器實看：已輸入金額的畫面。未實看：其他狀態。
+
+## 充值訂單（topup）
+
+| API | 後端 | 欄位是否足夠 |
+|-----|------|--------------|
+| `GET /app/wallets/fiat/deposits?limit=100` | 存在 `server/app_routes.go:24` | 欄位足夠（`interfaces/app/fiat_deposit.go`）；沒有單筆查詢，App 取最近 100 筆後以 id 比對 |
+| `GET /pay/ecpay/deposit/:token`（付款頁） | 存在 `server/handlers/payment_page.go:89` | 由建立訂單回應的 `paymentUrl` 提供，一次性、5 分鐘內有效 |
+
+缺少的 API：單筆充值訂單查詢；重新取得付款頁連結。
+
+本輪未改程式。與設計稿仍不同之處：
+
+| 差異 | 原因 |
+|------|------|
+| 付款頁開啟過一次後，隱藏「前往綠界付款」並顯示說明 | 後端付款頁連結只能開啟一次 |
+| 沒有「等待付款結果」狀態 | 後端狀態只有 pending、paid、failed、expired |
+| 沒有單筆查詢時顯示載入或「無法取得充值訂單」 | 實際串接所需狀態 |
+
+模擬器實看：待付款、開啟付款頁（本機假頁面）、關閉後狀態。未實看：充值未完成（failed、expired）、查詢失敗。
