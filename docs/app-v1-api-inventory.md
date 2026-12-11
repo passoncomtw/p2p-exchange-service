@@ -451,3 +451,41 @@ API 同「訂單完成」，另有 `PUT /app/orders/:id/cancel`（`server/app_ro
 缺少的 API：無。本輪未另改程式（表單修改見「實名檢查」）。畫面與設計稿一致，駁回原因為後端回傳文字。
 
 模擬器實看：已駁回的初始畫面。未實看：重新送出。
+
+## API 缺口總表
+
+### 缺少的路由或能力
+
+| 缺口 | 現況 | 使用頁面 |
+|------|------|----------|
+| 商家買幣掛單列表與單筆查詢 | `GET /app/listings` 只回 `type='sell'`（`repository/listing/repository.go:115-118`） | market-sell、detail-sell |
+| 以買幣掛單建立出售訂單並鎖定賣方 USDT | `POST /app/orders` 只接受 sell 掛單（`service/order/service.go:242-245`） | detail-sell、waiting-sell |
+| 使用者出售給商家時由商家放行 | Confirm 以 `order.SellerID` 檢查（`service/order/service.go`），此情境賣方是使用者 | waiting-sell |
+| 單筆充值訂單查詢 | 只有 `GET /app/wallets/fiat/deposits`（`server/app_routes.go:24`） | topup、topup-done |
+| 重新取得付款頁連結 | 只有建立訂單回應的一次性 `paymentUrl`（`interfaces/app/fiat_deposit.go`） | topup |
+| 以 ATM 虛擬帳號建立充值訂單 | 付款表單固定 `ChoosePayment=Credit`（`service/fiat_deposit/service.go:298`） | deposit-bank、topup-atm、topup-bank |
+| 服務條款、隱私權政策內容 | `server/app_routes.go` 無相關路由 | register |
+
+### 現有路由缺的欄位
+
+| 路由 | 缺的欄位 | 使用頁面 |
+|------|----------|----------|
+| `GET /app/orders`、`GET /app/orders/:id`（response） | `merchantName` | orders、orders-done、orders-closed、waiting、done、closed |
+| `GET /app/orders`（response） | 訂單取消人，或本人今日取消次數 | detail、detail-sell |
+| `GET /app/orders`（request） | `status` 多值或狀態群組 | orders、orders-done、orders-closed |
+| `GET /app/system-settings`（response） | 放行時限分鐘數 | detail、detail-sell、waiting |
+| `GET /app/wallets`（response） | 鎖定明細（提幣審核中、出售訂單鎖定、充值待入帳） | wallet |
+| `GET /app/wallets/:currency/ledgers`（response） | 商家名稱 | wallet |
+| `GET /app/wallets/crypto/withdraw-info`（response） | 自動通過門檻金額 | withdraw |
+| `GET /app/wallets/fiat/deposits`（response） | 銀行代碼、虛擬帳號 | topup-bank |
+
+### 流程缺口（路由存在）
+
+App 建立的訂單停在 `matched`，商家放行 `PUT /merchant/orders/:id/confirm`（`server/merchant_routes.go:52`）要求 `paid`，而 App 沒有呼叫 `PUT /app/orders/:id/pay` 或 `POST /app/orders/:id/payment`。需決定 App 加付款步驟，或後端允許錢包交易訂單由 `matched` 直接放行。影響 waiting、done。
+
+### 後端已提供、App 尚未使用
+
+| 欄位 | App 現況 | 使用頁面 |
+|------|----------|----------|
+| `maxDailyCancellations`、`maxActiveOrders` | 寫死 3 次與 1 筆 | detail、detail-sell |
+| `cardDepositMinFiat`、`cardDepositMaxFiat` | 寫死 100 與 50,000 | deposit-card、deposit-bank |
