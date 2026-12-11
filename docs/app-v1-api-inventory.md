@@ -191,3 +191,16 @@ API 同「進行中」。`cancelled` 與 `timeout` 併在此分頁。
 本輪未改程式。與設計稿仍不同之處：沒有「原型操作」按鈕；取消前有確認框；訂單編號為示意文字。
 
 模擬器實看：倒數中。未實看：已超過時限。
+
+## 訂單完成（done）
+
+| API | 後端 | 欄位是否足夠 |
+|-----|------|--------------|
+| `GET /app/orders/:id` | 存在 `server/app_routes.go:37` | `releasedAmount`、`totalAmount`、`totalFee`、`orderNo` 足夠；缺商家名稱 |
+| `GET /app/listings/:id`（商家名稱） | 存在 `server/app_routes.go:33` | 足夠 |
+
+缺少的 API／欄位：`OrderItem.merchantName`。依「等待放行」所述流程缺口，App 建立的訂單目前走不到此畫面。
+
+本輪未改程式。與設計稿仍不同之處：無版面差異（另見共用差異的行高與安全區域）。
+
+模擬器實看：購買完成、出售完成（資料為假伺服器的歷史訂單）。未實看：由等待放行即時轉為完成。
