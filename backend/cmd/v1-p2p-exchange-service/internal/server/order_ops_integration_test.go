@@ -18,6 +18,8 @@ import (
 
 	backend_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/backend"
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
+	"p2p-exchange/pkg/ecpay"
+	"p2p-exchange/pkg/ecpay/ecpaytest"
 )
 
 const forceCancelReason = "買方聯繫客服表示無法付款"
@@ -154,7 +156,7 @@ func TestForceCancelMatchedOrder(t *testing.T) {
 	h.assertReleaseInvariants(t, p)
 }
 
-// TestForceCancelRejectedOutsideMatched 已付款、已完成、舊資料的已逾時，以及有待付款綠界付款嘗試的訂單不可強制取消（409），狀態與資金不變。
+// TestForceCancelRejectedOutsideMatched 舊資料的已付款、已完成、舊資料的已逾時訂單不可強制取消（409），狀態與資金不變。
 func TestForceCancelRejectedOutsideMatched(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
@@ -173,10 +175,7 @@ func TestForceCancelRejectedOutsideMatched(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	pending := h.createOrder(t, p)
-	form := h.startPayment(t, p, pending, "atm")
-
-	want := map[int64]string{paid: "paid", completed: "completed", timedOut: "timeout", pending: "matched"}
+	want := map[int64]string{paid: "paid", completed: "completed", timedOut: "timeout"}
 	for orderID, status := range want {
 		if s := h.orderStatus(t, orderID); s != status {
 			t.Fatalf("order %d setup status %s, want %s", orderID, s, status)
@@ -191,14 +190,49 @@ func TestForceCancelRejectedOutsideMatched(t *testing.T) {
 			t.Fatalf("order %d changed to %s", orderID, s)
 		}
 	}
-	if n := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE merchant_trade_no = $1 AND status = 'pending'`, form.MerchantTradeNo); n != 1 {
-		t.Fatal("pending payment must remain")
-	}
 	h.assertReleaseInvariants(t, p)
 }
 
+// TestForceCancelVoidsPendingPayment 有待付款綠界付款嘗試的 matched 訂單可強制取消：付款嘗試在同一交易作廢、額度退回掛單；
+// 之後送達的付款通知只記一筆逾期付款異常，訂單維持 cancelled，資金不變。
+func TestForceCancelVoidsPendingPayment(t *testing.T) {
+	h := newPayHarness(t)
+	p := h.parties(t)
+	orderID := h.createOrder(t, p)
+	form := h.startPayment(t, p, orderID, "atm")
+
+	if res := h.forceCancel(t, "super", orderID, forceCancelReason); res.status != http.StatusOK {
+		t.Fatalf("force cancel = %d (%s)", res.status, res.raw)
+	}
+	if s := h.orderStatus(t, orderID); s != "cancelled" {
+		t.Fatalf("status = %s", s)
+	}
+	if n := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE order_id = $1 AND status <> 'void'`, orderID); n != 0 {
+		t.Fatalf("%d payment attempts not voided", n)
+	}
+	h.assertReleaseInvariants(t, p)
+	h.assertListingConserved(t, p)
+
+	gatewaySeq++
+	gatewayTradeNo := fmt.Sprintf("2612094%09d", gatewaySeq)
+	h.gateway.SetTrade(form.MerchantTradeNo, ecpaytest.Trade{TradeNo: gatewayTradeNo, TradeAmt: 300, TradeStatus: ecpay.TradeStatusPaid})
+	for i := 0; i < 2; i++ {
+		if body := h.postWebhook(t, "/webhook/ecpay/order-notify", paidNotify(form.MerchantTradeNo, gatewayTradeNo, 300), true); body != "1|OK" {
+			t.Fatalf("late notify = %q", body)
+		}
+	}
+	if n := h.anomalyCount(t, form.MerchantTradeNo, "late_payment"); n != 1 {
+		t.Fatalf("late anomalies = %d", n)
+	}
+	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND status = 'cancelled' AND paid_amount IS NULL`, orderID); n != 1 {
+		t.Fatal("late notify changed the cancelled order")
+	}
+	h.assertReleaseInvariants(t, p)
+	h.assertListingConserved(t, p)
+}
+
 // TestForceCancelRaces 強制取消與商家放行、買方取消、建立付款嘗試並發：只有一方讓訂單離開 matched，
-// 額度只釋放一次，掛單量與錢包守恆；強制取消成功時不會留下待付款的付款嘗試。
+// 額度只釋放一次，掛單量與錢包守恆；與建立付款嘗試並發時強制取消一定成功，且不會留下待付款的付款嘗試。
 func TestForceCancelRaces(t *testing.T) {
 	h := newPayHarness(t)
 	const rounds = 4
@@ -274,10 +308,7 @@ func TestForceCancelRaces(t *testing.T) {
 			wg.Wait()
 			status := h.orderStatus(t, orderID)
 			pending := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE order_id = $1 AND status = 'pending'`, orderID)
-			switch {
-			case fc.status == http.StatusOK && payErr != nil && status == "cancelled" && pending == 0:
-			case fc.status == http.StatusConflict && payErr == nil && status == "matched" && pending == 1:
-			default:
+			if fc.status != http.StatusOK || status != "cancelled" || pending != 0 {
 				t.Fatalf("force cancel %d (%s), payment %v, order %s, pending %d", fc.status, fc.raw, payErr, status, pending)
 			}
 			h.assertReleaseInvariants(t, p)

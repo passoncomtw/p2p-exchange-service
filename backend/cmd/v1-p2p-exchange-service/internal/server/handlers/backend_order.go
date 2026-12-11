@@ -104,7 +104,7 @@ func (h *BackendOrderHandler) Remind(w http.ResponseWriter, r *http.Request) {
 // ForceCancel 後台強制取消待付款訂單。
 //
 //	@Summary		後台強制取消待付款訂單
-//	@Description	僅超級管理員（獨立權限）。只適用待付款（matched）且沒有待付款綠界付款嘗試的訂單；訂單轉為 cancelled，
+//	@Description	僅超級管理員（獨立權限）。只適用待付款（matched）的訂單；待付款的綠界付款嘗試在同一交易作廢，訂單轉為 cancelled，
 //	@Description	佔用的額度依掛單狀態退回（與使用者取消相同）。reason 去除前後空白後須為 1-100 字，寫入取消原因，買賣雙方可見。
 //	@Description	不計入買方的每日取消次數；同一交易寫入處理紀錄（操作人取自 Backend JWT）。
 //	@Tags			backend-orders
@@ -118,7 +118,7 @@ func (h *BackendOrderHandler) Remind(w http.ResponseWriter, r *http.Request) {
 //	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效"
 //	@Failure		403	{object}	response.ErrorBody	"無權限或須先修改密碼（code 40301）"
 //	@Failure		404	{object}	response.ErrorBody	"訂單不存在"
-//	@Failure		409	{object}	response.ErrorBody	"訂單不是待付款，或付款進行中（由付款逾時處理）"
+//	@Failure		409	{object}	response.ErrorBody	"訂單不是待付款"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
 //	@Router			/backend/orders/{id}/force-cancel [post]
 func (h *BackendOrderHandler) ForceCancel(w http.ResponseWriter, r *http.Request) {
