@@ -619,8 +619,8 @@ func (h *MerchantBusinessHandler) ListOrderLogs(w http.ResponseWriter, r *http.R
 // ConfirmOrder 商家確認收款並放行。
 //
 //	@Summary		商家確認收款並放行
-//	@Description	僅本人為賣方且為待放行（paid，或建立時已有放行期限的 matched）的訂單；成功後轉為 completed，
-//	@Description	依實付金額換算的數量（沒有實付金額時為訂單數量）放行給買方，
+//	@Description	僅本人為掛單擁有者（sell 掛單為賣方、buy 掛單為買方）且為待放行（建立時已有放行期限的 matched，
+//	@Description	或 sell 掛單的 paid 舊資料）的訂單；成功後轉為 completed，依實付金額換算的數量（沒有實付金額時為訂單數量）由賣方鎖定放行給買方，
 //	@Description	未放行的數量退回掛單（掛單已下架或完成時解除鎖定）。放行不可撤回；同一訂單只會放行一次。
 //	@Tags			merchant-orders
 //	@Security		ApiKeyAuth
@@ -629,7 +629,7 @@ func (h *MerchantBusinessHandler) ListOrderLogs(w http.ResponseWriter, r *http.R
 //	@Success		200	{object}	response.Body
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或訂單不是待放行"
 //	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
-//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302），或不是本人的訂單"
+//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302），或本人不是掛單擁有者"
 //	@Failure		404	{object}	response.ErrorBody	"訂單不存在"
 //	@Failure		409	{object}	response.ErrorBody	"訂單狀態已變更，或沒有可放行的數量"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"

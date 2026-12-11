@@ -482,12 +482,26 @@ type statusTransitionCase struct {
 	run        func(svc OrderService) error
 }
 
-func statusTransitionCases() []statusTransitionCase {
+// ownerOf 回傳掛單擁有者：sell 掛單為賣方，buy 掛單為買方。
+func ownerOf(listingType string) int64 {
+	if listingType == "buy" {
+		return testBuyerID
+	}
+	return testSellerID
+}
+
+// statusTransitionCases 放行由掛單擁有者執行：sell 掛單以 paid 舊資料放行，buy 掛單以有放行期限的 matched 放行
+// （buy 掛單的 paid 舊資料不可放行）。
+func statusTransitionCases(listingType string) []statusTransitionCase {
 	ctx := context.Background()
+	confirmFrom := "paid"
+	if listingType == "buy" {
+		confirmFrom = "matched"
+	}
 	return []statusTransitionCase{
 		{
-			name: "Confirm", fromStatus: "paid", toStatus: "completed",
-			run: func(svc OrderService) error { return svc.Confirm(ctx, testSellerID, testOrderID) },
+			name: "Confirm", fromStatus: confirmFrom, toStatus: "completed",
+			run: func(svc OrderService) error { return svc.Confirm(ctx, ownerOf(listingType), testOrderID) },
 		},
 		{
 			name: "Cancel", fromStatus: "matched", toStatus: "cancelled",
@@ -506,10 +520,11 @@ func statusTransitionCases() []statusTransitionCase {
 // 並各自執行一次轉帳或解凍，造成同一筆託管資金被重複放出。
 func TestStatusTransitionConflictSkipsWalletOps(t *testing.T) {
 	for _, listingType := range []string{"sell", "buy"} {
-		for _, tc := range statusTransitionCases() {
+		for _, tc := range statusTransitionCases(listingType) {
 			t.Run(listingType+"/"+tc.name, func(t *testing.T) {
 				d := newDepsFor(listingType)
 				seedOrder(d, tc.fromStatus)
+				setReleaseDeadline(d)
 				zero := int64(0)
 				d.store.forceOrderRows = &zero
 				before := d.store.state.clone()
@@ -539,7 +554,7 @@ func TestStatusTransitionConflictSkipsWalletOps(t *testing.T) {
 
 // TestStatusTransitionSucceedsWhenRowUpdated 對照組：影響 1 列時操作成功，狀態紀錄一次。
 func TestStatusTransitionSucceedsWhenRowUpdated(t *testing.T) {
-	for _, tc := range statusTransitionCases() {
+	for _, tc := range statusTransitionCases("sell") {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newSellDeps()
 			seedOrder(d, tc.fromStatus)
@@ -567,26 +582,22 @@ func (d *testDeps) cancel(uid int64) error {
 	return d.svc.Cancel(context.Background(), uid, app_interface.CancelOrderRequest{ID: testOrderID, Reason: "changed mind"})
 }
 
-// confirm 賣方放行測試訂單。本版建立的訂單有放行期限，可直接放行；本版之前未付款的 matched 舊單不可放行，
-// 先種入舊版手動標記付款後的狀態（paid，並寫入放行期限）。
+// setReleaseDeadline 為測試訂單寫入放行期限（v1.0.0 起建立的訂單都有放行期限）。
+func setReleaseDeadline(d *testDeps) {
+	o := d.store.state.orders[testOrderID]
+	deadline := time.Now().Add(15 * time.Minute)
+	o.ReleaseDeadline = &deadline
+	d.store.state.orders[testOrderID] = o
+}
+
+// confirm 掛單擁有者放行測試訂單（本版建立的訂單有放行期限，可直接放行）。
 func (d *testDeps) confirm() error {
-	if o := d.store.state.orders[testOrderID]; !o.AwaitingRelease() {
-		deadline := time.Now().Add(15 * time.Minute)
-		o.Status, o.ReleaseDeadline = "paid", &deadline
-		d.store.state.orders[testOrderID] = o
-	}
-	return d.svc.Confirm(context.Background(), testSellerID, testOrderID)
+	o := d.store.state.orders[testOrderID]
+	return d.svc.Confirm(context.Background(), o.OwnerID(), testOrderID)
 }
 
 type walletWant struct {
 	sellerAvailable, sellerFrozen, buyerAvailable, buyerFrozen, remaining float64
-}
-
-// seedLegacyBuyOrder 種入本版之前吃 buy 掛單成立的 matched 訂單：賣方已凍結 cryptoAmount，掛單剩餘量已扣減。
-func seedLegacyBuyOrder(d *testDeps) {
-	seedOrder(d, "matched")
-	d.store.setWallet(testSellerID, testListingSize-testCryptoValue, testCryptoValue)
-	d.store.state.listing.RemainingAmount = toDecimal(testListingSize - testCryptoValue)
 }
 
 // TestAccountingPaths 依 p2p-order「吃單的凍結規則」驗證 buy/sell × 建單後取消/確認 的記帳結果，
@@ -636,9 +647,12 @@ func TestAccountingPaths(t *testing.T) {
 				d := newDepsFor(listingType)
 				total := d.store.totalUSDT()
 
-				// buy 掛單已不可吃單，只剩本版之前成立的在途訂單：以建單後的狀態直接種入。
+				// 吃 buy 掛單尚未開放：以建單後的狀態直接種入（賣方已凍結 cryptoAmount，掛單剩餘量已扣減，有放行期限）。
 				if listingType == "buy" {
-					seedLegacyBuyOrder(d)
+					seedOrder(d, "matched")
+					setReleaseDeadline(d)
+					d.store.setWallet(testSellerID, testListingSize-testCryptoValue, testCryptoValue)
+					d.store.state.listing.RemainingAmount = toDecimal(testListingSize - testCryptoValue)
 				} else if _, err := d.create(testBuyerID, testFiatValue); err != nil {
 					t.Fatalf("create: %v", err)
 				}

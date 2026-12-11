@@ -36,8 +36,13 @@ const (
 	ListingStatusCancelled = "cancelled"
 )
 
-// ListingTypeSell 賣出掛單：本版唯一可建立與成交的掛單類型。
-const ListingTypeSell = "sell"
+// 掛單類型（以掛單擁有者的角度）。
+const (
+	// ListingTypeSell 賣幣掛單：擁有者賣出 USDT，建立時鎖定總量。
+	ListingTypeSell = "sell"
+	// ListingTypeBuy 買幣掛單：擁有者買入 USDT，建立時不鎖定；吃單者下單時鎖定自己的 USDT。
+	ListingTypeBuy = "buy"
+)
 
 // IsOpen 掛單仍可被下架、修改或恢復（active 或 paused）。
 func (l *Listing) IsOpen() bool {

@@ -56,7 +56,7 @@ var errInvalidFiatAmount = apierrors.New(400, "fiatAmount must be a positive who
 // errFiatAmountTooSmall 下單金額依單價換算後的加密貨幣數量為 0。
 var errFiatAmountTooSmall = apierrors.New(400, "fiatAmount is too small for the listing price")
 
-// errECPayOrderSellerCancel 綠界付款的訂單在待付款時只有買方可取消。
+// errECPayOrderSellerCancel 綠界付款管道的訂單，掛單擁有者不可取消（只有吃單者可取消）。
 var errECPayOrderSellerCancel = apierrors.New(400, "seller cannot cancel an ECPay order awaiting payment")
 
 type OrderService interface {
@@ -396,7 +396,8 @@ func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
 		}
 		return apierrors.ErrInternal
 	}
-	if order.SellerID != uid {
+	// 只有掛單擁有者可放行；吃單者與第三人回 403。資金一律由賣方鎖定轉給買方。
+	if uid <= 0 || order.OwnerID() != uid {
 		return apierrors.ErrForbidden
 	}
 	if !order.AwaitingRelease() {
@@ -418,7 +419,7 @@ func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
 		if err != nil {
 			return err
 		}
-		if !locked.AwaitingRelease() || locked.SellerID != uid {
+		if !locked.AwaitingRelease() || locked.OwnerID() != uid {
 			return errOrderStatusChanged
 		}
 		fromStatus := locked.Status
@@ -468,7 +469,7 @@ func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
 			OrderID:      id,
 			FromStatus:   &fromStatus,
 			ToStatus:     "completed",
-			OperatorType: "seller",
+			OperatorType: partyRole(locked, uid),
 			OperatorID:   &uid,
 			Remark:       partialReleaseRemark(locked, released, returned),
 		})
@@ -480,7 +481,15 @@ func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
 	return nil
 }
 
-// errNotAwaitingRelease 訂單不是待放行（paid，或建立時已有放行期限的 matched）。
+// partyRole 狀態紀錄的操作人身分：uid 為訂單賣方時為 seller，否則為 buyer（呼叫端已確認 uid 為買賣其中一方）。
+func partyRole(o *entity.Order, uid int64) string {
+	if uid == o.SellerID {
+		return "seller"
+	}
+	return "buyer"
+}
+
+// errNotAwaitingRelease 訂單不是待放行（建立時已有放行期限的 matched，或 sell 掛單的 paid 舊資料）。
 var errNotAwaitingRelease = apierrors.New(400, "order is not awaiting release")
 
 // errNothingToRelease 依實付金額換算的放行數量為 0，訂單不可放行（狀態與資金皆不變）。
@@ -533,8 +542,8 @@ func (s *orderService) Cancel(ctx context.Context, uid int64, req app_interface.
 	if order.Status != "matched" {
 		return apierrors.New(400, "order can only be cancelled in matched status")
 	}
-	// 綠界付款的訂單：買方可能已在綠界付款而通知尚未送達，賣方不可在待付款時取消。
-	if order.PaymentChannel == entity.PaymentChannelECPay && uid == order.SellerID {
+	// 綠界付款管道的訂單：掛單擁有者（商家）不可取消，吃單的使用者一律可取消。
+	if order.PaymentChannel == entity.PaymentChannelECPay && uid == order.OwnerID() {
 		return errECPayOrderSellerCancel
 	}
 
@@ -566,15 +575,11 @@ func (s *orderService) Cancel(ctx context.Context, uid int64, req app_interface.
 		return err
 	}
 
-	operatorType := "buyer"
-	if uid == order.SellerID {
-		operatorType = "seller"
-	}
 	_ = s.statusLogRepo.Append(ctx, &orderstatuslogrepo.OrderStatusLog{
 		OrderID:      req.ID,
 		FromStatus:   &fromStatus,
 		ToStatus:     "cancelled",
-		OperatorType: operatorType,
+		OperatorType: partyRole(order, uid),
 		OperatorID:   &uid,
 		Remark:       &reason,
 	})
