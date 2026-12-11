@@ -34,10 +34,10 @@ var expectedAccess = map[string]map[perm.Role]bool{
 	"GET /backend/listings":                   {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
 	"POST /backend/listings/:id/force-cancel": {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
 	"GET /backend/orders":                     {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
-	// 營運訂單管理（issue #43）：查詢與催辦為 super、cs；強制取消只給 super。
+	// 營運訂單管理（issue #43）：查詢、催辦與強制取消為 super、cs（v1.0.0 客服可強制取消）。
 	"GET /backend/orders/:id":               {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
 	"POST /backend/orders/:id/remind":       {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
-	"POST /backend/orders/:id/force-cancel": {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
+	"POST /backend/orders/:id/force-cancel": {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
 	"GET /backend/payment-anomalies":        {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
 	// 標記付款異常已處理：路由層為 orders full；信用卡充值的異常另由 service 要求 wallet full（客服回 403）。
 	"POST /backend/payment-anomalies/:id/resolve": {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},

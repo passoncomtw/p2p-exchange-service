@@ -104,7 +104,7 @@ func (h *BackendOrderHandler) Remind(w http.ResponseWriter, r *http.Request) {
 // ForceCancel 後台強制取消待付款訂單。
 //
 //	@Summary		後台強制取消待付款訂單
-//	@Description	僅超級管理員（獨立權限）。只適用待付款（matched）的訂單；待付款的綠界付款嘗試在同一交易作廢，訂單轉為 cancelled，
+//	@Description	超級管理員與客服（獨立權限）。只適用待付款（matched）的訂單；待付款的綠界付款嘗試在同一交易作廢，訂單轉為 cancelled，
 //	@Description	佔用的額度依掛單狀態退回（與使用者取消相同）。reason 去除前後空白後須為 1-100 字，寫入取消原因，買賣雙方可見。
 //	@Description	不計入買方的每日取消次數；同一交易寫入處理紀錄（操作人取自 Backend JWT）。
 //	@Tags			backend-orders

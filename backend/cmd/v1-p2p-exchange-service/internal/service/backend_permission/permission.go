@@ -2,7 +2,8 @@
 //
 // 權限表以營運後台 frontend/service-console/src/screens/AdminListScreen/roles.js 為準，
 // 兩邊必須同步修改。手動入金（ModuleManualDeposit）、強制下架掛單（ModuleListingForceCancel）
-// 與強制取消訂單（ModuleOrderForceCancel）為後端獨立權限，只給超級管理員，前端表不列。
+// 與強制取消訂單（ModuleOrderForceCancel）為後端獨立權限，前端表不列；強制取消訂單給超級管理員與客服，
+// 其餘只給超級管理員。
 package backend_permission
 
 // Role 後台管理員角色。
@@ -34,7 +35,7 @@ const (
 	ModuleManualDeposit Module = "manual_deposit"
 	// ModuleListingForceCancel 營運強制下架掛單（獨立權限，只給超級管理員）。
 	ModuleListingForceCancel Module = "listing_force_cancel"
-	// ModuleOrderForceCancel 營運強制取消待付款訂單（獨立權限，只給超級管理員）。
+	// ModuleOrderForceCancel 營運強制取消待付款訂單（獨立權限，給超級管理員與客服）。
 	ModuleOrderForceCancel Module = "order_force_cancel"
 	// ModuleAudit 稽核紀錄（唯讀，只給超級管理員檢視）。
 	ModuleAudit Module = "audit"
@@ -67,10 +68,11 @@ var rolePermissions = map[Role]map[Module]Level{
 		ModuleAudit:              LevelView,
 	},
 	RoleCS: {
-		ModuleDashboard: LevelView,
-		ModuleOrders:    LevelFull,
-		ModuleMembers:   LevelFull,
-		ModuleKYC:       LevelFull,
+		ModuleDashboard:        LevelView,
+		ModuleOrders:           LevelFull,
+		ModuleMembers:          LevelFull,
+		ModuleKYC:              LevelFull,
+		ModuleOrderForceCancel: LevelFull,
 	},
 	RoleFinance: {
 		ModuleDashboard: LevelView,

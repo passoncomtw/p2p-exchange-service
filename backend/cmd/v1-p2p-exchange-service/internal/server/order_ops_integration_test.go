@@ -96,16 +96,14 @@ func (h *payHarness) cancelledByTakerToday(t *testing.T, uid int64) int64 {
 }
 
 // TestForceCancelMatchedOrder 超級管理員強制取消待付款訂單：額度退回掛單、取消人為 NULL（不計入買方的每日取消次數）、
-// 取消原因買賣雙方可見、狀態紀錄含操作管理員；客服與財務 403；原因不合規定 400；重複取消 409。
+// 取消原因買賣雙方可見、狀態紀錄含操作管理員；財務 403；原因不合規定 400；重複取消 409。
 func TestForceCancelMatchedOrder(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
 	orderID := h.createOrder(t, p)
 
-	for _, role := range []string{"cs", "finance"} {
-		if res := h.forceCancel(t, role, orderID, forceCancelReason); res.status != http.StatusForbidden {
-			t.Fatalf("%s force cancel = %d (%s)", role, res.status, res.raw)
-		}
+	if res := h.forceCancel(t, "finance", orderID, forceCancelReason); res.status != http.StatusForbidden {
+		t.Fatalf("finance force cancel = %d (%s)", res.status, res.raw)
 	}
 	for _, reason := range []string{"", "   ", strings.Repeat("字", 101)} {
 		if res := h.forceCancel(t, "super", orderID, reason); res.status != http.StatusBadRequest {
@@ -193,19 +191,30 @@ func TestForceCancelRejectedOutsideMatched(t *testing.T) {
 	h.assertReleaseInvariants(t, p)
 }
 
-// TestForceCancelVoidsPendingPayment 有待付款綠界付款嘗試的 matched 訂單可強制取消：付款嘗試在同一交易作廢、額度退回掛單；
-// 之後送達的付款通知只記一筆逾期付款異常，訂單維持 cancelled，資金不變。
+// TestForceCancelVoidsPendingPayment 有待付款綠界付款嘗試的 matched 訂單：財務強制取消 403 且不變；客服強制取消成功，
+// 付款嘗試在同一交易作廢、額度退回掛單、狀態紀錄為該客服；之後送達的付款通知只記一筆逾期付款異常，訂單維持 cancelled，資金不變。
 func TestForceCancelVoidsPendingPayment(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
 	orderID := h.createOrder(t, p)
 	form := h.startPayment(t, p, orderID, "atm")
 
-	if res := h.forceCancel(t, "super", orderID, forceCancelReason); res.status != http.StatusOK {
-		t.Fatalf("force cancel = %d (%s)", res.status, res.raw)
+	if res := h.forceCancel(t, "finance", orderID, forceCancelReason); res.status != http.StatusForbidden {
+		t.Fatalf("finance force cancel = %d (%s)", res.status, res.raw)
+	}
+	if n := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE order_id = $1 AND status = 'pending'`, orderID); n != 1 || h.orderStatus(t, orderID) != "matched" {
+		t.Fatal("rejected force cancel changed the order or the payment attempt")
+	}
+
+	if res := h.forceCancel(t, "cs", orderID, forceCancelReason); res.status != http.StatusOK {
+		t.Fatalf("cs force cancel = %d (%s)", res.status, res.raw)
 	}
 	if s := h.orderStatus(t, orderID); s != "cancelled" {
 		t.Fatalf("status = %s", s)
+	}
+	if n := h.count(t, `SELECT COUNT(*) FROM order_status_logs WHERE order_id = $1 AND to_status = 'cancelled'
+		AND operator_type = 'admin' AND operator_id = $2`, orderID, h.admins["cs"]); n != 1 {
+		t.Fatal("status log must record the cs admin")
 	}
 	if n := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE order_id = $1 AND status <> 'void'`, orderID); n != 0 {
 		t.Fatalf("%d payment attempts not voided", n)
