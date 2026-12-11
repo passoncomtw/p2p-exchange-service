@@ -362,3 +362,20 @@ API 同「訂單完成」，另有 `PUT /app/orders/:id/cancel`（`server/app_ro
 第三方頁面，App 不繪製。目前後端的充值付款頁只送信用卡（`service/fiat_deposit/service.go:298`），帳戶匯款不會開啟綠界，App 直接進示意訂單畫面（下一節）。
 
 缺少的 API：以 ATM 建立充值訂單並開啟綠界取號頁。未實看：真實 ATM 取號頁。
+
+## ATM 虛擬帳號訂單（topup-bank）
+
+示意畫面，不呼叫任何寫入 API；虛擬帳號欄位為佔位文字。
+
+| 需要的 API | 後端 | 缺什麼 |
+|------------|------|--------|
+| 查詢 ATM 充值訂單 | `GET /app/wallets/fiat/deposits` 存在 `server/app_routes.go:24` | `FiatDepositItem` 沒有銀行代碼、虛擬帳號欄位（`interfaces/app/fiat_deposit.go`）；繳費期限只有訂單的 `expiresAt` |
+
+本輪未改程式。與設計稿仍不同之處：
+
+| 差異 | 原因 |
+|------|------|
+| 訂單編號顯示「示意訂單」 | 沒有真的建立訂單 |
+| 沒有「模擬綠界回調」兩個按鈕 | 設計稿原型控制項 |
+
+模擬器實看：示意提示框、全頁捲動、「返回錢包」按鈕。未實看：複製按鈕按下後文字。
