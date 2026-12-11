@@ -192,7 +192,7 @@ function ChainDeposit({ info }: { info: CryptoDepositInfo }) {
           <QRCode value={info.address} size={168} backgroundColor={colors.bgCard} color={colors.textPrimary} />
         </View>
         <View style={styles.addressBox}>
-          <Text style={textStyles.caption}>{memoRequired ? 'TRC20 充值地址' : '您的專屬 TRC20 充值地址'}</Text>
+          <Text style={textStyles.caption}>TRC20 充值地址</Text>
           <Num style={styles.addressValue}>{info.address}</Num>
         </View>
         {/* 共用收款地址以 Memo 識別使用者，缺少會無法入帳 */}
