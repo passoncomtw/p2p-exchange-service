@@ -452,6 +452,13 @@ API 同「訂單完成」，另有 `PUT /app/orders/:id/cancel`（`server/app_ro
 
 模擬器實看：已駁回的初始畫面。未實看：重新送出。
 
+## 畫面以外的呼叫
+
+| API | 後端 | 欄位是否足夠 | 使用處 |
+|-----|------|--------------|--------|
+| `PUT /app/profile/push-token` | 存在 `server/app_routes.go:14`，handler `server/handlers/profile.go:22` | 足夠。request `token`（`interfaces/app/profile_request.go:5`） | 登入後註冊推播（`src/hooks/usePushNotifications.ts:43`） |
+| `GET /app/wallets/crypto/deposits` | 存在 `server/app_routes.go:26`，handler `server/handlers/crypto_deposit.go:56` | App 帶 `limit`、`offset` | 錢包（`src/navigation/screens/WalletScreen/index.tsx:36`） |
+
 ## API 缺口總表
 
 ### 缺少的路由或能力
