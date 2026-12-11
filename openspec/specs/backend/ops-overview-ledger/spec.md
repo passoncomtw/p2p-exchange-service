@@ -28,6 +28,7 @@
 - 參數：`type`（wallet_ledgers.type，未知值回 400）、`ref`（單號前綴搜尋，區分大小寫，至多 30 字元，超過回 400；`% _ \` 視為一般字元）、`limit`（預設 20、上限 100）、`offset`。
 - 排序：`created_at` 由新到舊，同時間以 `id` 由大到小；回 `{ list, total }`。
 - 欄位白名單：`id, userId, ownerName, currency, type, amount, balanceAfter, balanceKind, ref, refKind, createdAt`。
+- `ownerName`：商家為商家名稱；非商家為使用者帳號，帳號等於手機號碼時遮蔽中間四碼。
 - `balanceKind`：`amount` 與 `balanceAfter` 所屬餘額，`locked` 或 `available`。
   - `locked`：`transfer_out`、`withdraw`、`crypto_withdraw`、`fee_deduct`、`fiat_withdraw`、`fiat_dep_lock`、`fiat_dep_release`。
   - `available`：其餘類型（含 `freeze`、`unfreeze`，其金額記在可用餘額）。

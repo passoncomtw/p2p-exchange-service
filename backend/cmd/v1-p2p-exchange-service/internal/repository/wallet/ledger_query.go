@@ -90,7 +90,8 @@ func (r *walletRepository) ListLedgersForAdmin(ctx context.Context, filter Admin
 	where, args := adminLedgerWhere(filter)
 	var rows []*entity.WalletLedgerAdminRow
 	err := r.db.QueryRowsCtx(ctx, &rows,
-		fmt.Sprintf(`SELECT l.id, w.user_id, COALESCE(m.name, u.username) AS owner_name, w.currency, l.type,
+		fmt.Sprintf(`SELECT l.id, w.user_id, COALESCE(m.name, u.username) AS owner_name,
+		        CASE WHEN m.name IS NULL THEN u.phone END AS owner_phone, w.currency, l.type,
 		        l.amount::text AS amount, l.balance_after::text AS balance_after, l.ref_order_no, l.created_at
 		 FROM wallet_ledgers l
 		 JOIN wallets w ON w.id = l.wallet_id

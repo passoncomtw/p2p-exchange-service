@@ -18,6 +18,7 @@ import (
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	listing_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/listing"
 	apierrors "p2p-exchange/internal/errors"
+	"p2p-exchange/internal/mask"
 	"p2p-exchange/pkg/mq"
 )
 
@@ -102,7 +103,7 @@ func (s *backendAdminService) ListListings(ctx context.Context, req backend_inte
 	for _, l := range rows {
 		items = append(items, backend_interface.BackendListingItem{
 			ListingItem:      listing_service.ToListingItem(&l.Listing),
-			OwnerName:        l.OwnerName,
+			OwnerName:        mask.NameOrPhone(l.OwnerName, l.OwnerPhone),
 			MerchantID:       l.MerchantID,
 			ReservedAmount:   l.ReservedAmount,
 			FilledAmount:     l.FilledAmount,
