@@ -52,7 +52,7 @@ type BackendOrderService interface {
 	List(ctx context.Context, req backend_interface.BackendListOrdersRequest) (*backend_interface.BackendListOrdersResponse, error)
 	// Get 訂單詳情、付款方式、綠界交易編號、處理紀錄與催辦紀錄；不存在回 404。
 	Get(ctx context.Context, orderID int64) (*backend_interface.BackendOrderDetailResponse, error)
-	// Remind 催辦放行逾時的訂單：單一條件式 UPDATE（paid、已逾期、未催辦或上次催辦超過冷卻時間）與催辦紀錄同一交易寫入。
+	// Remind 催辦放行逾時的訂單：單一條件式 UPDATE（matched 或 paid、已逾期、未催辦或上次催辦超過冷卻時間）與催辦紀錄同一交易寫入。
 	// 不存在回 404，不符條件回 409。
 	Remind(ctx context.Context, operatorID, orderID int64) error
 	// ForceCancel 強制取消待付款（matched）訂單並釋放佔用的額度；存在待付款的綠界付款嘗試時回 409。

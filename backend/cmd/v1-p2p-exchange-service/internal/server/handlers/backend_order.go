@@ -22,7 +22,7 @@ func NewBackendOrderHandler(svc backend_order_service.BackendOrderService) *Back
 //
 //	@Summary		後台查詢訂單列表
 //	@Description	依 tab 與 status 篩選並分頁（新到舊，total 為總筆數），兩者同時指定時皆須符合。
-//	@Description	tab：matched、paid（不含放行逾時）、overdue（已付款且超過放行期限）、completed、cancelled、timeout；其他值回 400。
+//	@Description	tab：matched、paid（皆不含放行逾時）、overdue（matched 或 paid 且超過放行期限）、completed、cancelled、timeout；其他值回 400。
 //	@Description	limit 為 1-100、offset 不可為負，否則回 400。每筆附放行期限、是否放行逾時與最近一次催辦時間，以及賣方、買方顯示名稱 sellerName、buyerName（商家為商戶名稱，帳號名即手機號碼時遮蔽中間四碼）。
 //	@Tags			backend-orders
 //	@Security		ApiKeyAuth
@@ -73,7 +73,7 @@ func (h *BackendOrderHandler) Get(w http.ResponseWriter, r *http.Request) {
 // Remind 後台催辦放行。
 //
 //	@Summary		後台催辦放行
-//	@Description	只適用放行逾時（已付款且超過放行期限）的訂單；同一訂單 5 分鐘內只能催辦一次，並發催辦只會成功一次。
+//	@Description	只適用放行逾時（matched 或 paid 且超過放行期限）的訂單；同一訂單 5 分鐘內只能催辦一次，並發催辦只會成功一次。
 //	@Description	寫入催辦時間與催辦紀錄（操作人取自 Backend JWT）。不改變訂單狀態。
 //	@Tags			backend-orders
 //	@Security		ApiKeyAuth

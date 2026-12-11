@@ -283,7 +283,7 @@ func newOrderNo(now time.Time) string {
 // buildOrder 以鎖內讀到的掛單與系統設定再驗證吃單條件並組出訂單（尚未寫入）。
 // 吃單者輸入法幣金額（新台幣元），加密貨幣數量依掛單單價以 money.FiatToCrypto 換算（無條件捨去，乘回單價不大於法幣金額）；
 // 換算量超過掛單剩餘量時拒絕，不自動調整金額。
-// 付款時限取自系統設定，不取自掛單；法幣金額須同時落在掛單與系統的單筆上下限內（系統上下限以 TWD 計）。
+// 付款時限與放行期限（下單時間 + 放行逾時分鐘數）取自系統設定，不取自掛單；法幣金額須同時落在掛單與系統的單筆上下限內（系統上下限以 TWD 計）。
 // 本版不收手續費：訂單的各項手續費皆為 0，應付總額等於法幣金額。
 // takerPaymentMethods / takerPaymentErr 為交易外查到的吃單者收款帳戶，只在 buy 掛單未指定收款帳戶時使用。
 func buildOrder(uid int64, listing *entity.Listing, fiatAmount decimal.Decimal, settings *entity.SystemSettings, takerPaymentMethods []*entity.PaymentMethod, takerPaymentErr error) (*entity.Order, error) {
@@ -344,8 +344,10 @@ func buildOrder(uid int64, listing *entity.Listing, fiatAmount decimal.Decimal, 
 		paymentMethodID = takerPaymentMethods[0].ID
 	}
 
+	now := time.Now()
+	releaseDeadline := ReleaseDeadlineFor(now, settings)
 	return &entity.Order{
-		OrderNo:           newOrderNo(time.Now()),
+		OrderNo:           newOrderNo(now),
 		ListingID:         listing.ID,
 		ListingType:       listing.Type,
 		SellerID:          sellerID,
@@ -364,7 +366,8 @@ func buildOrder(uid int64, listing *entity.Listing, fiatAmount decimal.Decimal, 
 		PaymentMethodID:   &paymentMethodID,
 		Status:            "matched",
 		PaymentChannel:    entity.PaymentChannelManual,
-		PaymentDeadline:   time.Now().Add(time.Duration(settings.PaymentTimeLimitMinutes) * time.Minute),
+		PaymentDeadline:   now.Add(time.Duration(settings.PaymentTimeLimitMinutes) * time.Minute),
+		ReleaseDeadline:   &releaseDeadline,
 	}, nil
 }
 
@@ -773,8 +776,8 @@ func FormatOptionalTime(t *time.Time) *string {
 	return &s
 }
 
-// ReleaseDeadlineFor 訂單轉為 paid 時的放行期限：付款時間 + 系統設定的放行逾時分鐘數。
-// 兩條轉為 paid 的路徑（手動標記付款、綠界付款確認）共用；修改設定只影響之後轉為 paid 的訂單。
+// ReleaseDeadlineFor 放行期限：起算時間 + 系統設定的放行逾時分鐘數。
+// 建立訂單以下單時間起算；遺留訂單轉為 paid 時以付款時間起算。修改設定只影響之後寫入的期限。
 func ReleaseDeadlineFor(paidAt time.Time, settings *entity.SystemSettings) time.Time {
 	return paidAt.Add(time.Duration(settings.ReleaseTimeoutMinutes) * time.Minute)
 }

@@ -17,8 +17,9 @@ const orderSelectCols = `id, order_no, listing_id, listing_type, seller_id, buye
   total_fee, total_amount, payment_method_id, status, payment_channel, payment_deadline, paid_amount, released_amount,
   paid_at, confirmed_at, completed_at, cancelled_at, cancel_reason, release_deadline, reminded_at, created_at, updated_at`
 
-// releaseOverdueSQL 放行逾時：已付款且超過放行期限。放行逾時不是訂單狀態，不影響放行。
-const releaseOverdueSQL = `status = 'paid' AND release_deadline < NOW()`
+// releaseOverdueSQL 放行逾時：待放行（matched 或 paid）且超過放行期限。放行逾時不是訂單狀態，不影響放行。
+// 部署前遺留的 matched 訂單放行期限為 NULL，不會符合。
+const releaseOverdueSQL = `status IN ('matched', 'paid') AND release_deadline < NOW()`
 
 // BackendListFilter 後台訂單列表條件。Tab 為空不依分頁過濾、Status 為空不依狀態過濾，兩者同時指定時皆須符合。
 type BackendListFilter struct {
@@ -29,11 +30,11 @@ type BackendListFilter struct {
 // ErrUnknownTab 後台訂單分頁不在 BackendOrderTabs 內。
 var ErrUnknownTab = errors.New("unknown order tab")
 
-// BackendOrderTabs 後台訂單列表可用的分頁，依顯示順序。paid 不含放行逾時的訂單，放行逾時另列於 overdue。
+// BackendOrderTabs 後台訂單列表可用的分頁，依顯示順序。matched 與 paid 不含放行逾時的訂單，放行逾時另列於 overdue。
 var BackendOrderTabs = []string{"matched", "paid", "overdue", "completed", "cancelled", "timeout"}
 
 var backendOrderTabConditions = map[string]string{
-	"matched":   `status = 'matched'`,
+	"matched":   `status = 'matched' AND (release_deadline IS NULL OR release_deadline >= NOW())`,
 	"paid":      `status = 'paid' AND (release_deadline IS NULL OR release_deadline >= NOW())`,
 	"overdue":   releaseOverdueSQL,
 	"completed": `status = 'completed'`,
@@ -53,8 +54,8 @@ const ActiveStatusesSQL = `('matched', 'paid', 'releasing')`
 const (
 	insertOrderQuery = `INSERT INTO orders (order_no, listing_id, listing_type, seller_id, buyer_id, crypto_currency, fiat_currency,
 		  crypto_amount, price, fiat_amount, platform_fee_base, platform_fee_amount, payment_fee_base, payment_fee_amount,
-		  total_fee, total_amount, payment_method_id, status, payment_deadline, payment_channel, created_at, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, NOW(), NOW())
+		  total_fee, total_amount, payment_method_id, status, payment_deadline, payment_channel, release_deadline, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, NOW(), NOW())
 		 RETURNING id`
 
 	// hasActiveOrdersByListingQuery 刻意不加任何鎖子句（FOR UPDATE / FOR SHARE）：
@@ -120,7 +121,7 @@ type OrderRepository interface {
 	BackendCount(ctx context.Context, filter BackendListFilter) (int64, error)
 	// UserNames 回傳指定使用者的顯示名稱（商家為商戶名稱，其餘為帳號名）與手機號碼，鍵為使用者 ID；查無的使用者不在結果內。
 	UserNames(ctx context.Context, ids []int64) (map[int64]UserName, error)
-	// CountReleaseOverdue 放行逾時（status = 'paid' 且 release_deadline < NOW()）的訂單筆數。
+	// CountReleaseOverdue 放行逾時（status 為 matched 或 paid 且 release_deadline < NOW()）的訂單筆數。
 	CountReleaseOverdue(ctx context.Context) (int64, error)
 	// MarkRemindedInTx 以單一條件式 UPDATE 寫入催辦時間：訂單須為放行逾時，且未催辦或上次催辦已超過 cooldown。
 	// 回傳影響列數；0 代表不符條件（含並發催辦已先寫入），呼叫端不得寫入催辦紀錄。
@@ -162,6 +163,7 @@ func insertOrderArgs(o *entity.Order) []interface{} {
 		o.OrderNo, o.ListingID, o.ListingType, o.SellerID, o.BuyerID, o.CryptoCurrency, o.FiatCurrency,
 		o.CryptoAmount, o.Price, o.FiatAmount, o.PlatformFeeBase, o.PlatformFeeAmount, o.PaymentFeeBase, o.PaymentFeeAmount,
 		o.TotalFee, o.TotalAmount, o.PaymentMethodID, o.Status, o.PaymentDeadline, paymentChannelOrDefault(o.PaymentChannel),
+		o.ReleaseDeadline,
 	}
 }
 

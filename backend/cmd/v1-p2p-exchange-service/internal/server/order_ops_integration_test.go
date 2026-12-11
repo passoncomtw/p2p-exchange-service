@@ -319,9 +319,10 @@ func TestReleaseDeadlineFromECPayPayment(t *testing.T) {
 			t.Fatalf("app detail = %s", res.raw)
 		}
 	}
+	// 新訂單建立時即寫入放行期限（v1.0.0 待放行）。
 	matched := h.createOrder(t, p)
 	res := h.want(t, "matched detail", http.StatusOK, http.MethodGet, fmt.Sprintf("/app/orders/%d", matched), p.buyer.token, "")
-	if !strings.Contains(string(res.data), `"releaseDeadline":null`) || !strings.Contains(string(res.data), `"releaseOverdue":false`) {
+	if strings.Contains(string(res.data), `"releaseDeadline":null`) || !strings.Contains(string(res.data), `"releaseOverdue":false`) {
 		t.Fatalf("matched detail = %s", res.raw)
 	}
 }

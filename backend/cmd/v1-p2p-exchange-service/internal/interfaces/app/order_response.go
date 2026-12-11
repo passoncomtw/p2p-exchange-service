@@ -40,9 +40,9 @@ type OrderItem struct {
 	CompletedAt      *string          `json:"completedAt,omitempty" example:"2026-11-21T04:41:00Z"`
 	CancelledAt      *string          `json:"cancelledAt,omitempty" example:"2026-11-21T04:36:00Z"`
 	CancelReason     *string          `json:"cancelReason,omitempty" example:"買方無法付款"`
-	// ReleaseDeadline 放行期限（UTC RFC3339）：訂單轉為 paid 時寫入（付款時間 + 當下系統設定的放行逾時分鐘數）；尚未付款為 null。
+	// ReleaseDeadline 放行期限（UTC RFC3339）：建立訂單時寫入（下單時間 + 當下系統設定的放行逾時分鐘數）；部署前遺留且尚未付款的訂單為 null。
 	ReleaseDeadline *string `json:"releaseDeadline" swaggertype:"string" extensions:"x-nullable" example:"2026-11-21T04:50:00Z"`
-	// ReleaseOverdue paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。
+	// ReleaseOverdue matched 或 paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。
 	ReleaseOverdue bool   `json:"releaseOverdue" example:"false"`
 	CreatedAt      string `json:"createdAt" example:"2026-11-21T04:30:00Z"`
 }

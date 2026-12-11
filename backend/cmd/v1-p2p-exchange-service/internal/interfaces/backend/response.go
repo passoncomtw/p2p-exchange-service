@@ -17,7 +17,7 @@ type DashboardResponse struct {
 	Username        string `json:"username" example:"admin001"`
 	Role            string `json:"role" example:"super" enums:"super,cs,finance"`
 	PendingKYCCount int64  `json:"pendingKycCount" example:"3"`
-	// OverdueReleaseCount 放行逾時（已付款且超過放行期限）的訂單數。
+	// OverdueReleaseCount 放行逾時（待放行且超過放行期限）的訂單數。
 	OverdueReleaseCount int64 `json:"overdueReleaseCount" example:"2"`
 	// TodayTradeAmount 台北時間今日完成（completed_at 落在今日）訂單的新台幣成交額（orders.fiat_amount 加總）；字串避免浮點誤差。
 	TodayTradeAmount string `json:"todayTradeAmount" example:"97550"`

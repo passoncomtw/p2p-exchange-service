@@ -61,19 +61,20 @@ func TestHasActiveOrdersByListingInTxIsPlainSelect(t *testing.T) {
 // TestCreateInTxUsesSession 驗證建單寫入走呼叫端的交易 session（而非連線池），才能與凍結、扣量一起回滾。
 func TestCreateInTxUsesSession(t *testing.T) {
 	s := &recordingSession{}
-	o := &entity.Order{OrderNo: "P2P1", ListingID: 10, CryptoAmount: decimal.RequireFromString("1.5"), Status: "matched"}
+	deadline := time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC)
+	o := &entity.Order{OrderNo: "P2P1", ListingID: 10, CryptoAmount: decimal.RequireFromString("1.5"), Status: "matched", ReleaseDeadline: &deadline}
 	if _, err := New(nil).CreateInTx(context.Background(), s, o); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if len(s.queries) != 1 || !strings.HasPrefix(normalizeSQL(s.queries[0]), "INSERT INTO orders") {
 		t.Fatalf("expected one INSERT INTO orders on the session, got %v", s.queries)
 	}
-	if got := len(s.args[0]); got != 20 {
-		t.Fatalf("expected 20 args, got %d", got)
+	if got := len(s.args[0]); got != 21 {
+		t.Fatalf("expected 21 args, got %d", got)
 	}
-	// 未指定付款管道時寫入 manual。
+	// 未指定付款管道時寫入 manual；放行期限在建立時寫入。
 	if s.args[0][0] != "P2P1" || s.args[0][1] != int64(10) || !decimal.RequireFromString("1.5").Equal(s.args[0][7].(decimal.Decimal)) || s.args[0][17] != "matched" ||
-		s.args[0][19] != entity.PaymentChannelManual {
+		s.args[0][19] != entity.PaymentChannelManual || s.args[0][20] != &deadline {
 		t.Fatalf("unexpected args: %v", s.args[0])
 	}
 }

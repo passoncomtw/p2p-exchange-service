@@ -2916,7 +2916,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "回傳目前登入的管理員帳號與角色（取自 DB）、審核中的實名申請數 pendingKycCount（不含商家專屬帳號），\n放行逾時（已付款且超過放行期限）的訂單數 overdueReleaseCount，以及營運指標：\ntodayTradeAmount／todayTradeCount（台北時間今日完成的訂單，以 completed_at 判斷，金額為 fiat_amount 加總，新台幣）、\nactiveOrderCount（matched、paid、releasing）、pendingAnomalyCount（待處理的付款異常，status = pending）、\npendingWithdrawalCount（待審核下發 pending_review）。所有角色皆為 view 權限，指標只有筆數與金額彙總。",
+                "description": "回傳目前登入的管理員帳號與角色（取自 DB）、審核中的實名申請數 pendingKycCount（不含商家專屬帳號），\n放行逾時（待放行且超過放行期限）的訂單數 overdueReleaseCount，以及營運指標：\ntodayTradeAmount／todayTradeCount（台北時間今日完成的訂單，以 completed_at 判斷，金額為 fiat_amount 加總，新台幣）、\nactiveOrderCount（matched、paid、releasing）、pendingAnomalyCount（待處理的付款異常，status = pending）、\npendingWithdrawalCount（待審核下發 pending_review）。所有角色皆為 view 權限，指標只有筆數與金額彙總。",
                 "produces": [
                     "application/json"
                 ],
@@ -4894,7 +4894,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "依 tab 與 status 篩選並分頁（新到舊，total 為總筆數），兩者同時指定時皆須符合。\ntab：matched、paid（不含放行逾時）、overdue（已付款且超過放行期限）、completed、cancelled、timeout；其他值回 400。\nlimit 為 1-100、offset 不可為負，否則回 400。每筆附放行期限、是否放行逾時與最近一次催辦時間，以及賣方、買方顯示名稱 sellerName、buyerName（商家為商戶名稱，帳號名即手機號碼時遮蔽中間四碼）。",
+                "description": "依 tab 與 status 篩選並分頁（新到舊，total 為總筆數），兩者同時指定時皆須符合。\ntab：matched、paid（皆不含放行逾時）、overdue（matched 或 paid 且超過放行期限）、completed、cancelled、timeout；其他值回 400。\nlimit 為 1-100、offset 不可為負，否則回 400。每筆附放行期限、是否放行逾時與最近一次催辦時間，以及賣方、買方顯示名稱 sellerName、buyerName（商家為商戶名稱，帳號名即手機號碼時遮蔽中間四碼）。",
                 "produces": [
                     "application/json"
                 ],
@@ -5162,7 +5162,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "只適用放行逾時（已付款且超過放行期限）的訂單；同一訂單 5 分鐘內只能催辦一次，並發催辦只會成功一次。\n寫入催辦時間與催辦紀錄（操作人取自 Backend JWT）。不改變訂單狀態。",
+                "description": "只適用放行逾時（matched 或 paid 且超過放行期限）的訂單；同一訂單 5 分鐘內只能催辦一次，並發催辦只會成功一次。\n寫入催辦時間與催辦紀錄（操作人取自 Backend JWT）。不改變訂單狀態。",
                 "produces": [
                     "application/json"
                 ],
@@ -9080,13 +9080,13 @@
                     "example": "9.966666666666666666"
                 },
                 "releaseDeadline": {
-                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：訂單轉為 paid 時寫入（付款時間 + 當下系統設定的放行逾時分鐘數）；尚未付款為 null。",
+                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：建立訂單時寫入（下單時間 + 當下系統設定的放行逾時分鐘數）；部署前遺留且尚未付款的訂單為 null。",
                     "type": "string",
                     "x-nullable": true,
                     "example": "2026-11-21T04:50:00Z"
                 },
                 "releaseOverdue": {
-                    "description": "ReleaseOverdue paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
+                    "description": "ReleaseOverdue matched 或 paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
                     "type": "boolean",
                     "example": false
                 },
@@ -9844,13 +9844,13 @@
                     "example": "9.966666666666666666"
                 },
                 "releaseDeadline": {
-                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：訂單轉為 paid 時寫入（付款時間 + 當下系統設定的放行逾時分鐘數）；尚未付款為 null。",
+                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：建立訂單時寫入（下單時間 + 當下系統設定的放行逾時分鐘數）；部署前遺留且尚未付款的訂單為 null。",
                     "type": "string",
                     "x-nullable": true,
                     "example": "2026-11-21T04:50:00Z"
                 },
                 "releaseOverdue": {
-                    "description": "ReleaseOverdue paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
+                    "description": "ReleaseOverdue matched 或 paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
                     "type": "boolean",
                     "example": false
                 },
@@ -10030,13 +10030,13 @@
                     "example": "9.966666666666666666"
                 },
                 "releaseDeadline": {
-                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：訂單轉為 paid 時寫入（付款時間 + 當下系統設定的放行逾時分鐘數）；尚未付款為 null。",
+                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：建立訂單時寫入（下單時間 + 當下系統設定的放行逾時分鐘數）；部署前遺留且尚未付款的訂單為 null。",
                     "type": "string",
                     "x-nullable": true,
                     "example": "2026-11-21T04:50:00Z"
                 },
                 "releaseOverdue": {
-                    "description": "ReleaseOverdue paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
+                    "description": "ReleaseOverdue matched 或 paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
                     "type": "boolean",
                     "example": false
                 },
@@ -10400,7 +10400,7 @@
                     "example": 4
                 },
                 "overdueReleaseCount": {
-                    "description": "OverdueReleaseCount 放行逾時（已付款且超過放行期限）的訂單數。",
+                    "description": "OverdueReleaseCount 放行逾時（待放行且超過放行期限）的訂單數。",
                     "type": "integer",
                     "example": 2
                 },
@@ -12000,13 +12000,13 @@
                     "example": "9.966666666666666666"
                 },
                 "releaseDeadline": {
-                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：訂單轉為 paid 時寫入（付款時間 + 當下系統設定的放行逾時分鐘數）；尚未付款為 null。",
+                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：建立訂單時寫入（下單時間 + 當下系統設定的放行逾時分鐘數）；部署前遺留且尚未付款的訂單為 null。",
                     "type": "string",
                     "x-nullable": true,
                     "example": "2026-11-21T04:50:00Z"
                 },
                 "releaseOverdue": {
-                    "description": "ReleaseOverdue paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
+                    "description": "ReleaseOverdue matched 或 paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
                     "type": "boolean",
                     "example": false
                 },
@@ -12170,13 +12170,13 @@
                     "example": "9.966666666666666666"
                 },
                 "releaseDeadline": {
-                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：訂單轉為 paid 時寫入（付款時間 + 當下系統設定的放行逾時分鐘數）；尚未付款為 null。",
+                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：建立訂單時寫入（下單時間 + 當下系統設定的放行逾時分鐘數）；部署前遺留且尚未付款的訂單為 null。",
                     "type": "string",
                     "x-nullable": true,
                     "example": "2026-11-21T04:50:00Z"
                 },
                 "releaseOverdue": {
-                    "description": "ReleaseOverdue paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
+                    "description": "ReleaseOverdue matched 或 paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
                     "type": "boolean",
                     "example": false
                 },

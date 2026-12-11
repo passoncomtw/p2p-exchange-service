@@ -116,12 +116,111 @@ func (h *payHarness) execSQL(t *testing.T, sql string, args ...any) {
 	}
 }
 
-// pendingReleaseOrder 買方以 300 元（10 USDT）下單；放行期限為建立時寫入的值（期限在未來）。
+// pendingReleaseOrder 買方以 300 元（10 USDT）下單；訂單建立時即寫入放行期限（下單時間 + 系統設定的放行逾時分鐘數）。
 func (h *payHarness) pendingReleaseOrder(t *testing.T, p payParties) int64 {
 	t.Helper()
 	orderID := h.createOrder(t, p)
-	h.execSQL(t, `UPDATE orders SET release_deadline = NOW() + INTERVAL '30 minutes' WHERE id = $1`, orderID)
+	// 期限以應用程式的下單時間起算，created_at 為資料庫交易時間，兩者相差不超過 1 分鐘。
+	var matchesSetting bool
+	if err := h.db.QueryRow(context.Background(), `SELECT COALESCE(ABS(EXTRACT(EPOCH FROM
+		o.release_deadline - (o.created_at + make_interval(mins => s.release_timeout_minutes)))) < 60, FALSE)
+		FROM orders o, system_settings s WHERE o.id = $1 AND s.id = 1`, orderID).Scan(&matchesSetting); err != nil {
+		t.Fatal(err)
+	}
+	if !matchesSetting {
+		t.Fatalf("order %d: release_deadline must be set at creation from release_timeout_minutes", orderID)
+	}
 	return orderID
+}
+
+// TestNewOrderHasReleaseDeadline 新訂單建立時寫入放行期限，App 詳情回傳期限且未逾時。
+func TestNewOrderHasReleaseDeadline(t *testing.T) {
+	h := newPayHarness(t)
+	p := h.parties(t)
+	orderID := h.pendingReleaseOrder(t, p)
+	res := h.want(t, "detail", http.StatusOK, http.MethodGet, fmt.Sprintf("/app/orders/%d", orderID), p.buyer.token, "")
+	var item struct {
+		Status          string  `json:"status"`
+		ReleaseDeadline *string `json:"releaseDeadline"`
+		ReleaseOverdue  bool    `json:"releaseOverdue"`
+	}
+	if err := json.Unmarshal(res.data, &item); err != nil {
+		t.Fatal(err)
+	}
+	if item.Status != "matched" || item.ReleaseDeadline == nil || item.ReleaseOverdue {
+		t.Fatalf("new order detail = %s", res.raw)
+	}
+}
+
+// backendTabIDs 後台訂單列表指定分頁的訂單 ID 與總筆數。
+func (h *payHarness) backendTabIDs(t *testing.T, tab string) (map[int64]bool, int64) {
+	t.Helper()
+	res := h.want(t, "backend tab "+tab, http.StatusOK, http.MethodGet, "/backend/orders?limit=100&offset=0&tab="+tab, h.tokens["super"], "")
+	var out struct {
+		List []struct {
+			ID             int64 `json:"id"`
+			ReleaseOverdue bool  `json:"releaseOverdue"`
+		} `json:"list"`
+		Total int64 `json:"total"`
+	}
+	if err := json.Unmarshal(res.data, &out); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[int64]bool{}
+	for _, row := range out.List {
+		ids[row.ID] = row.ReleaseOverdue
+	}
+	return ids, out.Total
+}
+
+func (h *payHarness) dashboardOverdue(t *testing.T) int64 {
+	t.Helper()
+	res := h.want(t, "dashboard", http.StatusOK, http.MethodGet, "/backend/dashboard", h.tokens["super"], "")
+	var out struct {
+		OverdueRelease int64 `json:"overdueReleaseCount"`
+	}
+	if err := json.Unmarshal(res.data, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out.OverdueRelease
+}
+
+// TestPendingOrderReleaseOverdue 待放行（matched）訂單的放行期限改到過去：放行逾時計數加 1、
+// 從 matched 分頁移到 overdue 分頁，後台催辦成功並寫入 reminded_at；放行逾時不影響放行。
+func TestPendingOrderReleaseOverdue(t *testing.T) {
+	h := newPayHarness(t)
+	p := h.parties(t)
+	orderID := h.pendingReleaseOrder(t, p)
+
+	before := h.dashboardOverdue(t)
+	if matched, _ := h.backendTabIDs(t, "matched"); !hasOrder(matched, orderID) {
+		t.Fatalf("order %d must be in matched tab before its deadline", orderID)
+	}
+	h.want(t, "remind before deadline", http.StatusConflict, http.MethodPost, fmt.Sprintf("/backend/orders/%d/remind", orderID), h.tokens["cs"], "")
+
+	h.execSQL(t, `UPDATE orders SET release_deadline = NOW() - INTERVAL '1 minute' WHERE id = $1`, orderID)
+
+	if after := h.dashboardOverdue(t); after != before+1 {
+		t.Fatalf("overdue count = %d, want %d", after, before+1)
+	}
+	if matched, _ := h.backendTabIDs(t, "matched"); hasOrder(matched, orderID) {
+		t.Fatalf("overdue order %d must leave the matched tab", orderID)
+	}
+	overdue, _ := h.backendTabIDs(t, "overdue")
+	if flag, ok := overdue[orderID]; !ok || !flag {
+		t.Fatalf("order %d must be in overdue tab with releaseOverdue=true: %v", orderID, overdue)
+	}
+
+	h.want(t, "remind", http.StatusOK, http.MethodPost, fmt.Sprintf("/backend/orders/%d/remind", orderID), h.tokens["cs"], "")
+	var reminded bool
+	if err := h.db.QueryRow(context.Background(), `SELECT reminded_at IS NOT NULL FROM orders WHERE id = $1`, orderID).Scan(&reminded); err != nil || !reminded {
+		t.Fatalf("reminded_at must be written: %v", err)
+	}
+	if n := h.count(t, `SELECT COUNT(*) FROM order_reminders WHERE order_id = $1`, orderID); n != 1 {
+		t.Fatalf("reminders = %d, want 1", n)
+	}
+
+	h.want(t, "confirm overdue", http.StatusOK, http.MethodPut, fmt.Sprintf("/app/orders/%d/confirm", orderID), p.seller.token, "")
 }
 
 // TestMerchantReleasesPendingOrder 掛單商家可直接放行待放行（matched）訂單：吃單者放行回 403 且錢包不變；
@@ -227,4 +326,9 @@ func TestConfirmAndCancelRace(t *testing.T) {
 			t.Fatalf("round %d: available+frozen not conserved", i)
 		}
 	}
+}
+
+func hasOrder(ids map[int64]bool, orderID int64) bool {
+	_, ok := ids[orderID]
+	return ok
 }

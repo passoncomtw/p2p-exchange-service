@@ -46,7 +46,8 @@ type Order struct {
 	CompletedAt    *time.Time          `db:"completed_at"`
 	CancelledAt    *time.Time          `db:"cancelled_at"`
 	CancelReason   *string             `db:"cancel_reason"`
-	// ReleaseDeadline 放行期限：轉為 paid 時寫入（付款時間 + 當下系統設定的放行逾時分鐘數）；尚未付款為 NULL。
+	// ReleaseDeadline 放行期限：建立訂單時寫入（下單時間 + 當下系統設定的放行逾時分鐘數）。
+	// 部署前遺留的 matched 訂單為 NULL；遺留訂單轉為 paid 時寫入（付款時間 + 放行逾時分鐘數）。
 	ReleaseDeadline *time.Time `db:"release_deadline"`
 	// RemindedAt 最近一次營運催辦放行的時間；未催辦為 NULL。
 	RemindedAt *time.Time `db:"reminded_at"`
@@ -60,9 +61,9 @@ func (o *Order) AwaitingRelease() bool {
 	return o.Status == "paid" || (o.Status == "matched" && o.ReleaseDeadline != nil)
 }
 
-// IsReleaseOverdue 訂單是否放行逾時：status 為 paid 且已超過放行期限。放行逾時不是訂單狀態，不影響放行。
+// IsReleaseOverdue 訂單是否放行逾時：status 為 matched 或 paid 且已超過放行期限。放行逾時不是訂單狀態，不影響放行。
 func (o *Order) IsReleaseOverdue(now time.Time) bool {
-	return o.Status == "paid" && o.ReleaseDeadline != nil && o.ReleaseDeadline.Before(now)
+	return (o.Status == "matched" || o.Status == "paid") && o.ReleaseDeadline != nil && o.ReleaseDeadline.Before(now)
 }
 
 // OrderReminder 營運催辦放行的紀錄（order_reminders），附操作管理員名稱。
