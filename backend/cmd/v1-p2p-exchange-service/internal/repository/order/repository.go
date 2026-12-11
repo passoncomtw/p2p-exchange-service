@@ -117,6 +117,7 @@ type OrderRepository interface {
 	FindByIDForUpdateInTx(ctx context.Context, session sqlx.Session, id int64) (*entity.Order, error)
 	// List 訂單列表（新到舊）。role 為 buyer、seller 時只查該身分，owner 時只查 userID 為掛單擁有者的訂單，
 	// 其他值查 userID 為買方或賣方的訂單；statuses 為空時不過濾，否則只回狀態為其中之一的訂單（以參數佔位符組 IN）。
+	// limit 收斂為 1-100（<= 0 用預設 20），offset 負數視為 0。
 	List(ctx context.Context, userID int64, role string, statuses []string, limit, offset int64) ([]*entity.Order, error)
 	// BackendList 後台訂單列表（新到舊）；filter.Tab 不在 BackendOrderTabs 內時回 ErrUnknownTab。
 	BackendList(ctx context.Context, filter BackendListFilter, limit, offset int64) ([]*entity.Order, error)
@@ -235,7 +236,22 @@ func (r *orderRepository) FindByIDForUpdateInTx(ctx context.Context, session sql
 	return &o, nil
 }
 
+// defaultListLimit、maxListLimit 訂單列表每頁筆數的預設值與上限。
+const (
+	defaultListLimit = 20
+	maxListLimit     = 100
+)
+
 func (r *orderRepository) List(ctx context.Context, userID int64, role string, statuses []string, limit, offset int64) ([]*entity.Order, error) {
+	if limit <= 0 {
+		limit = defaultListLimit
+	}
+	if limit > maxListLimit {
+		limit = maxListLimit
+	}
+	if offset < 0 {
+		offset = 0
+	}
 	query := `SELECT ` + orderSelectCols + ` FROM orders WHERE 1=1`
 	args := []interface{}{}
 	argIdx := 1

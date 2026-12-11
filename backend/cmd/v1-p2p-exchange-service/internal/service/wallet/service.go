@@ -125,16 +125,20 @@ func (s *walletService) ListLedgersFiltered(ctx context.Context, uid int64, curr
 	if len(refPrefix) > maxLedgerRefLength {
 		return nil, errLedgerRefTooLong
 	}
+	return s.listLedgers(ctx, uid, currency, walletrepo.LedgerFilter{Category: category, RefPrefix: refPrefix}, limit, offset)
+}
+
+// listLedgers App 與商戶流水列表共用：limit 收斂為 1-100（<= 0 用預設 20），offset 負數視為 0。
+func (s *walletService) listLedgers(ctx context.Context, uid int64, currency string, filter walletrepo.LedgerFilter, limit, offset int64) (*app_interface.ListWalletLedgersResponse, error) {
 	if limit <= 0 {
 		limit = defaultLedgerLimit
 	}
 	if limit > maxLedgerLimit {
 		limit = maxLedgerLimit
 	}
-	return s.listLedgers(ctx, uid, currency, walletrepo.LedgerFilter{Category: category, RefPrefix: refPrefix}, limit, offset)
-}
-
-func (s *walletService) listLedgers(ctx context.Context, uid int64, currency string, filter walletrepo.LedgerFilter, limit, offset int64) (*app_interface.ListWalletLedgersResponse, error) {
+	if offset < 0 {
+		offset = 0
+	}
 	// 先以 uid + currency 定位錢包，後續帳本查詢一律以查出的 wallet.ID 為準，
 	// 避免用呼叫端傳入的 walletID 直接查詢而讀到他人帳本。
 	wallet, err := s.walletRepo.FindOne(ctx, uid, currency)
