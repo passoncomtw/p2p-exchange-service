@@ -58,7 +58,7 @@ func (f *fakeRepo) Review(_ context.Context, _, _ int64, action, reason string) 
 	return f.changed, f.exists, f.reviewErr
 }
 
-func (f *fakeRepo) List(context.Context, string, int64, int64) ([]entity.KYCListItem, error) {
+func (f *fakeRepo) List(context.Context, string, int64, int64) ([]entity.KYCListRow, error) {
 	f.calls = append(f.calls, "list")
 	return nil, nil
 }
