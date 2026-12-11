@@ -75,7 +75,11 @@ func (s *merchantOrderService) List(ctx context.Context, ownerID int64, status s
 	if ownerID <= 0 {
 		return nil, apierrors.ErrUnauthorized
 	}
-	rows, err := s.orderRepo.List(ctx, ownerID, ownerRole, status, limit, offset)
+	var statuses []string
+	if status != "" {
+		statuses = []string{status}
+	}
+	rows, err := s.orderRepo.List(ctx, ownerID, ownerRole, statuses, limit, offset)
 	if err != nil {
 		return nil, err
 	}

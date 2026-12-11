@@ -325,3 +325,75 @@ func TestAppOrderCancelledToday(t *testing.T) {
 	h.exec(t, `UPDATE system_settings SET max_daily_cancellations = 2 WHERE id = 1`)
 	h.mustTake(t, user, listingID, "300")
 }
+
+// appOrderIDs App 訂單列表（附帶查詢參數）回傳的訂單 id 集合。
+func (h *appFieldsHarness) appOrderIDs(t *testing.T, uid int64, query string) map[int64]string {
+	t.Helper()
+	var resp struct {
+		List []struct {
+			ID     int64  `json:"id"`
+			Status string `json:"status"`
+		} `json:"list"`
+	}
+	h.mustAppGet(t, uid, "/app/orders"+query, &resp)
+	ids := map[int64]string{}
+	for _, item := range resp.List {
+		ids[item.ID] = item.Status
+	}
+	return ids
+}
+
+// TestAppOrderStatusFilter status 單值行為不變、逗號分隔多值回聯集、白名單外回 400；商戶訂單列表的 status 行為不變。
+func TestAppOrderStatusFilter(t *testing.T) {
+	h := newAppFieldsHarness(t)
+	ctx := context.Background()
+	m := h.newActiveMerchant(t, "1000")
+	listingID := h.createListing(t, m, "500")
+	user := h.fundedAppUser(t, "1")
+
+	matched := h.mustTake(t, user, listingID, "300")
+	completed := h.mustTake(t, user, listingID, "300")
+	if err := h.orderSvc.Confirm(ctx, m.appUserID, completed); err != nil {
+		t.Fatal(err)
+	}
+	cancelled := h.mustTake(t, user, listingID, "300")
+	if err := h.orderSvc.Cancel(ctx, user, app_interface.CancelOrderRequest{ID: cancelled, Reason: "x"}); err != nil {
+		t.Fatal(err)
+	}
+
+	expect := func(query string, want ...int64) {
+		t.Helper()
+		got := h.appOrderIDs(t, user, query)
+		if len(got) != len(want) {
+			t.Fatalf("/app/orders%s = %v, want %v", query, got, want)
+		}
+		for _, id := range want {
+			if _, ok := got[id]; !ok {
+				t.Fatalf("/app/orders%s = %v, want %v", query, got, want)
+			}
+		}
+	}
+	expect("", matched, completed, cancelled)
+	expect("?status=matched", matched)
+	expect("?status=completed", completed)
+	expect("?status=matched,completed", matched, completed)
+	expect("?status=cancelled,%20matched,timeout", matched, cancelled)
+	expect("?status=paid")
+
+	for _, query := range []string{"?status=refunded", "?status=matched,refunded", "?status=matched,", "?status=matched'%20OR%20'1'='1"} {
+		if code, raw := h.appGet(t, user, "/app/orders"+query); code != http.StatusBadRequest {
+			t.Fatalf("/app/orders%s: got %d %s, want 400", query, code, raw)
+		}
+	}
+
+	// 商戶訂單列表：單一 status 照舊篩選。
+	var merchantOrders app_interface.ListOrdersResponse
+	h.mustDo(t, http.MethodGet, "/merchant/orders?status=completed", m.token, nil, &merchantOrders)
+	if len(merchantOrders.List) != 1 || merchantOrders.List[0].ID != completed {
+		t.Fatalf("merchant completed orders = %+v", merchantOrders.List)
+	}
+	h.mustDo(t, http.MethodGet, "/merchant/orders", m.token, nil, &merchantOrders)
+	if len(merchantOrders.List) != 3 {
+		t.Fatalf("merchant orders = %d, want 3", len(merchantOrders.List))
+	}
+}

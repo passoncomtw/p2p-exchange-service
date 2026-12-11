@@ -116,8 +116,8 @@ type OrderRepository interface {
 	// FindByIDForUpdateInTx 在交易內以 FOR UPDATE 讀取並鎖定訂單列；查無資料時回傳 sqlx.ErrNotFound。
 	FindByIDForUpdateInTx(ctx context.Context, session sqlx.Session, id int64) (*entity.Order, error)
 	// List 訂單列表（新到舊）。role 為 buyer、seller 時只查該身分，owner 時只查 userID 為掛單擁有者的訂單，
-	// 其他值查 userID 為買方或賣方的訂單；status 為空時不過濾。
-	List(ctx context.Context, userID int64, role, status string, limit, offset int64) ([]*entity.Order, error)
+	// 其他值查 userID 為買方或賣方的訂單；statuses 為空時不過濾，否則只回狀態為其中之一的訂單（以參數佔位符組 IN）。
+	List(ctx context.Context, userID int64, role string, statuses []string, limit, offset int64) ([]*entity.Order, error)
 	// BackendList 後台訂單列表（新到舊）；filter.Tab 不在 BackendOrderTabs 內時回 ErrUnknownTab。
 	BackendList(ctx context.Context, filter BackendListFilter, limit, offset int64) ([]*entity.Order, error)
 	// BackendCount 與 BackendList 相同條件的總筆數。
@@ -235,7 +235,7 @@ func (r *orderRepository) FindByIDForUpdateInTx(ctx context.Context, session sql
 	return &o, nil
 }
 
-func (r *orderRepository) List(ctx context.Context, userID int64, role, status string, limit, offset int64) ([]*entity.Order, error) {
+func (r *orderRepository) List(ctx context.Context, userID int64, role string, statuses []string, limit, offset int64) ([]*entity.Order, error) {
 	query := `SELECT ` + orderSelectCols + ` FROM orders WHERE 1=1`
 	args := []interface{}{}
 	argIdx := 1
@@ -259,10 +259,14 @@ func (r *orderRepository) List(ctx context.Context, userID int64, role, status s
 		argIdx++
 	}
 
-	if status != "" {
-		query += fmt.Sprintf(" AND status = $%d", argIdx)
-		args = append(args, status)
-		argIdx++
+	if len(statuses) > 0 {
+		placeholders := make([]string, len(statuses))
+		for i, status := range statuses {
+			placeholders[i] = fmt.Sprintf("$%d", argIdx)
+			args = append(args, status)
+			argIdx++
+		}
+		query += " AND status IN (" + strings.Join(placeholders, ", ") + ")"
 	}
 	query += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d", argIdx, argIdx+1)
 	args = append(args, limit, offset)

@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
@@ -363,7 +365,11 @@ func buildOrder(uid int64, listing *entity.Listing, fiatAmount decimal.Decimal, 
 }
 
 func (s *orderService) List(ctx context.Context, uid int64, req app_interface.ListOrdersRequest) (*app_interface.ListOrdersResponse, error) {
-	rows, err := s.orderRepo.List(ctx, uid, req.Role, req.Status, req.Limit, req.Offset)
+	statuses, err := parseStatusFilter(req.Status)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.orderRepo.List(ctx, uid, req.Role, statuses, req.Limit, req.Offset)
 	if err != nil {
 		return nil, apierrors.ErrInternal
 	}
@@ -376,6 +382,28 @@ func (s *orderService) List(ctx context.Context, uid int64, req app_interface.Li
 		return nil, apierrors.ErrInternal
 	}
 	return &app_interface.ListOrdersResponse{List: list, CancelledToday: cancelledToday}, nil
+}
+
+// orderStatuses App 訂單列表 status 參數可用的狀態。
+var orderStatuses = []string{"matched", "paid", "releasing", "completed", "cancelled", "timeout"}
+
+var errInvalidStatusFilter = apierrors.New(400, "status 只接受 matched、paid、releasing、completed、cancelled、timeout，多個以逗號分隔")
+
+// parseStatusFilter 解析逗號分隔的 status：空值不篩選；每一項去除前後空白後須在 orderStatuses 內，任一不符回 400。
+func parseStatusFilter(raw string) ([]string, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	parts := strings.Split(raw, ",")
+	statuses := make([]string, 0, len(parts))
+	for _, part := range parts {
+		status := strings.TrimSpace(part)
+		if !slices.Contains(orderStatuses, status) {
+			return nil, errInvalidStatusFilter
+		}
+		statuses = append(statuses, status)
+	}
+	return statuses, nil
 }
 
 // toAppOrderItems 組出 App 訂單回應；掛單擁有者的商戶名稱以一次查詢取得，不是商家的擁有者為空字串。
