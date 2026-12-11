@@ -67,3 +67,15 @@
 | App 另有載入中、無掛單文字、下拉更新、滿 20 筆時的「載入更多」 | 實際串接所需狀態，設計稿未繪 |
 
 模擬器實看：有掛單的列表第一屏。未實看：捲動到底、載入中、空清單、載入更多。
+
+## 市場：出售分頁（market-sell）
+
+畫面全部使用示意資料（`frontend/app/src/apis/sellListingsApi.ts`），不呼叫後端掛單 API。
+
+| 需要的 API | 後端 | 缺什麼 |
+|------------|------|--------|
+| 商家買幣掛單列表（回應欄位同 `MarketListingItem`） | 不存在 | `GET /app/listings` 忽略 `type`，只回 `type='sell'`（`repository/listing/repository.go:115-118`、`server/handlers/listing.go` 的 List 說明）；下單交易也只接受 sell（`service/order/service.go:242-245`） |
+
+本輪未改程式。與設計稿仍不同之處：同「共用」與購買分頁。
+
+模擬器實看：列表第一屏。未實看：捲動到底。
