@@ -81,6 +81,7 @@ func (s *systemSettingService) GetPublic(ctx context.Context) (*app_interface.Sy
 	}
 	return &app_interface.SystemSettingsResponse{
 		PaymentTimeLimitMinutes: settings.PaymentTimeLimitMinutes,
+		ReleaseTimeoutMinutes:   settings.ReleaseTimeoutMinutes,
 		OrderMinFiat:            settings.OrderMinFiat.String(),
 		OrderMaxFiat:            settings.OrderMaxFiat.String(),
 		MaxActiveOrders:         settings.MaxActiveOrders,

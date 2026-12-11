@@ -32,6 +32,7 @@ var appSettingKeys = []string{
 	"orderMaxFiat",
 	"orderMinFiat",
 	"paymentTimeLimitMinutes",
+	"releaseTimeoutMinutes",
 }
 
 // getAppSettings 帶 token 呼叫 GET /app/system-settings，回傳狀態碼與 data。
@@ -115,6 +116,16 @@ func TestAppSystemSettingsIntegration(t *testing.T) {
 		if keys[i] != appSettingKeys[i] {
 			t.Fatalf("data keys = %v, want exactly %v", keys, appSettingKeys)
 		}
+	}
+	if _, ok := data["withdrawAutoApproveThreshold"]; ok {
+		t.Fatal("App settings must not expose withdrawAutoApproveThreshold")
+	}
+	var releaseTimeout int64
+	if err := db.QueryRow(ctx, `SELECT release_timeout_minutes FROM system_settings WHERE id = 1`).Scan(&releaseTimeout); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := data["releaseTimeoutMinutes"].(float64); !ok || int64(got) != releaseTimeout {
+		t.Fatalf("releaseTimeoutMinutes = %#v, want %d", data["releaseTimeoutMinutes"], releaseTimeout)
 	}
 	for _, k := range []string{"orderMinFiat", "orderMaxFiat", "cardDepositMinFiat", "cardDepositMaxFiat"} {
 		if _, ok := data[k].(string); !ok {
