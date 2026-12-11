@@ -20,16 +20,18 @@ func NewWalletHandler(svc wallet_service.WalletService) *WalletHandler {
 // List 查詢各幣別錢包餘額。
 //
 //	@Summary		查詢各幣別錢包餘額
+//	@Description	USDT 錢包附鎖定明細：withdrawLocked（提幣）、orderLocked（出售：進行中訂單與上架中、暫停中 sell 掛單剩餘量）、
+//	@Description	depositLocked（待付款信用卡充值），三者合計等於 frozenBalance；其他幣別三欄為 "0"。
 //	@Tags			app-wallets
 //	@Security		ApiKeyAuth
 //	@Produce		json
-//	@Success		200	{object}	response.Body{data=app_interface.ListWalletsResponse}
+//	@Success		200	{object}	response.Body{data=app_interface.AppListWalletsResponse}
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
 //	@Router			/app/wallets [get]
 func (h *WalletHandler) List(w http.ResponseWriter, r *http.Request) {
 	uid := ctxUID(r)
-	resp, err := h.svc.ListWallets(r.Context(), uid)
+	resp, err := h.svc.ListAppWallets(r.Context(), uid)
 	if err != nil {
 		code := appErrCode(err)
 		httpx.WriteJsonCtx(r.Context(), w, code, response.Fail(code, err.Error()))

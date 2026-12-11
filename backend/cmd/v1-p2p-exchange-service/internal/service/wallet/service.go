@@ -28,6 +28,8 @@ var (
 type WalletService interface {
 	// ListWallets 回傳使用者所有幣別的錢包餘額。
 	ListWallets(ctx context.Context, uid int64) (*app_interface.ListWalletsResponse, error)
+	// ListAppWallets 同 ListWallets，USDT 錢包另附鎖定明細（一次查詢取得），其他幣別明細為 "0"。
+	ListAppWallets(ctx context.Context, uid int64) (*app_interface.AppListWalletsResponse, error)
 	// ListLedgers 分頁回傳使用者指定幣別的帳本流水；該幣別錢包不存在時回傳 404。
 	ListLedgers(ctx context.Context, uid int64, currency string, limit, offset int64) (*app_interface.ListWalletLedgersResponse, error)
 	// ListLedgersFiltered 同 ListLedgers，另可依分類（walletrepo.LedgerCategories）與關聯單號前綴篩選，空字串為不篩選；
@@ -58,6 +60,32 @@ func (s *walletService) ListWallets(ctx context.Context, uid int64) (*app_interf
 		})
 	}
 	return &app_interface.ListWalletsResponse{List: list}, nil
+}
+
+// lockBreakdownCurrency 有鎖定明細的幣別；zeroLocked 為其他幣別的明細值。
+const (
+	lockBreakdownCurrency = "USDT"
+	zeroLocked            = "0"
+)
+
+func (s *walletService) ListAppWallets(ctx context.Context, uid int64) (*app_interface.AppListWalletsResponse, error) {
+	wallets, err := s.ListWallets(ctx, uid)
+	if err != nil {
+		return nil, err
+	}
+	list := make([]app_interface.AppWalletItem, 0, len(wallets.List))
+	for _, w := range wallets.List {
+		item := app_interface.AppWalletItem{WalletItem: w, WithdrawLocked: zeroLocked, OrderLocked: zeroLocked, DepositLocked: zeroLocked}
+		if w.Currency == lockBreakdownCurrency {
+			b, err := s.walletRepo.FindUSDTLockBreakdown(ctx, uid)
+			if err != nil {
+				return nil, apierrors.ErrInternal
+			}
+			item.WithdrawLocked, item.OrderLocked, item.DepositLocked = b.WithdrawLocked, b.OrderLocked, b.DepositLocked
+		}
+		list = append(list, item)
+	}
+	return &app_interface.AppListWalletsResponse{List: list}, nil
 }
 
 func (s *walletService) ListLedgers(ctx context.Context, uid int64, currency string, limit, offset int64) (*app_interface.ListWalletLedgersResponse, error) {

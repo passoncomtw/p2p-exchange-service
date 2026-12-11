@@ -131,6 +131,8 @@ type WalletRepository interface {
 	// CreateEmptyInTx 在呼叫端傳入的交易 session 內建立餘額為零的錢包；已存在時不做任何事（ON CONFLICT DO NOTHING），
 	// 不異動既有餘額、不寫帳本。
 	CreateEmptyInTx(ctx context.Context, session sqlx.Session, userID int64, currency string) error
+	// FindUSDTLockBreakdown 以一次查詢依來源拆分 userID 的 USDT 鎖定額度（不從帳本反推），見 LockBreakdown。
+	FindUSDTLockBreakdown(ctx context.Context, userID int64) (*LockBreakdown, error)
 }
 
 type walletRepository struct {

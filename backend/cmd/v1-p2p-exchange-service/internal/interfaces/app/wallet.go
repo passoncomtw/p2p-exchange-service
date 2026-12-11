@@ -20,6 +20,19 @@ type ListWalletsResponse struct {
 	List []WalletItem `json:"list"`
 }
 
+// AppWalletItem App 錢包餘額：共用的 WalletItem 加上鎖定明細（商戶錢包回應不含這些欄位）。
+// 只有 USDT 錢包有鎖定明細，其他幣別三欄皆為 "0"；USDT 的三欄合計等於 frozenBalance。
+type AppWalletItem struct {
+	WalletItem
+	WithdrawLocked string `json:"withdrawLocked" example:"0"`    // 提幣鎖定：尚未完成、駁回或失敗的鏈上提幣申請總額
+	OrderLocked    string `json:"orderLocked" example:"10"`      // 出售鎖定：本人為賣方的進行中訂單數量，加上本人上架中與暫停中 sell 掛單的剩餘量
+	DepositLocked  string `json:"depositLocked" example:"31.25"` // 充值鎖定：待付款信用卡充值的鎖定 USDT
+}
+
+type AppListWalletsResponse struct {
+	List []AppWalletItem `json:"list"`
+}
+
 // WalletLedgerItem 單筆錢包帳本流水。
 // Amount 正數為增加、負數為減少；CreatedAt 為 UTC RFC3339。
 type WalletLedgerItem struct {
