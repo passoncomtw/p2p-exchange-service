@@ -108,6 +108,8 @@ type OrderRepository interface {
 	CountActiveAsTakerInTx(ctx context.Context, session sqlx.Session, userID int64) (int64, error)
 	// CountCancelledByTakerTodayInTx 在交易內計算 userID 身為吃單者、且由本人取消或付款逾時的訂單在台北時間今日的筆數。
 	CountCancelledByTakerTodayInTx(ctx context.Context, session sqlx.Session, userID int64) (int64, error)
+	// CountCancelledByTakerToday 與 CountCancelledByTakerTodayInTx 相同條件（下單的每日取消上限即以此判斷），不在交易內。
+	CountCancelledByTakerToday(ctx context.Context, userID int64) (int64, error)
 	// CountActiveAsSellerInTx 在交易內計算 sellerID 身為賣方的進行中訂單（matched、paid、releasing）筆數。
 	CountActiveAsSellerInTx(ctx context.Context, session sqlx.Session, sellerID int64) (int64, error)
 	FindByID(ctx context.Context, id int64) (*entity.Order, error)
@@ -200,6 +202,12 @@ func (r *orderRepository) CountActiveAsSellerInTx(ctx context.Context, session s
 func (r *orderRepository) CountCancelledByTakerTodayInTx(ctx context.Context, session sqlx.Session, userID int64) (int64, error) {
 	var n int64
 	err := session.QueryRowCtx(ctx, &n, countCancelledByTakerTodayQuery, userID)
+	return n, err
+}
+
+func (r *orderRepository) CountCancelledByTakerToday(ctx context.Context, userID int64) (int64, error) {
+	var n int64
+	err := r.db.QueryRowCtx(ctx, &n, countCancelledByTakerTodayQuery, userID)
 	return n, err
 }
 

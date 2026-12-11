@@ -20,6 +20,7 @@ import (
 	"github.com/zeromicro/go-zero/rest/httpx"
 	"github.com/zeromicro/go-zero/rest/router"
 
+	app_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/app"
 	backend_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/backend"
 	listingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/listing"
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
@@ -264,4 +265,63 @@ func TestAppOrderMerchantName(t *testing.T) {
 			t.Fatalf("%s has App-only fields: %s", label, encoded)
 		}
 	}
+}
+
+// cancelledToday App 訂單列表回應的 cancelledToday（附帶查詢參數）。
+func (h *appFieldsHarness) cancelledToday(t *testing.T, uid int64, query string) int64 {
+	t.Helper()
+	var resp struct {
+		CancelledToday *int64 `json:"cancelledToday"`
+	}
+	h.mustAppGet(t, uid, "/app/orders"+query, &resp)
+	if resp.CancelledToday == nil {
+		t.Fatalf("GET /app/orders%s has no cancelledToday", query)
+	}
+	return *resp.CancelledToday
+}
+
+// TestAppOrderCancelledToday cancelledToday 只計本人為吃單者且由本人取消的訂單：對方（商家）取消與客服強制取消不計，
+// 不受 role、status 參數影響；數值達到每日取消上限時下單被拒，低於上限時可下單。
+func TestAppOrderCancelledToday(t *testing.T) {
+	h := newAppFieldsHarness(t)
+	ctx := context.Background()
+	m := h.newActiveMerchant(t, "1000")
+	listingID := h.createListing(t, m, "500")
+	user := h.fundedAppUser(t, "1")
+
+	if n := h.cancelledToday(t, user, ""); n != 0 {
+		t.Fatalf("initial cancelledToday = %d", n)
+	}
+
+	own := h.mustTake(t, user, listingID, "300")
+	if err := h.orderSvc.Cancel(ctx, user, app_interface.CancelOrderRequest{ID: own, Reason: "self"}); err != nil {
+		t.Fatal(err)
+	}
+	byMerchant := h.mustTake(t, user, listingID, "300")
+	if err := h.orderSvc.Cancel(ctx, m.appUserID, app_interface.CancelOrderRequest{ID: byMerchant, Reason: "merchant"}); err != nil {
+		t.Fatal(err)
+	}
+	forced := h.mustTake(t, user, listingID, "300")
+	if err := h.backendOrder.ForceCancel(ctx, h.csID, forced, "客服取消"); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, query := range []string{"", "?role=seller", "?status=completed", "?role=buyer&status=matched&limit=1&offset=5"} {
+		if n := h.cancelledToday(t, user, query); n != 1 {
+			t.Fatalf("cancelledToday%s = %d, want 1 (only the self-cancelled order)", query, n)
+		}
+	}
+	if n := h.cancelledToday(t, m.appUserID, ""); n != 0 {
+		t.Fatalf("merchant cancelledToday = %d, want 0", n)
+	}
+
+	// 與下單的每日取消上限一致：上限等於 cancelledToday 時被拒，加一後可下單。
+	h.exec(t, `UPDATE system_settings SET max_daily_cancellations = 1 WHERE id = 1`)
+	_, err := h.takeListing(user, listingID, "300")
+	requireAppStatus(t, "take at daily limit", err, http.StatusBadRequest)
+	if !strings.Contains(err.Error(), "今日取消訂單已達") {
+		t.Fatalf("take at daily limit: %v, want the daily cancellation limit error", err)
+	}
+	h.exec(t, `UPDATE system_settings SET max_daily_cancellations = 2 WHERE id = 1`)
+	h.mustTake(t, user, listingID, "300")
 }

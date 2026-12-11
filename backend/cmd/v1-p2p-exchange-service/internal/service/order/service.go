@@ -371,7 +371,11 @@ func (s *orderService) List(ctx context.Context, uid int64, req app_interface.Li
 	if err != nil {
 		return nil, apierrors.ErrInternal
 	}
-	return &app_interface.ListOrdersResponse{List: list}, nil
+	cancelledToday, err := s.orderRepo.CountCancelledByTakerToday(ctx, uid)
+	if err != nil {
+		return nil, apierrors.ErrInternal
+	}
+	return &app_interface.ListOrdersResponse{List: list, CancelledToday: cancelledToday}, nil
 }
 
 // toAppOrderItems 組出 App 訂單回應；掛單擁有者的商戶名稱以一次查詢取得，不是商家的擁有者為空字串。

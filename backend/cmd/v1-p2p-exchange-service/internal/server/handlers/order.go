@@ -51,7 +51,8 @@ func (h *OrderHandler) Create(w http.ResponseWriter, r *http.Request) {
 // List 查詢目前使用者的訂單列表。
 //
 //	@Summary		查詢訂單列表
-//	@Description	role 為 buyer / seller 時只回該身分的訂單；留空則買賣雙方皆含。
+//	@Description	role 為 buyer / seller 時只回該身分的訂單；留空則買賣雙方皆含。每筆附掛單擁有者的商戶名稱（merchantName，擁有者不是商家時為空字串）。
+//	@Description	cancelledToday 為本人今日計入每日取消上限的次數（與下單檢查相同條件），不受 role、status 與分頁參數影響。
 //	@Tags			app-orders
 //	@Security		ApiKeyAuth
 //	@Produce		json

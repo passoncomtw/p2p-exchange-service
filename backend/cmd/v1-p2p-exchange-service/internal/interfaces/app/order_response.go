@@ -56,4 +56,7 @@ type AppOrderItem struct {
 
 type ListOrdersResponse struct {
 	List []AppOrderItem `json:"list"`
+	// CancelledToday 本人今日（台北時間）計入每日取消上限的次數：本人為吃單者且由本人取消或付款逾時的訂單；
+	// 對方取消與客服強制取消不計。與下單時的每日取消上限檢查相同條件，不受 role、status 與分頁參數影響。
+	CancelledToday int64 `json:"cancelledToday" example:"1"`
 }
