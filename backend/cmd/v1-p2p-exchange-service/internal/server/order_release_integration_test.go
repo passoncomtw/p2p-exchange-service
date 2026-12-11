@@ -18,7 +18,6 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 
 	listing_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/listing"
-	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	"p2p-exchange/pkg/ecpay"
 	"p2p-exchange/pkg/ecpay/ecpaytest"
 )
@@ -506,11 +505,10 @@ func TestLastUnderpaidOrderKeepsListingOpen(t *testing.T) {
 }
 
 // TestUnreleasableAmountStaysMatched 實付金額不為正（換算放行數量為 0）：訂單維持 matched、不寫實付金額，
-// 記一筆金額不符異常（重送不重複），之後照常逾時並還原掛單。
+// 記一筆金額不符異常（重送不重複），之後買方照常取消並還原掛單。
 func TestUnreleasableAmountStaysMatched(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
-	ctx := context.Background()
 
 	for i, amount := range []int64{0, -300} {
 		orderID := h.createOrder(t, p)
@@ -531,13 +529,8 @@ func TestUnreleasableAmountStaysMatched(t *testing.T) {
 		if n := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE merchant_trade_no = $1 AND status = 'pending'`, form.MerchantTradeNo); n != 1 {
 			t.Fatalf("amount %d: payment must stay pending", amount)
 		}
-		if _, err := h.db.Exec(ctx, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 second' WHERE id = $1`, orderID); err != nil {
-			t.Fatal(err)
-		}
-		if err := order_service.ProcessExpiredOrders(ctx, h.expired); err != nil {
-			t.Fatal(err)
-		}
-		if s := h.orderStatus(t, orderID); s != "timeout" {
+		h.want(t, "buyer cancel", http.StatusOK, http.MethodPut, fmt.Sprintf("/app/orders/%d/cancel", orderID), p.buyer.token, `{"reason":"x"}`)
+		if s := h.orderStatus(t, orderID); s != "cancelled" {
 			t.Fatalf("amount %d: status = %s", amount, s)
 		}
 	}

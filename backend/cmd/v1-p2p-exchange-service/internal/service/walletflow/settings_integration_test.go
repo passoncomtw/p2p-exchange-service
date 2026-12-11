@@ -240,8 +240,9 @@ func TestActiveOrderLimitUnderConcurrency(t *testing.T) {
 	}
 }
 
-// TestDailyCancellationLimit 吃單者今日由本人取消或付款逾時、本人為吃單者的訂單達上限時拒絕：
-// 兩次逾時加一次本人取消即達上限 3。對方取消、身為掛單方時的取消與逾時、台北時間昨日的取消與逾時都不計。
+// TestDailyCancellationLimit 吃單者今日由本人取消、本人為吃單者的訂單達上限時拒絕：
+// 三次本人取消即達上限 3。對方取消、身為掛單方時的取消、台北時間昨日的取消都不計。
+// 付款逾時已不再發生（v1.0.0 待放行）；舊資料的 timeout 列計數由 order service 單元測試涵蓋。
 func TestDailyCancellationLimit(t *testing.T) {
 	h := newHarness(t)
 	operator := h.newOperator(t)
@@ -251,7 +252,7 @@ func TestDailyCancellationLimit(t *testing.T) {
 	seller, taker, other := h.newUser(t, "1000"), h.newUser(t, "1000"), h.newUser(t, "0")
 	listingID := h.createSellListing(t, seller, "1000")
 
-	// 不計入：對方（掛單者）取消、本人身為掛單方時取消與對方付款逾時。
+	// 不計入：對方（掛單者）取消、本人身為掛單方時取消。
 	byOwner := h.placeOrder(t, taker, listingID, "300")
 	if err := h.cancelOrder(seller.id, byOwner); err != nil {
 		t.Fatalf("owner cancel: %v", err)
@@ -261,26 +262,21 @@ func TestDailyCancellationLimit(t *testing.T) {
 	if err := h.cancelOrder(taker.id, asOwner); err != nil {
 		t.Fatalf("cancel as owner: %v", err)
 	}
-	h.expireAndProcess(t, h.placeOrder(t, other, ownListing, "300"))
 
-	// 計入：本人為吃單者的兩次付款逾時與一次本人取消。
-	firstExpired := h.placeOrder(t, taker, listingID, "300")
-	h.expireAndProcess(t, firstExpired)
-	h.expireAndProcess(t, h.placeOrder(t, taker, listingID, "300"))
-	// 兩次逾時仍低於上限，可再下單。
-	if err := h.cancelOrder(taker.id, h.placeOrder(t, taker, listingID, "300")); err != nil {
-		t.Fatalf("self cancel: %v", err)
-	}
-	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE buyer_id = $1 AND status = 'timeout'`, taker.id); n != 2 {
-		t.Fatalf("timeouts as taker = %d, want 2", n)
+	// 計入：本人為吃單者的三次本人取消；前兩次仍低於上限，可再下單。
+	firstCancelled := h.placeOrder(t, taker, listingID, "300")
+	for i, o := range []placedOrder{firstCancelled, h.placeOrder(t, taker, listingID, "300"), h.placeOrder(t, taker, listingID, "300")} {
+		if err := h.cancelOrder(taker.id, o); err != nil {
+			t.Fatalf("self cancel %d: %v", i, err)
+		}
 	}
 	before := h.snapshotOf(t, taker)
-	requireAppError(t, "take after two timeouts and one cancel", h.tryOrder(taker, listingID, "300"), 400, message)
+	requireAppError(t, "take after three self cancels", h.tryOrder(taker, listingID, "300"), 400, message)
 	h.requireUnchanged(t, "rejected take", taker, before)
 
-	// 把其中一筆逾時的轉換時間移到台北時間昨日：不再計入，可再下單。
+	// 把其中一筆取消時間移到台北時間昨日：不再計入，可再下單。
 	h.exec(t, `UPDATE orders SET cancelled_at = date_trunc('day', NOW() AT TIME ZONE 'Asia/Taipei') AT TIME ZONE 'Asia/Taipei' - INTERVAL '1 second'
-		WHERE id = $1`, firstExpired.id)
+		WHERE id = $1`, firstCancelled.id)
 	h.placeOrder(t, taker, listingID, "300")
 	h.requireConserved(t, "daily cancellations", seller, taker, other)
 }

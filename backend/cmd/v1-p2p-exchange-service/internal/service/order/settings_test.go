@@ -244,18 +244,6 @@ func TestCancelRecordsCanceller(t *testing.T) {
 	}
 }
 
-// TestTimeoutDoesNotRecordCanceller 付款逾時不寫取消人（每日取消上限以狀態 timeout 另行計入）。
-func TestTimeoutDoesNotRecordCanceller(t *testing.T) {
-	d := newSellDeps()
-	seedOrder(d, "matched")
-	if err := d.timeout(); err != nil {
-		t.Fatalf("timeout: %v", err)
-	}
-	if _, ok := d.store.state.cancelledBy[testOrderID]; ok {
-		t.Fatalf("timeout must not record a canceller")
-	}
-}
-
 // TestPayWritesReleaseDeadlineFromSettings 手動標記付款時寫入放行期限 = 付款時間 + 系統設定的放行逾時分鐘數。
 func TestPayWritesReleaseDeadlineFromSettings(t *testing.T) {
 	d := newSellDeps()

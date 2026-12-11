@@ -18,7 +18,6 @@ import (
 
 	backend_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/backend"
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
-	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 )
 
 const forceCancelReason = "買方聯繫客服表示無法付款"
@@ -155,7 +154,7 @@ func TestForceCancelMatchedOrder(t *testing.T) {
 	h.assertReleaseInvariants(t, p)
 }
 
-// TestForceCancelRejectedOutsideMatched 已付款、已完成、已逾時，以及有待付款綠界付款嘗試的訂單不可強制取消（409），狀態與資金不變。
+// TestForceCancelRejectedOutsideMatched 已付款、已完成、舊資料的已逾時，以及有待付款綠界付款嘗試的訂單不可強制取消（409），狀態與資金不變。
 func TestForceCancelRejectedOutsideMatched(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
@@ -167,11 +166,10 @@ func TestForceCancelRejectedOutsideMatched(t *testing.T) {
 	h.payOrder(t, p, completed, 300)
 	h.confirm(t, p.seller.token, completed, http.StatusOK)
 
+	// 付款逾時已移除；舊資料的 timeout 列以「買方取消釋放額度後改標 timeout」重現，額度與舊逾時相同。
 	timedOut := h.createOrder(t, p)
-	if _, err := h.db.Exec(context.Background(), `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 minute' WHERE id = $1`, timedOut); err != nil {
-		t.Fatal(err)
-	}
-	if err := order_service.ProcessExpiredOrders(context.Background(), h.expired); err != nil {
+	h.want(t, "cancel before legacy timeout", http.StatusOK, http.MethodPut, fmt.Sprintf("/app/orders/%d/cancel", timedOut), p.buyer.token, `{"reason":"x"}`)
+	if _, err := h.db.Exec(context.Background(), `UPDATE orders SET status = 'timeout' WHERE id = $1`, timedOut); err != nil {
 		t.Fatal(err)
 	}
 
@@ -199,36 +197,31 @@ func TestForceCancelRejectedOutsideMatched(t *testing.T) {
 	h.assertReleaseInvariants(t, p)
 }
 
-// TestForceCancelRaces 強制取消與付款逾時、買方取消、建立付款嘗試並發：只有一方讓訂單離開 matched，
+// TestForceCancelRaces 強制取消與商家放行、買方取消、建立付款嘗試並發：只有一方讓訂單離開 matched，
 // 額度只釋放一次，掛單量與錢包守恆；強制取消成功時不會留下待付款的付款嘗試。
 func TestForceCancelRaces(t *testing.T) {
 	h := newPayHarness(t)
-	ctx := context.Background()
 	const rounds = 4
 
-	t.Run("timeout", func(t *testing.T) {
+	t.Run("merchant confirm", func(t *testing.T) {
 		p := h.parties(t)
 		for i := 0; i < rounds; i++ {
 			orderID := h.createOrder(t, p)
-			if _, err := h.db.Exec(ctx, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 minute' WHERE id = $1`, orderID); err != nil {
-				t.Fatal(err)
-			}
 			var wg sync.WaitGroup
-			var fc kycResult
-			var expireErr error
+			var fc, confirm kycResult
 			wg.Add(2)
 			go func() { defer wg.Done(); fc = h.forceCancel(t, "super", orderID, forceCancelReason) }()
-			go func() { defer wg.Done(); expireErr = order_service.ProcessExpiredOrders(ctx, h.expired) }()
+			go func() {
+				defer wg.Done()
+				confirm = h.call(t, http.MethodPut, fmt.Sprintf("/app/orders/%d/confirm", orderID), p.seller.token, "")
+			}()
 			wg.Wait()
-			if expireErr != nil {
-				t.Fatal(expireErr)
-			}
 			status := h.orderStatus(t, orderID)
 			switch {
-			case fc.status == http.StatusOK && status == "cancelled":
-			case fc.status == http.StatusConflict && status == "timeout":
+			case fc.status == http.StatusOK && confirm.status != http.StatusOK && status == "cancelled":
+			case fc.status == http.StatusConflict && confirm.status == http.StatusOK && status == "completed":
 			default:
-				t.Fatalf("force cancel %d (%s), order %s", fc.status, fc.raw, status)
+				t.Fatalf("force cancel %d (%s), confirm %d (%s), order %s", fc.status, fc.raw, confirm.status, confirm.raw, status)
 			}
 			if n := h.terminalLogs(t, orderID); n != 1 {
 				t.Fatalf("%d terminal status logs", n)

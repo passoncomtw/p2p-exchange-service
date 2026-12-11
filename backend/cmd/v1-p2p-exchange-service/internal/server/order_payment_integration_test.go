@@ -67,7 +67,6 @@ type payHarness struct {
 	gateway *ecpaytest.Server
 	rdb     *rdb.Client
 	router  http.Handler
-	expired order_service.ExpiredOrderConsumerDeps
 	orders  order_service.OrderService
 	// deposits 信用卡充值；settler 為充值結案元件（付款確認與逾期共用）。
 	deposits fiatdeposit_service.FiatDepositService
@@ -206,13 +205,6 @@ func newPayHarnessWith(t *testing.T, publisher mq.Publisher) *payHarness {
 		router: newPaymentPageRouter(
 			newECPayWebhookRouter(rt, newECPayWebhookRoutes(webhookHandler, 1<<20, ecpayWebhookTimeout)),
 			newPaymentPageRoute(handlers.NewPaymentPageHandler(cfg, paymentSvc, depositSvc), paymentPageTimeout)),
-		expired: order_service.ExpiredOrderConsumerDeps{
-			DB:            conn,
-			OrderRepo:     orders,
-			ListingRepo:   listings,
-			WalletRepo:    k.wallets,
-			StatusLogRepo: statusLogs,
-		},
 		orders:   orderSvc,
 		deposits: depositSvc,
 		settler:  settler,
@@ -601,24 +593,18 @@ func TestOrderNotifyRequiresVerifiedConfirmedPayment(t *testing.T) {
 	h.assertListingConserved(t, p)
 }
 
-// TestOrderNotifyRacesWithTimeoutAndCancel 付款確認與逾時、與買方取消並發時只有一種終態；
+// TestOrderNotifyRacesWithCancel 付款確認與買方取消並發時只有一種終態；
 // 未轉為 paid 的付款留下一筆逾期付款異常；掛單量與賣方鎖定額度守恆。
-func TestOrderNotifyRacesWithTimeoutAndCancel(t *testing.T) {
+func TestOrderNotifyRacesWithCancel(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
 	ctx := context.Background()
 
 	for i := 0; i < 6; i++ {
-		withTimeout := i%2 == 0
 		orderID := h.createOrder(t, p)
 		pay := h.startPayment(t, p, orderID, "credit")
 		gatewayTradeNo := fmt.Sprintf("26120910%08d", i)
 		h.gateway.SetTrade(pay.MerchantTradeNo, ecpaytest.Trade{TradeNo: gatewayTradeNo, TradeAmt: 300, TradeStatus: ecpay.TradeStatusPaid})
-		if withTimeout {
-			if _, err := h.db.Exec(ctx, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 second' WHERE id = $1`, orderID); err != nil {
-				t.Fatal(err)
-			}
-		}
 
 		var wg sync.WaitGroup
 		start := make(chan struct{})
@@ -632,12 +618,6 @@ func TestOrderNotifyRacesWithTimeoutAndCancel(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			if withTimeout {
-				if err := order_service.ProcessExpiredOrders(ctx, h.expired); err != nil {
-					t.Error(err)
-				}
-				return
-			}
 			h.call(t, http.MethodPut, fmt.Sprintf("/app/orders/%d/cancel", orderID), p.buyer.token, `{"reason":"race"}`)
 		}()
 		close(start)
@@ -648,9 +628,6 @@ func TestOrderNotifyRacesWithTimeoutAndCancel(t *testing.T) {
 		}
 		status := h.orderStatus(t, orderID)
 		lost := "cancelled"
-		if withTimeout {
-			lost = "timeout"
-		}
 		late := h.anomalyCount(t, pay.MerchantTradeNo, "late_payment")
 		switch status {
 		case "paid":
@@ -677,29 +654,23 @@ func TestOrderNotifyRacesWithTimeoutAndCancel(t *testing.T) {
 	}
 }
 
-// TestOrderPaymentAnomalies 逾時後才付款與多付各留一筆異常（重送不重複）；少付照常轉 paid、不記異常；
+// TestOrderPaymentAnomalies 取消後才付款與多付各留一筆異常（重送不重複）；少付照常轉 paid、不記異常；
 // 作廢的付款嘗試在訂單仍待付款時照常轉 paid；後台付款異常列表權限同訂單查詢。
 func TestOrderPaymentAnomalies(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
-	ctx := context.Background()
 
-	// 逾時後才付款。
+	// 取消後才付款。
 	late := h.createOrder(t, p)
 	latePay := h.startPayment(t, p, late, "atm")
-	if _, err := h.db.Exec(ctx, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 second' WHERE id = $1`, late); err != nil {
-		t.Fatal(err)
-	}
-	if err := order_service.ProcessExpiredOrders(ctx, h.expired); err != nil {
-		t.Fatal(err)
-	}
+	h.want(t, "cancel before late payment", http.StatusOK, http.MethodPut, fmt.Sprintf("/app/orders/%d/cancel", late), p.buyer.token, `{"reason":"x"}`)
 	h.gateway.SetTrade(latePay.MerchantTradeNo, ecpaytest.Trade{TradeNo: "2612091100000001", TradeAmt: 300, TradeStatus: ecpay.TradeStatusPaid})
 	for i := 0; i < 3; i++ {
 		if body := h.postWebhook(t, "/webhook/ecpay/order-notify", paidNotify(latePay.MerchantTradeNo, "2612091100000001", 300), true); body != "1|OK" {
 			t.Fatalf("late notify = %q", body)
 		}
 	}
-	if s := h.orderStatus(t, late); s != "timeout" {
+	if s := h.orderStatus(t, late); s != "cancelled" {
 		t.Fatalf("late order status = %s", s)
 	}
 	if n := h.anomalyCount(t, latePay.MerchantTradeNo, "late_payment"); n != 1 {

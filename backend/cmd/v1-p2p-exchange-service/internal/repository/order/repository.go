@@ -113,7 +113,6 @@ type OrderRepository interface {
 	FindByID(ctx context.Context, id int64) (*entity.Order, error)
 	// FindByIDForUpdateInTx 在交易內以 FOR UPDATE 讀取並鎖定訂單列；查無資料時回傳 sqlx.ErrNotFound。
 	FindByIDForUpdateInTx(ctx context.Context, session sqlx.Session, id int64) (*entity.Order, error)
-	FindExpired(ctx context.Context) ([]*entity.Order, error)
 	List(ctx context.Context, userID int64, role, status string, limit, offset int64) ([]*entity.Order, error)
 	// BackendList 後台訂單列表（新到舊）；filter.Tab 不在 BackendOrderTabs 內時回 ErrUnknownTab。
 	BackendList(ctx context.Context, filter BackendListFilter, limit, offset int64) ([]*entity.Order, error)
@@ -355,14 +354,6 @@ func (r *orderRepository) UpdateStatusInTx(ctx context.Context, session sqlx.Ses
 	}
 	n, _ := result.RowsAffected()
 	return n, nil
-}
-
-func (r *orderRepository) FindExpired(ctx context.Context) ([]*entity.Order, error) {
-	var rows []*entity.Order
-	err := r.db.QueryRowsCtx(ctx, &rows,
-		`SELECT `+orderSelectCols+` FROM orders WHERE status = 'matched' AND payment_deadline < NOW()`,
-	)
-	return rows, err
 }
 
 func buildStatusUpdate(db sqlx.SqlConn, ctx context.Context, id int64, fromStatus, toStatus string, extras map[string]interface{}) (int64, error) {

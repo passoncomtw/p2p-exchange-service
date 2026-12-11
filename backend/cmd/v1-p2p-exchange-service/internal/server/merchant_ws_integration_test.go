@@ -37,7 +37,6 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/middleware"
 	merchant_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_auth"
 	notification_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/notification"
-	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	"p2p-exchange/internal/infra/rdb"
 	"p2p-exchange/pkg/mq"
 	pkgws "p2p-exchange/pkg/ws"
@@ -444,17 +443,13 @@ func TestMerchantWSEventIsolation(t *testing.T) {
 	}
 	sellerConn.awaitStatuses(t, cancelled.ID, "matched", "cancelled")
 
-	timedOut, err := e.takeListing(buyer, listingID, "300")
+	// 待放行：商家可直接放行 matched 訂單。
+	releasedPending, err := e.takeListing(buyer, listingID, "300")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.conn.ExecCtx(ctx, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 second' WHERE id = $1`, timedOut.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := order_service.ProcessExpiredOrders(ctx, e.expired); err != nil {
-		t.Fatal(err)
-	}
-	sellerConn.awaitStatuses(t, timedOut.ID, "matched", "timeout")
+	e.mustDo(t, http.MethodPut, fmt.Sprintf("/merchant/orders/%d/confirm", releasedPending.ID), seller.token, nil, nil)
+	sellerConn.awaitStatuses(t, releasedPending.ID, "matched", "completed")
 
 	otherConn.expectNoMessage(t, "merchant whose merchants.id equals the seller's app_users.id")
 }

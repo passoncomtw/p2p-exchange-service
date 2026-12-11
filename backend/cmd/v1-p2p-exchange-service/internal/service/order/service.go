@@ -683,8 +683,6 @@ func pushOrderStatus(publisher mq.Publisher, order *entity.Order, status string)
 		title, recipients = "訂單已完成", []int64{order.BuyerID}
 	case "cancelled":
 		title, recipients = "訂單已取消", []int64{order.BuyerID, order.SellerID}
-	case "timeout":
-		title, recipients = "訂單已逾時取消", []int64{order.BuyerID, order.SellerID}
 	default:
 		return
 	}
