@@ -356,3 +356,9 @@ API 同「訂單完成」，另有 `PUT /app/orders/:id/cancel`（`server/app_ro
 第三方頁面（綠界與發卡銀行提供），App 不繪製，也沒有可控制的部分。
 
 缺少的 API：無。未實看：真實 3D 驗證頁。
+
+## 綠界 ATM 取號頁（topup-atm）
+
+第三方頁面，App 不繪製。目前後端的充值付款頁只送信用卡（`service/fiat_deposit/service.go:298`），帳戶匯款不會開啟綠界，App 直接進示意訂單畫面（下一節）。
+
+缺少的 API：以 ATM 建立充值訂單並開啟綠界取號頁。未實看：真實 ATM 取號頁。
