@@ -117,8 +117,14 @@ func newMerchantWSEnv(t *testing.T) *wsEnv {
 		t.Skipf("%s or %s not set; skipping merchant WebSocket integration test", bizDSNEnv, wsRedisEnv)
 	}
 	logx.Disable()
+	return newMerchantWSEnvOn(t, sqlx.NewSqlConn("pgx", dsn), addr)
+}
+
+// newMerchantWSEnvOn 同 newMerchantWSEnv，但使用呼叫端提供的資料庫連線（例如已套用全部 migration 的拋棄式資料庫）。
+func newMerchantWSEnvOn(t *testing.T, conn sqlx.SqlConn, addr string) *wsEnv {
+	t.Helper()
 	bus := newMemoryBus()
-	h := newBizHarnessOn(t, sqlx.NewSqlConn("pgx", dsn), bus)
+	h := newBizHarnessOn(t, conn, bus)
 	h.wsHandler.SetPingPeriod(wsTestPingPeriod)
 	notification_service.RegisterWsEventConsumer(notification_service.WsEventDeps{Subscriber: bus, Hub: h.hub})
 
