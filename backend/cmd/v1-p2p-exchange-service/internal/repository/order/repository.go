@@ -122,6 +122,9 @@ type OrderRepository interface {
 	BackendCount(ctx context.Context, filter BackendListFilter) (int64, error)
 	// UserNames 回傳指定使用者的顯示名稱（商家為商戶名稱，其餘為帳號名）與手機號碼，鍵為使用者 ID；查無的使用者不在結果內。
 	UserNames(ctx context.Context, ids []int64) (map[int64]UserName, error)
+	// MerchantNames 以一次查詢回傳指定使用者的目前商戶名稱（merchants.name），鍵為商家專屬的 app_users.id；
+	// 不是商家的使用者不在結果內（不回退成帳號名或手機號碼）。
+	MerchantNames(ctx context.Context, userIDs []int64) (map[int64]string, error)
 	// CountReleaseOverdue 放行逾時（status 為 matched 或 paid 且 release_deadline < NOW()）的訂單筆數。
 	CountReleaseOverdue(ctx context.Context) (int64, error)
 	// MarkRemindedInTx 以單一條件式 UPDATE 寫入催辦時間：訂單須為放行逾時，且未催辦或上次催辦已超過 cooldown。
@@ -420,6 +423,36 @@ func (r *orderRepository) UserNames(ctx context.Context, ids []int64) (map[int64
 	}
 	for _, row := range rows {
 		names[row.ID] = row
+	}
+	return names, nil
+}
+
+type merchantNameRow struct {
+	UserID int64  `db:"app_user_id"`
+	Name   string `db:"name"`
+}
+
+func (r *orderRepository) MerchantNames(ctx context.Context, userIDs []int64) (map[int64]string, error) {
+	names := make(map[int64]string, len(userIDs))
+	if len(userIDs) == 0 {
+		return names, nil
+	}
+	placeholders := make([]string, len(userIDs))
+	args := make([]interface{}, len(userIDs))
+	for i, id := range userIDs {
+		placeholders[i] = fmt.Sprintf("$%d", i+1)
+		args[i] = id
+	}
+	var rows []merchantNameRow
+	err := r.db.QueryRowsCtx(ctx, &rows,
+		`SELECT app_user_id, name FROM merchants WHERE app_user_id IN (`+strings.Join(placeholders, ", ")+`)`,
+		args...,
+	)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		names[row.UserID] = row.Name
 	}
 	return names, nil
 }

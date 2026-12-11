@@ -96,6 +96,10 @@ type fakeStore struct {
 
 	// ownerMerchantStatus 掛單擁有者的商家狀態（空字串代表不是商家）。
 	ownerMerchantStatus string
+
+	// merchantNames 商家專屬 app_users.id 對應的商戶名稱；merchantNameQueries 記錄每次查詢的 id。
+	merchantNames       map[int64]string
+	merchantNameQueries [][]int64
 }
 
 func newFakeStore(listing entity.Listing) *fakeStore {
@@ -194,6 +198,17 @@ type fakeSession struct {
 type fakeOrderRepo struct {
 	orderrepo.OrderRepository
 	store *fakeStore
+}
+
+func (r *fakeOrderRepo) MerchantNames(_ context.Context, userIDs []int64) (map[int64]string, error) {
+	r.store.merchantNameQueries = append(r.store.merchantNameQueries, append([]int64(nil), userIDs...))
+	names := map[int64]string{}
+	for _, id := range userIDs {
+		if name, ok := r.store.merchantNames[id]; ok {
+			names[id] = name
+		}
+	}
+	return names, nil
 }
 
 func (r *fakeOrderRepo) FindByID(_ context.Context, id int64) (*entity.Order, error) {

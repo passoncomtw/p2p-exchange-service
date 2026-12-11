@@ -47,6 +47,13 @@ type OrderItem struct {
 	CreatedAt      string `json:"createdAt" example:"2026-11-21T04:30:00Z"`
 }
 
+// AppOrderItem App 訂單列表與詳情的單筆：共用的 OrderItem 加上 App 專用欄位（商戶與營運回應不含這些欄位）。
+type AppOrderItem struct {
+	OrderItem
+	// MerchantName 掛單擁有者目前的商戶名稱；擁有者不是商家時為空字串。
+	MerchantName string `json:"merchantName" example:"範例商行"`
+}
+
 type ListOrdersResponse struct {
-	List []OrderItem `json:"list"`
+	List []AppOrderItem `json:"list"`
 }

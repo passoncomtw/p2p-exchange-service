@@ -83,7 +83,7 @@ func (h *OrderHandler) List(w http.ResponseWriter, r *http.Request) {
 //	@Security		ApiKeyAuth
 //	@Produce		json
 //	@Param			id	path		int	true	"訂單 ID"	Example(1)
-//	@Success		200	{object}	response.Body{data=app_interface.OrderItem}
+//	@Success		200	{object}	response.Body{data=app_interface.AppOrderItem}
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
 //	@Failure		401	{object}	response.ErrorBody	"未登入"
 //	@Failure		404	{object}	response.ErrorBody	"訂單不存在"
