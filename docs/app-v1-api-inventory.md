@@ -218,3 +218,26 @@ API 同「訂單完成」，另有 `PUT /app/orders/:id/cancel`（`server/app_ro
 `timeout` 訂單與已取消顯示相同標題（`constants/orderStatus.ts`）。
 
 模擬器實看：購買取消、出售取消。未實看：`timeout`。
+
+## 錢包（wallet）
+
+| API | 後端 | 欄位是否足夠 |
+|-----|------|--------------|
+| `GET /app/wallets` | 存在 `server/app_routes.go:18` | 可用與鎖定總額足夠（`interfaces/app/wallet.go` 的 `WalletItem`）；沒有鎖定明細 |
+| `GET /app/wallets/USDT/ledgers?limit=&offset=` | 存在 `server/app_routes.go:19` | 缺商家名稱，App 以訂單編號對應 |
+| `GET /app/wallets/crypto/withdrawals`、`/crypto/deposits`、`/fiat/deposits` | 存在 `server/app_routes.go:29`、`26`、`24` | 足夠組出各筆紀錄 |
+| `GET /app/orders`、`GET /app/listings/:id` | 存在 `server/app_routes.go:36`、`33` | 用於商家名稱與出售訂單鎖定 |
+
+缺少的欄位：錢包鎖定明細（提幣審核中、出售訂單鎖定、充值待入帳）。目前由 App 加總各清單已取回的前 30 筆（可載入更多），筆數超過時小計會少算。
+
+程式修改：幣別選單寬度改為 140。
+
+與設計稿仍不同之處：
+
+| 差異 | 原因 |
+|------|------|
+| 幣別選單為自製展開清單，設計稿為瀏覽器原生選單 | React Native 沒有原生下拉元件 |
+| 提幣紀錄標題顯示地址首尾各 4 碼，設計稿為佔位文字 | 實際資料 |
+| App 另有下拉更新、「尚無紀錄」、「載入更多」 | 實際串接所需狀態 |
+
+模擬器實看：一般狀態、有未入帳充值、幣別選單展開。未實看：尚無紀錄、載入更多。
