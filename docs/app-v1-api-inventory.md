@@ -118,3 +118,21 @@
 本輪未改程式（版面修改與購買下單共用，見上一節）。與設計稿仍不同之處：下單後多一個「出售功能尚未開放」提示框（示意用，刻意保留）；其餘同購買下單。
 
 模擬器實看：初始畫面。未實看：可用餘額不足、超過可出售上限。
+
+## 訂單列表：進行中（orders）
+
+| API | 後端 | 欄位是否足夠 |
+|-----|------|--------------|
+| `GET /app/orders?role=buyer&limit=`、`GET /app/orders?role=seller&limit=` | 存在 `server/app_routes.go:36`，`service/order/service.go:371` | 大致足夠（`interfaces/app/order_response.go` 的 `OrderItem`）。缺商家名稱；`status` 只能帶單一值（`order_request.go:16`），分頁籤由 App 端過濾已取回的資料 |
+| `GET /app/listings/:id`（補商家名稱，每個不同掛單一次） | 存在 `server/app_routes.go:33`，`service/listing/service.go:329`，不限掛單狀態 | 足夠但需逐筆呼叫 |
+| `GET /ws/app` | 存在 `server/server.go:134-138` | 足夠 |
+
+缺少的欄位：`OrderItem.merchantName`；可依狀態群組（進行中、已完成、已取消）分頁查詢。
+
+本輪未改程式。與設計稿仍不同之處（另見共用差異）：
+
+| 差異 | 原因 |
+|------|------|
+| App 另有載入中、下拉更新、「載入更多」 | 實際串接所需狀態，設計稿未繪 |
+
+模擬器實看：一筆待商家放行訂單、空清單。未實看：載入更多、載入中、出售方進行中訂單。
