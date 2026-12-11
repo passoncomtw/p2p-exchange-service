@@ -286,3 +286,26 @@ API 同「訂單完成」，另有 `PUT /app/orders/:id/cancel`（`server/app_ro
 | 後端回覆需要 memo 時，多顯示 Memo、複製 Memo 與提醒 | 缺少 memo 會無法入帳，以後端為準 |
 
 模擬器實看：專屬地址、複製後文字。未實看：需要 memo、載入中、取得地址失敗、未通過實名。
+
+## 充值：信用卡（deposit-card）
+
+| API | 後端 | 欄位是否足夠 |
+|-----|------|--------------|
+| `GET /app/kyc` | 存在 `server/app_routes.go:22` | 足夠 |
+| `GET /app/exchange-rate` | 存在 `server/app_routes.go:20` | 足夠（`interfaces/app/exchange_rate.go`） |
+| `POST /app/wallets/fiat/deposit` `{amount}` | 存在 `server/app_routes.go:23` | 足夠（`interfaces/app/fiat_deposit.go`） |
+
+缺少的 API：無。
+
+另記：`GET /app/system-settings` 已回信用卡充值上下限，App 仍寫死 100 與 50,000。
+
+程式修改：金額輸入框高度改為 50。建立訂單請求未變更。
+
+與設計稿仍不同之處：
+
+| 差異 | 原因 |
+|------|------|
+| 標籤為「匯率」，設計稿為「匯率（示意）」 | 顯示的是後端實際匯率 |
+| 匯率不可用時顯示暫停訊息並停用按鈕 | 後端狀態，設計稿未繪 |
+
+模擬器實看：空白、輸入 3250。未實看：金額超出範圍、匯率不可用、建立失敗。

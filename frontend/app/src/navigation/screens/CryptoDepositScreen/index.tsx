@@ -231,7 +231,8 @@ const styles = StyleSheet.create({
   submitText: { fontSize: fontSize.xl },
   form: { gap: spacing.xl },
   amountField: { gap: 6 },
-  amountBox: { height: 48 },
+  // 設計稿為內容高 48 加上下邊框
+  amountBox: { height: 50 },
   amountInput: { fontSize: fontSize.num },
   rates: { gap: spacing.sm, paddingTop: spacing.lg, borderTopWidth: 1, borderTopColor: colors.borderSoft },
   secondary: { color: colors.textSecondary },
