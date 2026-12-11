@@ -6339,7 +6339,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "只回傳本人為賣方的訂單，依建立時間新到舊。每筆附放行期限、是否放行逾時與最近一次營運催辦時間。",
+                "description": "只回傳本人為掛單擁有者的訂單（賣幣掛單本人為賣方、買幣掛單本人為買方），依建立時間新到舊。每筆附放行期限、是否放行逾時與最近一次營運催辦時間。",
                 "produces": [
                     "application/json"
                 ],
@@ -6436,7 +6436,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "本人為賣方的全部訂單：各狀態筆數，以及各掛單已完成的放行數量與進行中保留的數量。",
+                "description": "本人為掛單擁有者的全部訂單（含買幣掛單）：各狀態筆數，以及各掛單已完成的放行數量與進行中保留的數量。",
                 "produces": [
                     "application/json"
                 ],
@@ -6497,7 +6497,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "只回本人為賣方的訂單；不是本人的訂單與不存在的訂單回相同的 404。\n訂單欄位另含最近一次營運催辦時間（remindedAt）、付款方式（paymentMethod）與綠界交易編號（gatewayTradeNo），\nmanual 訂單另含收款帳戶（receivingAccount：訂單成立時的帳戶，更換收款帳戶後仍為原帳戶），其餘為 null。\n不含虛擬帳號、銀行代碼與付款連結。",
+                "description": "只回本人為掛單擁有者的訂單；不是本人的訂單與不存在的訂單回相同的 404。\n訂單欄位另含最近一次營運催辦時間（remindedAt）、付款方式（paymentMethod）與綠界交易編號（gatewayTradeNo），\nmanual 訂單另含收款帳戶（receivingAccount：訂單成立時的帳戶，更換收款帳戶後仍為原帳戶），其餘為 null。\n不含虛擬帳號、銀行代碼與付款連結。",
                 "produces": [
                     "application/json"
                 ],

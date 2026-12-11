@@ -107,10 +107,12 @@ const (
 	ownerMerchantStatusQuery = `SELECT COALESCE((SELECT status FROM merchants WHERE app_user_id = $1), '')`
 )
 
-// marketColumns 市場與詳情查詢共用的附加欄位：商戶名稱與該商家（賣方）已完成訂單數。
+// marketColumns 市場與詳情查詢共用的附加欄位：商戶名稱與該商家身為掛單擁有者
+// （sell 訂單的賣方、buy 訂單的買方）的已完成訂單數。
 const marketColumns = `COALESCE(m.name, '') AS merchant_name,
 	CASE WHEN m.id IS NULL THEN 0
-	     ELSE (SELECT COUNT(*) FROM orders o WHERE o.seller_id = l.user_id AND o.status = 'completed') END AS completed_orders`
+	     ELSE (SELECT COUNT(*) FROM orders o WHERE o.status = 'completed'
+	           AND ((o.listing_type = 'sell' AND o.seller_id = l.user_id) OR (o.listing_type = 'buy' AND o.buyer_id = l.user_id))) END AS completed_orders`
 
 // tradableCondition 可成交條件（與吃單交易內的檢查一致）：類型為 $1（sell 或 buy，由呼叫端驗證）、active、
 // 擁有者為 active 商家、剩餘可下單金額不低於 max(掛單單筆最低, 系統單筆下限)。

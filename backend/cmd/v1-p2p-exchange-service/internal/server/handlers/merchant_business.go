@@ -506,10 +506,10 @@ func (h *MerchantBusinessHandler) listingAction(w http.ResponseWriter, r *http.R
 	writeMerchantResult(w, r, nil, err)
 }
 
-// ListOrders 商家本人（賣方）的訂單。
+// ListOrders 商家本人掛單的訂單。
 //
 //	@Summary		商家訂單
-//	@Description	只回傳本人為賣方的訂單，依建立時間新到舊。每筆附放行期限、是否放行逾時與最近一次營運催辦時間。
+//	@Description	只回傳本人為掛單擁有者的訂單（賣幣掛單本人為賣方、買幣掛單本人為買方），依建立時間新到舊。每筆附放行期限、是否放行逾時與最近一次營運催辦時間。
 //	@Tags			merchant-orders
 //	@Security		ApiKeyAuth
 //	@Produce		json
@@ -534,10 +534,10 @@ func (h *MerchantBusinessHandler) ListOrders(w http.ResponseWriter, r *http.Requ
 	writeMerchantResult(w, r, resp, err)
 }
 
-// GetOrderSummary 商家本人（賣方）的訂單彙總。
+// GetOrderSummary 商家本人掛單的訂單彙總。
 //
 //	@Summary		商家訂單彙總
-//	@Description	本人為賣方的全部訂單：各狀態筆數，以及各掛單已完成的放行數量與進行中保留的數量。
+//	@Description	本人為掛單擁有者的全部訂單（含買幣掛單）：各狀態筆數，以及各掛單已完成的放行數量與進行中保留的數量。
 //	@Tags			merchant-orders
 //	@Security		ApiKeyAuth
 //	@Produce		json
@@ -556,10 +556,10 @@ func (h *MerchantBusinessHandler) GetOrderSummary(w http.ResponseWriter, r *http
 	writeMerchantResult(w, r, resp, err)
 }
 
-// GetOrder 商家本人（賣方）的訂單詳情。
+// GetOrder 商家本人掛單的訂單詳情。
 //
 //	@Summary		商家訂單詳情
-//	@Description	只回本人為賣方的訂單；不是本人的訂單與不存在的訂單回相同的 404。
+//	@Description	只回本人為掛單擁有者的訂單；不是本人的訂單與不存在的訂單回相同的 404。
 //	@Description	訂單欄位另含最近一次營運催辦時間（remindedAt）、付款方式（paymentMethod）與綠界交易編號（gatewayTradeNo），
 //	@Description	manual 訂單另含收款帳戶（receivingAccount：訂單成立時的帳戶，更換收款帳戶後仍為原帳戶），其餘為 null。
 //	@Description	不含虛擬帳號、銀行代碼與付款連結。
@@ -588,7 +588,7 @@ func (h *MerchantBusinessHandler) GetOrder(w http.ResponseWriter, r *http.Reques
 	writeMerchantResult(w, r, resp, err)
 }
 
-// ListOrderLogs 商家本人（賣方）訂單的處理紀錄。
+// ListOrderLogs 商家本人掛單的訂單處理紀錄。
 //
 //	@Summary		商家訂單處理紀錄
 //	@Description	訂單的狀態轉換紀錄，依時間舊到新；不是本人的訂單與不存在的訂單回相同的 404。
