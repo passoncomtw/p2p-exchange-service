@@ -340,3 +340,13 @@ API 同「訂單完成」，另有 `PUT /app/orders/:id/cancel`（`server/app_ro
 | 沒有單筆查詢時顯示載入或「無法取得充值訂單」 | 實際串接所需狀態 |
 
 模擬器實看：待付款、開啟付款頁（本機假頁面）、關閉後狀態。未實看：充值未完成（failed、expired）、查詢失敗。
+
+## 綠界信用卡付款頁（topup-ecpay）
+
+第三方頁面，App 不繪製。App 以 `expo-web-browser` 的 `openBrowserAsync(paymentUrl)` 開啟後端付款頁（`GET /pay/ecpay/deposit/:token`，`server/handlers/payment_page.go:89`），該頁自動以 POST 表單送往綠界（`ChoosePayment=Credit`，`service/fiat_deposit/service.go:298`）。
+
+缺少的 API：無。
+
+與設計稿不同：設計稿的付款頁（商店、商品、卡號欄位、確認付款）為示意，實際畫面由綠界提供；App 端是系統的應用程式內瀏覽器，關閉鈕與工具列由 iOS 提供。付款結果以綠界通知後端為準。
+
+模擬器實看：開啟本機假付款頁與關閉返回。未實看：真實綠界頁面。
