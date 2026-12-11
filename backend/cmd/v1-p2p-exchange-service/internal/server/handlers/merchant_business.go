@@ -363,11 +363,12 @@ func (h *MerchantBusinessHandler) ListListings(w http.ResponseWriter, r *http.Re
 	writeMerchantResult(w, r, resp, err)
 }
 
-// CreateListing 商家建立賣出掛單。
+// CreateListing 商家建立賣幣或買幣掛單。
 //
-//	@Summary		商家建立賣出掛單
-//	@Description	商家只能掛賣單（type 省略或為 sell，其他值 400）。建立時鎖定 totalAmount 的 USDT（可用額度不足 400）。
-//	@Description	收款帳戶固定為本人唯一啟用中的收款方式（沒有時 400）；訂單付款時限取自系統設定，掛單不可設定。
+//	@Summary		商家建立掛單
+//	@Description	type 省略或為 sell 為賣幣掛單、buy 為買幣掛單，其他值 400。
+//	@Description	賣幣掛單建立時鎖定 totalAmount 的 USDT（可用額度不足 400），收款帳戶固定為本人唯一啟用中的收款方式（沒有時 400）。
+//	@Description	買幣掛單建立時不鎖定額度、不需要收款方式；使用者下單時鎖定自己的 USDT。訂單付款時限取自系統設定，掛單不可設定。
 //	@Description	minOrderFiat 不可低於系統單筆下限、maxOrderFiat 不可高於系統單筆上限；price 最多 8 位小數。商家在建立當下已停權時回 401。
 //	@Tags			merchant-listings
 //	@Security		ApiKeyAuth
