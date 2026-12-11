@@ -5,7 +5,9 @@ const ZERO = BigInt(0);
 type Value = string | number;
 
 function toScaled(value: Value): bigint {
-  const text = typeof value === 'number' ? value.toFixed(SCALE) : value.trim();
+  // 數字取最短十進位表示（32.38 不展開成 32.380000000000002558）；指數表示法才改用 toFixed
+  const raw = typeof value === 'number' && String(value).includes('e') ? value.toFixed(SCALE) : String(value);
+  const text = raw.trim();
   const match = /^(-?)(\d+)(?:\.(\d*))?$/.exec(text);
   if (!match) return ZERO;
   const [, sign, integer, fraction = ''] = match;
