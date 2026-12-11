@@ -359,7 +359,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "只回可成交的掛單：sell、上架中、擁有者為正常商家，且剩餘可下單金額（剩餘量 × 單價）不低於\nmax(掛單單筆最低, 系統單筆下限)。type 與 status 參數忽略。每筆附商戶名稱與該商家已完成訂單數。",
+                "description": "只回 type 指定類型的可成交掛單：type 空值為 sell（賣幣，使用者買入），buy 為買幣（使用者賣出），其他值 400。\n可成交為上架中、擁有者為正常商家，且剩餘可下單金額（剩餘量 × 單價）不低於 max(掛單單筆最低, 系統單筆下限)。\nstatus 參數忽略。每筆附商戶名稱與該商家已完成訂單數。",
                 "produces": [
                     "application/json"
                 ],
@@ -425,7 +425,7 @@
                         }
                     },
                     "400": {
-                        "description": "請求格式錯誤或驗證失敗",
+                        "description": "請求格式錯誤、驗證失敗或 type 不是 sell、buy",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }

@@ -66,7 +66,7 @@ type ListingService interface {
 	// guard 可為 nil（App 既有掛單的下架）。
 	Cancel(ctx context.Context, uid, id int64, guard TxGuard) error
 
-	// ListMarket 市場列表：只回可成交的掛單。
+	// ListMarket 市場列表：只回 type 指定類型（空值為 sell，buy 為買幣，其他值 400）的可成交掛單。
 	ListMarket(ctx context.Context, req app_interface.ListListingsRequest) (*app_interface.ListMarketListingsResponse, error)
 	ListMine(ctx context.Context, uid int64, req app_interface.ListListingsRequest) (*app_interface.ListListingsResponse, error)
 	Get(ctx context.Context, id int64) (*app_interface.MarketListingItem, error)
@@ -319,7 +319,11 @@ func CancelLockedInTx(ctx context.Context, session sqlx.Session, listingRepo lis
 }
 
 func (s *listingService) ListMarket(ctx context.Context, req app_interface.ListListingsRequest) (*app_interface.ListMarketListingsResponse, error) {
-	rows, err := s.listingRepo.ListMarket(ctx, req.Limit, req.Offset)
+	listType, err := normalizeListingType(req.Type)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.listingRepo.ListMarket(ctx, listType, req.Limit, req.Offset)
 	if err != nil {
 		return nil, apierrors.ErrInternal
 	}

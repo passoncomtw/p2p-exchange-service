@@ -906,10 +906,10 @@ func TestLedgerRefs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 本版之前的買幣掛單：不可再吃單，吃單者不鎖定也沒有流水。
+	// 一般使用者（非商家）的買幣掛單：不可吃單，吃單者不鎖定也沒有流水。
 	buyID := h.insertLegacyListing(t, buyer, "buy", "TWD", "40")
 	_, err := h.orderSvc.Create(ctx, taker.id, app_interface.CreateOrderRequest{ListingID: buyID, FiatAmount: amt("450")})
-	requireAppError(t, "take legacy buy listing", err, 400, "listing is not available")
+	requireAppError(t, "take non-merchant buy listing", err, 400, "listing is not available")
 
 	type entry struct{ typ, amount, ref string }
 	collect := func(u user) []entry {

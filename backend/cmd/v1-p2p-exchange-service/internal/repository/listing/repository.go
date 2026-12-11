@@ -42,9 +42,9 @@ type ListingRepository interface {
 	FindByID(ctx context.Context, id int64) (*entity.Listing, error)
 	ListByUser(ctx context.Context, userID int64, listType, status string, limit, offset int64) ([]*entity.Listing, error)
 
-	// ListMarket 市場列表：只回可成交的掛單（sell、active、擁有者為 active 商家、
+	// ListMarket 市場列表：只回 listType（sell 或 buy）的可成交掛單（active、擁有者為 active 商家、
 	// remaining × price 不低於 max(掛單單筆最低, 系統單筆下限)），附商戶名稱與該商家已完成訂單數。
-	ListMarket(ctx context.Context, limit, offset int64) ([]*entity.MarketListing, error)
+	ListMarket(ctx context.Context, listType string, limit, offset int64) ([]*entity.MarketListing, error)
 	// FindMarketByID 掛單詳情（不限狀態），擁有者是商家時附商戶名稱與已完成訂單數；查無資料回 sqlx.ErrNotFound。
 	FindMarketByID(ctx context.Context, id int64) (*entity.MarketListing, error)
 	// BackendList 營運掛單列表（listType、status 為空字串時不過濾），依建立時間新到舊。
@@ -112,9 +112,9 @@ const marketColumns = `COALESCE(m.name, '') AS merchant_name,
 	CASE WHEN m.id IS NULL THEN 0
 	     ELSE (SELECT COUNT(*) FROM orders o WHERE o.seller_id = l.user_id AND o.status = 'completed') END AS completed_orders`
 
-// tradableCondition 可成交條件（與吃單交易內的檢查一致）：sell、active、擁有者為 active 商家、
-// 剩餘可下單金額不低於 max(掛單單筆最低, 系統單筆下限)。
-const tradableCondition = `l.type = 'sell' AND l.status = 'active' AND m.status = 'active'
+// tradableCondition 可成交條件（與吃單交易內的檢查一致）：類型為 $1（sell 或 buy，由呼叫端驗證）、active、
+// 擁有者為 active 商家、剩餘可下單金額不低於 max(掛單單筆最低, 系統單筆下限)。
+const tradableCondition = `l.type = $1 AND l.status = 'active' AND m.status = 'active'
 	AND l.remaining_amount * l.price >= GREATEST(l.min_order_fiat, s.order_min_fiat)`
 
 // backendFilter listType、status 為空字串時不過濾。
@@ -178,16 +178,16 @@ func (r *listingRepository) ListByUser(ctx context.Context, userID int64, listTy
 	return rows, err
 }
 
-func (r *listingRepository) ListMarket(ctx context.Context, limit, offset int64) ([]*entity.MarketListing, error) {
+func (r *listingRepository) ListMarket(ctx context.Context, listType string, limit, offset int64) ([]*entity.MarketListing, error) {
 	query := `SELECT ` + prefixedListingCols("l") + `, ` + marketColumns + `
 		FROM listings l
 		JOIN merchants m ON m.app_user_id = l.user_id
 		CROSS JOIN system_settings s
 		WHERE s.id = 1 AND ` + tradableCondition + `
 		ORDER BY l.created_at DESC, l.id DESC
-		LIMIT $1 OFFSET $2`
+		LIMIT $2 OFFSET $3`
 	var rows []*entity.MarketListing
-	err := r.db.QueryRowsCtx(ctx, &rows, query, limit, offset)
+	err := r.db.QueryRowsCtx(ctx, &rows, query, listType, limit, offset)
 	return rows, err
 }
 

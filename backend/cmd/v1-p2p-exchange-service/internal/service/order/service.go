@@ -47,7 +47,7 @@ const supportedFiatCurrency = "TWD"
 
 var errFiatCurrencyNotSupported = apierrors.New(400, "listing fiat currency is not supported")
 
-// errListingNotTradable 掛單不符合可成交條件（非 sell、非 active，或擁有者不是 active 商家）。
+// errListingNotTradable 掛單不符合可成交條件（類型不是 sell 或 buy、非 active，或擁有者不是 active 商家）。
 var errListingNotTradable = apierrors.New(400, "listing is not available")
 
 // errInvalidFiatAmount 下單金額以新台幣元計，只接受正整數。
@@ -146,7 +146,7 @@ func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.
 			return err
 		}
 
-		// 可成交條件（與市場列表相同）：sell、active、擁有者為 active 商家；金額下限由 buildOrder 檢查。
+		// 可成交條件（與市場列表相同）：sell 或 buy、active、擁有者為 active 商家；金額下限由 buildOrder 檢查。
 		// 商家狀態不加鎖讀取：停權交易會先鎖商家列再鎖掛單列，本交易已持有掛單列鎖，不可再等商家列。
 		if err := s.requireTradableInTx(ctx, session, listing); err != nil {
 			return err
@@ -229,7 +229,7 @@ func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.
 
 // requireTradableInTx 由伺服器強制可成交條件的類型、狀態與擁有者部分（必須在取得掛單列鎖之後呼叫）。
 func (s *orderService) requireTradableInTx(ctx context.Context, session sqlx.Session, listing *entity.Listing) error {
-	if listing.Type != entity.ListingTypeSell || listing.Status != entity.ListingStatusActive {
+	if !isTradableType(listing.Type) || listing.Status != entity.ListingStatusActive {
 		return errListingNotTradable
 	}
 	ownerStatus, err := s.listingRepo.FindOwnerMerchantStatusInTx(ctx, session, listing.UserID)
@@ -240,6 +240,11 @@ func (s *orderService) requireTradableInTx(ctx context.Context, session sqlx.Ses
 		return errListingNotTradable
 	}
 	return nil
+}
+
+// isTradableType 可成交的掛單類型：sell（吃單者為買方）與 buy（吃單者為賣方）。
+func isTradableType(listingType string) bool {
+	return listingType == entity.ListingTypeSell || listingType == entity.ListingTypeBuy
 }
 
 // requireTakerWithinLimitsInTx 吃單者的進行中訂單與今日本人取消或付款逾時的訂單（皆只計本人為吃單者的訂單）不得達到系統上限。

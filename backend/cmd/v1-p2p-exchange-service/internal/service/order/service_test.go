@@ -330,21 +330,56 @@ func TestCreateOrderSellListingDoesNotFreeze(t *testing.T) {
 	}
 }
 
-// TestCreateOrderRejectsBuyListing 本版不開放 buy 掛單：既有的 buy 掛單不可再被吃單，
-// 在掛單列鎖之後立即回 400，不凍結吃單者、不建立訂單、不查詢擁有者。
-func TestCreateOrderRejectsBuyListing(t *testing.T) {
+// TestCreateOrderBuyListingFreezesTaker 吃 buy 掛單：吃單者為賣方，在同一交易內凍結 cryptoAmount（流水 ref 為訂單編號），
+// 擁有者為買方；訂單為 matched、listing_type=buy，掛單剩餘量扣減，擁有者錢包不動。
+func TestCreateOrderBuyListingFreezesTaker(t *testing.T) {
 	d := newBuyDeps()
+
+	resp, err := d.create(testSellerID, testFiatValue)
+	if err != nil {
+		t.Fatalf("expected success, got %v", err)
+	}
+	assertWallet(t, d, testSellerID, testListingSize-testCryptoValue, testCryptoValue)
+	assertWallet(t, d, testBuyerID, 0, 0)
+	assertRemaining(t, d, testListingSize-testCryptoValue)
+
+	o := d.store.state.orders[resp.ID]
+	if o.SellerID != testSellerID || o.BuyerID != testBuyerID || o.ListingType != entity.ListingTypeBuy || o.Status != "matched" || o.ReleaseDeadline == nil {
+		t.Fatalf("unexpected order: %+v", o)
+	}
+	if o.OwnerID() != testBuyerID || o.TakerID() != testSellerID || !o.AwaitingRelease() {
+		t.Fatalf("owner=%d taker=%d awaiting=%v", o.OwnerID(), o.TakerID(), o.AwaitingRelease())
+	}
+}
+
+// TestCreateOrderBuyListingInsufficientBalance 吃 buy 掛單時吃單者可用額度不足：回 400 並整筆回滾，
+// 不留下訂單、凍結、扣量、託管紀錄或狀態日誌。
+func TestCreateOrderBuyListingInsufficientBalance(t *testing.T) {
+	d := newBuyDeps()
+	d.store.setWallet(testSellerID, testCryptoValue-1, 0)
 	before := d.store.state.clone()
 
 	_, err := d.create(testSellerID, testFiatValue)
-	if code := errCode(t, err); code != 400 || err.Error() != "listing is not available" {
-		t.Fatalf("expected 400 listing is not available, got %d %q", code, err.Error())
-	}
-	if want := []string{"lockListing"}; !reflect.DeepEqual(d.store.calls, want) {
-		t.Fatalf("calls = %v, want %v", d.store.calls, want)
+	if code := errCode(t, err); code != 400 || err.Error() != "insufficient balance" {
+		t.Fatalf("expected 400 insufficient balance, got %d %q", code, err.Error())
 	}
 	if d.store.rollbacks != 1 || !reflect.DeepEqual(d.store.state, before) {
 		t.Fatalf("state must be fully rolled back (rollbacks=%d)", d.store.rollbacks)
+	}
+}
+
+// TestCreateOrderRejectsOwnBuyListing buy 掛單的擁有者不可吃自己的掛單，回 400 且不動錢包。
+func TestCreateOrderRejectsOwnBuyListing(t *testing.T) {
+	d := newBuyDeps()
+	d.store.setWallet(testBuyerID, testListingSize, 0)
+	before := d.store.state.clone()
+
+	_, err := d.create(testBuyerID, testFiatValue)
+	if code := errCode(t, err); code != 400 {
+		t.Fatalf("expected 400, got %d (%v)", code, err)
+	}
+	if !reflect.DeepEqual(d.store.state, before) {
+		t.Fatal("state changed after self-take")
 	}
 }
 
@@ -647,13 +682,7 @@ func TestAccountingPaths(t *testing.T) {
 				d := newDepsFor(listingType)
 				total := d.store.totalUSDT()
 
-				// 吃 buy 掛單尚未開放：以建單後的狀態直接種入（賣方已凍結 cryptoAmount，掛單剩餘量已扣減，有放行期限）。
-				if listingType == "buy" {
-					seedOrder(d, "matched")
-					setReleaseDeadline(d)
-					d.store.setWallet(testSellerID, testListingSize-testCryptoValue, testCryptoValue)
-					d.store.state.listing.RemainingAmount = toDecimal(testListingSize - testCryptoValue)
-				} else if _, err := d.create(testBuyerID, testFiatValue); err != nil {
+				if _, err := d.create(takerOf(listingType), testFiatValue); err != nil {
 					t.Fatalf("create: %v", err)
 				}
 				w := afterCreate[listingType]
