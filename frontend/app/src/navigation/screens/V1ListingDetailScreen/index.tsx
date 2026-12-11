@@ -165,8 +165,9 @@ export default function V1ListingDetailScreen() {
       </Card>
 
       <Card style={styles.card}>
+        <Text style={textStyles.label}>訂單金額</Text>
         <Field
-          label="訂單金額"
+          accessibilityLabel="訂單金額"
           value={amount}
           onChangeText={setAmount}
           keyboardType="number-pad"
@@ -215,7 +216,8 @@ const styles = StyleSheet.create({
   submitText: { fontSize: fontSize.xl },
   price: { fontFamily: fonts.monoBold, fontSize: fontSize.price },
   unit: { fontFamily: fonts.mono, fontSize: fontSize.sm, color: colors.textSecondary },
-  amountBox: { height: 52, borderWidth: 1.5, paddingLeft: spacing.xl, paddingRight: spacing.sm },
+  // 設計稿為內容高 52 加上下邊框
+  amountBox: { height: 55, borderWidth: 1.5, paddingLeft: spacing.xl, paddingRight: spacing.sm },
   amountInput: { fontSize: fontSize.heading },
   currency: { ...textStyles.body, color: colors.textSecondary },
   kycButton: {

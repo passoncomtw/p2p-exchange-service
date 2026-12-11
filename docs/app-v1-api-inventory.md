@@ -79,3 +79,27 @@
 本輪未改程式。與設計稿仍不同之處：同「共用」與購買分頁。
 
 模擬器實看：列表第一屏。未實看：捲動到底。
+
+## 下單：購買（detail）
+
+| API | 後端 | 欄位是否足夠 |
+|-----|------|--------------|
+| `GET /app/listings/:id` | 存在 `server/app_routes.go:33`，`service/listing/service.go:329` | 足夠（`interfaces/app/listing_response.go:36`） |
+| `GET /app/orders?role=buyer&limit=100`（判斷進行中訂單與今日取消次數） | 存在 `server/app_routes.go:36` | 不足：沒有取消人欄位。後端只計本人取消或付款逾時（`service/order/service.go:256-275`），App 會把對方取消的訂單也算入 |
+| `GET /app/kyc` | 存在 `server/app_routes.go:22` | 足夠 |
+| `GET /app/system-settings` | 存在 `server/app_routes.go:21` | 不足：沒有放行時限欄位。畫面「放行時限」目前顯示的是 `paymentTimeLimitMinutes`（買家付款時限，`interfaces/app/system_settings.go`） |
+| `POST /app/orders` `{listingId, fiatAmount}` | 存在 `server/app_routes.go:35`，`interfaces/app/order_request.go:5` | 足夠建立訂單。後續付款見「等待放行」 |
+
+缺少的 API／欄位：放行時限分鐘數、訂單取消人（或後端直接回今日取消次數）。
+
+另記：`system-settings` 已回 `maxDailyCancellations`、`maxActiveOrders`，App 仍寫死 3 次與 1 筆。
+
+與設計稿仍不同之處：
+
+| 差異 | 原因 |
+|------|------|
+| 金額鍵盤為整數數字鍵盤；非整數時顯示「請輸入整數金額（新台幣元）」，設計稿為小數鍵盤與「請輸入有效金額」 | 後端只收正整數（`interfaces/app/order_request.go:7`），驗證不變更 |
+| 掛單已下架時另顯示「此掛單已無法下單」 | 實際狀態，設計稿未繪 |
+| 送出後有載入中狀態、成功與失敗提示框 | 實際 API 呼叫 |
+
+模擬器實看：初始、低於下限、最大金額、未通過實名。未實看：進行中訂單、取消達 3 次、超過上限、掛單下架、載入失敗。
