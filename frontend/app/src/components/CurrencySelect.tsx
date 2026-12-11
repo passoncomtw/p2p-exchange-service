@@ -45,7 +45,9 @@ const styles = StyleSheet.create({
   select: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: spacing.sm,
+    width: 140,
     height: 40,
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,

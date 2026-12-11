@@ -27,7 +27,7 @@ export default function V1LoginScreen() {
   return (
     <Screen
       style={styles.screen}
-      contentStyle={{ ...styles.content, paddingTop: Math.max(72, insets.top + spacing.xxl) }}
+      contentStyle={{ ...styles.content, paddingTop: Math.max(72, insets.top) }}
     >
       <View style={styles.header}>
         <View style={styles.logo} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -42,6 +42,7 @@ export default function V1LoginScreen() {
           label="手機號碼"
           prefix="+886"
           mono
+          boxStyle={styles.inputBox}
           value={account}
           onChangeText={(v) => {
             setAccount(v);
@@ -52,6 +53,7 @@ export default function V1LoginScreen() {
         />
         <Field
           label="密碼"
+          boxStyle={styles.inputBox}
           value={password}
           onChangeText={(v) => {
             setPassword(v);
@@ -92,6 +94,8 @@ const styles = StyleSheet.create({
   logoText: { fontFamily: fonts.monoBold, fontSize: fontSize.lg, color: colors.textInverse },
   title: { fontFamily: fonts.bold, fontSize: fontSize.numLg, color: colors.textPrimary },
   form: { gap: spacing.xxl },
+  // 設計稿輸入框為內容高 50 加上下邊框
+  inputBox: { height: 52 },
   submitText: { fontSize: fontSize.xl },
   register: {
     marginTop: 'auto',

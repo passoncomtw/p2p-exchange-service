@@ -160,10 +160,11 @@ export default function CryptoWithdrawScreen() {
 const styles = StyleSheet.create({
   submitText: { fontSize: fontSize.xl },
   form: { gap: spacing.xl },
-  inputBox: { height: 48 },
+  // 設計稿為內容高 48 加上下邊框
+  inputBox: { height: 50 },
   addressInput: { fontSize: fontSize.md },
   amount: { gap: 6 },
-  amountBox: { height: 48, paddingRight: spacing.sm },
+  amountBox: { height: 50, paddingRight: spacing.sm },
   amountInput: { fontSize: fontSize.num },
   fees: { gap: spacing.sm, paddingTop: spacing.lg, borderTopWidth: 1, borderTopColor: colors.borderSoft },
   estimate: { fontFamily: fonts.medium, color: colors.textPrimary },

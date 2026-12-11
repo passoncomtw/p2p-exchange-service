@@ -148,17 +148,20 @@ export default function KycScreen({ note: gateNote }: { note?: string }) {
             Demo 版本：請使用測試資料，不要上傳真實證件。
           </Text>
           <Card style={styles.form}>
+            <Text style={textStyles.label}>姓名</Text>
             <Field
-              label="姓名"
+              accessibilityLabel="姓名"
               value={name}
               onChangeText={(v) => {
                 setName(v);
                 setError('');
               }}
               placeholder="測試姓名"
+              boxStyle={styles.inputBox}
             />
+            <Text style={textStyles.label}>身分證字號</Text>
             <Field
-              label="身分證字號"
+              accessibilityLabel="身分證字號"
               value={idNumber}
               onChangeText={(v) => {
                 setIdNumber(v.trim().toUpperCase().slice(0, 10));
@@ -166,7 +169,7 @@ export default function KycScreen({ note: gateNote }: { note?: string }) {
               }}
               placeholder="例如 A123456789（測試值）"
               autoCapitalize="characters"
-              mono
+              boxStyle={styles.inputBox}
             />
           </Card>
           <Card style={styles.form}>
@@ -196,6 +199,8 @@ const styles = StyleSheet.create({
   status: { paddingVertical: spacing.xl, gap: 6 },
   statusText: { ...textStyles.small, lineHeight: 21, color: colors.textStrong },
   form: { paddingVertical: spacing.xl },
+  // 設計稿為內容高 50 加上下邊框
+  inputBox: { height: 52 },
   photo: {
     minHeight: 46,
     alignItems: 'center',

@@ -59,21 +59,32 @@ export default function RegisterScreen() {
           label="手機號碼"
           prefix="+886"
           mono
+          boxStyle={styles.inputBox}
           value={phone}
-          onChangeText={setPhone}
+          onChangeText={(v) => {
+            setPhone(v);
+            setError('');
+          }}
           placeholder="0912345678"
           keyboardType="phone-pad"
         />
         <Field
           label="設定密碼"
+          boxStyle={styles.inputBox}
           value={password}
-          onChangeText={setPassword}
+          onChangeText={(v) => {
+            setPassword(v);
+            setError('');
+          }}
           placeholder="至少 8 碼，含英文與數字"
           secureTextEntry
         />
         <TouchableOpacity
           style={styles.agree}
-          onPress={() => setAgreed((v) => !v)}
+          onPress={() => {
+            setAgreed((v) => !v);
+            setError('');
+          }}
           accessibilityRole="checkbox"
           accessibilityState={{ checked: agreed }}
         >
@@ -95,6 +106,8 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bgCard },
   screen: { backgroundColor: colors.bgCard },
   content: { padding: 24, gap: spacing.xxl },
+  // 設計稿輸入框為內容高 50 加上下邊框
+  inputBox: { height: 52 },
   // Footer 預設左右 16，設計稿此頁為 24
   submit: { marginHorizontal: spacing.sm },
   submitText: { fontSize: fontSize.xl },
@@ -111,5 +124,5 @@ const styles = StyleSheet.create({
   },
   checkboxOn: { backgroundColor: colors.primary, borderColor: colors.primary },
   agreeText: { ...textStyles.body, flex: 1, lineHeight: 21 },
-  terms: { color: colors.primary },
+  terms: { color: colors.primary, textDecorationLine: 'underline' },
 });
