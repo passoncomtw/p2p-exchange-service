@@ -241,3 +241,27 @@ API 同「訂單完成」，另有 `PUT /app/orders/:id/cancel`（`server/app_ro
 | App 另有下拉更新、「尚無紀錄」、「載入更多」 | 實際串接所需狀態 |
 
 模擬器實看：一般狀態、有未入帳充值、幣別選單展開。未實看：尚無紀錄、載入更多。
+
+## 提幣（withdraw）
+
+| API | 後端 | 欄位是否足夠 |
+|-----|------|--------------|
+| `GET /app/kyc` | 存在 `server/app_routes.go:22` | 足夠 |
+| `GET /app/wallets` | 存在 `server/app_routes.go:18` | 足夠 |
+| `GET /app/wallets/crypto/withdraw-info` | 存在 `server/app_routes.go:27` | 缺自動通過門檻（後端有 `WithdrawAutoApproveThreshold`，`service/crypto_withdraw/service.go:142`，回應未帶） |
+| `POST /app/wallets/crypto/withdraw` `{toAddress, amount, expectedFee}` | 存在 `server/app_routes.go:28` | 足夠（`interfaces/app/crypto_withdraw.go`） |
+
+缺少的欄位：自動通過門檻金額。
+
+程式修改：地址與數量輸入框高度改為 50。送出請求未變更。
+
+與設計稿仍不同之處：
+
+| 差異 | 原因 |
+|------|------|
+| 平台手續費顯示後端回傳的固定金額；鏈上網路費顯示「平台負擔」；預估到帳為數量減手續費。設計稿為費率與依實際扣網路費 | 以後端實際扣收為準：到帳 = 數量 − 平台手續費，網路費由平台負擔（`interfaces/app/crypto_withdraw.go` 註解與 `service/crypto_withdraw/service.go`） |
+| 門檻說明為「小額」，設計稿有門檻金額 | 回應沒有門檻欄位 |
+| 送出前多一個確認框 | 真實寫入，保留既有行為 |
+| 地址、數量的檢查訊息較多（小數位、最低數量、須大於手續費） | 對應後端驗證 |
+
+模擬器實看：初始、超過可用餘額、地址格式錯誤、可送出、確認框、送出成功。未實看：手續費變更（409）、未通過實名、載入失敗。
