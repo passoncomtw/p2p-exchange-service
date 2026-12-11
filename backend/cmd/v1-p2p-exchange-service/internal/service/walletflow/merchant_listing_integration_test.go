@@ -149,7 +149,6 @@ func TestTakeRequiresTradableListing(t *testing.T) {
 		t.Fatalf("resume: %v", err)
 	}
 	o := h.placeOrder(t, taker, paused, "300")
-	h.mustPay(t, taker, o)
 	if err := h.orderSvc.Confirm(ctx, merchant.id, o.id); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
@@ -195,7 +194,6 @@ func TestPriceChangeKeepsExistingOrders(t *testing.T) {
 		t.Fatalf("new order price/fiat = %s/%s, want 35/350", price, fiat)
 	}
 
-	h.mustPay(t, buyer, first)
 	if err := h.orderSvc.Confirm(ctx, seller.id, first.id); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
@@ -272,7 +270,7 @@ func TestCancelListingWithActiveOrders(t *testing.T) {
 			id := h.createSellListing(t, seller, "100")
 			matched := h.placeOrder(t, b1, id, "900")
 			paid := h.placeOrder(t, b2, id, "600")
-			h.mustPay(t, b2, paid)
+			h.markLegacyPaid(t, paid)
 
 			var err error
 			if route == "merchant" {
@@ -324,8 +322,6 @@ func TestConfirmCompletesDrainedListing(t *testing.T) {
 	seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 	id := h.createSellListing(t, seller, "100")
 	o1, o2 := h.placeOrder(t, buyer, id, "1200"), h.placeOrder(t, buyer, id, "1800")
-	h.mustPay(t, buyer, o1)
-	h.mustPay(t, buyer, o2)
 
 	if err := h.orderSvc.Confirm(ctx, seller.id, o1.id); err != nil {
 		t.Fatal(err)
@@ -350,8 +346,6 @@ func TestCompletionRacesListingCancel(t *testing.T) {
 		seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 		id := h.createSellListing(t, seller, "100")
 		o := h.placeOrder(t, buyer, id, "3000")
-		h.mustPay(t, buyer, o)
-
 		var confirmErr, cancelErr error
 		runConcurrently(
 			func() { confirmErr = h.orderSvc.Confirm(ctx, seller.id, o.id) },
@@ -400,7 +394,6 @@ func TestMerchantSuspensionCancelsListingsRacingOrders(t *testing.T) {
 				sellerCancelled: h.placeOrder(t, other, id, "600"),
 				paid:            h.placeOrder(t, payer, id, "300"),
 			}
-			h.mustPay(t, payer, lo.paid)
 			all = append(all, lo)
 		}
 		merchantID := h.merchantIDOf(t, seller)
@@ -516,7 +509,6 @@ func TestBackendListingsOrderStats(t *testing.T) {
 
 	for _, fiat := range []string{"300", "150"} {
 		o := h.placeOrder(t, buyer, id, fiat)
-		h.mustPay(t, buyer, o)
 		if err := h.orderSvc.Confirm(ctx, seller.id, o.id); err != nil {
 			t.Fatalf("confirm: %v", err)
 		}
@@ -528,7 +520,7 @@ func TestBackendListingsOrderStats(t *testing.T) {
 		t.Fatalf("seller cancel order: %v", err)
 	}
 	h.placeOrder(t, buyer, id, "330")
-	h.mustPay(t, buyer, h.placeOrder(t, buyer, id, "360"))
+	h.markLegacyPaid(t, h.placeOrder(t, buyer, id, "360"))
 	releasing := h.placeOrder(t, buyer, id, "390")
 
 	requireStats := func(label, status string, listingID int64, filled, reserved string, active int64) {

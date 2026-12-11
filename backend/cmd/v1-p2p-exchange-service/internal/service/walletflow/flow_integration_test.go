@@ -262,10 +262,12 @@ func (h *harness) orderCryptoAmount(t *testing.T, id int64) string {
 	return decimal.RequireFromString(amount).String()
 }
 
-func (h *harness) mustPay(t *testing.T, buyer user, o placedOrder) {
+// markLegacyPaid 種入本版之前以手動標記付款轉為 paid 的舊訂單：寫入付款時間與放行期限，不動額度。
+func (h *harness) markLegacyPaid(t *testing.T, o placedOrder) {
 	t.Helper()
-	if err := h.orderSvc.Pay(context.Background(), buyer.id, o.id); err != nil {
-		t.Fatalf("pay: %v", err)
+	if n := h.count(t, `WITH u AS (UPDATE orders SET status = 'paid', paid_at = NOW(), release_deadline = NOW() + INTERVAL '15 minutes'
+		WHERE id = $1 AND status = 'matched' RETURNING 1) SELECT COUNT(*) FROM u`, o.id); n != 1 {
+		t.Fatalf("mark legacy paid: order %d not matched", o.id)
 	}
 }
 
@@ -570,8 +572,6 @@ func TestConfirmRelease(t *testing.T) {
 	seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 	listingID := h.createSellListing(t, seller, "100")
 	o := h.placeOrder(t, buyer, listingID, "900")
-	h.mustPay(t, buyer, o)
-
 	if err := h.orderSvc.Confirm(context.Background(), seller.id, o.id); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
@@ -591,7 +591,6 @@ func TestCancelListingNoOrders(t *testing.T) {
 	seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 	listingID := h.createSellListing(t, seller, "100")
 	o := h.placeOrder(t, buyer, listingID, "900")
-	h.mustPay(t, buyer, o)
 	if err := h.orderSvc.Confirm(context.Background(), seller.id, o.id); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
@@ -690,15 +689,14 @@ func TestInsufficientFrozenRollsBack(t *testing.T) {
 		seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 		listingID := h.createSellListing(t, seller, "100")
 		o := h.placeOrder(t, buyer, listingID, "900")
-		h.mustPay(t, buyer, o)
 		// 模擬資料不一致：賣方鎖定被其他流程移走，只剩 10（少於訂單的 30）。
 		h.exec(t, `UPDATE wallets SET frozen_balance = 10, available_balance = 90 WHERE user_id = $1 AND currency = $2`, seller.id, currency)
 
 		err := h.orderSvc.Confirm(ctx, seller.id, o.id)
 		requireAppError(t, "confirm", err, 400, "insufficient frozen balance")
 
-		if got := h.orderStatus(t, o.id); got != "paid" {
-			t.Fatalf("order status = %s, want paid (rolled back)", got)
+		if got := h.orderStatus(t, o.id); got != "matched" {
+			t.Fatalf("order status = %s, want matched (rolled back)", got)
 		}
 		h.requireBalance(t, "seller after rejected confirm", seller, "90", "10")
 		h.requireBalance(t, "buyer after rejected confirm", buyer, "0", "0")
@@ -716,7 +714,6 @@ func TestRepeatConfirmAndCancel(t *testing.T) {
 	listingID := h.createSellListing(t, seller, "100")
 
 	confirmed := h.placeOrder(t, buyer, listingID, "900")
-	h.mustPay(t, buyer, confirmed)
 	if err := h.orderSvc.Confirm(ctx, seller.id, confirmed.id); err != nil {
 		t.Fatalf("first confirm: %v", err)
 	}
@@ -804,7 +801,7 @@ func TestConcurrentOrderCancelConfirm(t *testing.T) {
 	}
 	h.requireListing(t, "after concurrent orders", listingID, "active", "0")
 
-	// 前兩筆：付款與取消（買方與賣方）同時競爭，取消只能有一個生效。
+	// 前兩筆：放行與取消（買方與賣方）同時競爭，只能有一個生效。
 	for _, p := range orders[:2] {
 		var wg sync.WaitGroup
 		start := make(chan struct{})
@@ -812,17 +809,14 @@ func TestConcurrentOrderCancelConfirm(t *testing.T) {
 			wg.Add(1)
 			go func() { defer wg.Done(); <-start; fn() }()
 		}
-		run(func() { _ = h.orderSvc.Pay(ctx, p.buyer.id, p.order.id) })
+		run(func() { _ = h.orderSvc.Confirm(ctx, seller.id, p.order.id) })
 		run(func() { _ = h.cancelOrder(p.buyer.id, p.order) })
 		run(func() { _ = h.cancelOrder(seller.id, p.order) })
 		close(start)
 		wg.Wait()
 	}
 
-	// 其餘三筆先付款，再各自同時放行三次：只能成功一次；同時下架掛單（有進行中訂單也可下架）。
-	for _, p := range orders[2:] {
-		h.mustPay(t, p.buyer, p.order)
-	}
+	// 其餘三筆（待放行）各自同時放行三次：只能成功一次；同時下架掛單（有進行中訂單也可下架）。
 	var successes atomic.Int64
 	{
 		var wg sync.WaitGroup
@@ -898,7 +892,6 @@ func TestLedgerRefs(t *testing.T) {
 	// 賣幣掛單：建立（freeze L）→ 成交（transfer 訂單）→ 下架（unfreeze L）。
 	sellID := h.createSellListing(t, seller, "100")
 	sold := h.placeOrder(t, buyer, sellID, "900")
-	h.mustPay(t, buyer, sold)
 	if err := h.orderSvc.Confirm(ctx, seller.id, sold.id); err != nil {
 		t.Fatal(err)
 	}
@@ -975,8 +968,6 @@ func TestBalanceConserved(t *testing.T) {
 	o2 := h.placeOrder(t, b2, listingID, "9")
 	o3 := h.placeOrder(t, b1, listingID, "700") // 700 / 30 = 23.333333333333333333（無條件捨去）
 	o4 := h.placeOrder(t, b2, listingID, "1500")
-	h.mustPay(t, b1, o1)
-	h.mustPay(t, b1, o3)
 	if err := h.orderSvc.Confirm(ctx, seller.id, o1.id); err != nil {
 		t.Fatal(err)
 	}

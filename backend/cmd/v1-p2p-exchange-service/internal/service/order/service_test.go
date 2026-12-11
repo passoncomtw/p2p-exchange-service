@@ -490,10 +490,6 @@ func statusTransitionCases() []statusTransitionCase {
 	ctx := context.Background()
 	return []statusTransitionCase{
 		{
-			name: "Pay", fromStatus: "matched", toStatus: "paid",
-			run: func(svc OrderService) error { return svc.Pay(ctx, testBuyerID, testOrderID) },
-		},
-		{
 			name: "Confirm", fromStatus: "paid", toStatus: "completed",
 			run: func(svc OrderService) error { return svc.Confirm(ctx, testSellerID, testOrderID) },
 		},
@@ -575,9 +571,13 @@ func (d *testDeps) cancel(uid int64) error {
 	return d.svc.Cancel(context.Background(), uid, app_interface.CancelOrderRequest{ID: testOrderID, Reason: "changed mind"})
 }
 
-func (d *testDeps) payAndConfirm() error {
-	if err := d.svc.Pay(context.Background(), testBuyerID, testOrderID); err != nil {
-		return err
+// confirm 賣方放行測試訂單。本版建立的訂單有放行期限，可直接放行；本版之前未付款的 matched 舊單不可放行，
+// 先種入舊版手動標記付款後的狀態（paid，並寫入放行期限）。
+func (d *testDeps) confirm() error {
+	if o := d.store.state.orders[testOrderID]; !o.AwaitingRelease() {
+		deadline := time.Now().Add(15 * time.Minute)
+		o.Status, o.ReleaseDeadline = "paid", &deadline
+		d.store.state.orders[testOrderID] = o
 	}
 	return d.svc.Confirm(context.Background(), testSellerID, testOrderID)
 }
@@ -625,8 +625,8 @@ func TestAccountingPaths(t *testing.T) {
 			},
 		},
 		{
-			path: "pay and confirm",
-			run:  func(d *testDeps) error { return d.payAndConfirm() },
+			path: "confirm",
+			run:  func(d *testDeps) error { return d.confirm() },
 			want: map[string]walletWant{
 				"sell": {sellerAvailable: 0, sellerFrozen: 90, buyerAvailable: 10, remaining: 90},
 				"buy":  {sellerAvailable: 90, sellerFrozen: 0, buyerAvailable: 10, remaining: 90},

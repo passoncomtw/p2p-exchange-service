@@ -428,11 +428,8 @@ func TestMerchantWSEventIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.orderSvc.Pay(ctx, buyer, completed.ID); err != nil {
-		t.Fatal(err)
-	}
 	e.mustDo(t, http.MethodPut, fmt.Sprintf("/merchant/orders/%d/confirm", completed.ID), seller.token, nil, nil)
-	sellerConn.awaitStatuses(t, completed.ID, "matched", "paid", "completed")
+	sellerConn.awaitStatuses(t, completed.ID, "matched", "completed")
 
 	cancelled, err := e.takeListing(buyer, listingID, "300")
 	if err != nil {
@@ -442,14 +439,6 @@ func TestMerchantWSEventIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	sellerConn.awaitStatuses(t, cancelled.ID, "matched", "cancelled")
-
-	// 待放行：商家可直接放行 matched 訂單。
-	releasedPending, err := e.takeListing(buyer, listingID, "300")
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.mustDo(t, http.MethodPut, fmt.Sprintf("/merchant/orders/%d/confirm", releasedPending.ID), seller.token, nil, nil)
-	sellerConn.awaitStatuses(t, releasedPending.ID, "matched", "completed")
 
 	otherConn.expectNoMessage(t, "merchant whose merchants.id equals the seller's app_users.id")
 }

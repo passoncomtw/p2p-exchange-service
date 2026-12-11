@@ -104,35 +104,6 @@ func (h *OrderHandler) Get(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(resp))
 }
 
-// Pay 標記已付款。
-//
-//	@Summary		標記已付款
-//	@Description	訂單必須為 matched 狀態，成功後轉為 paid。綠界付款的訂單（paymentChannel=ecpay）不可手動標記，回 400。
-//	@Tags			app-orders
-//	@Security		ApiKeyAuth
-//	@Produce		json
-//	@Param			id	path		int	true	"訂單 ID"	Example(1)
-//	@Success		200	{object}	response.Body
-//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
-//	@Failure		404	{object}	response.ErrorBody	"訂單不存在"
-//	@Failure		409	{object}	response.ErrorBody	"訂單狀態已變更"
-//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
-//	@Router			/app/orders/{id}/pay [put]
-func (h *OrderHandler) Pay(w http.ResponseWriter, r *http.Request) {
-	var req app_interface.UpdateOrderPathRequest
-	if err := httpx.Parse(r, &req); err != nil {
-		httpx.WriteJsonCtx(r.Context(), w, http.StatusBadRequest, response.Fail(http.StatusBadRequest, err.Error()))
-		return
-	}
-	uid := ctxUID(r)
-	if err := h.svc.Pay(r.Context(), uid, req.ID); err != nil {
-		code := appErrCode(err)
-		httpx.WriteJsonCtx(r.Context(), w, code, response.Fail(code, err.Error()))
-		return
-	}
-	httpx.OkJsonCtx(r.Context(), w, response.Success(nil))
-}
-
 // Confirm 放行訂單。
 //
 //	@Summary		放行訂單

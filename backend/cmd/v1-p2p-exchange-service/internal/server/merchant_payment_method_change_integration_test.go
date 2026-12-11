@@ -169,10 +169,7 @@ func TestMerchantChangePaymentMethod(t *testing.T) {
 	if acc := h.orderReceivingAccount(t, m, after.ID); acc == nil || acc.AccountNumber != "0123-4567890" {
 		t.Fatalf("new order receiving account = %+v", acc)
 	}
-	// 既有訂單照常完成，不受更換影響。
-	if err := h.orderSvc.Pay(context.Background(), buyer, before.ID); err != nil {
-		t.Fatalf("pay existing order: %v", err)
-	}
+	// 既有訂單（待放行）照常完成，不受更換影響。
 	h.mustDo(t, http.MethodPut, fmt.Sprintf("/merchant/orders/%d/confirm", before.ID), m.token, nil, nil)
 }
 

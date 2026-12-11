@@ -38,10 +38,8 @@ var expectedAppRoutes = []string{
 	"POST /app/orders",
 	"GET /app/orders",
 	"GET /app/orders/:id",
-	"PUT /app/orders/:id/pay",
 	"PUT /app/orders/:id/confirm",
 	"PUT /app/orders/:id/cancel",
-	"POST /app/orders/:id/payment",
 	"GET /app/orders/:id/payment",
 }
 
@@ -141,5 +139,23 @@ func TestFiatWithdrawRouteNotMounted(t *testing.T) {
 	}
 	if code := sendApp(t, http.MethodPost, base+"/app/wallets/crypto/withdraw", ""); code != http.StatusUnauthorized {
 		t.Errorf("POST /app/wallets/crypto/withdraw without token: got %d, want 401", code)
+	}
+}
+
+// TestOrderPaymentRoutesNotMounted v1.0.0 訂單建立即待放行：手動標記付款（PUT /app/orders/:id/pay）
+// 與建立綠界付款（POST /app/orders/:id/payment）都已移除。帶有效 App JWT 呼叫標記付款得 404；
+// 建立付款因同路徑仍保留查詢付款（GET），go-zero 回 405；兩者都不會進入 handler。
+func TestOrderPaymentRoutesNotMounted(t *testing.T) {
+	base := startAppRoutesServer(t, Params{})
+	token := signToken(t, testAppSecret, jwt.MapClaims{"uid": 11})
+
+	if code := sendApp(t, http.MethodPut, base+"/app/orders/1/pay", token); code != http.StatusNotFound {
+		t.Errorf("PUT /app/orders/1/pay with valid token: got %d, want 404", code)
+	}
+	if code := sendApp(t, http.MethodPost, base+"/app/orders/1/payment", token); code != http.StatusNotFound && code != http.StatusMethodNotAllowed {
+		t.Errorf("POST /app/orders/1/payment with valid token: got %d, want 404 or 405", code)
+	}
+	if code := sendApp(t, http.MethodGet, base+"/app/orders/1/payment", ""); code != http.StatusUnauthorized {
+		t.Errorf("GET /app/orders/1/payment without token: got %d, want 401", code)
 	}
 }

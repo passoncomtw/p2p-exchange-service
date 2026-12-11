@@ -517,13 +517,10 @@ func TestMerchantBusinessIsolation(t *testing.T) {
 	}
 	h.requireBalance(t, "after listings", b.appUserID, "940", "60")
 
-	// App 使用者吃 A 的掛單並付款：B 看不到也無法放行，A 可以放行。
+	// App 使用者吃 A 的掛單（建立即待放行）：B 看不到也無法放行，A 可以放行。
 	order, err := h.takeListing(buyer, listingA, "300")
 	if err != nil {
 		t.Fatalf("take listing: %v", err)
-	}
-	if err := h.orderSvc.Pay(context.Background(), buyer, order.ID); err != nil {
-		t.Fatalf("pay: %v", err)
 	}
 	var ordersB app_interface.ListOrdersResponse
 	h.mustDo(t, http.MethodGet, "/merchant/orders", b.token, nil, &ordersB)
@@ -533,7 +530,7 @@ func TestMerchantBusinessIsolation(t *testing.T) {
 	h.expectStatus(t, "confirm peer order", http.StatusForbidden, http.MethodPut, fmt.Sprintf("/merchant/orders/%d/confirm", order.ID), b.token, nil)
 
 	var ordersA app_interface.ListOrdersResponse
-	h.mustDo(t, http.MethodGet, "/merchant/orders?status=paid", a.token, nil, &ordersA)
+	h.mustDo(t, http.MethodGet, "/merchant/orders?status=matched", a.token, nil, &ordersA)
 	if len(ordersA.List) != 1 || ordersA.List[0].ID != order.ID || ordersA.List[0].SellerID != a.appUserID {
 		t.Fatalf("merchant a orders = %+v", ordersA.List)
 	}

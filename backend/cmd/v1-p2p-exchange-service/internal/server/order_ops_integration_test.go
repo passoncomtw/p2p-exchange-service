@@ -160,10 +160,10 @@ func TestForceCancelRejectedOutsideMatched(t *testing.T) {
 	p := h.parties(t)
 
 	paid := h.createOrder(t, p)
-	h.payOrder(t, p, paid, 300)
+	h.seedLegacyPaid(t, p, paid, 300)
 
 	completed := h.createOrder(t, p)
-	h.payOrder(t, p, completed, 300)
+	h.seedLegacyPaid(t, p, completed, 300)
 	h.confirm(t, p.seller.token, completed, http.StatusOK)
 
 	// 付款逾時已移除；舊資料的 timeout 列以「買方取消釋放額度後改標 timeout」重現，額度與舊逾時相同。
@@ -263,45 +263,45 @@ func TestForceCancelRaces(t *testing.T) {
 		for i := 0; i < rounds; i++ {
 			orderID := h.createOrder(t, p)
 			var wg sync.WaitGroup
-			var fc, pay kycResult
+			var fc kycResult
+			var payErr error
 			wg.Add(2)
 			go func() { defer wg.Done(); fc = h.forceCancel(t, "super", orderID, forceCancelReason) }()
 			go func() {
 				defer wg.Done()
-				pay = h.call(t, http.MethodPost, fmt.Sprintf("/app/orders/%d/payment", orderID), p.buyer.token, `{"method":"atm"}`)
+				_, payErr = h.paymentSvc.CreatePayment(context.Background(), p.buyer.id, orderID, "atm")
 			}()
 			wg.Wait()
 			status := h.orderStatus(t, orderID)
 			pending := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE order_id = $1 AND status = 'pending'`, orderID)
 			switch {
-			case fc.status == http.StatusOK && pay.status == http.StatusBadRequest && status == "cancelled" && pending == 0:
-			case fc.status == http.StatusConflict && pay.status == http.StatusOK && status == "matched" && pending == 1:
+			case fc.status == http.StatusOK && payErr != nil && status == "cancelled" && pending == 0:
+			case fc.status == http.StatusConflict && payErr == nil && status == "matched" && pending == 1:
 			default:
-				t.Fatalf("force cancel %d (%s), payment %d (%s), order %s, pending %d", fc.status, fc.raw, pay.status, pay.raw, status, pending)
+				t.Fatalf("force cancel %d (%s), payment %v, order %s, pending %d", fc.status, fc.raw, payErr, status, pending)
 			}
 			h.assertReleaseInvariants(t, p)
 		}
 	})
 }
 
-// TestReleaseDeadlineFromECPayPayment 綠界付款確認寫入放行期限 = 付款時間 + 當下的放行逾時分鐘數；
-// 修改設定只影響之後轉為 paid 的訂單。App 詳情回傳放行期限與是否逾時。
-func TestReleaseDeadlineFromECPayPayment(t *testing.T) {
+// TestReleaseDeadlineFromSettingsAtCreate 建單時寫入放行期限 = 建單時間 + 當下的放行逾時分鐘數；
+// 修改設定只影響之後建立的訂單。App 詳情回傳放行期限與是否逾時。
+func TestReleaseDeadlineFromSettingsAtCreate(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
 
 	first := h.createOrder(t, p)
-	h.payOrder(t, p, first, 300)
 	if _, err := h.db.Exec(context.Background(), `UPDATE system_settings SET release_timeout_minutes = 30 WHERE id = 1`); err != nil {
 		t.Fatal(err)
 	}
 	second := h.createOrder(t, p)
-	h.payOrder(t, p, second, 300)
 
 	for orderID, minutes := range map[int64]int{first: 15, second: 30} {
-		if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND status = 'paid'
-			AND release_deadline = paid_at + make_interval(mins => $2)`, orderID, minutes); n != 1 {
-			t.Fatalf("order %d release deadline is not paid_at + %d minutes", orderID, minutes)
+		if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND status = 'matched'
+			AND release_deadline BETWEEN created_at + make_interval(mins => $2) - INTERVAL '1 minute'
+			AND created_at + make_interval(mins => $2) + INTERVAL '1 minute'`, orderID, minutes); n != 1 {
+			t.Fatalf("order %d release deadline is not created_at + %d minutes", orderID, minutes)
 		}
 		res := h.want(t, "app detail", http.StatusOK, http.MethodGet, fmt.Sprintf("/app/orders/%d", orderID), p.buyer.token, "")
 		var item struct {
@@ -311,12 +311,6 @@ func TestReleaseDeadlineFromECPayPayment(t *testing.T) {
 		if err := json.Unmarshal(res.data, &item); err != nil || item.ReleaseDeadline == nil || item.ReleaseOverdue == nil || *item.ReleaseOverdue {
 			t.Fatalf("app detail = %s", res.raw)
 		}
-	}
-	// 新訂單建立時即寫入放行期限（v1.0.0 待放行）。
-	matched := h.createOrder(t, p)
-	res := h.want(t, "matched detail", http.StatusOK, http.MethodGet, fmt.Sprintf("/app/orders/%d", matched), p.buyer.token, "")
-	if strings.Contains(string(res.data), `"releaseDeadline":null`) || !strings.Contains(string(res.data), `"releaseOverdue":false`) {
-		t.Fatalf("matched detail = %s", res.raw)
 	}
 }
 
@@ -329,7 +323,7 @@ func TestRemindAndOverdueRelease(t *testing.T) {
 
 	orderID := h.createOrder(t, p)
 	matched := h.createOrder(t, p)
-	h.payOrder(t, p, orderID, 300)
+	h.seedLegacyPaid(t, p, orderID, 300)
 
 	if res := h.remind(t, "cs", orderID); res.status != http.StatusConflict {
 		t.Fatalf("remind before deadline = %d", res.status)
@@ -430,7 +424,7 @@ func TestBackendOrderListFilters(t *testing.T) {
 	matchedA := h.createOrder(t, p)
 	matchedB := h.createOrder(t, p)
 	paid := h.createOrder(t, p)
-	h.payOrder(t, p, paid, 300)
+	h.seedLegacyPaid(t, p, paid, 300)
 
 	for _, query := range []string{"tab=bogus", "tab=PAID", "limit=0", "limit=101", "offset=-1"} {
 		if res := h.call(t, http.MethodGet, "/backend/orders?"+query, h.tokens["cs"], ""); res.status != http.StatusBadRequest {

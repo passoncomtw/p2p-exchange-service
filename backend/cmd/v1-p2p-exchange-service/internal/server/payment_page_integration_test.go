@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -18,14 +19,13 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/zeromicro/go-zero/core/conf"
 	"github.com/zeromicro/go-zero/rest"
-	"github.com/zeromicro/go-zero/rest/handler"
-	"github.com/zeromicro/go-zero/rest/router"
 
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
 	orderpaymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_payment"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/handlers"
 	orderpayment_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order_payment"
+	apierrors "p2p-exchange/internal/errors"
 	"p2p-exchange/internal/infra/rdb"
 	"p2p-exchange/pkg/ecpay"
 )
@@ -239,16 +239,16 @@ func TestPaymentPageOneTimeLink(t *testing.T) {
 	h.assertListingConserved(t, p)
 }
 
-// TestPaymentPageOnlyBuyerGetsLink 賣方與第三人建立付款回 404 且回應不含付款頁連結。
+// TestPaymentPageOnlyBuyerGetsLink 賣方與第三人建立付款回 404 且不回付款頁連結。
 func TestPaymentPageOnlyBuyerGetsLink(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
 	orderID := h.createOrder(t, p)
-	path := fmt.Sprintf("/app/orders/%d/payment", orderID)
 	for label, u := range map[string]kycUser{"seller": p.seller, "stranger": p.stranger} {
-		res := h.want(t, label, http.StatusNotFound, http.MethodPost, path, u.token, `{"method":"atm"}`)
-		if strings.Contains(res.raw, "pageUrl") || strings.Contains(res.raw, "/pay/ecpay/") {
-			t.Fatalf("%s response leaks a page link: %s", label, res.raw)
+		resp, err := h.paymentSvc.CreatePayment(context.Background(), u.id, orderID, "atm")
+		var appErr *apierrors.AppError
+		if resp != nil || !errors.As(err, &appErr) || appErr.Code != http.StatusNotFound {
+			t.Fatalf("%s: resp %+v, err %v", label, resp, err)
 		}
 	}
 	if n := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE order_id = $1`, orderID); n != 0 {
@@ -287,23 +287,15 @@ func TestPaymentPageRedisFailure(t *testing.T) {
 	broken := rdb.NewFromConfig(rdb.Config{Addr: fmt.Sprintf("127.0.0.1:%d", freePort(t))})
 	t.Cleanup(func() { _ = broken.Close() })
 	svc := orderpayment_service.New(h.cfg, h.conn, orderrepo.New(h.conn), orderpaymentrepo.New(h.conn), broken)
-	api := handlers.NewOrderPaymentHandler(svc)
 
-	rt := router.NewRouter()
-	if err := rt.Handle(http.MethodPost, "/app/orders/:id/payment", handler.Authorize(testAppSecret)(http.HandlerFunc(api.Create))); err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/app/orders/%d/payment", orderID), strings.NewReader(`{"method":"atm"}`))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+p.buyer.token)
-	rec := httptest.NewRecorder()
-	rt.ServeHTTP(rec, req)
-	if rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "pageUrl") {
-		t.Fatalf("got %d %s", rec.Code, rec.Body.String())
+	resp, err := svc.CreatePayment(context.Background(), p.buyer.id, orderID, "atm")
+	var appErr *apierrors.AppError
+	if resp != nil || !errors.As(err, &appErr) || appErr.Code != http.StatusServiceUnavailable {
+		t.Fatalf("create payment: resp %+v, err %v", resp, err)
 	}
 
 	page := newPaymentPageRoute(handlers.NewPaymentPageHandler(h.cfg, svc, nil), paymentPageTimeout)
-	rec = httptest.NewRecorder()
+	rec := httptest.NewRecorder()
 	page.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/pay/ecpay/"+strings.Repeat("A", 43), nil))
 	if rec.Code != http.StatusServiceUnavailable || rec.Body.String() != handlers.PaymentPageUnavailableBody {
 		t.Fatalf("page got %d %s", rec.Code, rec.Body.String())

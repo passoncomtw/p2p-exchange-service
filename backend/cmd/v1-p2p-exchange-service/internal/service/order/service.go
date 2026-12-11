@@ -57,9 +57,6 @@ var errInvalidFiatAmount = apierrors.New(400, "fiatAmount must be a positive who
 // errFiatAmountTooSmall 下單金額依單價換算後的加密貨幣數量為 0。
 var errFiatAmountTooSmall = apierrors.New(400, "fiatAmount is too small for the listing price")
 
-// errECPayOrderManualPay 綠界付款的訂單只能由綠界付款確認轉為已付款，不可手動標記。
-var errECPayOrderManualPay = apierrors.New(400, "this order must be paid through ECPay")
-
 // errECPayOrderSellerCancel 綠界付款的訂單在待付款時只有買方可取消。
 var errECPayOrderSellerCancel = apierrors.New(400, "seller cannot cancel an ECPay order awaiting payment")
 
@@ -68,7 +65,6 @@ type OrderService interface {
 	List(ctx context.Context, uid int64, req app_interface.ListOrdersRequest) (*app_interface.ListOrdersResponse, error)
 	// Get 回傳訂單詳情；只有該筆訂單的買方或賣方可查詢，其他人一律視為訂單不存在。
 	Get(ctx context.Context, uid, id int64) (*app_interface.OrderItem, error)
-	Pay(ctx context.Context, uid, id int64) error
 	Confirm(ctx context.Context, uid, id int64) error
 	Cancel(ctx context.Context, uid int64, req app_interface.CancelOrderRequest) error
 }
@@ -400,55 +396,6 @@ func (s *orderService) Get(ctx context.Context, uid, id int64) (*app_interface.O
 	}
 	item := ToOrderItem(order)
 	return &item, nil
-}
-
-func (s *orderService) Pay(ctx context.Context, uid, id int64) error {
-	order, err := s.orderRepo.FindByID(ctx, id)
-	if err != nil {
-		if err == sqlx.ErrNotFound {
-			return apierrors.ErrNotFound
-		}
-		return apierrors.ErrInternal
-	}
-	if order.BuyerID != uid {
-		return apierrors.ErrForbidden
-	}
-	if order.PaymentChannel == entity.PaymentChannelECPay {
-		return errECPayOrderManualPay
-	}
-	if order.Status != "matched" {
-		return apierrors.New(400, "order is not in matched status")
-	}
-
-	// 放行期限取自當下的系統設定，讀不到一律拒絕，不轉換狀態。
-	settings, err := s.settingRepo.Get(ctx)
-	if err != nil {
-		return apierrors.ErrInternal
-	}
-
-	fromStatus := "matched"
-	now := time.Now()
-	n, err := s.orderRepo.UpdateStatus(ctx, id, fromStatus, "paid", map[string]interface{}{
-		"paid_at":          now,
-		"release_deadline": ReleaseDeadlineFor(now, settings),
-	})
-	if err != nil {
-		return apierrors.ErrInternal
-	}
-	if n == 0 {
-		return errOrderStatusChanged
-	}
-
-	_ = s.statusLogRepo.Append(ctx, &orderstatuslogrepo.OrderStatusLog{
-		OrderID:      id,
-		FromStatus:   &fromStatus,
-		ToStatus:     "paid",
-		OperatorType: "buyer",
-		OperatorID:   &uid,
-	})
-
-	s.publishOrderStatusChanged(order, "paid")
-	return nil
 }
 
 func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {

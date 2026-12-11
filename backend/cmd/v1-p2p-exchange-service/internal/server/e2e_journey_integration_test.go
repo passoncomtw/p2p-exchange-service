@@ -414,7 +414,8 @@ func (e *e2eEnv) decodeLogin(t *testing.T, res kycResult, phone string) e2eUser 
 	return e2eUser{kycUser: kycUser{id: out.User.ID, token: out.AccessToken}, phone: phone}
 }
 
-// pay 買方以綠界 ATM 付款：假綠界回報實付 paid 元，付款通知重送 repeats 次；回傳特店交易編號。
+// pay 買方以綠界 ATM 付款（付款嘗試以付款服務建立，App 端點已移除）：假綠界回報實付 paid 元，付款通知重送 repeats 次；
+// 回傳特店交易編號。
 func (e *e2eEnv) pay(t *testing.T, p payParties, orderID, paid int64, repeats int) string {
 	t.Helper()
 	form := e.startPayment(t, p, orderID, "atm")
@@ -579,26 +580,26 @@ func TestE2EJourney(t *testing.T) {
 		e.assertConserved(t, "after kyc")
 	})
 
-	step("04 足額訂單：綠界付款、重複回調、商家放行", func(t *testing.T) {
+	step("04 足額訂單：建立即待放行、綠界付款只記異常、重複回調、商家放行", func(t *testing.T) {
 		fullOrder = e.createOrderOn(t, parties, listingID, "300")
 		e.assertUSDTWallet(t, "merchant with matched order", merchant.appUserID, "900", "100")
 		if st := e.biz.listingState(t, listingID); !decimal.RequireFromString(st.Remaining).Equal(decimal.NewFromInt(90)) {
 			t.Fatalf("remaining after order = %s", st.Remaining)
 		}
 		tradeNo := e.pay(t, parties, fullOrder, 300, 3)
-		if s := e.orderStatus(t, fullOrder); s != "paid" {
+		if s := e.orderStatus(t, fullOrder); s != "matched" {
 			t.Fatalf("status = %s", s)
 		}
-		if n := e.count(t, `SELECT COUNT(*) FROM order_status_logs WHERE order_id = $1 AND to_status = 'paid'`, fullOrder); n != 1 {
-			t.Fatalf("paid transitions after repeated callbacks = %d", n)
+		if n := e.count(t, `SELECT COUNT(*) FROM order_status_logs WHERE order_id = $1 AND to_status = 'paid'`, fullOrder); n != 0 {
+			t.Fatalf("paid transitions after callbacks = %d", n)
 		}
-		if n := e.count(t, `SELECT COUNT(*) FROM payment_anomalies WHERE merchant_trade_no = $1`, tradeNo); n != 0 {
-			t.Fatalf("anomalies for exact payment = %d", n)
+		if n := e.anomalyCount(t, tradeNo, "late_payment"); n != 1 {
+			t.Fatalf("anomalies for repeated callbacks = %d", n)
 		}
 		got := e.orderAmounts(t, parties, fullOrder)
-		requireField(t, "paidAmount", got.PaidAmount, "300")
-		requireField(t, "releasableAmount", got.ReleasableAmount, "10")
-		e.assertConserved(t, "full order paid")
+		requireField(t, "paidAmount", got.PaidAmount, "")
+		requireField(t, "releasableAmount", got.ReleasableAmount, "")
+		e.assertConserved(t, "full order pending release")
 
 		e.merchantConfirm(t, merchant, fullOrder, http.StatusOK)
 		e.merchantConfirm(t, merchant, fullOrder, http.StatusBadRequest)
@@ -616,9 +617,9 @@ func TestE2EJourney(t *testing.T) {
 		e.assertConserved(t, "full order released")
 	})
 
-	step("05 少付訂單：依實付換算放行、餘額退回掛單", func(t *testing.T) {
+	step("05 舊資料的少付 paid 訂單：依實付換算放行、餘額退回掛單", func(t *testing.T) {
 		underOrder = e.createOrderOn(t, parties, listingID, "300")
-		e.pay(t, parties, underOrder, 299, 2)
+		e.seedLegacyPaid(t, parties, underOrder, 299)
 		got := e.orderAmounts(t, parties, underOrder)
 		if got.Status != "paid" {
 			t.Fatalf("status = %s", got.Status)
@@ -690,7 +691,6 @@ func TestE2EJourney(t *testing.T) {
 
 	step("08 放行逾時：總覽、催辦與放行", func(t *testing.T) {
 		orderID := e.createOrderOn(t, parties, listingID, "300")
-		e.pay(t, parties, orderID, 300, 1)
 		if res := e.remind(t, "cs", orderID); res.status != http.StatusConflict {
 			t.Fatalf("remind before deadline = %d", res.status)
 		}
@@ -902,8 +902,8 @@ func TestE2EJourney(t *testing.T) {
 			orderID  int64
 			statuses []string
 		}{
-			{fullOrder, []string{"matched", "paid", "completed"}},
-			{underOrder, []string{"matched", "paid", "completed"}},
+			{fullOrder, []string{"matched", "completed"}},
+			{underOrder, []string{"matched", "completed"}},
 			{cancelledOrder, []string{"matched", "cancelled"}},
 			{lateOrder, []string{"matched", "cancelled"}},
 		} {

@@ -174,7 +174,7 @@ func TestActiveOrderLimit(t *testing.T) {
 
 	first := h.placeOrder(t, taker, sellListing, "300")
 	requireAppError(t, "second while matched", h.tryOrder(taker, sellListing, "300"), 400, fmt.Sprintf(activeLimitMessage, 1))
-	h.mustPay(t, taker, first)
+	h.markLegacyPaid(t, first)
 	requireAppError(t, "second while paid", h.tryOrder(taker, sellListing, "300"), 400, fmt.Sprintf(activeLimitMessage, 1))
 	if err := h.orderSvc.Confirm(context.Background(), seller.id, first.id); err != nil {
 		t.Fatalf("confirm: %v", err)
