@@ -43,12 +43,14 @@ func (h *WalletHandler) List(w http.ResponseWriter, r *http.Request) {
 // ListLedgers 查詢指定幣別的錢包帳本流水。
 //
 //	@Summary		查詢指定幣別的錢包帳本流水
+//	@Description	訂單流水（freeze、unfreeze、transfer_in、transfer_out 且關聯單號為訂單）附 merchantName：該訂單掛單擁有者的商家名稱；
+//	@Description	其他流水（提幣、充值、掛單鎖定等）或擁有者非商家為空字串。
 //	@Tags			app-wallets
 //	@Security		ApiKeyAuth
 //	@Produce		json
 //	@Param			currency	path		string	true	"幣別代碼"	Example(USDT)
 //	@Param			request	query	app_interface.ListWalletLedgersRequest	false	"查詢條件"
-//	@Success		200	{object}	response.Body{data=app_interface.ListWalletLedgersResponse}
+//	@Success		200	{object}	response.Body{data=app_interface.AppListWalletLedgersResponse}
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
 //	@Failure		404	{object}	response.ErrorBody	"該幣別錢包不存在"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"

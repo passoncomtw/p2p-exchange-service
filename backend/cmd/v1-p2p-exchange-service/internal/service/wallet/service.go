@@ -30,8 +30,8 @@ type WalletService interface {
 	ListWallets(ctx context.Context, uid int64) (*app_interface.ListWalletsResponse, error)
 	// ListAppWallets 同 ListWallets，USDT 錢包另附鎖定明細（一次查詢取得），其他幣別明細為 "0"。
 	ListAppWallets(ctx context.Context, uid int64) (*app_interface.AppListWalletsResponse, error)
-	// ListLedgers 分頁回傳使用者指定幣別的帳本流水；該幣別錢包不存在時回傳 404。
-	ListLedgers(ctx context.Context, uid int64, currency string, limit, offset int64) (*app_interface.ListWalletLedgersResponse, error)
+	// ListLedgers 分頁回傳使用者指定幣別的帳本流水（App 用，訂單流水附掛單擁有者商家名稱）；該幣別錢包不存在時回傳 404。
+	ListLedgers(ctx context.Context, uid int64, currency string, limit, offset int64) (*app_interface.AppListWalletLedgersResponse, error)
 	// ListLedgersFiltered 同 ListLedgers，另可依分類（walletrepo.LedgerCategories）與關聯單號前綴篩選，空字串為不篩選；
 	// limit 預設 20、上限 100；分類不合法或單號超過 30 字元回 400。
 	ListLedgersFiltered(ctx context.Context, uid int64, currency, category, refPrefix string, limit, offset int64) (*app_interface.ListWalletLedgersResponse, error)
@@ -88,8 +88,33 @@ func (s *walletService) ListAppWallets(ctx context.Context, uid int64) (*app_int
 	return &app_interface.AppListWalletsResponse{List: list}, nil
 }
 
-func (s *walletService) ListLedgers(ctx context.Context, uid int64, currency string, limit, offset int64) (*app_interface.ListWalletLedgersResponse, error) {
-	return s.listLedgers(ctx, uid, currency, walletrepo.LedgerFilter{}, limit, offset)
+// orderLedgerTypes 屬於訂單的流水類型；其關聯單號為訂單編號時才查商家名稱（掛單造成的 freeze、unfreeze 關聯單號為 L 開頭，查不到訂單）。
+var orderLedgerTypes = []string{"freeze", "unfreeze", "transfer_in", "transfer_out"}
+
+func (s *walletService) ListLedgers(ctx context.Context, uid int64, currency string, limit, offset int64) (*app_interface.AppListWalletLedgersResponse, error) {
+	ledgers, err := s.listLedgers(ctx, uid, currency, walletrepo.LedgerFilter{}, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	var orderNos []string
+	for _, l := range ledgers.List {
+		if l.RefOrderNo != nil && slices.Contains(orderLedgerTypes, l.Type) && !slices.Contains(orderNos, *l.RefOrderNo) {
+			orderNos = append(orderNos, *l.RefOrderNo)
+		}
+	}
+	names, err := s.walletRepo.OrderOwnerMerchantNames(ctx, orderNos)
+	if err != nil {
+		return nil, apierrors.ErrInternal
+	}
+	list := make([]app_interface.AppWalletLedgerItem, 0, len(ledgers.List))
+	for _, l := range ledgers.List {
+		item := app_interface.AppWalletLedgerItem{WalletLedgerItem: l}
+		if l.RefOrderNo != nil && slices.Contains(orderLedgerTypes, l.Type) {
+			item.MerchantName = names[*l.RefOrderNo]
+		}
+		list = append(list, item)
+	}
+	return &app_interface.AppListWalletLedgersResponse{List: list, Total: ledgers.Total}, nil
 }
 
 func (s *walletService) ListLedgersFiltered(ctx context.Context, uid int64, currency, category, refPrefix string, limit, offset int64) (*app_interface.ListWalletLedgersResponse, error) {

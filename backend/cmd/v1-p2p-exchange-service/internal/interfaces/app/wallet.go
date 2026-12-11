@@ -47,3 +47,14 @@ type ListWalletLedgersResponse struct {
 	List  []WalletLedgerItem `json:"list"`
 	Total int64              `json:"total" example:"1"`
 }
+
+// AppWalletLedgerItem App 錢包流水：共用的 WalletLedgerItem 加上交易對象商家名稱（商戶流水回應不含此欄位）。
+type AppWalletLedgerItem struct {
+	WalletLedgerItem
+	MerchantName string `json:"merchantName" example:"範例商行"` // 訂單流水（freeze、unfreeze、transfer_in、transfer_out 且關聯單號為訂單）的掛單擁有者商家名稱；其他流水或擁有者非商家為空字串
+}
+
+type AppListWalletLedgersResponse struct {
+	List  []AppWalletLedgerItem `json:"list"`
+	Total int64                 `json:"total" example:"1"`
+}
