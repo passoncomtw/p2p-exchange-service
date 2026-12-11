@@ -9050,7 +9050,9 @@
                     "example": 0
                 },
                 "paymentMethodId": {
+                    "description": "沒有收款帳戶的訂單為 null",
                     "type": "integer",
+                    "x-nullable": true,
                     "example": 1
                 },
                 "platformFeeAmount": {
@@ -9812,7 +9814,9 @@
                     "example": "atm"
                 },
                 "paymentMethodId": {
+                    "description": "沒有收款帳戶的訂單為 null",
                     "type": "integer",
+                    "x-nullable": true,
                     "example": 1
                 },
                 "platformFeeAmount": {
@@ -9996,7 +10000,9 @@
                     "example": 0
                 },
                 "paymentMethodId": {
+                    "description": "沒有收款帳戶的訂單為 null",
                     "type": "integer",
+                    "x-nullable": true,
                     "example": 1
                 },
                 "platformFeeAmount": {
@@ -11955,7 +11961,9 @@
                     "example": "atm"
                 },
                 "paymentMethodId": {
+                    "description": "沒有收款帳戶的訂單為 null",
                     "type": "integer",
+                    "x-nullable": true,
                     "example": 1
                 },
                 "platformFeeAmount": {
@@ -12132,7 +12140,9 @@
                     "example": 0
                 },
                 "paymentMethodId": {
+                    "description": "沒有收款帳戶的訂單為 null",
                     "type": "integer",
+                    "x-nullable": true,
                     "example": 1
                 },
                 "platformFeeAmount": {

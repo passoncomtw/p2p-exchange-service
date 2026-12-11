@@ -324,7 +324,7 @@ func TestCreateOrderSellListingDoesNotFreeze(t *testing.T) {
 	assertRemaining(t, d, testListingSize-testCryptoValue)
 
 	o := d.store.state.orders[testOrderID]
-	if o.SellerID != testSellerID || o.BuyerID != testBuyerID || o.ListingType != "sell" || o.Status != "matched" || o.PaymentMethodID != 5 {
+	if o.SellerID != testSellerID || o.BuyerID != testBuyerID || o.ListingType != "sell" || o.Status != "matched" || o.PaymentMethodID == nil || *o.PaymentMethodID != 5 {
 		t.Fatalf("unexpected order: %+v", o)
 	}
 	if len(d.store.state.escrows) != 1 || d.store.state.escrows[0].Action != "lock" || d.store.state.escrows[0].Amount.Equal(toDecimal(testCryptoValue)) == false {

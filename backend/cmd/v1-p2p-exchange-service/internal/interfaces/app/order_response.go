@@ -25,7 +25,7 @@ type OrderItem struct {
 	PaymentFeeAmount  decimal.Decimal `json:"paymentFeeAmount" example:"0"`
 	TotalFee          decimal.Decimal `json:"totalFee" example:"0"`
 	TotalAmount       decimal.Decimal `json:"totalAmount" example:"3250"`
-	PaymentMethodID   int64           `json:"paymentMethodId" example:"1"`
+	PaymentMethodID   *int64          `json:"paymentMethodId" extensions:"x-nullable" example:"1"`                                 // 沒有收款帳戶的訂單為 null
 	Status            string          `json:"status" enums:"matched,paid,releasing,completed,cancelled,timeout" example:"matched"` // matched / paid / releasing / completed / cancelled / timeout
 	PaymentChannel    string          `json:"paymentChannel" enums:"manual,ecpay" example:"ecpay"`                                 // manual：買方標記已付款；ecpay：由綠界付款確認
 	PaymentDeadline   string          `json:"paymentDeadline" example:"2026-11-21T04:45:00Z"`                                      // UTC RFC3339

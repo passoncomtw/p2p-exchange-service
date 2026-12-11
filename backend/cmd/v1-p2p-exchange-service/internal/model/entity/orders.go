@@ -32,10 +32,11 @@ type Order struct {
 	PaymentFeeAmount  decimal.Decimal `db:"payment_fee_amount"`
 	TotalFee          decimal.Decimal `db:"total_fee"`
 	TotalAmount       decimal.Decimal `db:"total_amount"`
-	PaymentMethodID   int64           `db:"payment_method_id"`
-	Status            string          `db:"status"`
-	PaymentChannel    string          `db:"payment_channel"`
-	PaymentDeadline   time.Time       `db:"payment_deadline"`
+	// PaymentMethodID 訂單成立時記錄的收款帳戶；沒有收款帳戶的訂單為 nil（migration 027 起可為 NULL）。
+	PaymentMethodID *int64    `db:"payment_method_id"`
+	Status          string    `db:"status"`
+	PaymentChannel  string    `db:"payment_channel"`
+	PaymentDeadline time.Time `db:"payment_deadline"`
 	// PaidAmount 綠界查詢確認的實付金額（新台幣元）；manual 訂單與尚未付款的訂單為 NULL。
 	PaidAmount decimal.NullDecimal `db:"paid_amount"`
 	// ReleasedAmount 放行時實際轉給買方的數量；completed 且為 NULL 時視為 CryptoAmount（見 orderallocation.SettledReleasedAmount）。
