@@ -269,7 +269,41 @@ curl -s -X POST $B/backend/members/<memberId>/deposit -H "$J" -H "Authorization:
 
 2. 只 revert B1 的第 2 至第 9 個 commit（`feat(order): 商家可放行待放行的 matched 訂單` 起至本節文件更新），保留第 1 個 commit `build(db): 訂單收款方式可為空並調整放行期限索引` 與 migration 027，不回復資料表。
 
-### 8.7 轉正式上線前待辦
+### 8.7 買幣掛單與出售下單（B2）的部署前清查與回復
+
+B2 開放商家建立買幣掛單、使用者吃買幣掛單出售 USDT，放行改由掛單擁有者執行。本版之前的程式下單買幣掛單時可能未鎖定吃單者的 USDT，因此部署前須在舊版仍運作時清查，查詢結果為 0 筆才可部署。
+
+部署前（舊版運作中）：
+
+1. 清查開放中的買幣掛單，由營運在後台強制下架查到的每一筆：
+
+   ```sql
+   SELECT id, user_id, status FROM listings WHERE type = 'buy' AND status IN ('active', 'paused');
+   ```
+
+2. 清查進行中的買幣訂單：
+
+   ```sql
+   SELECT id, order_no, status FROM orders
+   WHERE listing_type = 'buy' AND status NOT IN ('completed', 'cancelled', 'timeout');
+   ```
+
+   - `matched`：先確認該訂單有 `type = 'freeze'` 的流水。有流水時由營運強制取消；沒有流水時停止部署，改人工處理（舊版有買幣下單未鎖定的缺陷；強制取消會以訂單數量解除吃單者的鎖定，而這筆數量當初並未鎖定）。
+
+     ```sql
+     SELECT COUNT(*) FROM wallet_ledgers WHERE type = 'freeze' AND ref_order_no = '<order_no>';
+     ```
+
+   - `paid` 或其他狀態：停止部署，改人工處理（舊版強制取消只接受 `matched`）。
+
+3. 重複執行第 1、2 步的查詢，兩者都回傳 0 筆後才部署 B2。
+
+回復：
+
+- 部署前：以 `git revert` 回復 B2 的 commit。
+- 部署後：只修正前進（fix forward），不回復程式；部署後成立的買幣掛單與訂單依賴 B2 的放行與取消規則。
+
+### 8.8 轉正式上線前待辦
 
 Demo 轉正式前必須完成，且完成前不得收取真實款項：
 

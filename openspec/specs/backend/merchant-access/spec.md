@@ -53,13 +53,13 @@ suspended → suspended (營運重設密碼或重設二次驗證：狀態不變�
 
 ## 即時通知（WebSocket）
 
-商家後台以 WebSocket 接收本商家為賣方的訂單狀態事件，取代輪詢；商家 token 不放進 WebSocket 網址。
+商家後台以 WebSocket 接收本商家為買方或賣方的訂單狀態事件（含本人掛單的賣幣與買幣訂單），取代輪詢；商家 token 不放進 WebSocket 網址。
 
 - **票券**：`POST /merchant/ws-ticket`（經商家授權中介層，只開放 `active`）回傳一次性票券（32 位元組隨機值，base64url）。Redis 只存票券的 SHA-256 對應 `merchantId`、`tokenVersion` 與商家 JWT 的 `exp`，TTL 30 秒；簽發時重新驗證 JWT 簽章，`mid`、`tv`、`platform` 須與授權結果相同。Redis 未設定或失敗時回 503。回應帶 `Cache-Control: no-store`。
 - **連線**：`GET /ws/merchant?ticket=<ticket>`。商家設定停用回 503。票券以 `GETDEL` 取出（單次使用），缺少、格式錯誤、偽造、已使用或已過期回 401（格式錯誤不查 Redis）；兌換後以 DB 現況確認商家存在、未停權、`token_version` 與票券相同、狀態為 `active`、JWT 未過期，任一不符回 401；查詢失敗回 500。通過後才升級為 WebSocket。
 - **連線身分**：連線一律以 DB 的 `merchants.app_user_id` 登記在 Hub 的商家分區（與 App 連線分開），不使用 `merchants.id`。
 - **連線期間**：每個 ping 週期（50 秒）重查上述 DB 條件與 JWT 到期時間，不符或查詢失敗即以 1008 關閉。停權、重設密碼、重設二次驗證、商家改密碼等使 `token_version + 1` 的操作，最遲在下一個週期斷線（最多約 50 秒）；跨副本不另外通知，各副本各自重查。
-- **事件**：建單（`matched`）、付款（含綠界，`paid`）、取消（`cancelled`）、逾時（`timeout`）、放行（`completed`）都發布到 `notify.seller.<賣方 app_users.id>`；消費者同時推給該使用者的 App 連線與商家後台連線。訊息格式為 `{"type":"order.status.changed","data":{"order_id","status","buyer_id","seller_id"}}`。
+- **事件**：建單（`matched`）、付款（含綠界，`paid`）、取消（`cancelled`）、逾時（`timeout`）、放行（`completed`）都發布到 `notify.seller.<賣方 app_users.id>` 與 `notify.buyer.<買方 app_users.id>`；消費者把兩者都同時推給該使用者的 App 連線與商家後台連線（買幣掛單的訂單中商家為買方）。訊息格式為 `{"type":"order.status.changed","data":{"order_id","status","buyer_id","seller_id"}}`。
 - **多副本**：`notify.*` 以 core NATS 一般訂閱（非 durable、非 queue group），每個副本都收到每一則事件並推給本副本上的連線。斷線期間的事件不補送，前端每次連線成功（`onopen`）、收到訂單事件、分頁回到可見時重讀訂單彙總與畫面上的訂單資料（列表本頁、開啟中的詳情、掛單列表）。
 - **前端**：取票券後連線；斷線以指數退避重連（不限次數，上限 30 秒，連線成功後歸零）；取票券回 401 走既有登出；token 更換時重連；卸載時關閉；不使用定時輪詢。WebSocket 網址由 `VITE_API_URL` 推導（`http` → `ws`、`https` → `wss`）。
 - **本版不做**：Origin 白名單、連線數上限、payload 縮小、營運提醒推播。
@@ -84,9 +84,9 @@ suspended → suspended (營運重設密碼或重設二次驗證：狀態不變�
   - 既有訂單不改寫，仍使用成立時的收款帳戶；有進行中訂單時仍允許更換。回應為新帳戶 `id` 與本人為賣方的進行中訂單（`matched`、`paid`、`releasing`）筆數 `activeOrderCount`。
   - 本版之前有兩筆以上啟用中收款方式（`merchant_id` 為 NULL）而無法建立掛單的商家，可以更換其中任一筆，更換後只剩新帳戶。
   - 成功時記錄一行結構化 log（`merchant`、`action=change_payment_method`、`old`、`new`），只記 id，不記帳號；不另設稽核表。
-- **掛單**：只能建立賣出掛單（`type` 省略或為 `sell`，其他值 400）；收款方式固定為本人唯一啟用中的收款方式（請求中的 `paymentMethodId`、`paymentTimeLimit` 不採用），沒有時 400。可修改單價與單筆上下限、暫停、恢復、下架本人掛單。建立、修改、暫停、恢復、下架的交易開頭都以 `FOR SHARE` 讀取商家列，要求仍為 `active` 且 token 版本相符，否則 401 且不異動掛單與額度。規則詳見 [`order/posting`](../../order/posting/spec.md) 與 [`core/trade-lifecycle`](../../core/trade-lifecycle/spec.md)。
-- **訂單**：列表固定為本人作為賣方的訂單（可依 `status` 篩選）；可查詢本人為賣方的訂單詳情與處理紀錄；可放行（確認收款）本人的已付款訂單（與 App 放行同一流程，依實付金額放行）。
-- **訂單詳情與處理紀錄**：只認訂單的賣方為本人的 `app_user_id`；不是本人的訂單與不存在的訂單回相同的 404。詳情為訂單欄位加上付款方式（`paymentMethod`：已確認付款的付款嘗試，沒有時為最新一筆；`manual` 訂單或尚未選擇為 null）與綠界交易編號（`gatewayTradeNo`：只有已確認付款時有值）；`manual` 訂單另含收款帳戶（`receivingAccount`：`bankName`、`accountName`、`accountNumber`，取自 `orders.payment_method_id`，不論是否仍啟用，更換收款帳戶後仍為原帳戶；其他付款管道為 null）；不回虛擬帳號、銀行代碼與付款連結。處理紀錄為狀態轉換（`fromStatus`、`toStatus`、`operatorType`、`remark`、`createdAt`），依時間舊到新，不含操作人 ID。
+- **掛單**：可建立賣幣掛單（`type` 省略或為 `sell`）與買幣掛單（`type` 為 `buy`），其他值 400；賣幣掛單的收款方式固定為本人唯一啟用中的收款方式（請求中的 `paymentMethodId`、`paymentTimeLimit` 不採用），沒有時 400；買幣掛單不需要收款方式、不鎖定額度。可修改單價與單筆上下限、暫停、恢復、下架本人掛單。建立、修改、暫停、恢復、下架的交易開頭都以 `FOR SHARE` 讀取商家列，要求仍為 `active` 且 token 版本相符，否則 401 且不異動掛單與額度。規則詳見 [`order/posting`](../../order/posting/spec.md) 與 [`core/trade-lifecycle`](../../core/trade-lifecycle/spec.md)。
+- **訂單**：列表固定為本人作為掛單擁有者的訂單（賣幣訂單的賣方、買幣訂單的買方，可依 `status` 篩選）；可查詢本人為掛單擁有者的訂單詳情與處理紀錄；可放行本人掛單的待放行訂單（與 App 放行同一流程）。
+- **訂單詳情與處理紀錄**：只認訂單的掛單擁有者為本人的 `app_user_id`（吃單者不算）；不是本人的訂單與不存在的訂單回相同的 404。詳情為訂單欄位加上付款方式（`paymentMethod`：已確認付款的付款嘗試，沒有時為最新一筆；`manual` 訂單或尚未選擇為 null）與綠界交易編號（`gatewayTradeNo`：只有已確認付款時有值）；`manual` 訂單另含收款帳戶（`receivingAccount`：`bankName`、`accountName`、`accountNumber`，取自 `orders.payment_method_id`，不論是否仍啟用，更換收款帳戶後仍為原帳戶；其他付款管道為 null）；不回虛擬帳號、銀行代碼與付款連結。處理紀錄為狀態轉換（`fromStatus`、`toStatus`、`operatorType`、`remark`、`createdAt`），依時間舊到新，不含操作人 ID。
 - **提領（下發）**：USDT 提領申請須帶 `totpCode`。先以獨立交易鎖定商家列驗證驗證碼（與登入共用 `totp_last_step` 與失敗計數、鎖定），通過後才建立提領申請並凍結餘額；驗證未通過時不建立申請、不凍結。缺碼、錯碼或已使用過的驗證碼回 400（不使 token 失效），鎖定期間回 429。
 - **不開放**：付款、吃單、取消訂單、公開掛單列表、法幣入出金。
 
@@ -137,7 +137,7 @@ suspended → suspended (營運重設密碼或重設二次驗證：狀態不變�
 - 規則：見「即時通知（WebSocket）」；已建立的連線最遲在下一個重查週期以 1008 關閉，重連時取票券回 401 而登出。
 
 **BC-10：商家 `merchants.id` 恰好等於另一個使用者的 `app_users.id`**
-- 規則：連線以 `app_user_id` 登記，事件依賣方 `app_users.id` 推送，因此不會送到 `merchants.id` 相同的其他商家。
+- 規則：連線以 `app_user_id` 登記，事件依買方或賣方的 `app_users.id` 推送，因此不會送到 `merchants.id` 相同的其他商家。
 
 **BC-6：提領驗證碼重複使用**
 - 規則：已被登入、綁定、前一次提領或更換收款方式接受的時間步不可再用，回 400 並計入失敗次數；同一驗證碼並發送出兩次更換時只有一次成功。
@@ -168,18 +168,18 @@ suspended → suspended (營運重設密碼或重設二次驗證：狀態不變�
 | POST | `/merchant/payment-methods` | 正常商家 | 欄位同 App 新增收款方式；已有啟用中的收款方式 409 |
 | PUT | `/merchant/payment-methods/:id` | 正常商家 | `bankName`、`accountName`、`accountNumber`、`totpCode`；以新帳戶取代本人啟用中的收款方式，active / paused 掛單改用新帳戶，既有訂單不變；回 `id`、`activeOrderCount`；驗證碼缺漏或錯誤 400、非本人或已停用 404 |
 | GET | `/merchant/listings` | 正常商家 | `status`、`limit`、`offset`；本人掛單 |
-| POST | `/merchant/listings` | 正常商家 | `type`（僅 `sell`，可省略）、`cryptoCurrency`、`fiatCurrency`、`totalAmount`、`price`、`minOrderFiat`、`maxOrderFiat`；沒有收款方式 400 |
+| POST | `/merchant/listings` | 正常商家 | `type`（`sell` 可省略，或 `buy`）、`cryptoCurrency`、`fiatCurrency`、`totalAmount`、`price`、`minOrderFiat`、`maxOrderFiat`；賣幣掛單沒有收款方式 400，買幣掛單不需要 |
 | PUT | `/merchant/listings/:id` | 正常商家 | `price`、`minOrderFiat`、`maxOrderFiat`；只限 `active` / `paused` 的本人掛單，既有訂單不受影響 |
 | PUT | `/merchant/listings/:id/pause` | 正常商家 | 暫停本人 `active` 掛單 |
 | PUT | `/merchant/listings/:id/resume` | 正常商家 | 恢復本人 `paused` 掛單 |
 | PUT | `/merchant/listings/:id/cancel` | 正常商家 | 下架本人掛單（有進行中訂單也可下架，只解除剩餘量） |
-| GET | `/merchant/orders` | 正常商家 | `status`、`limit`、`offset`；本人為賣方的訂單，建立時間新到舊（同時間依 id） |
-| GET | `/merchant/orders/summary` | 正常商家 | 本人為賣方的各狀態訂單筆數，以及各掛單已完成的放行數量（`soldAmount`）與進行中保留數量（`reservedAmount`） |
-| GET | `/merchant/orders/:id` | 正常商家 | 本人為賣方的訂單詳情（含 `paidAmount`、`releasableAmount`、`releasedAmount`、`paymentMethod`、`gatewayTradeNo`，`manual` 訂單另含 `receivingAccount`）；非本人與不存在回相同 404 |
-| GET | `/merchant/orders/:id/logs` | 正常商家 | 本人為賣方的訂單處理紀錄；非本人與不存在回相同 404 |
-| PUT | `/merchant/orders/:id/confirm` | 正常商家 | 放行本人已付款的訂單（依實付金額，未放行數量退回） |
+| GET | `/merchant/orders` | 正常商家 | `status`、`limit`、`offset`；本人為掛單擁有者的訂單，建立時間新到舊（同時間依 id） |
+| GET | `/merchant/orders/summary` | 正常商家 | 本人為掛單擁有者的各狀態訂單筆數，以及各掛單已完成的放行數量（`soldAmount`）與進行中保留數量（`reservedAmount`） |
+| GET | `/merchant/orders/:id` | 正常商家 | 本人為掛單擁有者的訂單詳情（含 `paidAmount`、`releasableAmount`、`releasedAmount`、`paymentMethod`、`gatewayTradeNo`，`manual` 訂單另含 `receivingAccount`）；非本人與不存在回相同 404 |
+| GET | `/merchant/orders/:id/logs` | 正常商家 | 本人為掛單擁有者的訂單處理紀錄；非本人與不存在回相同 404 |
+| PUT | `/merchant/orders/:id/confirm` | 正常商家 | 放行本人掛單的待放行訂單（依實付金額，未放行數量退回）；非掛單擁有者 403 |
 | POST | `/merchant/ws-ticket` | 正常商家 | 回一次性 WebSocket 票券 `ticket`、`expiresIn`（30）；Redis 不可用 503 |
-| GET | `/ws/merchant` | 票券（`?ticket=`） | 商家後台 WebSocket；票券無效或商家不符合條件 401、商家功能停用 503；推送本人為賣方的 `order.status.changed` |
+| GET | `/ws/merchant` | 票券（`?ticket=`） | 商家後台 WebSocket；票券無效或商家不符合條件 401、商家功能停用 503；推送本人為買方或賣方的 `order.status.changed` |
 
 ## 相關檔案
 
