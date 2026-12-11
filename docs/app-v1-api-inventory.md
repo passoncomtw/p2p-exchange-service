@@ -309,3 +309,15 @@ API 同「訂單完成」，另有 `PUT /app/orders/:id/cancel`（`server/app_ro
 | 匯率不可用時顯示暫停訊息並停用按鈕 | 後端狀態，設計稿未繪 |
 
 模擬器實看：空白、輸入 3250。未實看：金額超出範圍、匯率不可用、建立失敗。
+
+## 充值：帳戶匯款（deposit-bank）
+
+示意流程：「建立充值訂單」只顯示提示並開啟示意訂單畫面，不呼叫建立 API。匯率仍取自 `GET /app/exchange-rate`。
+
+| 需要的 API | 後端 | 缺什麼 |
+|------------|------|--------|
+| 建立 ATM 虛擬帳號充值訂單 | 不存在 | `POST /app/wallets/fiat/deposit` 只建立信用卡訂單（`service/fiat_deposit/service.go` 的 `checkoutFields` 固定 `ChoosePaymentCredit`） |
+
+本輪未改程式（金額框高度修改與信用卡共用，見上一節）。與設計稿仍不同之處：同信用卡充值；送出後多一個示意提示框。
+
+模擬器實看：已輸入金額的畫面。未實看：其他狀態。
