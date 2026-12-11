@@ -43,9 +43,16 @@ type MerchantItem struct {
 	UpdatedAt           string `json:"updatedAt" example:"2026-12-09T08:00:00Z"`
 }
 
+// MerchantListItem 營運商家列表的一筆：共用的 MerchantItem 加上與詳情 stats 同定義的兩個統計欄位（詳情回應不含頂層欄位）。
+type MerchantListItem struct {
+	MerchantItem
+	ActiveListings int64  `json:"activeListings" example:"2"`                    // 上架中掛單數
+	LockedAmount   string `json:"lockedAmount" example:"500.000000000000000000"` // USDT 錢包的鎖定額度（十進位字串）
+}
+
 type ListMerchantsResponse struct {
-	List  []MerchantItem `json:"list"`
-	Total int64          `json:"total" example:"1"`
+	List  []MerchantListItem `json:"list"`
+	Total int64              `json:"total" example:"1"`
 }
 
 // MerchantTemporaryPasswordResponse 開通或重設密碼後的臨時密碼，只在此回應出現一次，伺服器不保存明文。

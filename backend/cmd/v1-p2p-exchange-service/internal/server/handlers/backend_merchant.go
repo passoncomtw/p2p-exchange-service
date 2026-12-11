@@ -57,6 +57,7 @@ func (h *BackendMerchantHandler) CreateMerchant(w http.ResponseWriter, r *http.R
 //
 //	@Summary		商家列表
 //	@Description	僅超級管理員。可依狀態篩選，依 ID 倒序分頁（limit 上限 100）。
+//	@Description	每筆附 activeListings（上架中掛單數）與 lockedAmount（USDT 錢包鎖定額度），定義與詳情 stats 相同。
 //	@Tags			backend-merchants
 //	@Security		ApiKeyAuth
 //	@Produce		json
