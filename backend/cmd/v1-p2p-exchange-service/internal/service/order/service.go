@@ -617,17 +617,17 @@ func PublishOrderStatusChanged(publisher mq.Publisher, order *entity.Order, stat
 	pushOrderStatus(publisher, order, status)
 }
 
-// pushOrderStatus 依訂單狀態推播給需要知道的一方。
+// pushOrderStatus 依訂單狀態推播給需要知道的一方：新訂單通知掛單擁有者，完成通知吃單者。
 func pushOrderStatus(publisher mq.Publisher, order *entity.Order, status string) {
 	var title string
 	var recipients []int64
 	switch status {
 	case "matched":
-		title, recipients = "收到新訂單", []int64{order.SellerID}
+		title, recipients = "收到新訂單", []int64{order.OwnerID()}
 	case "paid":
 		title, recipients = "訂單已付款", []int64{order.BuyerID, order.SellerID}
 	case "completed":
-		title, recipients = "訂單已完成", []int64{order.BuyerID}
+		title, recipients = "訂單已完成", []int64{order.TakerID()}
 	case "cancelled":
 		title, recipients = "訂單已取消", []int64{order.BuyerID, order.SellerID}
 	default:

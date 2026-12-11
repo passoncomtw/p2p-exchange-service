@@ -69,7 +69,8 @@ func toBackendMessage(data []byte) ([]byte, error) {
 	return pkgws.NewMessage(pkgws.EventOrderStatusChanged, order)
 }
 
-// pushToBuyer 推給買方的 App 連線。
+// pushToBuyer 推給買方的 App 連線與商家後台連線；兩者都以買方的 app_users.id 識別
+// （買幣掛單的訂單中商家為買方，商家為其專屬的 app_users 列）。
 func pushToBuyer(data []byte, hub *pkgws.Hub) error {
 	payload, msg, ok := orderStatusMessage(data, "buyer")
 	if !ok {
@@ -80,6 +81,7 @@ func pushToBuyer(data []byte, hub *pkgws.Hub) error {
 		return nil
 	}
 	hub.SendToUser(payload.BuyerID, msg)
+	hub.SendToMerchant(payload.BuyerID, msg)
 	return nil
 }
 
