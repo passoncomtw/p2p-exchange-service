@@ -50,12 +50,12 @@ describe('營運使用者管理', () => {
     expect(rowOf(3).getByText('—')).toBeInTheDocument()
   })
 
-  it('下單狀態：正常與暫停（含原因）', async () => {
+  it('下單狀態：正常與暫停，不附原因與時間', async () => {
     renderScreen()
     await screen.findByText('091****678')
     expect(rowOf(3).getByText('正常')).toBeInTheDocument()
     expect(rowOf(5).getByText('暫停下單')).toBeInTheDocument()
-    expect(rowOf(5).getByText('原因：交易糾紛處理中')).toBeInTheDocument()
+    expect(rowOf(5).queryByText(/交易糾紛處理中|暫停時間/)).not.toBeInTheDocument()
   })
 
   it('暫停下單填寫原因後呼叫 members.suspendOrdering', async () => {
@@ -76,8 +76,7 @@ describe('營運使用者管理', () => {
     const row = rowOf(5)
     expect(row.queryByRole('button', { name: '暫停下單' })).not.toBeInTheDocument()
     fireEvent.click(row.getByRole('button', { name: '恢復下單' }))
-    const dialog = within(await screen.findByRole('dialog'))
-    fireEvent.click(dialog.getByRole('button', { name: '恢復下單' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await waitFor(() => expect(membersApi.resumeOrdering).toHaveBeenCalledWith(SUSPENDED.id))
     await waitFor(() => expect(membersApi.list).toHaveBeenCalledTimes(2))
   })

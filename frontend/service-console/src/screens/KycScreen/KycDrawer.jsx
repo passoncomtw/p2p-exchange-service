@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch } from 'react-redux'
 import {
-  Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Skeleton, TextField, Typography,
+  Alert, Box, Button, Skeleton, Typography,
 } from '@mui/material'
 import { kycApi } from 'src/apis/kyc'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
-import { DetailDrawer } from 'console-web/components/DetailDrawer'
-import { InfoGrid } from 'console-web/components/InfoGrid'
+import { Drawer } from 'src/components/Drawer'
+import { Field } from 'src/components/Field'
 import { StatusChip } from 'src/components/StatusChip'
 import { usePermission } from 'src/hooks/usePermission'
 import { pushNotification } from 'console-web/slices/notificationSlice'
@@ -38,63 +38,55 @@ const useKycResource = (fetcher) => {
   return { ...state, reload }
 }
 
+const photoBoxSx = {
+  height: 140,
+  border: `1.5px dashed ${tokens.textDisabled}`,
+  borderRadius: `${radius.md}px`,
+  bgcolor: '#FBFBF9',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  overflow: 'hidden',
+}
+
 const KycPhoto = ({ userId, side, label }) => {
   const { t } = useTranslation()
   const fetchPhoto = useCallback(() => kycApi.photo(userId, side), [userId, side])
   const { data, loading, errorMessage } = useKycResource(fetchPhoto)
   const src = photoDataUrl(data)
 
+  if (loading) return <Skeleton variant="rounded" height={140} sx={{ flexShrink: 0 }} />
+  if (!src) return <Alert severity="error">{errorMessage || t('kyc.photoUnavailable')}</Alert>
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-      <Typography sx={{ fontSize: 12, color: tokens.textMuted }}>{label}</Typography>
-      {loading && <Skeleton variant="rounded" height={140} />}
-      {!loading && src && (
-        <Box
-          component="img"
-          src={src}
-          alt={label}
-          sx={{ maxWidth: '100%', maxHeight: 280, objectFit: 'contain', alignSelf: 'flex-start', border: `1px solid ${tokens.borderDefault}`, borderRadius: `${radius.md}px` }}
-        />
-      )}
-      {!loading && !src && <Alert severity="error">{errorMessage || t('kyc.photoUnavailable')}</Alert>}
+    <Box sx={photoBoxSx}>
+      <Box component="img" src={src} alt={label} sx={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
     </Box>
   )
 }
 
-const ReviewLog = ({ reviews }) => {
+const ApplicantInfo = ({ application }) => {
   const { t } = useTranslation()
-  if (!reviews?.length) return <Typography sx={{ fontSize: 13, color: tokens.textMuted }}>{t('kyc.noReviews')}</Typography>
+  const mono = { fontFamily: fontFamily.mono }
+  const rows = [
+    [t('kyc.column.name'), application.name],
+    [t('kyc.idNo'), application.idNumber, mono],
+    [t('kyc.column.phone'), application.phone || EMPTY, mono],
+    [t('kyc.column.submittedAt'), formatDateTime(application.submittedAt), mono],
+  ]
   return (
-    <Box component="ul" sx={{ m: 0, p: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-      {reviews.map((review) => (
-        <Box component="li" key={`${review.createdAt}-${review.operatorId}-${review.action}`} sx={{ fontSize: 13, p: '10px 12px', bgcolor: tokens.bgPage, borderRadius: `${radius.md}px` }}>
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-            <StatusChip tone={review.action === 'approve' ? 'success' : 'danger'} label={t(`kyc.reviewAction.${review.action}`, review.action)} />
-            <span>{review.operatorUsername || `#${review.operatorId}`}</span>
-            <Box component="span" sx={{ fontFamily: fontFamily.mono, color: tokens.textMuted }}>{formatDateTime(review.createdAt)}</Box>
-          </Box>
-          {review.reason && <Box sx={{ mt: '6px', wordBreak: 'break-word' }}>{t('kyc.reviewReason', { reason: review.reason })}</Box>}
-        </Box>
+    <Box sx={{ bgcolor: tokens.bgPage, borderRadius: '12px', p: '14px 16px', display: 'grid', gridTemplateColumns: '96px minmax(0, 1fr)', gap: '8px 12px', fontSize: 14, lineHeight: 1.5 }}>
+      {rows.map(([label, value, valueSx]) => (
+        <Fragment key={label}>
+          <Box component="span" sx={{ color: tokens.textMuted }}>{label}</Box>
+          <Box component="span" sx={{ wordBreak: 'break-word', ...valueSx }}>{value}</Box>
+        </Fragment>
       ))}
     </Box>
   )
 }
 
-const ApproveDialog = ({ userId, busy, onCancel, onConfirm }) => {
-  const { t } = useTranslation()
-  return (
-    <Dialog open onClose={onCancel} fullWidth maxWidth="xs">
-      <DialogTitle>{t('kyc.approveConfirm.title')}</DialogTitle>
-      <DialogContent>
-        <DialogContentText>{t('kyc.approveConfirm.body', { uid: userId })}</DialogContentText>
-      </DialogContent>
-      <DialogActions>
-        <Button color="inherit" onClick={onCancel}>{t('common.cancel')}</Button>
-        <Button variant="contained" disabled={busy} onClick={onConfirm}>{t('kyc.approve')}</Button>
-      </DialogActions>
-    </Dialog>
-  )
-}
+const resultSx = { pt: '16px', borderTop: `1px solid ${tokens.bgSubtle}`, fontSize: 14, lineHeight: 1.6, color: tokens.textSecondary, wordBreak: 'break-word' }
+const actionSx = { flex: '1 1 160px', minHeight: 46, fontSize: 14 }
 
 export const KycDrawer = ({ userId, onClose, onReviewed }) => {
   const { t } = useTranslation()
@@ -104,7 +96,6 @@ export const KycDrawer = ({ userId, onClose, onReviewed }) => {
   const detail = useKycResource(fetchDetail)
   const [reason, setReason] = useState('')
   const [reasonInvalid, setReasonInvalid] = useState(false)
-  const [confirmingApprove, setConfirmingApprove] = useState(false)
   const [busy, setBusy] = useState(false)
 
   const notify = (type, message) => dispatch(pushNotification({ type, message }))
@@ -120,7 +111,6 @@ export const KycDrawer = ({ userId, onClose, onReviewed }) => {
       if (!isHandledGlobally(requestError)) notify('error', apiErrorMessage(requestError, t('common.loadFailed')))
     } finally {
       setBusy(false)
-      setConfirmingApprove(false)
       detail.reload()
       onReviewed()
     }
@@ -146,55 +136,46 @@ export const KycDrawer = ({ userId, onClose, onReviewed }) => {
     const { status } = application
     return (
       <>
-        <InfoGrid
-          items={[
-            { label: t('kyc.column.name'), value: application.name },
-            { label: t('kyc.idNo'), value: <Box component="span" sx={{ fontFamily: fontFamily.mono }}>{application.idNumber}</Box> },
-            { label: t('kyc.column.phone'), value: application.phone || EMPTY },
-            { label: t('kyc.column.submittedAt'), value: formatDateTime(application.submittedAt) },
-          ]}
-        />
+        <ApplicantInfo application={application} />
         <KycPhoto userId={userId} side="front" label={t('kyc.idFront')} />
         <KycPhoto userId={userId} side="back" label={t('kyc.idBack')} />
-        <Alert severity="warning">{t('kyc.demoWarning')}</Alert>
-        <Typography component="h3" sx={{ fontSize: 15, fontWeight: 500 }}>{t('kyc.reviews')}</Typography>
-        <ReviewLog reviews={application.reviews} />
+        <Typography sx={{ p: '12px 14px', bgcolor: tokens.dangerBg, borderRadius: `${radius.md}px`, fontSize: 13, lineHeight: 1.6, color: tokens.dangerDeep }}>
+          {t('kyc.demoWarning')}
+        </Typography>
         {status === 'pending' && canOperate && (
-          <>
-            <TextField
+          <Box component="section" sx={{ display: 'flex', flexDirection: 'column', gap: '10px', pt: '16px', borderTop: `1px solid ${tokens.bgSubtle}` }}>
+            <Field
               multiline
               rows={3}
               label={t('kyc.reasonLabel')}
+              labelSx={{ fontSize: 13 }}
               value={reason}
-              error={reasonInvalid}
-              helperText={reasonInvalid ? t('kyc.reasonRequired') : undefined}
+              inputProps={{ 'aria-invalid': reasonInvalid }}
               onChange={(e) => { setReason(e.target.value); setReasonInvalid(false) }}
             />
+            {reasonInvalid && <Typography role="alert" sx={{ fontSize: 13, color: tokens.danger }}>{t('kyc.reasonRequired')}</Typography>}
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
-              <Button variant="contained" sx={{ flex: '1 1 160px' }} disabled={busy} onClick={() => setConfirmingApprove(true)}>{t('kyc.approve')}</Button>
-              <Button variant="outlined" color="error" sx={{ flex: '1 1 160px' }} disabled={busy} onClick={reject}>{t('kyc.reject')}</Button>
+              <Button variant="contained" sx={actionSx} disabled={busy} onClick={approve}>{t('kyc.approve')}</Button>
+              <Button variant="outlined" color="error" sx={actionSx} disabled={busy} onClick={reject}>{t('kyc.reject')}</Button>
             </Box>
-          </>
+          </Box>
         )}
-        {status === 'approved' && <Typography sx={{ fontSize: 14, color: tokens.textSecondary }}>{t('kyc.approvedResult')}</Typography>}
-        {status === 'rejected' && (
-          <Typography sx={{ fontSize: 14, color: tokens.textSecondary, wordBreak: 'break-word' }}>
-            {t('kyc.rejectedResult', { reason: application.rejectReason })}
-          </Typography>
-        )}
+        {status === 'approved' && <Typography sx={resultSx}>{t('kyc.approvedResult')}</Typography>}
+        {status === 'rejected' && <Typography sx={resultSx}>{t('kyc.rejectedResult', { reason: application.rejectReason })}</Typography>}
       </>
     )
   }
 
   return (
-    <DetailDrawer
+    <Drawer
       open
+      closeIcon={<span aria-hidden="true">×</span>}
+      closeSx={{ fontSize: 22 }}
       onClose={onClose}
       title={t('kyc.detailTitle', { uid: userId })}
       status={application && <StatusChip tone={KYC_STATUS_TONE[application.status]} label={t(`kyc.status.${application.status}`, application.status)} />}
     >
       {renderBody()}
-      {confirmingApprove && <ApproveDialog userId={userId} busy={busy} onCancel={() => setConfirmingApprove(false)} onConfirm={approve} />}
-    </DetailDrawer>
+    </Drawer>
   )
 }

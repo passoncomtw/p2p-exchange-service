@@ -11,6 +11,7 @@ import WalletScreen from '.'
 vi.mock('src/apis/cryptoWithdrawals', () => ({
   cryptoWithdrawalsApi: { list: vi.fn(), approve: vi.fn(), reject: vi.fn() },
 }))
+vi.mock('src/apis/settings', () => ({ settingsApi: { get: vi.fn() } }))
 vi.mock('src/apis/deposits', () => ({
   depositsApi: { listCrypto: vi.fn(), listFiat: vi.fn() },
 }))
@@ -42,65 +43,57 @@ const renderDeposits = async ({ role = 'finance', crypto = [CRYPTO], fiat = [FIA
       <MemoryRouter><WalletScreen /></MemoryRouter>
     </Provider>,
   )
-  fireEvent.click(screen.getByRole('tab', { name: '充值列表' }))
+  fireEvent.click(screen.getByRole('tab', { name: /^充值列表/ }))
 }
 
 describe('營運充值列表', () => {
   afterEach(() => vi.clearAllMocks())
 
-  it('預設鏈上充值，不提供狀態篩選，查詢全部狀態並分頁', async () => {
-    await renderDeposits({ total: 45 })
-    await screen.findByText(CRYPTO.txHash)
-    expect(depositsApi.listCrypto).toHaveBeenLastCalledWith({ status: 'all', limit: 20, offset: 0 })
-    expect(depositsApi.listFiat).not.toHaveBeenCalled()
-    expect(screen.queryByRole('tab', { name: '入帳失敗' })).not.toBeInTheDocument()
+  it('兩種充值逐批抓取全部狀態，合併依時間由新到舊排列，每頁 20 筆', async () => {
+    const crypto = Array.from({ length: 25 }, (_, i) => ({ ...CRYPTO, id: i + 1, txHash: `tx${i}`, createdAt: new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString() }))
+    await renderDeposits({ crypto, fiat: [{ ...FIAT, createdAt: '2026-12-09T03:00:00Z' }] })
+    expect(await screen.findByText(FIAT.ecpayOrderNo)).toBeInTheDocument()
+    expect(depositsApi.listCrypto).toHaveBeenCalledWith({ status: 'all', limit: 100, offset: 0 })
+    expect(depositsApi.listFiat).toHaveBeenCalledWith({ status: 'all', limit: 100, offset: 0 })
+    const rows = screen.getAllByRole('row').slice(1)
+    expect(rows).toHaveLength(20)
+    expect(rows[0]).toHaveTextContent(FIAT.ecpayOrderNo)
+    expect(rows[1]).toHaveTextContent('tx24')
     fireEvent.click(screen.getByRole('button', { name: '下一頁' }))
-    await waitFor(() => expect(depositsApi.listCrypto).toHaveBeenLastCalledWith({ status: 'all', limit: 20, offset: 20 }))
+    expect(screen.getAllByRole('row').slice(1)).toHaveLength(6)
   })
 
   it('幣別選單只有 USDT 可選，其餘標示未開放', async () => {
     await renderDeposits()
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: '幣別' }))
-    const options = screen.getAllByRole('option').map((option) => option.textContent)
-    expect(options).toEqual(['USDT', 'ETH（未開放）', 'TWD（未開放）', 'HKD（未開放）'])
+    const select = screen.getByRole('combobox', { name: '幣別' })
+    const options = within(select).getAllByRole('option')
+    expect(options.map((option) => option.textContent)).toEqual(['USDT', 'ETH（未開放）', 'TWD（未開放）', 'HKD（未開放）'])
+    expect(options.map((option) => option.disabled)).toEqual([false, true, true, true])
   })
 
-  it('鏈上充值顯示時間、錢包、數量、鏈上交易與狀態', async () => {
-    await renderDeposits({ crypto: [CRYPTO, { ...CRYPTO, id: 2, txHash: 'abc999', status: 'pending', confirmedAt: null }] })
-    const cells = within((await screen.findByText(CRYPTO.txHash)).closest('tr'))
-    expect(cells.getByText('0912345678 (#12)')).toBeInTheDocument()
-    expect(cells.getByText('150.50')).toBeInTheDocument()
-    expect(cells.getByText('已入帳')).toBeInTheDocument()
-    expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['時間', '錢包', '數量 USDT', '鏈上交易', '狀態'])
-    expect(screen.getByText('等待鏈上確認')).toBeInTheDocument()
-  })
-
-  it('切到信用卡充值改打信用卡 API，顯示金額、匯率與綠界交易編號', async () => {
+  it('單一表格依設計稿欄位顯示鏈上與信用卡，不適用的欄位顯示 —', async () => {
     await renderDeposits()
-    await screen.findByText(CRYPTO.txHash)
-    fireEvent.click(screen.getByRole('tab', { name: '信用卡充值' }))
-    const cells = within((await screen.findByText(FIAT.ecpayOrderNo)).closest('tr'))
-    expect(depositsApi.listFiat).toHaveBeenLastCalledWith({ status: 'all', limit: 20, offset: 0 })
-    expect(cells.getByText('0922333444 (#13)')).toBeInTheDocument()
-    expect(cells.getAllByText('1,000')).toHaveLength(2)
-    expect(cells.getByText('32.5')).toBeInTheDocument()
-    expect(cells.getAllByText('30.76')).toHaveLength(2)
-    expect(cells.getByText('已入帳')).toBeInTheDocument()
+    const chain = [...(await screen.findByText(CRYPTO.txHash)).closest('tr').cells].map((cell) => cell.textContent)
+    const card = [...screen.getByText(FIAT.ecpayOrderNo).closest('tr').cells].map((cell) => cell.textContent)
+    expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent))
+      .toEqual(['時間', '錢包', '方式', '數量 USDT', '鏈上交易', '訂單金額 TWD', '實付金額 TWD', '訂單匯率', '綠界交易編號', '狀態'])
+    expect(chain.slice(1)).toEqual(['0912345678', '鏈上', '150.50', CRYPTO.txHash, '—', '—', '—', '—', '已入帳'])
+    expect(card.slice(1)).toEqual(['0922333444', '信用卡', '30.76', '—', '1,000', '1,000', '32.50', FIAT.ecpayOrderNo, '已入帳'])
   })
 
-  it('信用卡四種對外狀態顯示中文標籤，缺少的欄位顯示破折號', async () => {
+  it('兩種充值的對外狀態顯示中文標籤，未入帳的欄位顯示 —', async () => {
     const rows = FIAT_STATUS_LABELS.map(([status], index) => ({
       ...FIAT, id: index + 1, ecpayOrderNo: `EC${index}`, status,
       ...(status === 'credited' ? {} : { paidAmount: null, creditedUsdt: null, paidAt: null }),
     }))
-    await renderDeposits({ fiat: rows })
-    fireEvent.click(screen.getByRole('tab', { name: '信用卡充值' }))
+    await renderDeposits({ fiat: rows, crypto: [{ ...CRYPTO, status: 'pending', confirmedAt: null }] })
     await screen.findByText('EC0')
     rows.forEach((row) => {
       const label = FIAT_STATUS_LABELS.find(([status]) => status === row.status)[1]
       expect(within(screen.getByText(row.ecpayOrderNo).closest('tr')).getByText(label)).toBeInTheDocument()
     })
-    expect(within(screen.getByText('EC0').closest('tr')).getAllByText('—').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByText('等待鏈上確認')).toBeInTheDocument()
+    expect(within(screen.getByText('EC0').closest('tr')).getAllByText('—').length).toBeGreaterThanOrEqual(3)
   })
 
   it('載入失敗顯示錯誤而不是空列表', async () => {
@@ -108,13 +101,13 @@ describe('營運充值列表', () => {
     cryptoWithdrawalsApi.list.mockResolvedValue({ list: [], total: 0 })
     const store = configureStore({ reducer: { auth: () => ({ role: 'finance' }), notification: notificationReducer } })
     render(<Provider store={store}><MemoryRouter><WalletScreen /></MemoryRouter></Provider>)
-    fireEvent.click(screen.getByRole('tab', { name: '充值列表' }))
+    fireEvent.click(screen.getByRole('tab', { name: /^充值列表/ }))
     expect(await screen.findByText('載入失敗，請稍後再試')).toBeInTheDocument()
     expect(screen.queryByText('目前沒有充值紀錄')).not.toBeInTheDocument()
   })
 
   it('沒有資料時顯示空狀態', async () => {
-    await renderDeposits({ crypto: [] })
+    await renderDeposits({ crypto: [], fiat: [] })
     expect(await screen.findByText('目前沒有充值紀錄')).toBeInTheDocument()
   })
 })

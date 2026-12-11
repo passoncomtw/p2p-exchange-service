@@ -39,34 +39,41 @@ describe('營運實名審核', () => {
   })
   afterEach(() => vi.clearAllMocks())
 
-  it('分頁只有審核中、已通過、已駁回，預設審核中並送出對應 status', async () => {
+  it('分頁只有審核中、已通過、已駁回並顯示筆數，抓取全部狀態後在前端篩選', async () => {
+    kycApi.list.mockResolvedValue({ list: [ITEM, { ...ITEM, userId: 22, status: 'rejected', rejectReason: '照片模糊' }], total: 2 })
     renderScreen()
     await screen.findByText('21')
-    expect(kycApi.list).toHaveBeenLastCalledWith({ status: 'pending', limit: 20, offset: 0 })
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['審核中', '已通過', '已駁回'])
-    fireEvent.click(screen.getByRole('tab', { name: '已駁回' }))
-    await waitFor(() => expect(kycApi.list).toHaveBeenLastCalledWith({ status: 'rejected', limit: 20, offset: 0 }))
+    expect(kycApi.list).toHaveBeenCalledWith({ status: '', limit: 100, offset: 0 })
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['審核中1', '已通過0', '已駁回1'])
+    fireEvent.click(screen.getByRole('tab', { name: /^已駁回/ }))
+    expect(screen.getByText('22')).toBeInTheDocument()
+    expect(screen.queryByText('21')).not.toBeInTheDocument()
+    expect(screen.queryByText('照片模糊')).not.toBeInTheDocument()
+    expect(kycApi.list).toHaveBeenCalledTimes(1)
   })
 
-  it('欄位依設計稿，不顯示審核人；姓名以示意標記並提示', async () => {
+  it('欄位依設計稿，不顯示審核人；姓名顯示 — 且不為列表查詢詳情', async () => {
     renderScreen()
     await screen.findByText('21')
     expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent))
       .toEqual(['UID', '手機號碼', '姓名', '送出時間', '狀態', '操作'])
     expect(screen.queryByText(/cs001/)).not.toBeInTheDocument()
-    expect(within(screen.getByText('21').closest('tr')).getByText('〔示意〕')).toBeInTheDocument()
-    expect(screen.getByRole('note')).toHaveTextContent('示意資料')
+    expect(screen.getByText('21').closest('tr').cells[2]).toHaveTextContent('—')
+    expect(screen.queryByRole('note')).not.toBeInTheDocument()
+    expect(kycApi.detail).not.toHaveBeenCalled()
   })
 
-  it('詳情顯示實名資料；通過經確認後呼叫 kyc.approve', async () => {
+  it('詳情顯示實名資料；按通過直接呼叫 kyc.approve', async () => {
     kycApi.approve.mockResolvedValue({})
     renderScreen()
     const drawer = await openDetail()
     expect(await drawer.findByText('王小明')).toBeInTheDocument()
     expect(drawer.getByText('A123456789')).toBeInTheDocument()
+    expect(await drawer.findByRole('img', { name: '身分證正面' })).toBeInTheDocument()
+    expect(drawer.getByText('Demo 版本只使用測試資料。')).toBeInTheDocument()
+    expect(drawer.queryByText('審核紀錄')).not.toBeInTheDocument()
     fireEvent.click(drawer.getByRole('button', { name: '通過' }))
-    const confirm = within(await screen.findByRole('dialog', { name: '確認通過實名' }))
-    fireEvent.click(confirm.getByRole('button', { name: '通過' }))
+    expect(screen.queryByRole('dialog', { name: '確認通過實名' })).not.toBeInTheDocument()
     await waitFor(() => expect(kycApi.approve).toHaveBeenCalledWith(21))
   })
 
@@ -76,7 +83,7 @@ describe('營運實名審核', () => {
     const drawer = await openDetail()
     await drawer.findByText('王小明')
     fireEvent.click(drawer.getByRole('button', { name: '駁回' }))
-    expect(await drawer.findByText('請填寫駁回原因（1 至 100 字）')).toBeInTheDocument()
+    expect(await drawer.findByText('請填寫駁回原因')).toBeInTheDocument()
     expect(kycApi.reject).not.toHaveBeenCalled()
     fireEvent.change(drawer.getByLabelText(/駁回原因/), { target: { value: ' 照片模糊 ' } })
     fireEvent.click(drawer.getByRole('button', { name: '駁回' }))

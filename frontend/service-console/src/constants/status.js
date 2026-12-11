@@ -15,7 +15,7 @@ export const LISTING_STATUS_TONE = {
   active: 'success',
   paused: 'warning',
   completed: 'neutral',
-  cancelled: 'neutral',
+  cancelled: 'danger',
 }
 
 // 後台下發列表的後端狀態值
@@ -32,9 +32,9 @@ export const WITHDRAWAL_STATUS_TONE = {
 // 信用卡充值對外狀態（後端推導）
 export const FIAT_DEPOSIT_STATUS_TONE = {
   waiting_payment: 'neutral',
-  awaiting_result: 'warning',
+  awaiting_result: 'waiting',
   credited: 'success',
-  incomplete: 'danger',
+  incomplete: 'incomplete',
 }
 
 export const MERCHANT_STATUS_TONE = { active: 'success', pending: 'warning', suspended: 'danger' }

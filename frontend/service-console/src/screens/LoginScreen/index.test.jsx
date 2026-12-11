@@ -11,6 +11,8 @@ import { loginApi } from 'src/apis/auth'
 import { meApi } from 'src/apis/me'
 import LoginScreen from 'src/screens/LoginScreen'
 import ChangePasswordScreen from 'src/screens/ChangePasswordScreen'
+import { dropPassword, heldPassword, holdPassword } from 'src/utils/pendingPassword'
+import { signOut } from 'src/slices/authSlice'
 
 vi.mock('src/apis/auth', () => ({ loginApi: vi.fn() }))
 vi.mock('src/apis/me', () => ({ meApi: { profile: vi.fn(), changePassword: vi.fn() } }))
@@ -37,6 +39,7 @@ describe('登入頁', () => {
     expect(screen.getByRole('heading', { name: '營運後台登入' })).toBeInTheDocument()
     expect(screen.getByText('僅限平台營運與客服人員使用。')).toBeInTheDocument()
     expect(screen.getByLabelText('帳號')).toHaveAttribute('placeholder', 'admin')
+    expect(screen.getByText('系統預設管理員帳號為 admin，首次登入須修改預設密碼。')).toBeInTheDocument()
   })
 
   it('送出時呼叫原本的登入 API', async () => {
@@ -51,30 +54,64 @@ describe('登入頁', () => {
 })
 
 describe('強制改密碼頁', () => {
+  beforeEach(() => dropPassword())
   afterEach(() => vi.clearAllMocks())
 
-  const fill = (current, next, confirm) => {
-    fireEvent.change(screen.getByLabelText('目前密碼'), { target: { value: current } })
+  const AUTH = { isAuth: true, token: 'old', username: 'admin001', mustChangePassword: true }
+  const fill = (next, confirm, current) => {
+    if (current !== undefined) fireEvent.change(screen.getByLabelText('目前密碼'), { target: { value: current } })
     fireEvent.change(screen.getByLabelText('新密碼'), { target: { value: next } })
     fireEvent.change(screen.getByLabelText('再次輸入新密碼'), { target: { value: confirm } })
   }
+  const submit = () => fireEvent.click(screen.getByRole('button', { name: '更新密碼並進入後台' }))
 
-  it('顯示使用預設或臨時密碼的提示，送出時呼叫原本的改密碼 API 並改用新 token', async () => {
+  it('登入後須改密碼時只填新密碼，以暫存的登入密碼送出，成功後清除', async () => {
+    loginApi.mockResolvedValue({ data: { data: { token: 'old', mustChangePassword: true } } })
     meApi.changePassword.mockResolvedValue({ token: 'new-token' })
-    const store = renderWithStore(<ChangePasswordScreen />, { isAuth: true, token: 'old', username: 'admin001', mustChangePassword: true })
-    expect(screen.getByRole('status')).toHaveTextContent('admin001 正在使用預設或臨時密碼，請先設定新密碼。')
-    fill('old-pass-1', 'new-pass-12', 'new-pass-12')
-    fireEvent.click(screen.getByRole('button', { name: '更新密碼並進入後台' }))
-    await waitFor(() => expect(meApi.changePassword).toHaveBeenCalledWith({ currentPassword: 'old-pass-1', newPassword: 'new-pass-12' }))
+    const store = renderWithStore(<LoginScreen />)
+    fireEvent.change(screen.getByLabelText('帳號'), { target: { value: 'admin' } })
+    fireEvent.change(screen.getByLabelText('密碼'), { target: { value: 'Initial-pass-1' } })
+    fireEvent.click(screen.getByRole('button', { name: '登入' }))
+    await waitFor(() => expect(store.getState().auth.token).toBe('old'))
+    expect(JSON.stringify(store.getState())).not.toContain('Initial-pass-1')
+    expect(JSON.stringify(localStorage)).not.toContain('Initial-pass-1')
+
+    render(<Provider store={store}><MemoryRouter><ChangePasswordScreen /></MemoryRouter></Provider>)
+    expect(screen.queryByLabelText('目前密碼')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '登出' })).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('你正在使用預設密碼，請先設定新密碼。')
+    fill('New-pass-123', 'New-pass-123')
+    submit()
+
+    await waitFor(() => expect(meApi.changePassword).toHaveBeenCalledWith({ currentPassword: 'Initial-pass-1', newPassword: 'New-pass-123' }))
     await waitFor(() => expect(store.getState().auth.token).toBe('new-token'))
     expect(store.getState().auth.mustChangePassword).toBe(false)
+    expect(heldPassword()).toBeNull()
   })
 
-  it('兩次新密碼不一致時不送出', () => {
-    renderWithStore(<ChangePasswordScreen />, { isAuth: true, token: 'old', username: 'admin001', mustChangePassword: true })
-    fill('old-pass-1', 'new-pass-12', 'new-pass-13')
-    fireEvent.click(screen.getByRole('button', { name: '更新密碼並進入後台' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('兩次輸入的新密碼不一致')
+  it('沒有暫存密碼（重新整理後）時顯示目前密碼欄', async () => {
+    meApi.changePassword.mockResolvedValue({ token: 'new-token' })
+    renderWithStore(<ChangePasswordScreen />, AUTH)
+    fill('New-pass-123', 'New-pass-123', 'old-pass-1')
+    submit()
+    await waitFor(() => expect(meApi.changePassword).toHaveBeenCalledWith({ currentPassword: 'old-pass-1', newPassword: 'New-pass-123' }))
+  })
+
+  it.each([
+    ['new-pass-123', 'new-pass-123', '新密碼至少 10 碼，需含大小寫英文與數字'],
+    ['New-pass-1', 'New-pass-2', '兩次輸入的密碼不一致'],
+  ])('新密碼 %s / %s 不送出', (next, confirm, message) => {
+    renderWithStore(<ChangePasswordScreen />, AUTH)
+    fill(next, confirm, 'old-pass-1')
+    submit()
+    expect(screen.getByRole('alert')).toHaveTextContent(message)
     expect(meApi.changePassword).not.toHaveBeenCalled()
+  })
+
+  it('登出時清除暫存密碼', () => {
+    holdPassword('Initial-pass-1')
+    const store = renderWithStore(<ChangePasswordScreen />, AUTH)
+    store.dispatch(signOut())
+    expect(heldPassword()).toBeNull()
   })
 })

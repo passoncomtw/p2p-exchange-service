@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Alert, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, TextField,
+  Alert, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle,
 } from '@mui/material'
+import { Field } from 'src/components/Field'
 import { membersApi } from 'src/apis/members'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
 import { isSuspendReason, SUSPEND_REASON_MAX_LENGTH } from 'src/utils/validators'
@@ -36,7 +37,7 @@ export const SuspendOrderingDialog = ({ member, onClose, onDone }) => {
       <DialogTitle>{t('member.confirm.suspend.title')}</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
         <DialogContentText>{t('member.confirm.suspend.body', { username: member.username })}</DialogContentText>
-        <TextField
+        <Field
           label={t('member.reason')}
           helperText={t('member.reasonHint', { max: SUSPEND_REASON_MAX_LENGTH })}
           value={reason}

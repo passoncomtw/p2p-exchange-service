@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch } from 'react-redux'
 import {
-  Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, TextField,
+  Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle,
 } from '@mui/material'
+import { Field } from 'src/components/Field'
 import { ordersApi } from 'src/apis/orders'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
 import { pushNotification } from 'console-web/slices/notificationSlice'
@@ -36,7 +37,7 @@ export const ForceCancelOrderDialog = ({ order, onClose, onDone }) => {
       <DialogTitle>{t('order.forceCancel.title', { orderNo: order.orderNo })}</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
         <DialogContentText>{t(`order.forceCancel.body.${order.side}`)}</DialogContentText>
-        <TextField
+        <Field
           label={t('order.forceCancel.reason')}
           helperText={t('order.forceCancel.reasonHint', { max: ORDER_CANCEL_REASON_MAX_LENGTH })}
           value={reason}

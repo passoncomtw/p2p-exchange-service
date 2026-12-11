@@ -8,11 +8,12 @@ import { adminsApi } from 'src/apis/admins'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
 import { useRequest } from 'console-web/hooks/useRequest'
 import { DataTable } from 'console-web/components/DataTable'
-import { PageStack } from 'console-web/components/PageStack'
 import { StatusChip } from 'src/components/StatusChip'
 import { ADMIN_ROLE_TONE } from 'src/constants/status'
 import { pushNotification } from 'console-web/slices/notificationSlice'
-import { formatDateTime } from 'src/utils/format'
+import { MonoText, MutedText } from 'src/components/CellText'
+import { bodyPaddingSx } from 'src/theme/tableSx'
+import { EMPTY, formatDateTime } from 'src/utils/format'
 import { AdminFormDialog } from './AdminFormDialog'
 import { PermissionTable } from './PermissionTable'
 import { TemporaryPasswordDialog } from 'src/components/TemporaryPasswordDialog'
@@ -20,25 +21,19 @@ import { TemporaryPasswordDialog } from 'src/components/TemporaryPasswordDialog'
 const ACTIVE = 'active'
 const DISABLED = 'disabled'
 
-const STATUS_ACTIONS = {
-  disable: { status: DISABLED, successKey: 'admin.disabledNotice' },
-  enable: { status: ACTIVE, successKey: 'admin.enabledNotice' },
-}
-
-// 需二次確認的操作：重設密碼、停用、啟用
-const ConfirmDialog = ({ pending, onCancel, onConfirm }) => {
+// 重設密碼會使原密碼立即失效，臨時密碼只顯示一次，保留二次確認
+const ResetPasswordDialog = ({ admin, onCancel, onConfirm }) => {
   const { t } = useTranslation()
-  if (!pending) return null
-  const { action, admin } = pending
+  if (!admin) return null
   return (
     <Dialog open onClose={onCancel} fullWidth maxWidth="xs">
-      <DialogTitle>{t(`admin.confirm.${action}.title`)}</DialogTitle>
+      <DialogTitle>{t('admin.confirm.resetPassword.title')}</DialogTitle>
       <DialogContent>
-        <DialogContentText>{t(`admin.confirm.${action}.body`, { username: admin.username })}</DialogContentText>
+        <DialogContentText>{t('admin.confirm.resetPassword.body', { username: admin.username })}</DialogContentText>
       </DialogContent>
       <DialogActions>
         <Button color="inherit" onClick={onCancel}>{t('common.cancel')}</Button>
-        <Button variant="contained" color={action === 'disable' ? 'error' : 'primary'} onClick={onConfirm}>{t(`admin.${action}`)}</Button>
+        <Button variant="contained" onClick={onConfirm}>{t('admin.resetPassword')}</Button>
       </DialogActions>
     </Dialog>
   )
@@ -50,9 +45,10 @@ const AdminListScreen = () => {
   const selfId = useSelector((state) => state.auth.adminId)
   const { data, loading, error, reload } = useRequest(adminsApi.list)
   const [creating, setCreating] = useState(false)
-  const [pending, setPending] = useState(null)
+  const [resetting, setResetting] = useState(null)
   const [busyId, setBusyId] = useState(null)
   const [issuedPassword, setIssuedPassword] = useState(null)
+  const [resetIds, setResetIds] = useState([])
 
   const notify = (type, message) => dispatch(pushNotification({ type, message }))
 
@@ -72,20 +68,24 @@ const AdminListScreen = () => {
     }
   }
 
-  const confirmPending = async () => {
-    const { action, admin } = pending
-    setPending(null)
-    if (action === 'resetPassword') {
-      const result = await run(admin, () => adminsApi.resetPassword(admin.id))
-      if (result) setIssuedPassword(result)
-      return
-    }
-    const { status, successKey } = STATUS_ACTIONS[action]
+  const resetPassword = async () => {
+    const admin = resetting
+    setResetting(null)
+    const result = await run(admin, () => adminsApi.resetPassword(admin.id))
+    if (!result) return
+    setIssuedPassword(result)
+    setResetIds((ids) => [...ids, admin.id])
+  }
+
+  const toggleStatus = (admin) => {
+    const { status, successKey } = admin.status === ACTIVE
+      ? { status: DISABLED, successKey: 'admin.disabledNotice' }
+      : { status: ACTIVE, successKey: 'admin.enabledNotice' }
     run(admin, () => adminsApi.update(admin.id, { status }), successKey)
   }
 
   const columns = [
-    { key: 'username', label: t('admin.column.account'), mono: true },
+    { key: 'username', label: t('admin.column.account'), mono: true, render: (a) => <MonoText>{a.username}</MonoText> },
     { key: 'name', label: t('admin.column.name') },
     {
       key: 'role',
@@ -93,16 +93,13 @@ const AdminListScreen = () => {
       // 依設計稿不在列表變更角色
       render: (a) => <StatusChip tone={ADMIN_ROLE_TONE[a.role]} label={t(`admin.role.${a.role}`)} />,
     },
-    { key: 'lastLoginAt', label: t('admin.column.lastLogin'), mono: true, render: (a) => formatDateTime(a.lastLoginAt) },
+    // 列表端點沒有二次驗證狀態
+    { key: 'twoFactor', label: t('admin.column.twoFactor'), render: () => EMPTY },
+    { key: 'lastLoginAt', label: t('admin.column.lastLogin'), mono: true, render: (a) => <MutedText>{formatDateTime(a.lastLoginAt)}</MutedText> },
     {
       key: 'status',
       label: t('admin.column.status'),
-      render: (a) => (
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-          <StatusChip tone={a.status === ACTIVE ? 'success' : 'neutral'} label={t(a.status === ACTIVE ? 'admin.active' : 'admin.inactive')} />
-          {a.mustChangePassword && <StatusChip tone="warning" label={t('admin.mustChangePassword')} />}
-        </Box>
-      ),
+      render: (a) => <StatusChip tone={a.status === ACTIVE ? 'success' : 'neutral'} label={t(a.status === ACTIVE ? 'admin.active' : 'admin.inactive')} />,
     },
     {
       key: 'action',
@@ -111,15 +108,15 @@ const AdminListScreen = () => {
       // 自己的帳號不提供操作：改密碼走「我的」頁，後端也拒絕停用自己
       render: (a) => a.id !== selfId && (
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-          <Button variant="outlined" color="inherit" size="small" disabled={busyId === a.id} onClick={() => setPending({ action: 'resetPassword', admin: a })}>
-            {t('admin.resetPassword')}
+          <Button variant="outlined" color="inherit" size="small" disabled={busyId === a.id} onClick={() => setResetting(a)}>
+            {t(resetIds.includes(a.id) ? 'admin.resetDone' : 'admin.resetPassword')}
           </Button>
           <Button
             variant="outlined"
             color={a.status === ACTIVE ? 'error' : 'inherit'}
             size="small"
             disabled={busyId === a.id}
-            onClick={() => setPending({ action: a.status === ACTIVE ? 'disable' : 'enable', admin: a })}
+            onClick={() => toggleStatus(a)}
           >
             {t(a.status === ACTIVE ? 'admin.disable' : 'admin.enable')}
           </Button>
@@ -129,20 +126,24 @@ const AdminListScreen = () => {
   ]
 
   return (
-    <PageStack>
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-        <Button variant="contained" onClick={() => setCreating(true)}>{t('admin.create')}</Button>
+        <Button variant="contained" sx={{ px: '20px' }} onClick={() => setCreating(true)}>{t('admin.create')}</Button>
       </Box>
-      <DataTable columns={columns} rows={data} loading={loading && !data} error={error} minWidth={900} />
-      <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600 }}>{t('admin.permissions')}</Typography>
-      <PermissionTable />
+      <Box sx={bodyPaddingSx('13px')}>
+        <DataTable columns={columns} rows={data} loading={loading && !data} error={error} minWidth={900} />
+      </Box>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600 }}>{t('admin.permissions')}</Typography>
+        <PermissionTable />
+      </Box>
       {creating && (
         <AdminFormDialog
           onClose={() => setCreating(false)}
           onCreated={(result) => { setCreating(false); setIssuedPassword(result); reload() }}
         />
       )}
-      <ConfirmDialog pending={pending} onCancel={() => setPending(null)} onConfirm={confirmPending} />
+      <ResetPasswordDialog admin={resetting} onCancel={() => setResetting(null)} onConfirm={resetPassword} />
       {issuedPassword && (
         <TemporaryPasswordDialog
           username={issuedPassword.username}
@@ -150,7 +151,7 @@ const AdminListScreen = () => {
           onClose={() => setIssuedPassword(null)}
         />
       )}
-    </PageStack>
+    </Box>
   )
 }
 

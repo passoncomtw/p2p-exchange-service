@@ -1,11 +1,11 @@
 import { Box, Button } from '@mui/material'
-import { tokens } from 'src/theme/tokens'
+import { tokens, fontFamily } from 'src/theme/tokens'
 
 const pillSx = (selected) => ({
   minHeight: 40,
   px: '14px',
   borderRadius: '20px',
-  fontWeight: 400,
+  fontSize: 14,
   gap: '6px',
   border: `1px solid ${selected ? tokens.primaryDeep : tokens.borderStrong}`,
   bgcolor: selected ? tokens.primaryDeep : tokens.bgCard,
@@ -24,7 +24,7 @@ export const FilterTabs = ({ label, value, options, onChange }) => (
         sx={pillSx(option.value === value)}
       >
         {option.label}
-        {option.count !== undefined && <span>{option.count}</span>}
+        {option.count !== undefined && <Box component="span" sx={{ fontFamily: fontFamily.mono }}>{option.count}</Box>}
       </Button>
     ))}
   </Box>
