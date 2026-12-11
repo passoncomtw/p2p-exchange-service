@@ -29,12 +29,10 @@ const (
 
 type testDeps struct {
 	store       *fakeStore
-	payments    *fakePaymentRepo
 	suspensions *fakeSuspensionRepo
 	kyc         *fakeKYCRepo
 	settings    *fakeSettingRepo
 	svc         OrderService
-	expired     ExpiredOrderConsumerDeps
 }
 
 func newTestDeps(listing entity.Listing) *testDeps {
@@ -44,13 +42,11 @@ func newTestDeps(listing entity.Listing) *testDeps {
 	listings := &fakeListingRepo{store: st}
 	wallets := &fakeWalletRepo{store: st}
 	logs := &fakeStatusLogRepo{store: st}
-	payments := &fakePaymentRepo{store: st}
 	suspensions := &fakeSuspensionRepo{store: st, suspended: map[int64]string{}}
 	settings := &fakeSettingRepo{store: st, settings: permissiveSettings()}
 	kyc := &fakeKYCRepo{store: st, unverified: map[int64]bool{}}
 	return &testDeps{
 		store:       st,
-		payments:    payments,
 		suspensions: suspensions,
 		kyc:         kyc,
 		settings:    settings,
@@ -59,7 +55,6 @@ func newTestDeps(listing entity.Listing) *testDeps {
 			MQPublisher:    fakePublisher{store: st},
 			OrderRepo:      orders,
 			ListingRepo:    listings,
-			PaymentRepo:    payments,
 			WalletRepo:     wallets,
 			EscrowRepo:     &fakeEscrowRepo{store: st},
 			StatusLogRepo:  logs,
@@ -67,14 +62,6 @@ func newTestDeps(listing entity.Listing) *testDeps {
 			SettingRepo:    settings,
 			KYCRepo:        kyc,
 		}),
-		expired: ExpiredOrderConsumerDeps{
-			DB:            conn,
-			OrderRepo:     orders,
-			ListingRepo:   listings,
-			WalletRepo:    wallets,
-			StatusLogRepo: logs,
-			Publisher:     fakePublisher{store: st},
-		},
 	}
 }
 
@@ -324,7 +311,7 @@ func TestCreateOrderSellListingDoesNotFreeze(t *testing.T) {
 	assertRemaining(t, d, testListingSize-testCryptoValue)
 
 	o := d.store.state.orders[testOrderID]
-	if o.SellerID != testSellerID || o.BuyerID != testBuyerID || o.ListingType != "sell" || o.Status != "matched" || o.PaymentMethodID != 5 {
+	if o.SellerID != testSellerID || o.BuyerID != testBuyerID || o.ListingType != "sell" || o.Status != "matched" || o.PaymentMethodID == nil || *o.PaymentMethodID != 5 {
 		t.Fatalf("unexpected order: %+v", o)
 	}
 	if len(d.store.state.escrows) != 1 || d.store.state.escrows[0].Action != "lock" || d.store.state.escrows[0].Amount.Equal(toDecimal(testCryptoValue)) == false {
@@ -499,10 +486,6 @@ func statusTransitionCases() []statusTransitionCase {
 	ctx := context.Background()
 	return []statusTransitionCase{
 		{
-			name: "Pay", fromStatus: "matched", toStatus: "paid",
-			run: func(svc OrderService) error { return svc.Pay(ctx, testBuyerID, testOrderID) },
-		},
-		{
 			name: "Confirm", fromStatus: "paid", toStatus: "completed",
 			run: func(svc OrderService) error { return svc.Confirm(ctx, testSellerID, testOrderID) },
 		},
@@ -584,18 +567,13 @@ func (d *testDeps) cancel(uid int64) error {
 	return d.svc.Cancel(context.Background(), uid, app_interface.CancelOrderRequest{ID: testOrderID, Reason: "changed mind"})
 }
 
-func (d *testDeps) timeout() error {
-	o, err := d.expired.OrderRepo.FindByID(context.Background(), testOrderID)
-	if err != nil {
-		return err
-	}
-	_, err = cancelExpiredOrder(context.Background(), d.expired, o)
-	return err
-}
-
-func (d *testDeps) payAndConfirm() error {
-	if err := d.svc.Pay(context.Background(), testBuyerID, testOrderID); err != nil {
-		return err
+// confirm 賣方放行測試訂單。本版建立的訂單有放行期限，可直接放行；本版之前未付款的 matched 舊單不可放行，
+// 先種入舊版手動標記付款後的狀態（paid，並寫入放行期限）。
+func (d *testDeps) confirm() error {
+	if o := d.store.state.orders[testOrderID]; !o.AwaitingRelease() {
+		deadline := time.Now().Add(15 * time.Minute)
+		o.Status, o.ReleaseDeadline = "paid", &deadline
+		d.store.state.orders[testOrderID] = o
 	}
 	return d.svc.Confirm(context.Background(), testSellerID, testOrderID)
 }
@@ -611,7 +589,7 @@ func seedLegacyBuyOrder(d *testDeps) {
 	d.store.state.listing.RemainingAmount = toDecimal(testListingSize - testCryptoValue)
 }
 
-// TestAccountingPaths 依 p2p-order「吃單的凍結規則」驗證 buy/sell × 建單後取消/逾時/確認 的記帳結果，
+// TestAccountingPaths 依 p2p-order「吃單的凍結規則」驗證 buy/sell × 建單後取消/確認 的記帳結果，
 // 並驗證全部錢包 available + frozen 總和守恆、凍結餘額不為負。（refund 於 backend_admin 驗證。）
 //
 // 迴歸重點：legacy 對 sell 掛單的取消/逾時會解凍賣方並還原剩餘量，額度被釋放兩次；
@@ -643,16 +621,8 @@ func TestAccountingPaths(t *testing.T) {
 			},
 		},
 		{
-			path: "timeout",
-			run:  func(d *testDeps) error { return d.timeout() },
-			want: map[string]walletWant{
-				"sell": {sellerAvailable: 0, sellerFrozen: 100, remaining: 100},
-				"buy":  {sellerAvailable: 100, sellerFrozen: 0, remaining: 100},
-			},
-		},
-		{
-			path: "pay and confirm",
-			run:  func(d *testDeps) error { return d.payAndConfirm() },
+			path: "confirm",
+			run:  func(d *testDeps) error { return d.confirm() },
 			want: map[string]walletWant{
 				"sell": {sellerAvailable: 0, sellerFrozen: 90, buyerAvailable: 10, remaining: 90},
 				"buy":  {sellerAvailable: 90, sellerFrozen: 0, buyerAvailable: 10, remaining: 90},
@@ -692,7 +662,7 @@ func TestAccountingPaths(t *testing.T) {
 	}
 }
 
-// TestRepeatedSellCancelThenListingCancelNeverNegative 迴歸測試（F2）：sell 掛單連續 3 輪「吃單 → 取消/逾時」後，
+// TestRepeatedSellCancelThenListingCancelNeverNegative 迴歸測試（F2）：sell 掛單連續 3 輪「吃單 → 買方或賣方取消」後，
 // 賣方錢包不變、掛單剩餘量回到 100；此時取消掛單只會解凍 remaining 100，凍結歸零而不為負。
 // legacy 每輪都會先解凍賣方再還原剩餘量，三輪後取消掛單會讓凍結餘額變成 -30。
 func TestRepeatedSellCancelThenListingCancelNeverNegative(t *testing.T) {
@@ -702,13 +672,11 @@ func TestRepeatedSellCancelThenListingCancelNeverNegative(t *testing.T) {
 			t.Fatalf("round %d create: %v", i, err)
 		}
 		o := d.store.state.orders[d.store.state.nextOrderID-1]
-		var err error
-		if i%2 == 0 {
-			err = d.svc.Cancel(context.Background(), testBuyerID, app_interface.CancelOrderRequest{ID: o.ID, Reason: "r"})
-		} else {
-			_, err = cancelExpiredOrder(context.Background(), d.expired, &o)
+		canceller := testBuyerID
+		if i%2 == 1 {
+			canceller = testSellerID
 		}
-		if err != nil {
+		if err := d.svc.Cancel(context.Background(), canceller, app_interface.CancelOrderRequest{ID: o.ID, Reason: "r"}); err != nil {
 			t.Fatalf("round %d release: %v", i, err)
 		}
 		assertWallet(t, d, testSellerID, 0, testListingSize)
@@ -725,33 +693,23 @@ func TestRepeatedSellCancelThenListingCancelNeverNegative(t *testing.T) {
 }
 
 // TestReleaseAfterSellListingCancelled 舊資料情境：H2 之前可以「先取消 sell 掛單、訂單仍在途」，
-// 掛單取消時只解凍了當時的 remaining，在途訂單的額度仍凍結在賣方。取消或逾時這筆訂單時必須解凍賣方，
+// 掛單取消時只解凍了當時的 remaining，在途訂單的額度仍凍結在賣方。取消這筆訂單時必須解凍賣方，
 // 且不得還原已取消掛單的剩餘量。
 func TestReleaseAfterSellListingCancelled(t *testing.T) {
-	for _, path := range []string{"cancel", "timeout"} {
-		t.Run(path, func(t *testing.T) {
-			d := newSellDeps()
-			d.store.state.listing.Status = "cancelled"
-			d.store.state.listing.RemainingAmount = decimal.Zero
-			d.store.setWallet(testSellerID, 90, testCryptoValue)
-			seedOrder(d, "matched")
+	d := newSellDeps()
+	d.store.state.listing.Status = "cancelled"
+	d.store.state.listing.RemainingAmount = decimal.Zero
+	d.store.setWallet(testSellerID, 90, testCryptoValue)
+	seedOrder(d, "matched")
 
-			var err error
-			if path == "cancel" {
-				err = d.cancel(testBuyerID)
-			} else {
-				err = d.timeout()
-			}
-			if err != nil {
-				t.Fatalf("expected success, got %v", err)
-			}
-			assertWallet(t, d, testSellerID, testListingSize, 0)
-			assertRemaining(t, d, 0)
-		})
+	if err := d.cancel(testBuyerID); err != nil {
+		t.Fatalf("expected success, got %v", err)
 	}
+	assertWallet(t, d, testSellerID, testListingSize, 0)
+	assertRemaining(t, d, 0)
 }
 
-// TestReleaseLockOrder 驗證取消與逾時的鎖序固定為「訂單列條件式 UPDATE → 掛單列 FOR UPDATE → 錢包/剩餘量」，
+// TestReleaseLockOrder 驗證取消的鎖序固定為「訂單列條件式 UPDATE → 掛單列 FOR UPDATE → 錢包/剩餘量」，
 // 與建單、取消掛單「先鎖掛單列」不形成相反鎖序；且釋放只在條件式 UPDATE 影響 1 列之後發生。
 func TestReleaseLockOrder(t *testing.T) {
 	cases := []struct {
@@ -760,8 +718,6 @@ func TestReleaseLockOrder(t *testing.T) {
 	}{
 		{"buy", "cancel", []string{"updateOrder:matched->cancelled", "lockListing", "unfreeze", "restoreListing"}},
 		{"sell", "cancel", []string{"updateOrder:matched->cancelled", "lockListing", "restoreListing"}},
-		{"buy", "timeout", []string{"updateOrder:matched->timeout", "lockListing", "unfreeze", "restoreListing", "statusLog"}},
-		{"sell", "timeout", []string{"updateOrder:matched->timeout", "lockListing", "restoreListing", "statusLog"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.listingType+"/"+tc.path, func(t *testing.T) {
@@ -771,20 +727,11 @@ func TestReleaseLockOrder(t *testing.T) {
 				d.store.setWallet(testSellerID, 90, testCryptoValue)
 			}
 
-			var err error
-			if tc.path == "cancel" {
-				err = d.cancel(testBuyerID)
-			} else {
-				err = d.timeout()
-			}
-			if err != nil {
+			if err := d.cancel(testBuyerID); err != nil {
 				t.Fatalf("expected success, got %v", err)
 			}
-			got := d.store.calls
-			if tc.path == "cancel" {
-				// 取消的狀態日誌在交易提交後寫入（既有行為），不屬於交易內的鎖序。
-				got = got[:len(got)-1]
-			}
+			// 取消的狀態日誌在交易提交後寫入（既有行為），不屬於交易內的鎖序。
+			got := d.store.calls[:len(d.store.calls)-1]
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("calls = %v, want %v", got, tc.want)
 			}
@@ -792,131 +739,53 @@ func TestReleaseLockOrder(t *testing.T) {
 	}
 }
 
-// TestTimeoutSkipsWhenOrderNoLongerMatched 與付款或取消競速：逾時的條件式 UPDATE 影響 0 列時直接結束，
-// 不鎖掛單、不動錢包與剩餘量、不寫狀態日誌。
-func TestTimeoutSkipsWhenOrderNoLongerMatched(t *testing.T) {
-	for _, listingType := range []string{"sell", "buy"} {
-		t.Run(listingType, func(t *testing.T) {
-			d := newDepsFor(listingType)
-			seedOrder(d, "paid")
-			before := d.store.state.clone()
-
-			if err := d.timeout(); err != nil {
-				t.Fatalf("expected nil, got %v", err)
-			}
-			if want := []string{"updateOrder:matched->timeout"}; !reflect.DeepEqual(d.store.calls, want) {
-				t.Fatalf("calls = %v, want %v", d.store.calls, want)
-			}
-			if !reflect.DeepEqual(d.store.state, before) {
-				t.Fatalf("state must not change")
-			}
-		})
-	}
-}
-
-// TestProcessExpiredOrdersPublishesTimeout 逾時轉換成功時於交易提交後發布 timeout 推播；
-// 訂單已不是 matched（例如已付款）時不發布。
-func TestProcessExpiredOrdersPublishesTimeout(t *testing.T) {
-	cases := []struct {
-		status      string
-		wantPublish bool
-	}{
-		{"matched", true},
-		{"paid", false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.status, func(t *testing.T) {
-			d := newDepsFor("sell")
-			seedOrder(d, tc.status)
-
-			if err := ProcessExpiredOrders(context.Background(), d.expired); err != nil {
-				t.Fatalf("expected nil, got %v", err)
-			}
-			if !tc.wantPublish {
-				if len(d.store.publishLog) != 0 {
-					t.Fatalf("must not publish when the order was not timed out, got %v", d.store.publishLog)
-				}
-				return
-			}
-			if got := d.store.state.orders[testOrderID].Status; got != "timeout" {
-				t.Fatalf("status = %s, want timeout", got)
-			}
-			// 後台、買方、賣方的即時事件各一則，買賣雙方的推播各一則，且都在交易提交後。
-			if len(d.store.publishLog) != 5 {
-				t.Fatalf("expected 5 publishes, got %v", d.store.publishLog)
-			}
-			for _, inTx := range d.store.publishLog {
-				if inTx {
-					t.Fatalf("NATS must be published after commit, not inside the transaction")
-				}
-			}
-		})
-	}
-}
-
 // TestReleaseFailureRollsBackStatusChange 釋放任一步失敗時，訂單狀態轉換必須一併回滾，額度不變。
 func TestReleaseFailureRollsBackStatusChange(t *testing.T) {
-	for _, path := range []string{"cancel", "timeout"} {
-		for _, step := range []string{"lockListing", "unfreeze", "restoreListing"} {
-			t.Run(path+"/"+step, func(t *testing.T) {
-				d := newBuyDeps()
-				d.store.setWallet(testSellerID, 90, testCryptoValue)
-				seedOrder(d, "matched")
-				d.store.failStep = step
-				before := d.store.state.clone()
+	for _, step := range []string{"lockListing", "unfreeze", "restoreListing"} {
+		t.Run(step, func(t *testing.T) {
+			d := newBuyDeps()
+			d.store.setWallet(testSellerID, 90, testCryptoValue)
+			seedOrder(d, "matched")
+			d.store.failStep = step
+			before := d.store.state.clone()
 
-				var err error
-				if path == "cancel" {
-					err = d.cancel(testBuyerID)
-				} else {
-					err = d.timeout()
-				}
-				if !errors.Is(err, errInjected) {
-					t.Fatalf("expected injected error, got %v", err)
-				}
-				if !reflect.DeepEqual(d.store.state, before) {
-					t.Fatalf("state must be fully rolled back")
-				}
-			})
-		}
+			if err := d.cancel(testBuyerID); !errors.Is(err, errInjected) {
+				t.Fatalf("expected injected error, got %v", err)
+			}
+			if !reflect.DeepEqual(d.store.state, before) {
+				t.Fatalf("state must be fully rolled back")
+			}
+		})
 	}
 }
 
 // TestFreezeAndReleaseAmountFormatConsistent 迴歸測試（S7）：本版之前吃 buy 掛單凍結的金額
-// （固定 18 位小數字串）必須與取消/逾時時解凍的金額完全相同，小數金額（0.1、0.3）才不會留下凍結殘差。
+// （固定 18 位小數字串）必須與取消時解凍的金額完全相同，小數金額（0.1、0.3）才不會留下凍結殘差。
 func TestFreezeAndReleaseAmountFormatConsistent(t *testing.T) {
 	for _, amount := range []float64{0.1, 0.3, 1.1, 33.333333} {
-		for _, path := range []string{"cancel", "timeout"} {
-			t.Run(fmt.Sprintf("%v/%s", amount, path), func(t *testing.T) {
-				d := newBuyDeps()
-				seedOrder(d, "matched")
-				o := d.store.state.orders[testOrderID]
-				o.CryptoAmount = toDecimal(amount)
-				d.store.state.orders[testOrderID] = o
-				frozen := formatAmount(toDecimal(amount))
-				d.store.setWallet(testSellerID, testListingSize-amount, amount)
+		t.Run(fmt.Sprintf("%v", amount), func(t *testing.T) {
+			d := newBuyDeps()
+			seedOrder(d, "matched")
+			o := d.store.state.orders[testOrderID]
+			o.CryptoAmount = toDecimal(amount)
+			d.store.state.orders[testOrderID] = o
+			frozen := formatAmount(toDecimal(amount))
+			d.store.setWallet(testSellerID, testListingSize-amount, amount)
 
-				var err error
-				if path == "cancel" {
-					err = d.cancel(testSellerID)
-				} else {
-					err = d.timeout()
-				}
-				if err != nil {
-					t.Fatalf("%s: %v", path, err)
-				}
+			if err := d.cancel(testSellerID); err != nil {
+				t.Fatalf("cancel: %v", err)
+			}
 
-				if len(d.store.unfreezeAmounts) != 1 {
-					t.Fatalf("expected one unfreeze, got %v", d.store.unfreezeAmounts)
-				}
-				if released := formatAmount(d.store.unfreezeAmounts[0]); released != frozen {
-					t.Fatalf("release amount %q differs from frozen amount %q", released, frozen)
-				}
-				if got := d.store.wallet(testSellerID).frozen; !got.IsZero() {
-					t.Fatalf("seller frozen must return to 0, got %v", got)
-				}
-			})
-		}
+			if len(d.store.unfreezeAmounts) != 1 {
+				t.Fatalf("expected one unfreeze, got %v", d.store.unfreezeAmounts)
+			}
+			if released := formatAmount(d.store.unfreezeAmounts[0]); released != frozen {
+				t.Fatalf("release amount %q differs from frozen amount %q", released, frozen)
+			}
+			if got := d.store.wallet(testSellerID).frozen; !got.IsZero() {
+				t.Fatalf("seller frozen must return to 0, got %v", got)
+			}
+		})
 	}
 }
 
@@ -1129,5 +998,17 @@ func TestConfirmNothingToRelease(t *testing.T) {
 	}
 	if len(d.store.publishLog) != 0 {
 		t.Fatalf("nothing must be published")
+	}
+}
+
+// TestCreateOrderWithoutPaymentMethod 掛單未指定收款帳戶時建單成功，訂單的收款帳戶為 nil。
+func TestCreateOrderWithoutPaymentMethod(t *testing.T) {
+	d := newSellDeps()
+	d.store.state.listing.PaymentMethodID = nil
+	if _, err := d.create(testBuyerID, testFiatValue); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if o := d.store.state.orders[testOrderID]; o.PaymentMethodID != nil {
+		t.Fatalf("payment method = %d, want nil", *o.PaymentMethodID)
 	}
 }

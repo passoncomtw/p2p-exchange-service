@@ -184,7 +184,6 @@ func newKYCHarness(t *testing.T, keyEnabled bool) *kycHarness {
 		DB:             conn,
 		OrderRepo:      orderrepo.New(conn),
 		ListingRepo:    listings,
-		PaymentRepo:    payments,
 		WalletRepo:     wallets,
 		EscrowRepo:     escrowrepo.New(conn),
 		StatusLogRepo:  orderstatuslogrepo.New(conn),

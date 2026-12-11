@@ -98,7 +98,6 @@ type bizHarness struct {
 	backendAdmin backend_admin_service.BackendAdminService
 	trade        merchant_trade_service.MerchantTradeService
 	orderSvc     order_service.OrderService
-	expired      order_service.ExpiredOrderConsumerDeps
 	router       http.Handler
 	// hub、wsTickets、wsHandler 商家即時通知；/ws/merchant 已掛在 router 上。
 	hub       *pkgws.Hub
@@ -171,7 +170,6 @@ func newBizHarnessOn(t *testing.T, conn sqlx.SqlConn, publisher mq.Publisher) *b
 		MQPublisher:    publisher,
 		OrderRepo:      orders,
 		ListingRepo:    listings,
-		PaymentRepo:    payments,
 		WalletRepo:     wallets,
 		EscrowRepo:     escrowrepo.New(conn),
 		StatusLogRepo:  statusLogs,
@@ -213,12 +211,8 @@ func newBizHarnessOn(t *testing.T, conn sqlx.SqlConn, publisher mq.Publisher) *b
 		admin:     merchant_admin_service.New(settings, merchants, listings, wallets, depositSvc, withdrawSvc),
 		backendAdmin: backend_admin_service.New(conn, cfg, listings, orders, wallets, userrepo.New(conn),
 			fiatwithdrawrepo.New(conn), suspensions, nil),
-		trade:    trade,
-		orderSvc: orderSvc,
-		expired: order_service.ExpiredOrderConsumerDeps{
-			DB: conn, OrderRepo: orders, ListingRepo: listings, WalletRepo: wallets, StatusLogRepo: statusLogs,
-			Publisher: publisher,
-		},
+		trade:     trade,
+		orderSvc:  orderSvc,
 		router:    rt,
 		hub:       hub,
 		wsTickets: wsTickets,
@@ -522,13 +516,10 @@ func TestMerchantBusinessIsolation(t *testing.T) {
 	}
 	h.requireBalance(t, "after listings", b.appUserID, "940", "60")
 
-	// App 使用者吃 A 的掛單並付款：B 看不到也無法放行，A 可以放行。
+	// App 使用者吃 A 的掛單（建立即待放行）：B 看不到也無法放行，A 可以放行。
 	order, err := h.takeListing(buyer, listingA, "300")
 	if err != nil {
 		t.Fatalf("take listing: %v", err)
-	}
-	if err := h.orderSvc.Pay(context.Background(), buyer, order.ID); err != nil {
-		t.Fatalf("pay: %v", err)
 	}
 	var ordersB app_interface.ListOrdersResponse
 	h.mustDo(t, http.MethodGet, "/merchant/orders", b.token, nil, &ordersB)
@@ -538,7 +529,7 @@ func TestMerchantBusinessIsolation(t *testing.T) {
 	h.expectStatus(t, "confirm peer order", http.StatusForbidden, http.MethodPut, fmt.Sprintf("/merchant/orders/%d/confirm", order.ID), b.token, nil)
 
 	var ordersA app_interface.ListOrdersResponse
-	h.mustDo(t, http.MethodGet, "/merchant/orders?status=paid", a.token, nil, &ordersA)
+	h.mustDo(t, http.MethodGet, "/merchant/orders?status=matched", a.token, nil, &ordersA)
 	if len(ordersA.List) != 1 || ordersA.List[0].ID != order.ID || ordersA.List[0].SellerID != a.appUserID {
 		t.Fatalf("merchant a orders = %+v", ordersA.List)
 	}
@@ -560,7 +551,7 @@ func TestMerchantBusinessIsolation(t *testing.T) {
 }
 
 // TestMerchantSuspensionCancelsListings 停權：同一交易內 active 與 paused 掛單改為 cancelled 並解除剩餘量的鎖定、
-// App 使用者吃單被拒、商家 token 401；停權前成立的 matched 訂單仍可逾時並以訂單編號解除鎖定（剩餘量不還原）；
+// App 使用者吃單被拒、商家 token 401；停權前成立的 matched 訂單仍可由買方取消並以訂單編號解除鎖定（剩餘量不還原）；
 // 復權不恢復掛單。詳情統計反映上述狀態。
 func TestMerchantSuspensionCancelsListings(t *testing.T) {
 	h := newBizHarness(t)
@@ -612,18 +603,17 @@ func TestMerchantSuspensionCancelsListings(t *testing.T) {
 		h.expectStatus(t, "suspended token on "+key, http.StatusUnauthorized, method, path, m.token, map[string]any{})
 	}
 
-	// 停權前成立的訂單照常逾時：訂單轉 timeout，以訂單編號解除鎖定，已下架掛單的剩餘量不還原。
-	h.exec(t, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 minute' WHERE id = $1`, matched.ID)
-	if err := order_service.ProcessExpiredOrders(ctx, h.expired); err != nil {
+	// 停權前成立的訂單照常由買方取消：訂單轉 cancelled，以訂單編號解除鎖定，已下架掛單的剩餘量不還原。
+	if err := h.orderSvc.Cancel(ctx, buyer, app_interface.CancelOrderRequest{ID: matched.ID, Reason: "test"}); err != nil {
 		t.Fatal(err)
 	}
-	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND status = 'timeout'`, matched.ID); n != 1 {
-		t.Fatal("matched order did not time out")
+	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND status = 'cancelled'`, matched.ID); n != 1 {
+		t.Fatal("matched order was not cancelled")
 	}
 	if st := h.listingState(t, listingID); st.Status != "cancelled" || !decimal.RequireFromString(st.Remaining).Equal(decimal.RequireFromString("90")) {
-		t.Fatalf("listing after timeout = %+v", st)
+		t.Fatalf("listing after order cancel = %+v", st)
 	}
-	h.requireBalance(t, "after timeout", m.appUserID, "1000", "0")
+	h.requireBalance(t, "after order cancel", m.appUserID, "1000", "0")
 
 	if err := h.admin.Resume(ctx, h.superID, m.id); err != nil {
 		t.Fatalf("resume: %v", err)

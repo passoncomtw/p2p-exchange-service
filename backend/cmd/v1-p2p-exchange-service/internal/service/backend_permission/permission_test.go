@@ -52,12 +52,14 @@ var backendOnlyModules = map[Module]bool{
 	ModuleOrderForceCancel:   true,
 }
 
-func TestSuperOnlyModules(t *testing.T) {
+// TestBackendOnlyModules 強制取消訂單允許超級管理員與客服，其餘後端獨立權限只允許超級管理員。
+func TestBackendOnlyModules(t *testing.T) {
 	for module := range backendOnlyModules {
 		req := Require(module, LevelFull)
 		for _, role := range Roles {
-			if got := req.Allows(role); got != (role == RoleSuper) {
-				t.Errorf("%s/%s: allows=%v", module, role, got)
+			want := role == RoleSuper || (module == ModuleOrderForceCancel && role == RoleCS)
+			if got := req.Allows(role); got != want {
+				t.Errorf("%s/%s: allows=%v, want %v", module, role, got, want)
 			}
 		}
 	}

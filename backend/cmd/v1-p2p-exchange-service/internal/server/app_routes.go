@@ -35,10 +35,8 @@ func appRoutes(p Params) []rest.Route {
 		{Method: http.MethodPost, Path: "/app/orders", Handler: p.OrderHandler.Create},
 		{Method: http.MethodGet, Path: "/app/orders", Handler: p.OrderHandler.List},
 		{Method: http.MethodGet, Path: "/app/orders/:id", Handler: p.OrderHandler.Get},
-		{Method: http.MethodPut, Path: "/app/orders/:id/pay", Handler: p.OrderHandler.Pay},
 		{Method: http.MethodPut, Path: "/app/orders/:id/confirm", Handler: p.OrderHandler.Confirm},
 		{Method: http.MethodPut, Path: "/app/orders/:id/cancel", Handler: p.OrderHandler.Cancel},
-		{Method: http.MethodPost, Path: "/app/orders/:id/payment", Handler: p.OrderPaymentHandler.Create},
 		{Method: http.MethodGet, Path: "/app/orders/:id/payment", Handler: p.OrderPaymentHandler.Get},
 	}
 }

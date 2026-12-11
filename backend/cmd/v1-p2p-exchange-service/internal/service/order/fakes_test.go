@@ -2,12 +2,9 @@ package order_service
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"fmt"
 	"github.com/shopspring/decimal"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -19,7 +16,6 @@ import (
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
 	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
-	paymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_method"
 	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	apierrors "p2p-exchange/internal/errors"
@@ -189,28 +185,10 @@ func (c fakeConn) TransactCtx(ctx context.Context, fn func(context.Context, sqlx
 	return err
 }
 
-// fakeSession 只實作 ExecCtx，供逾時消費者直接在 session 上執行的條件式 UPDATE 使用。
+// fakeSession 標記交易內的呼叫；repository 皆為 fake，不直接在 session 上執行 SQL。
 type fakeSession struct {
 	sqlx.Session
 	store *fakeStore
-}
-
-type fakeResult struct {
-	rows int64
-}
-
-func (r fakeResult) LastInsertId() (int64, error) { return 0, nil }
-func (r fakeResult) RowsAffected() (int64, error) { return r.rows, nil }
-
-func (s fakeSession) ExecCtx(_ context.Context, query string, args ...any) (sql.Result, error) {
-	q := strings.Join(strings.Fields(query), " ")
-	if !strings.HasPrefix(q, "UPDATE orders SET status = 'timeout'") || !strings.Contains(q, "WHERE id = $1 AND status = 'matched'") {
-		return nil, fmt.Errorf("unexpected exec: %s", q)
-	}
-	if err := s.store.step("updateOrder:matched->timeout"); err != nil {
-		return nil, err
-	}
-	return fakeResult{rows: s.store.conditionalOrderUpdate(args[0].(int64), "matched", "timeout")}, nil
 }
 
 type fakeOrderRepo struct {
@@ -227,16 +205,6 @@ func (r *fakeOrderRepo) FindByID(_ context.Context, id int64) (*entity.Order, er
 }
 
 // FindByIDForUpdateInTx 模擬鎖定訂單列：必須在交易內呼叫。
-// FindExpired 回傳所有訂單，由 cancelExpiredOrder 的條件式 UPDATE 決定是否逾時，用來模擬查詢後狀態已改變的競速。
-func (r *fakeOrderRepo) FindExpired(_ context.Context) ([]*entity.Order, error) {
-	var out []*entity.Order
-	for _, o := range r.store.state.orders {
-		o := o
-		out = append(out, &o)
-	}
-	return out, nil
-}
-
 func (r *fakeOrderRepo) FindByIDForUpdateInTx(_ context.Context, session sqlx.Session, id int64) (*entity.Order, error) {
 	if err := r.store.requireTx(session); err != nil {
 		return nil, err
@@ -541,23 +509,6 @@ func (r *fakeStatusLogRepo) AppendInTx(_ context.Context, session sqlx.Session, 
 	}
 	r.store.state.logs = append(r.store.state.logs, *log)
 	return nil
-}
-
-// fakePaymentRepo 走連線池（非交易 session）；在交易內被呼叫視為錯誤（會與交易搶連線池）。
-type fakePaymentRepo struct {
-	paymentrepo.PaymentMethodRepository
-	store *fakeStore
-	none  bool
-}
-
-func (r *fakePaymentRepo) FindByUserID(_ context.Context, userID int64) ([]*entity.PaymentMethod, error) {
-	if r.store.inTx {
-		return nil, errors.New("payment method lookup must not run inside the transaction")
-	}
-	if r.none {
-		return nil, nil
-	}
-	return []*entity.PaymentMethod{{ID: 9, UserID: userID}}, nil
 }
 
 // fakePublisher 記錄每次發布時是否仍在交易內，用來驗證 NATS 只在交易提交後發布。

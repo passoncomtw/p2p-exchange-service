@@ -56,7 +56,6 @@ import (
 	kyc_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/kyc"
 	merchant_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_auth"
 	notification_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/notification"
-	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	"p2p-exchange/internal/response"
 	"p2p-exchange/pkg/ecpay/ecpaytest"
 	"p2p-exchange/pkg/mq"
@@ -415,7 +414,8 @@ func (e *e2eEnv) decodeLogin(t *testing.T, res kycResult, phone string) e2eUser 
 	return e2eUser{kycUser: kycUser{id: out.User.ID, token: out.AccessToken}, phone: phone}
 }
 
-// pay 買方以綠界 ATM 付款：假綠界回報實付 paid 元，付款通知重送 repeats 次；回傳特店交易編號。
+// pay 買方以綠界 ATM 付款（付款嘗試以付款服務建立，App 端點已移除）：假綠界回報實付 paid 元，付款通知重送 repeats 次；
+// 回傳特店交易編號。
 func (e *e2eEnv) pay(t *testing.T, p payParties, orderID, paid int64, repeats int) string {
 	t.Helper()
 	form := e.startPayment(t, p, orderID, "atm")
@@ -485,7 +485,7 @@ func TestE2EJourney(t *testing.T) {
 		fullOrder          int64
 		underOrder         int64
 		cancelledOrder     int64
-		timeoutOrder       int64
+		lateOrder          int64
 		parties            payParties
 		withdrawApprovedID int64
 	)
@@ -580,26 +580,26 @@ func TestE2EJourney(t *testing.T) {
 		e.assertConserved(t, "after kyc")
 	})
 
-	step("04 足額訂單：綠界付款、重複回調、商家放行", func(t *testing.T) {
+	step("04 足額訂單：建立即待放行、綠界付款只記異常、重複回調、商家放行", func(t *testing.T) {
 		fullOrder = e.createOrderOn(t, parties, listingID, "300")
 		e.assertUSDTWallet(t, "merchant with matched order", merchant.appUserID, "900", "100")
 		if st := e.biz.listingState(t, listingID); !decimal.RequireFromString(st.Remaining).Equal(decimal.NewFromInt(90)) {
 			t.Fatalf("remaining after order = %s", st.Remaining)
 		}
 		tradeNo := e.pay(t, parties, fullOrder, 300, 3)
-		if s := e.orderStatus(t, fullOrder); s != "paid" {
+		if s := e.orderStatus(t, fullOrder); s != "matched" {
 			t.Fatalf("status = %s", s)
 		}
-		if n := e.count(t, `SELECT COUNT(*) FROM order_status_logs WHERE order_id = $1 AND to_status = 'paid'`, fullOrder); n != 1 {
-			t.Fatalf("paid transitions after repeated callbacks = %d", n)
+		if n := e.count(t, `SELECT COUNT(*) FROM order_status_logs WHERE order_id = $1 AND to_status = 'paid'`, fullOrder); n != 0 {
+			t.Fatalf("paid transitions after callbacks = %d", n)
 		}
-		if n := e.count(t, `SELECT COUNT(*) FROM payment_anomalies WHERE merchant_trade_no = $1`, tradeNo); n != 0 {
-			t.Fatalf("anomalies for exact payment = %d", n)
+		if n := e.anomalyCount(t, tradeNo, "late_payment"); n != 1 {
+			t.Fatalf("anomalies for repeated callbacks = %d", n)
 		}
 		got := e.orderAmounts(t, parties, fullOrder)
-		requireField(t, "paidAmount", got.PaidAmount, "300")
-		requireField(t, "releasableAmount", got.ReleasableAmount, "10")
-		e.assertConserved(t, "full order paid")
+		requireField(t, "paidAmount", got.PaidAmount, "")
+		requireField(t, "releasableAmount", got.ReleasableAmount, "")
+		e.assertConserved(t, "full order pending release")
 
 		e.merchantConfirm(t, merchant, fullOrder, http.StatusOK)
 		e.merchantConfirm(t, merchant, fullOrder, http.StatusBadRequest)
@@ -617,9 +617,9 @@ func TestE2EJourney(t *testing.T) {
 		e.assertConserved(t, "full order released")
 	})
 
-	step("05 少付訂單：依實付換算放行、餘額退回掛單", func(t *testing.T) {
+	step("05 舊資料的少付 paid 訂單：依實付換算放行、餘額退回掛單", func(t *testing.T) {
 		underOrder = e.createOrderOn(t, parties, listingID, "300")
-		e.pay(t, parties, underOrder, 299, 2)
+		e.seedLegacyPaid(t, parties, underOrder, 299)
 		got := e.orderAmounts(t, parties, underOrder)
 		if got.Status != "paid" {
 			t.Fatalf("status = %s", got.Status)
@@ -659,43 +659,38 @@ func TestE2EJourney(t *testing.T) {
 		e.assertConserved(t, "order cancelled")
 	})
 
-	step("07 付款逾時與逾時後付款", func(t *testing.T) {
+	step("07 付款期限已過仍待放行，取消後付款記異常", func(t *testing.T) {
 		before := e.biz.listingState(t, listingID).Remaining
 		orderID := e.createOrderOn(t, parties, listingID, "300")
-		timeoutOrder = orderID
+		lateOrder = orderID
 		form := e.startPayment(t, parties, orderID, "atm")
 		if _, err := e.db.Exec(ctx, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 second' WHERE id = $1`, orderID); err != nil {
 			t.Fatal(err)
 		}
-		// 與正式服務相同，逾時處理也發布訂單狀態事件（發布器與旅程其他步驟相同）。
-		expired := e.expired
-		expired.Publisher = e.biz.expired.Publisher
-		if err := order_service.ProcessExpiredOrders(ctx, expired); err != nil {
-			t.Fatal(err)
+		// 付款期限已無作用：訂單仍為 matched。
+		if s := e.orderStatus(t, orderID); s != "matched" {
+			t.Fatalf("status after payment deadline = %s", s)
 		}
-		if s := e.orderStatus(t, orderID); s != "timeout" {
-			t.Fatalf("status = %s", s)
-		}
+		e.want(t, "cancel", http.StatusOK, http.MethodPut, fmt.Sprintf("/app/orders/%d/cancel", orderID), parties.buyer.token, `{"reason":"x"}`)
 		if after := e.biz.listingState(t, listingID).Remaining; !decimal.RequireFromString(after).Equal(decimal.RequireFromString(before)) {
-			t.Fatalf("remaining after timeout = %s, want %s", after, before)
+			t.Fatalf("remaining after cancel = %s, want %s", after, before)
 		}
 		e.gateway.SetTrade(form.MerchantTradeNo, ecpaytest.Trade{TradeNo: "2612093999999999", TradeAmt: 300, TradeStatus: "1"})
 		for i := 0; i < 2; i++ {
 			e.postWebhook(t, "/webhook/ecpay/order-notify", paidNotify(form.MerchantTradeNo, "2612093999999999", 300), true)
 		}
-		if s := e.orderStatus(t, orderID); s != "timeout" {
+		if s := e.orderStatus(t, orderID); s != "cancelled" {
 			t.Fatalf("late payment changed status to %s", s)
 		}
 		if n := e.anomalyCount(t, form.MerchantTradeNo, "late_payment"); n != 1 {
 			t.Fatalf("late payment anomalies = %d", n)
 		}
 		e.assertFrozenAccounted(t, merchantAsUser)
-		e.assertConserved(t, "order timed out")
+		e.assertConserved(t, "order cancelled before payment")
 	})
 
 	step("08 放行逾時：總覽、催辦與放行", func(t *testing.T) {
 		orderID := e.createOrderOn(t, parties, listingID, "300")
-		e.pay(t, parties, orderID, 300, 1)
 		if res := e.remind(t, "cs", orderID); res.status != http.StatusConflict {
 			t.Fatalf("remind before deadline = %d", res.status)
 		}
@@ -907,10 +902,10 @@ func TestE2EJourney(t *testing.T) {
 			orderID  int64
 			statuses []string
 		}{
-			{fullOrder, []string{"matched", "paid", "completed"}},
-			{underOrder, []string{"matched", "paid", "completed"}},
+			{fullOrder, []string{"matched", "completed"}},
+			{underOrder, []string{"matched", "completed"}},
 			{cancelledOrder, []string{"matched", "cancelled"}},
-			{timeoutOrder, []string{"matched", "timeout"}},
+			{lateOrder, []string{"matched", "cancelled"}},
 		} {
 			for _, role := range []string{"buyer", "seller", "backend", "merchant"} {
 				if missing := e.realtime.await(role, c.orderID, c.statuses...); len(missing) != 0 {

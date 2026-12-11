@@ -37,7 +37,6 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/middleware"
 	merchant_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_auth"
 	notification_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/notification"
-	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	"p2p-exchange/internal/infra/rdb"
 	"p2p-exchange/pkg/mq"
 	pkgws "p2p-exchange/pkg/ws"
@@ -429,11 +428,8 @@ func TestMerchantWSEventIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.orderSvc.Pay(ctx, buyer, completed.ID); err != nil {
-		t.Fatal(err)
-	}
 	e.mustDo(t, http.MethodPut, fmt.Sprintf("/merchant/orders/%d/confirm", completed.ID), seller.token, nil, nil)
-	sellerConn.awaitStatuses(t, completed.ID, "matched", "paid", "completed")
+	sellerConn.awaitStatuses(t, completed.ID, "matched", "completed")
 
 	cancelled, err := e.takeListing(buyer, listingID, "300")
 	if err != nil {
@@ -443,18 +439,6 @@ func TestMerchantWSEventIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	sellerConn.awaitStatuses(t, cancelled.ID, "matched", "cancelled")
-
-	timedOut, err := e.takeListing(buyer, listingID, "300")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.conn.ExecCtx(ctx, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 second' WHERE id = $1`, timedOut.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := order_service.ProcessExpiredOrders(ctx, e.expired); err != nil {
-		t.Fatal(err)
-	}
-	sellerConn.awaitStatuses(t, timedOut.ID, "matched", "timeout")
 
 	otherConn.expectNoMessage(t, "merchant whose merchants.id equals the seller's app_users.id")
 }

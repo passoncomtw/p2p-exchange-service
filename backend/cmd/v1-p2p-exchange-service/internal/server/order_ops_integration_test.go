@@ -18,7 +18,8 @@ import (
 
 	backend_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/backend"
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
-	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
+	"p2p-exchange/pkg/ecpay"
+	"p2p-exchange/pkg/ecpay/ecpaytest"
 )
 
 const forceCancelReason = "買方聯繫客服表示無法付款"
@@ -95,16 +96,14 @@ func (h *payHarness) cancelledByTakerToday(t *testing.T, uid int64) int64 {
 }
 
 // TestForceCancelMatchedOrder 超級管理員強制取消待付款訂單：額度退回掛單、取消人為 NULL（不計入買方的每日取消次數）、
-// 取消原因買賣雙方可見、狀態紀錄含操作管理員；客服與財務 403；原因不合規定 400；重複取消 409。
+// 取消原因買賣雙方可見、狀態紀錄含操作管理員；財務 403；原因不合規定 400；重複取消 409。
 func TestForceCancelMatchedOrder(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
 	orderID := h.createOrder(t, p)
 
-	for _, role := range []string{"cs", "finance"} {
-		if res := h.forceCancel(t, role, orderID, forceCancelReason); res.status != http.StatusForbidden {
-			t.Fatalf("%s force cancel = %d (%s)", role, res.status, res.raw)
-		}
+	if res := h.forceCancel(t, "finance", orderID, forceCancelReason); res.status != http.StatusForbidden {
+		t.Fatalf("finance force cancel = %d (%s)", res.status, res.raw)
 	}
 	for _, reason := range []string{"", "   ", strings.Repeat("字", 101)} {
 		if res := h.forceCancel(t, "super", orderID, reason); res.status != http.StatusBadRequest {
@@ -155,30 +154,26 @@ func TestForceCancelMatchedOrder(t *testing.T) {
 	h.assertReleaseInvariants(t, p)
 }
 
-// TestForceCancelRejectedOutsideMatched 已付款、已完成、已逾時，以及有待付款綠界付款嘗試的訂單不可強制取消（409），狀態與資金不變。
+// TestForceCancelRejectedOutsideMatched 舊資料的已付款、已完成、舊資料的已逾時訂單不可強制取消（409），狀態與資金不變。
 func TestForceCancelRejectedOutsideMatched(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
 
 	paid := h.createOrder(t, p)
-	h.payOrder(t, p, paid, 300)
+	h.seedLegacyPaid(t, p, paid, 300)
 
 	completed := h.createOrder(t, p)
-	h.payOrder(t, p, completed, 300)
+	h.seedLegacyPaid(t, p, completed, 300)
 	h.confirm(t, p.seller.token, completed, http.StatusOK)
 
+	// 付款逾時已移除；舊資料的 timeout 列以「買方取消釋放額度後改標 timeout」重現，額度與舊逾時相同。
 	timedOut := h.createOrder(t, p)
-	if _, err := h.db.Exec(context.Background(), `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 minute' WHERE id = $1`, timedOut); err != nil {
-		t.Fatal(err)
-	}
-	if err := order_service.ProcessExpiredOrders(context.Background(), h.expired); err != nil {
+	h.want(t, "cancel before legacy timeout", http.StatusOK, http.MethodPut, fmt.Sprintf("/app/orders/%d/cancel", timedOut), p.buyer.token, `{"reason":"x"}`)
+	if _, err := h.db.Exec(context.Background(), `UPDATE orders SET status = 'timeout' WHERE id = $1`, timedOut); err != nil {
 		t.Fatal(err)
 	}
 
-	pending := h.createOrder(t, p)
-	form := h.startPayment(t, p, pending, "atm")
-
-	want := map[int64]string{paid: "paid", completed: "completed", timedOut: "timeout", pending: "matched"}
+	want := map[int64]string{paid: "paid", completed: "completed", timedOut: "timeout"}
 	for orderID, status := range want {
 		if s := h.orderStatus(t, orderID); s != status {
 			t.Fatalf("order %d setup status %s, want %s", orderID, s, status)
@@ -193,42 +188,83 @@ func TestForceCancelRejectedOutsideMatched(t *testing.T) {
 			t.Fatalf("order %d changed to %s", orderID, s)
 		}
 	}
-	if n := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE merchant_trade_no = $1 AND status = 'pending'`, form.MerchantTradeNo); n != 1 {
-		t.Fatal("pending payment must remain")
-	}
 	h.assertReleaseInvariants(t, p)
 }
 
-// TestForceCancelRaces 強制取消與付款逾時、買方取消、建立付款嘗試並發：只有一方讓訂單離開 matched，
-// 額度只釋放一次，掛單量與錢包守恆；強制取消成功時不會留下待付款的付款嘗試。
+// TestForceCancelVoidsPendingPayment 有待付款綠界付款嘗試的 matched 訂單：財務強制取消 403 且不變；客服強制取消成功，
+// 付款嘗試在同一交易作廢、額度退回掛單、狀態紀錄為該客服；之後送達的付款通知只記一筆逾期付款異常，訂單維持 cancelled，資金不變。
+func TestForceCancelVoidsPendingPayment(t *testing.T) {
+	h := newPayHarness(t)
+	p := h.parties(t)
+	orderID := h.createOrder(t, p)
+	form := h.startPayment(t, p, orderID, "atm")
+
+	if res := h.forceCancel(t, "finance", orderID, forceCancelReason); res.status != http.StatusForbidden {
+		t.Fatalf("finance force cancel = %d (%s)", res.status, res.raw)
+	}
+	if n := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE order_id = $1 AND status = 'pending'`, orderID); n != 1 || h.orderStatus(t, orderID) != "matched" {
+		t.Fatal("rejected force cancel changed the order or the payment attempt")
+	}
+
+	if res := h.forceCancel(t, "cs", orderID, forceCancelReason); res.status != http.StatusOK {
+		t.Fatalf("cs force cancel = %d (%s)", res.status, res.raw)
+	}
+	if s := h.orderStatus(t, orderID); s != "cancelled" {
+		t.Fatalf("status = %s", s)
+	}
+	if n := h.count(t, `SELECT COUNT(*) FROM order_status_logs WHERE order_id = $1 AND to_status = 'cancelled'
+		AND operator_type = 'admin' AND operator_id = $2`, orderID, h.admins["cs"]); n != 1 {
+		t.Fatal("status log must record the cs admin")
+	}
+	if n := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE order_id = $1 AND status <> 'void'`, orderID); n != 0 {
+		t.Fatalf("%d payment attempts not voided", n)
+	}
+	h.assertReleaseInvariants(t, p)
+	h.assertListingConserved(t, p)
+
+	gatewaySeq++
+	gatewayTradeNo := fmt.Sprintf("2612094%09d", gatewaySeq)
+	h.gateway.SetTrade(form.MerchantTradeNo, ecpaytest.Trade{TradeNo: gatewayTradeNo, TradeAmt: 300, TradeStatus: ecpay.TradeStatusPaid})
+	for i := 0; i < 2; i++ {
+		if body := h.postWebhook(t, "/webhook/ecpay/order-notify", paidNotify(form.MerchantTradeNo, gatewayTradeNo, 300), true); body != "1|OK" {
+			t.Fatalf("late notify = %q", body)
+		}
+	}
+	if n := h.anomalyCount(t, form.MerchantTradeNo, "late_payment"); n != 1 {
+		t.Fatalf("late anomalies = %d", n)
+	}
+	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND status = 'cancelled' AND paid_amount IS NULL`, orderID); n != 1 {
+		t.Fatal("late notify changed the cancelled order")
+	}
+	h.assertReleaseInvariants(t, p)
+	h.assertListingConserved(t, p)
+}
+
+// TestForceCancelRaces 強制取消與商家放行、買方取消、建立付款嘗試並發：只有一方讓訂單離開 matched，
+// 額度只釋放一次，掛單量與錢包守恆；與建立付款嘗試並發時強制取消一定成功，且不會留下待付款的付款嘗試。
 func TestForceCancelRaces(t *testing.T) {
 	h := newPayHarness(t)
-	ctx := context.Background()
 	const rounds = 4
 
-	t.Run("timeout", func(t *testing.T) {
+	t.Run("merchant confirm", func(t *testing.T) {
 		p := h.parties(t)
 		for i := 0; i < rounds; i++ {
 			orderID := h.createOrder(t, p)
-			if _, err := h.db.Exec(ctx, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 minute' WHERE id = $1`, orderID); err != nil {
-				t.Fatal(err)
-			}
 			var wg sync.WaitGroup
-			var fc kycResult
-			var expireErr error
+			var fc, confirm kycResult
 			wg.Add(2)
 			go func() { defer wg.Done(); fc = h.forceCancel(t, "super", orderID, forceCancelReason) }()
-			go func() { defer wg.Done(); expireErr = order_service.ProcessExpiredOrders(ctx, h.expired) }()
+			go func() {
+				defer wg.Done()
+				confirm = h.call(t, http.MethodPut, fmt.Sprintf("/app/orders/%d/confirm", orderID), p.seller.token, "")
+			}()
 			wg.Wait()
-			if expireErr != nil {
-				t.Fatal(expireErr)
-			}
 			status := h.orderStatus(t, orderID)
 			switch {
-			case fc.status == http.StatusOK && status == "cancelled":
-			case fc.status == http.StatusConflict && status == "timeout":
+			case fc.status == http.StatusOK && confirm.status != http.StatusOK && status == "cancelled":
+			case fc.status == http.StatusConflict && confirm.status == http.StatusOK && status == "completed":
 			default:
-				t.Fatalf("force cancel %d (%s), order %s", fc.status, fc.raw, status)
+				t.Fatalf("force cancel %d (%s), confirm %d (%s), order %s", fc.status, fc.raw, confirm.status, confirm.raw, status)
 			}
 			if n := h.terminalLogs(t, orderID); n != 1 {
 				t.Fatalf("%d terminal status logs", n)
@@ -270,45 +306,42 @@ func TestForceCancelRaces(t *testing.T) {
 		for i := 0; i < rounds; i++ {
 			orderID := h.createOrder(t, p)
 			var wg sync.WaitGroup
-			var fc, pay kycResult
+			var fc kycResult
+			var payErr error
 			wg.Add(2)
 			go func() { defer wg.Done(); fc = h.forceCancel(t, "super", orderID, forceCancelReason) }()
 			go func() {
 				defer wg.Done()
-				pay = h.call(t, http.MethodPost, fmt.Sprintf("/app/orders/%d/payment", orderID), p.buyer.token, `{"method":"atm"}`)
+				_, payErr = h.paymentSvc.CreatePayment(context.Background(), p.buyer.id, orderID, "atm")
 			}()
 			wg.Wait()
 			status := h.orderStatus(t, orderID)
 			pending := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE order_id = $1 AND status = 'pending'`, orderID)
-			switch {
-			case fc.status == http.StatusOK && pay.status == http.StatusBadRequest && status == "cancelled" && pending == 0:
-			case fc.status == http.StatusConflict && pay.status == http.StatusOK && status == "matched" && pending == 1:
-			default:
-				t.Fatalf("force cancel %d (%s), payment %d (%s), order %s, pending %d", fc.status, fc.raw, pay.status, pay.raw, status, pending)
+			if fc.status != http.StatusOK || status != "cancelled" || pending != 0 {
+				t.Fatalf("force cancel %d (%s), payment %v, order %s, pending %d", fc.status, fc.raw, payErr, status, pending)
 			}
 			h.assertReleaseInvariants(t, p)
 		}
 	})
 }
 
-// TestReleaseDeadlineFromECPayPayment 綠界付款確認寫入放行期限 = 付款時間 + 當下的放行逾時分鐘數；
-// 修改設定只影響之後轉為 paid 的訂單。App 詳情回傳放行期限與是否逾時。
-func TestReleaseDeadlineFromECPayPayment(t *testing.T) {
+// TestReleaseDeadlineFromSettingsAtCreate 建單時寫入放行期限 = 建單時間 + 當下的放行逾時分鐘數；
+// 修改設定只影響之後建立的訂單。App 詳情回傳放行期限與是否逾時。
+func TestReleaseDeadlineFromSettingsAtCreate(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
 
 	first := h.createOrder(t, p)
-	h.payOrder(t, p, first, 300)
 	if _, err := h.db.Exec(context.Background(), `UPDATE system_settings SET release_timeout_minutes = 30 WHERE id = 1`); err != nil {
 		t.Fatal(err)
 	}
 	second := h.createOrder(t, p)
-	h.payOrder(t, p, second, 300)
 
 	for orderID, minutes := range map[int64]int{first: 15, second: 30} {
-		if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND status = 'paid'
-			AND release_deadline = paid_at + make_interval(mins => $2)`, orderID, minutes); n != 1 {
-			t.Fatalf("order %d release deadline is not paid_at + %d minutes", orderID, minutes)
+		if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND status = 'matched'
+			AND release_deadline BETWEEN created_at + make_interval(mins => $2) - INTERVAL '1 minute'
+			AND created_at + make_interval(mins => $2) + INTERVAL '1 minute'`, orderID, minutes); n != 1 {
+			t.Fatalf("order %d release deadline is not created_at + %d minutes", orderID, minutes)
 		}
 		res := h.want(t, "app detail", http.StatusOK, http.MethodGet, fmt.Sprintf("/app/orders/%d", orderID), p.buyer.token, "")
 		var item struct {
@@ -318,11 +351,6 @@ func TestReleaseDeadlineFromECPayPayment(t *testing.T) {
 		if err := json.Unmarshal(res.data, &item); err != nil || item.ReleaseDeadline == nil || item.ReleaseOverdue == nil || *item.ReleaseOverdue {
 			t.Fatalf("app detail = %s", res.raw)
 		}
-	}
-	matched := h.createOrder(t, p)
-	res := h.want(t, "matched detail", http.StatusOK, http.MethodGet, fmt.Sprintf("/app/orders/%d", matched), p.buyer.token, "")
-	if !strings.Contains(string(res.data), `"releaseDeadline":null`) || !strings.Contains(string(res.data), `"releaseOverdue":false`) {
-		t.Fatalf("matched detail = %s", res.raw)
 	}
 }
 
@@ -335,7 +363,7 @@ func TestRemindAndOverdueRelease(t *testing.T) {
 
 	orderID := h.createOrder(t, p)
 	matched := h.createOrder(t, p)
-	h.payOrder(t, p, orderID, 300)
+	h.seedLegacyPaid(t, p, orderID, 300)
 
 	if res := h.remind(t, "cs", orderID); res.status != http.StatusConflict {
 		t.Fatalf("remind before deadline = %d", res.status)
@@ -436,7 +464,7 @@ func TestBackendOrderListFilters(t *testing.T) {
 	matchedA := h.createOrder(t, p)
 	matchedB := h.createOrder(t, p)
 	paid := h.createOrder(t, p)
-	h.payOrder(t, p, paid, 300)
+	h.seedLegacyPaid(t, p, paid, 300)
 
 	for _, query := range []string{"tab=bogus", "tab=PAID", "limit=0", "limit=101", "offset=-1"} {
 		if res := h.call(t, http.MethodGet, "/backend/orders?"+query, h.tokens["cs"], ""); res.status != http.StatusBadRequest {

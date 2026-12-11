@@ -19,7 +19,6 @@ import (
 	merchantrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/merchant"
 	listing_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/listing"
 	merchant_admin_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_admin"
-	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	apierrors "p2p-exchange/internal/errors"
 )
 
@@ -150,7 +149,6 @@ func TestTakeRequiresTradableListing(t *testing.T) {
 		t.Fatalf("resume: %v", err)
 	}
 	o := h.placeOrder(t, taker, paused, "300")
-	h.mustPay(t, taker, o)
 	if err := h.orderSvc.Confirm(ctx, merchant.id, o.id); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
@@ -196,7 +194,6 @@ func TestPriceChangeKeepsExistingOrders(t *testing.T) {
 		t.Fatalf("new order price/fiat = %s/%s, want 35/350", price, fiat)
 	}
 
-	h.mustPay(t, buyer, first)
 	if err := h.orderSvc.Confirm(ctx, seller.id, first.id); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
@@ -215,39 +212,33 @@ func TestPriceChangeKeepsExistingOrders(t *testing.T) {
 	h.requireConsistent(t, "after price change", seller, buyer)
 }
 
-// TestListingCancelRacesOrderRelease 下架掛單與訂單取消 / 逾時並發（多輪）：兩者都成功，同一額度只解除一次，
+// TestListingCancelRacesOrderRelease 下架掛單與買方 / 賣方取消訂單並發（多輪）：兩者都成功，同一額度只解除一次，
 // 解除總額恰為掛單總量；下架先生效時剩餘量不再還原。
 func TestListingCancelRacesOrderRelease(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
-	for _, path := range []string{"cancel", "timeout"} {
+	for _, canceller := range []string{"buyer", "seller"} {
 		for round := 0; round < 8; round++ {
-			label := fmt.Sprintf("%s round %d", path, round)
+			label := fmt.Sprintf("%s round %d", canceller, round)
 			seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 			id := h.createSellListing(t, seller, "100")
 			o := h.placeOrder(t, buyer, id, "900")
-			if path == "timeout" {
-				h.exec(t, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 minute' WHERE id = $1`, o.id)
+			cancellerID := buyer.id
+			if canceller == "seller" {
+				cancellerID = seller.id
 			}
 
 			var cancelErr, releaseErr error
 			runConcurrently(
 				func() { cancelErr = h.cancelListing(ctx, seller, id) },
-				func() {
-					if path == "cancel" {
-						releaseErr = h.cancelOrder(buyer.id, o)
-					} else {
-						releaseErr = order_service.ProcessExpiredOrders(ctx, h.expired)
-					}
-				},
+				func() { releaseErr = h.cancelOrder(cancellerID, o) },
 			)
 			if cancelErr != nil || releaseErr != nil {
 				t.Fatalf("%s: listing cancel %v, release %v", label, cancelErr, releaseErr)
 			}
 
-			wantOrder := map[string]string{"cancel": "cancelled", "timeout": "timeout"}[path]
-			if got := h.orderStatus(t, o.id); got != wantOrder {
-				t.Fatalf("%s: order status %s, want %s", label, got, wantOrder)
+			if got := h.orderStatus(t, o.id); got != "cancelled" {
+				t.Fatalf("%s: order status %s, want cancelled", label, got)
 			}
 			unfreezes := h.unfreezesOf(t, label, seller)
 			l := h.listing(t, id)
@@ -269,7 +260,7 @@ func TestListingCancelRacesOrderRelease(t *testing.T) {
 }
 
 // TestCancelListingWithActiveOrders 有 matched 與 paid 訂單時可下架（商家路由與 App 路由相同）：只解除剩餘量；
-// 之後放行 paid 訂單由鎖定轉出，逾時 matched 訂單以訂單編號解除鎖定，掛單剩餘量不還原。
+// 之後放行 paid 訂單由鎖定轉出，取消 matched 訂單以訂單編號解除鎖定，掛單剩餘量不還原。
 func TestCancelListingWithActiveOrders(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -279,7 +270,7 @@ func TestCancelListingWithActiveOrders(t *testing.T) {
 			id := h.createSellListing(t, seller, "100")
 			matched := h.placeOrder(t, b1, id, "900")
 			paid := h.placeOrder(t, b2, id, "600")
-			h.mustPay(t, b2, paid)
+			h.markLegacyPaid(t, paid)
 
 			var err error
 			if route == "merchant" {
@@ -301,14 +292,13 @@ func TestCancelListingWithActiveOrders(t *testing.T) {
 			h.requireBalance(t, "after confirm", seller, "50", "30")
 			h.requireConsistent(t, "after confirm", seller, b1, b2)
 
-			h.expireAndProcess(t, matched)
-			if got := h.orderStatus(t, matched.id); got != "timeout" {
-				t.Fatalf("matched order status %s, want timeout", got)
+			if err := h.cancelOrder(seller.id, matched); err != nil {
+				t.Fatalf("cancel matched order: %v", err)
 			}
-			h.requireListing(t, "after timeout", id, "cancelled", "50")
-			h.requireBalance(t, "seller after timeout", seller, "80", "0")
+			h.requireListing(t, "after order cancel", id, "cancelled", "50")
+			h.requireBalance(t, "seller after order cancel", seller, "80", "0")
 			h.requireBalance(t, "paid buyer", b2, "20", "0")
-			h.requireConsistent(t, "after timeout", seller, b1, b2)
+			h.requireConsistent(t, "after order cancel", seller, b1, b2)
 
 			ref := fmt.Sprintf("L%d", id)
 			var got []string
@@ -332,8 +322,6 @@ func TestConfirmCompletesDrainedListing(t *testing.T) {
 	seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 	id := h.createSellListing(t, seller, "100")
 	o1, o2 := h.placeOrder(t, buyer, id, "1200"), h.placeOrder(t, buyer, id, "1800")
-	h.mustPay(t, buyer, o1)
-	h.mustPay(t, buyer, o2)
 
 	if err := h.orderSvc.Confirm(ctx, seller.id, o1.id); err != nil {
 		t.Fatal(err)
@@ -358,8 +346,6 @@ func TestCompletionRacesListingCancel(t *testing.T) {
 		seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 		id := h.createSellListing(t, seller, "100")
 		o := h.placeOrder(t, buyer, id, "3000")
-		h.mustPay(t, buyer, o)
-
 		var confirmErr, cancelErr error
 		runConcurrently(
 			func() { confirmErr = h.orderSvc.Confirm(ctx, seller.id, o.id) },
@@ -383,7 +369,7 @@ func TestCompletionRacesListingCancel(t *testing.T) {
 	}
 }
 
-// TestMerchantSuspensionCancelsListingsRacingOrders 停權與多張掛單上的訂單取消、逾時、放行及商家下架並發（多輪）：
+// TestMerchantSuspensionCancelsListingsRacingOrders 停權與多張掛單上的買方取消、賣方取消、放行及商家下架並發（多輪）：
 // 不死結；停權後全部掛單 cancelled，訂單各自到達終態，每筆額度只解除一次，鎖定歸零。
 func TestMerchantSuspensionCancelsListingsRacingOrders(t *testing.T) {
 	h := newHarness(t)
@@ -394,22 +380,20 @@ func TestMerchantSuspensionCancelsListingsRacingOrders(t *testing.T) {
 	for round := 0; round < 5; round++ {
 		label := fmt.Sprintf("round %d", round)
 		seller := h.newUser(t, "1000")
-		canceller, expirer, payer := h.newUser(t, "0"), h.newUser(t, "0"), h.newUser(t, "0")
+		canceller, other, payer := h.newUser(t, "0"), h.newUser(t, "0"), h.newUser(t, "0")
 		type listingOrders struct {
-			id                       int64
-			cancelled, expired, paid placedOrder
+			id                               int64
+			cancelled, sellerCancelled, paid placedOrder
 		}
 		var all []listingOrders
 		for i := 0; i < 3; i++ {
 			id := h.createSellListing(t, seller, "100")
 			lo := listingOrders{
-				id:        id,
-				cancelled: h.placeOrder(t, canceller, id, "900"),
-				expired:   h.placeOrder(t, expirer, id, "600"),
-				paid:      h.placeOrder(t, payer, id, "300"),
+				id:              id,
+				cancelled:       h.placeOrder(t, canceller, id, "900"),
+				sellerCancelled: h.placeOrder(t, other, id, "600"),
+				paid:            h.placeOrder(t, payer, id, "300"),
 			}
-			h.mustPay(t, payer, lo.paid)
-			h.exec(t, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 minute' WHERE id = $1`, lo.expired.id)
 			all = append(all, lo)
 		}
 		merchantID := h.merchantIDOf(t, seller)
@@ -423,13 +407,13 @@ func TestMerchantSuspensionCancelsListingsRacingOrders(t *testing.T) {
 		}
 		fns := []func(){
 			func() { record("suspend", admin.Suspend(ctx, operator, merchantID)) },
-			func() { record("expire", order_service.ProcessExpiredOrders(ctx, h.expired)) },
 			func() { record("merchant cancel", h.cancelListing(ctx, seller, all[0].id)) },
 		}
 		for i, lo := range all {
 			lo := lo
 			fns = append(fns,
 				func() { record(fmt.Sprintf("cancel order %d", i), h.cancelOrder(canceller.id, lo.cancelled)) },
+				func() { record(fmt.Sprintf("seller cancel order %d", i), h.cancelOrder(seller.id, lo.sellerCancelled)) },
 				func() { record(fmt.Sprintf("confirm %d", i), h.orderSvc.Confirm(ctx, seller.id, lo.paid.id)) },
 			)
 		}
@@ -451,7 +435,7 @@ func TestMerchantSuspensionCancelsListingsRacingOrders(t *testing.T) {
 			if st := h.listing(t, lo.id).Status; st != "cancelled" {
 				t.Fatalf("%s: listing %d status %s, want cancelled", label, lo.id, st)
 			}
-			for o, want := range map[placedOrder]string{lo.cancelled: "cancelled", lo.expired: "timeout", lo.paid: "completed"} {
+			for o, want := range map[placedOrder]string{lo.cancelled: "cancelled", lo.sellerCancelled: "cancelled", lo.paid: "completed"} {
 				if got := h.orderStatus(t, o.id); got != want {
 					t.Fatalf("%s: order %d status %s, want %s", label, o.id, got, want)
 				}
@@ -463,7 +447,7 @@ func TestMerchantSuspensionCancelsListingsRacingOrders(t *testing.T) {
 		}
 		h.requireBalance(t, label+" seller", seller, "970", "0")
 		h.requireBalance(t, label+" payer", payer, "30", "0")
-		h.requireConsistent(t, label, seller, canceller, expirer, payer)
+		h.requireConsistent(t, label, seller, canceller, other, payer)
 	}
 }
 
@@ -525,7 +509,6 @@ func TestBackendListingsOrderStats(t *testing.T) {
 
 	for _, fiat := range []string{"300", "150"} {
 		o := h.placeOrder(t, buyer, id, fiat)
-		h.mustPay(t, buyer, o)
 		if err := h.orderSvc.Confirm(ctx, seller.id, o.id); err != nil {
 			t.Fatalf("confirm: %v", err)
 		}
@@ -533,9 +516,11 @@ func TestBackendListingsOrderStats(t *testing.T) {
 	if err := h.cancelOrder(buyer.id, h.placeOrder(t, buyer, id, "210")); err != nil {
 		t.Fatalf("cancel order: %v", err)
 	}
-	h.expireAndProcess(t, h.placeOrder(t, buyer, id, "240"))
+	if err := h.cancelOrder(seller.id, h.placeOrder(t, buyer, id, "240")); err != nil {
+		t.Fatalf("seller cancel order: %v", err)
+	}
 	h.placeOrder(t, buyer, id, "330")
-	h.mustPay(t, buyer, h.placeOrder(t, buyer, id, "360"))
+	h.markLegacyPaid(t, h.placeOrder(t, buyer, id, "360"))
 	releasing := h.placeOrder(t, buyer, id, "390")
 
 	requireStats := func(label, status string, listingID int64, filled, reserved string, active int64) {

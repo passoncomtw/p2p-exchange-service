@@ -183,12 +183,12 @@ func (s *merchantOrderService) Get(ctx context.Context, sellerID, orderID int64)
 }
 
 // receivingAccount 訂單成立時記錄的收款帳戶（orders.payment_method_id，不論目前是否仍啟用）。
-// 帳戶不存在或不屬於訂單賣方時不回傳（null）。
+// 訂單沒有收款帳戶、帳戶不存在或不屬於訂單賣方時不回傳（null）。
 func (s *merchantOrderService) receivingAccount(ctx context.Context, order *entity.Order) (*merchant_interface.ReceivingAccount, error) {
-	if order.PaymentMethodID <= 0 {
+	if order.PaymentMethodID == nil || *order.PaymentMethodID <= 0 {
 		return nil, nil
 	}
-	pm, err := s.paymentMethodRepo.FindByID(ctx, order.PaymentMethodID)
+	pm, err := s.paymentMethodRepo.FindByID(ctx, *order.PaymentMethodID)
 	if errors.Is(err, sqlx.ErrNotFound) {
 		return nil, nil
 	}

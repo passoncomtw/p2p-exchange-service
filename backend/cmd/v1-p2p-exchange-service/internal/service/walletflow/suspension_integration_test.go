@@ -176,7 +176,7 @@ func TestTakingSuspendedOwnersListingRejected(t *testing.T) {
 	h.requireConsistent(t, "after rejected takes", seller, taker)
 }
 
-// TestSuspendedUsersCanFinishExistingFlows 暫停只擋新的下單：既有訂單的付款、放行、取消、逾時與掛單下架照常。
+// TestSuspendedUsersCanFinishExistingFlows 暫停只擋新的下單：既有訂單的放行、取消與掛單下架照常。
 func TestSuspendedUsersCanFinishExistingFlows(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -185,16 +185,14 @@ func TestSuspendedUsersCanFinishExistingFlows(t *testing.T) {
 
 	seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 	listingID := h.createSellListing(t, seller, "100")
-	paid := h.placeOrder(t, buyer, listingID, "900")
+	released := h.placeOrder(t, buyer, listingID, "900")
 	cancelledByBuyer := h.placeOrder(t, buyer, listingID, "600")
 	cancelledBySeller := h.placeOrder(t, buyer, listingID, "450")
-	expired := h.placeOrder(t, buyer, listingID, "300")
 
 	h.suspendDirect(t, operator, seller)
 	h.mustSuspend(t, admin, operator, buyer)
 
-	h.mustPay(t, buyer, paid)
-	if err := h.orderSvc.Confirm(ctx, seller.id, paid.id); err != nil {
+	if err := h.orderSvc.Confirm(ctx, seller.id, released.id); err != nil {
 		t.Fatalf("confirm by suspended seller: %v", err)
 	}
 	if err := h.cancelOrder(buyer.id, cancelledByBuyer); err != nil {
@@ -203,8 +201,7 @@ func TestSuspendedUsersCanFinishExistingFlows(t *testing.T) {
 	if err := h.cancelOrder(seller.id, cancelledBySeller); err != nil {
 		t.Fatalf("cancel by suspended seller: %v", err)
 	}
-	h.expireAndProcess(t, expired)
-	for o, want := range map[placedOrder]string{paid: "completed", cancelledByBuyer: "cancelled", cancelledBySeller: "cancelled", expired: "timeout"} {
+	for o, want := range map[placedOrder]string{released: "completed", cancelledByBuyer: "cancelled", cancelledBySeller: "cancelled"} {
 		if got := h.orderStatus(t, o.id); got != want {
 			t.Fatalf("order %d status = %s, want %s", o.id, got, want)
 		}

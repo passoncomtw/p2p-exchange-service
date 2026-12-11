@@ -30,7 +30,6 @@ import (
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
 	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
 	paymentanomalyrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_anomaly"
-	paymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_method"
 	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/handlers"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/middleware"
@@ -67,8 +66,9 @@ type payHarness struct {
 	gateway *ecpaytest.Server
 	rdb     *rdb.Client
 	router  http.Handler
-	expired order_service.ExpiredOrderConsumerDeps
 	orders  order_service.OrderService
+	// paymentSvc 建立綠界付款嘗試。App 的建立付款端點已移除，測試以它重現本版之前建立的付款嘗試。
+	paymentSvc orderpayment_service.OrderPaymentService
 	// deposits 信用卡充值；settler 為充值結案元件（付款確認與逾期共用）。
 	deposits fiatdeposit_service.FiatDepositService
 	settler  fiatdeposit_service.Settler
@@ -114,7 +114,6 @@ func newPayHarnessWith(t *testing.T, publisher mq.Publisher) *payHarness {
 		MQPublisher:    publisher,
 		OrderRepo:      orders,
 		ListingRepo:    listings,
-		PaymentRepo:    paymentrepo.New(conn),
 		WalletRepo:     k.wallets,
 		EscrowRepo:     escrowrepo.New(conn),
 		StatusLogRepo:  statusLogs,
@@ -140,11 +139,8 @@ func newPayHarnessWith(t *testing.T, publisher mq.Publisher) *payHarness {
 		MQPublisher:    publisher,
 		DepositRepo:    depositRepo,
 		WalletRepo:     k.wallets,
-		OrderRepo:      orders,
 		PaymentRepo:    payments,
 		AnomalyRepo:    anomalies,
-		StatusLogRepo:  statusLogs,
-		SettingRepo:    systemsettingrepo.New(conn),
 		DepositSettler: settler,
 		Querier:        gateway.Client(t),
 	})
@@ -165,10 +161,8 @@ func newPayHarnessWith(t *testing.T, publisher mq.Publisher) *payHarness {
 	for _, r := range []rest.Route{
 		{Method: http.MethodPost, Path: "/app/orders", Handler: orderHandler.Create},
 		{Method: http.MethodGet, Path: "/app/orders/:id", Handler: orderHandler.Get},
-		{Method: http.MethodPut, Path: "/app/orders/:id/pay", Handler: orderHandler.Pay},
 		{Method: http.MethodPut, Path: "/app/orders/:id/cancel", Handler: orderHandler.Cancel},
 		{Method: http.MethodPut, Path: "/app/orders/:id/confirm", Handler: orderHandler.Confirm},
-		{Method: http.MethodPost, Path: "/app/orders/:id/payment", Handler: paymentHandler.Create},
 		{Method: http.MethodGet, Path: "/app/orders/:id/payment", Handler: paymentHandler.Get},
 		{Method: http.MethodPost, Path: "/app/wallets/fiat/deposit", Handler: depositHandler.Create},
 		{Method: http.MethodGet, Path: "/app/wallets/fiat/deposits", Handler: depositHandler.List},
@@ -206,16 +200,10 @@ func newPayHarnessWith(t *testing.T, publisher mq.Publisher) *payHarness {
 		router: newPaymentPageRouter(
 			newECPayWebhookRouter(rt, newECPayWebhookRoutes(webhookHandler, 1<<20, ecpayWebhookTimeout)),
 			newPaymentPageRoute(handlers.NewPaymentPageHandler(cfg, paymentSvc, depositSvc), paymentPageTimeout)),
-		expired: order_service.ExpiredOrderConsumerDeps{
-			DB:            conn,
-			OrderRepo:     orders,
-			ListingRepo:   listings,
-			WalletRepo:    k.wallets,
-			StatusLogRepo: statusLogs,
-		},
-		orders:   orderSvc,
-		deposits: depositSvc,
-		settler:  settler,
+		orders:     orderSvc,
+		paymentSvc: paymentSvc,
+		deposits:   depositSvc,
+		settler:    settler,
 	}
 }
 
@@ -290,15 +278,22 @@ type paymentForm struct {
 	PageURL         string            `json:"pageUrl"`
 }
 
+// startPayment 以付款服務替買方建立綠界付款嘗試，重現本版之前經已移除的 POST /app/orders/:id/payment 建立的付款嘗試。
 func (h *payHarness) startPayment(t *testing.T, p payParties, orderID int64, method string) paymentForm {
 	t.Helper()
-	res := h.want(t, "payment "+method, http.StatusOK, http.MethodPost, fmt.Sprintf("/app/orders/%d/payment", orderID), p.buyer.token,
-		fmt.Sprintf(`{"method":%q}`, method))
-	var form paymentForm
-	if err := json.Unmarshal(res.data, &form); err != nil {
-		t.Fatal(err)
+	resp, err := h.paymentSvc.CreatePayment(context.Background(), p.buyer.id, orderID, method)
+	if err != nil {
+		t.Fatalf("create payment %s: %v", method, err)
 	}
-	return form
+	return paymentForm{
+		MerchantTradeNo: resp.MerchantTradeNo,
+		Method:          resp.Method,
+		Status:          resp.Status,
+		Amount:          resp.Amount,
+		PaymentURL:      resp.PaymentURL,
+		FormParams:      resp.FormParams,
+		PageURL:         resp.PageURL,
+	}
 }
 
 // postWebhook 以綠界簽章送出 form 通知，回傳純文字回應。
@@ -369,7 +364,8 @@ func (h *payHarness) anomalyCount(t *testing.T, tradeNo, kind string) int64 {
 	return h.count(t, `SELECT COUNT(*) FROM payment_anomalies WHERE merchant_trade_no = $1 AND type = $2`, tradeNo, kind)
 }
 
-// TestOrderPaymentAccessAndChannel 付款端點只限買方；綠界訂單不可手動付款、賣方不可取消；manual 訂單行為不變。
+// TestOrderPaymentAccessAndChannel 查詢付款只限買方；綠界訂單賣方不可取消；manual 訂單可由賣方取消；
+// 兩種付款管道的訂單建立後都待放行，商家可直接放行。
 func TestOrderPaymentAccessAndChannel(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
@@ -381,93 +377,49 @@ func TestOrderPaymentAccessAndChannel(t *testing.T) {
 		t.Fatalf("detail = %s", detail.raw)
 	}
 
-	// 第三人、賣方與不存在的訂單：建立與查詢付款皆回相同的 404。
-	missing := h.want(t, "missing", http.StatusNotFound, http.MethodPost, "/app/orders/999999999/payment", p.stranger.token, `{"method":"atm"}`)
+	// 第三人、賣方查詢付款皆回 404；沒有付款嘗試時買方也回 404。
 	for label, u := range map[string]kycUser{"stranger": p.stranger, "seller": p.seller} {
-		res := h.want(t, label+" create", http.StatusNotFound, http.MethodPost, path, u.token, `{"method":"atm"}`)
-		if res.raw != missing.raw {
-			t.Fatalf("%s body %s != missing body %s", label, res.raw, missing.raw)
-		}
 		h.want(t, label+" get", http.StatusNotFound, http.MethodGet, path, u.token, "")
 	}
-	h.want(t, "no token", http.StatusUnauthorized, http.MethodPost, path, "", `{"method":"atm"}`)
-	h.want(t, "bad method", http.StatusBadRequest, http.MethodPost, path, p.buyer.token, `{"method":"cvs"}`)
+	h.want(t, "no token", http.StatusUnauthorized, http.MethodGet, path, "", "")
 	h.want(t, "no payment yet", http.StatusNotFound, http.MethodGet, path, p.buyer.token, "")
-	if n := h.count(t, `SELECT COUNT(*) FROM order_payments`); n != 0 {
-		t.Fatalf("rejected requests created %d payments", n)
-	}
 
-	atm := h.startPayment(t, p, orderID, "atm")
-	fp := atm.FormParams
-	if len(atm.MerchantTradeNo) != 20 || !strings.HasPrefix(atm.MerchantTradeNo, "O") || atm.Amount != 300 || atm.Status != "pending" ||
-		fp["MerchantTradeNo"] != atm.MerchantTradeNo || fp["ChoosePayment"] != "ATM" || fp["ExpireDate"] != "1" || fp["TotalAmount"] != "300" ||
-		fp["ReturnURL"] != payTestPublicBase+"/webhook/ecpay/order-notify" ||
-		fp["PaymentInfoURL"] != payTestPublicBase+"/webhook/ecpay/order-payment-info" ||
-		atm.PaymentURL != h.gateway.URL+"/Cashier/AioCheckOut/V5" ||
-		!ecpay.VerifyCheckMacValue(fp, payTestHashKey, payTestHashIV) {
-		t.Fatalf("atm form = %+v", atm)
-	}
-	if again := h.startPayment(t, p, orderID, "atm"); again.MerchantTradeNo != atm.MerchantTradeNo {
-		t.Fatalf("same method must reuse the pending payment: %s vs %s", again.MerchantTradeNo, atm.MerchantTradeNo)
-	}
 	credit := h.startPayment(t, p, orderID, "credit")
-	if credit.MerchantTradeNo == atm.MerchantTradeNo || credit.FormParams["ChoosePayment"] != "Credit" {
-		t.Fatalf("credit form = %+v", credit)
-	}
-	if _, ok := credit.FormParams["ExpireDate"]; ok {
-		t.Fatal("credit form must not carry ATM fields")
-	}
-	if n := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE order_id = $1 AND status = 'pending'`, orderID); n != 1 {
-		t.Fatalf("pending payments = %d", n)
-	}
-	if n := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE merchant_trade_no = $1 AND status = 'void'`, atm.MerchantTradeNo); n != 1 {
-		t.Fatal("switching method must void the previous payment")
-	}
 	got := h.want(t, "get payment", http.StatusOK, http.MethodGet, path, p.buyer.token, "")
 	if !strings.Contains(string(got.data), credit.MerchantTradeNo) || !strings.Contains(string(got.data), `"method":"credit"`) {
 		t.Fatalf("get payment = %s", got.raw)
 	}
 
-	// 綠界訂單：買方不可手動付款、賣方不可取消；訂單仍待付款。
-	h.want(t, "manual pay", http.StatusBadRequest, http.MethodPut, fmt.Sprintf("/app/orders/%d/pay", orderID), p.buyer.token, "")
+	// 綠界訂單：賣方不可取消；訂單待放行，商家可放行全部數量。
 	h.want(t, "seller cancel", http.StatusBadRequest, http.MethodPut, fmt.Sprintf("/app/orders/%d/cancel", orderID), p.seller.token, `{"reason":"x"}`)
 	if s := h.orderStatus(t, orderID); s != "matched" {
 		t.Fatalf("status = %s", s)
 	}
-
-	// 已逾付款時限不可建立付款。
-	if _, err := h.db.Exec(context.Background(), `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 second' WHERE id = $1`, orderID); err != nil {
-		t.Fatal(err)
+	h.confirm(t, p.seller.token, orderID, http.StatusOK)
+	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND status = 'completed' AND paid_amount IS NULL
+		AND released_amount = crypto_amount`, orderID); n != 1 {
+		t.Fatal("ecpay order must release its full amount without a paid amount")
 	}
-	h.want(t, "past deadline", http.StatusBadRequest, http.MethodPost, path, p.buyer.token, `{"method":"atm"}`)
 
-	// 買方仍可取消綠界訂單。
-	h.want(t, "buyer cancel", http.StatusOK, http.MethodPut, fmt.Sprintf("/app/orders/%d/cancel", orderID), p.buyer.token, `{"reason":"x"}`)
-
-	// 未設定對外網址時新訂單為 manual：手動付款與賣方取消照舊，不可建立綠界付款。
+	// 未設定對外網址時新訂單為 manual：賣方可取消，商家可放行。
 	h.cfg.ECPay.PublicBaseURL = ""
-	manualPay := h.createOrder(t, p)
-	h.want(t, "manual order payment endpoint disabled", http.StatusServiceUnavailable, http.MethodPost,
-		fmt.Sprintf("/app/orders/%d/payment", manualPay), p.buyer.token, `{"method":"atm"}`)
-	h.cfg.ECPay.PublicBaseURL = payTestPublicBase
-	h.want(t, "manual order not ecpay", http.StatusBadRequest, http.MethodPost,
-		fmt.Sprintf("/app/orders/%d/payment", manualPay), p.buyer.token, `{"method":"atm"}`)
-	h.want(t, "manual pay", http.StatusOK, http.MethodPut, fmt.Sprintf("/app/orders/%d/pay", manualPay), p.buyer.token, "")
-	h.cfg.ECPay.PublicBaseURL = ""
+	manualRelease := h.createOrder(t, p)
 	manualCancel := h.createOrder(t, p)
 	h.cfg.ECPay.PublicBaseURL = payTestPublicBase
 	h.want(t, "manual seller cancel", http.StatusOK, http.MethodPut, fmt.Sprintf("/app/orders/%d/cancel", manualCancel), p.seller.token, `{"reason":"x"}`)
-	if h.orderStatus(t, manualPay) != "paid" || h.orderStatus(t, manualCancel) != "cancelled" {
+	h.confirm(t, p.seller.token, manualRelease, http.StatusOK)
+	if h.orderStatus(t, manualRelease) != "completed" || h.orderStatus(t, manualCancel) != "cancelled" {
 		t.Fatal("manual order behaviour changed")
 	}
-	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id IN ($1, $2) AND payment_channel = 'manual'`, manualPay, manualCancel); n != 2 {
+	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id IN ($1, $2) AND payment_channel = 'manual'`, manualRelease, manualCancel); n != 2 {
 		t.Fatalf("manual orders = %d", n)
 	}
-	h.assertListingConserved(t, p)
+	h.assertReleaseInvariants(t, p)
 }
 
-// TestOrderNotifyRequiresVerifiedConfirmedPayment 只有驗章通過、商店代號相符且綠界查詢確認的付款能把訂單轉為 paid；
-// 同一付款的並發通知只轉換一次；ATM 取號結果只寫帳號資訊。
+// TestOrderNotifyRequiresVerifiedConfirmedPayment 只有驗章通過、商店代號相符且綠界查詢確認的付款才記為付款異常；
+// 確認的付款不改變訂單、實付金額與付款嘗試，並發重送只記一筆逾期付款異常；ATM 取號結果只寫帳號資訊。
+// 訂單之後照常由商家放行全部數量。
 func TestOrderNotifyRequiresVerifiedConfirmedPayment(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
@@ -553,7 +505,7 @@ func TestOrderNotifyRequiresVerifiedConfirmedPayment(t *testing.T) {
 		t.Fatalf("anomalies = %d", n)
 	}
 
-	// 確認付款：並發 10 次通知只轉換一次。
+	// 確認付款：並發 10 次通知，訂單不變，只記一筆逾期付款異常。
 	var wg sync.WaitGroup
 	bodies := make([]string, 10)
 	start := make(chan struct{})
@@ -572,57 +524,48 @@ func TestOrderNotifyRequiresVerifiedConfirmedPayment(t *testing.T) {
 			t.Fatalf("concurrent notify %d = %q", i, b)
 		}
 	}
-	if s := h.orderStatus(t, orderID); s != "paid" {
-		t.Fatalf("status = %s, want paid", s)
+	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND status = 'matched' AND paid_amount IS NULL AND paid_at IS NULL`, orderID); n != 1 {
+		t.Fatal("confirmed payment changed the order")
 	}
-	if n := h.count(t, `SELECT COUNT(*) FROM order_status_logs WHERE order_id = $1 AND to_status = 'paid'
-		AND from_status = 'matched' AND operator_type = 'system'`, orderID); n != 1 {
-		t.Fatalf("paid status logs = %d", n)
+	if n := h.count(t, `SELECT COUNT(*) FROM order_status_logs WHERE order_id = $1 AND to_status <> 'matched'`, orderID); n != 0 {
+		t.Fatalf("status transitions = %d", n)
 	}
-	if n := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE merchant_trade_no = $1 AND status = 'paid'
-		AND gateway_trade_no = $2 AND paid_at IS NOT NULL`, tradeNo, gatewayTradeNo); n != 1 {
-		t.Fatal("payment not marked paid")
+	if n := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE merchant_trade_no = $1 AND status = 'pending' AND paid_at IS NULL`, tradeNo); n != 1 {
+		t.Fatal("confirmed payment changed the payment attempt")
 	}
-	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND paid_at IS NOT NULL`, orderID); n != 1 {
-		t.Fatal("paid_at not set")
+	if n := h.count(t, `SELECT COUNT(*) FROM payment_anomalies WHERE merchant_trade_no = $1 AND gateway_trade_no = $2 AND type = 'late_payment'
+		AND amount = 300 AND order_id = $3`, tradeNo, gatewayTradeNo, orderID); n != 1 {
+		t.Fatalf("late payment anomalies = %d", n)
 	}
-	if n := h.count(t, `SELECT COUNT(*) FROM payment_anomalies`); n != 0 {
-		t.Fatalf("idempotent resend recorded %d anomalies", n)
-	}
-	// 已付款後不可取消，ATM 取號結果不再寫入。
-	h.want(t, "cancel after paid", http.StatusBadRequest, http.MethodPut, fmt.Sprintf("/app/orders/%d/cancel", orderID), p.buyer.token, `{"reason":"x"}`)
-	info["vAccount"] = "1111111111111111"
-	if body := h.postWebhook(t, "/webhook/ecpay/order-payment-info", info, true); body != "1|OK" {
-		t.Fatalf("late payment info = %q", body)
-	}
-	if n := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE virtual_account = '1111111111111111'`); n != 0 {
-		t.Fatal("payment info overwrote a paid payment")
+	if n := h.count(t, `SELECT COUNT(*) FROM payment_anomalies`); n != 1 {
+		t.Fatalf("anomalies = %d", n)
 	}
 	h.assertListingConserved(t, p)
+
+	// 訂單照常待放行：商家放行全部數量。
+	h.confirm(t, p.seller.token, orderID, http.StatusOK)
+	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND status = 'completed' AND released_amount = crypto_amount`, orderID); n != 1 {
+		t.Fatal("order not fully released")
+	}
+	h.assertReleaseInvariants(t, p)
 }
 
-// TestOrderNotifyRacesWithTimeoutAndCancel 付款確認與逾時、與買方取消並發時只有一種終態；
-// 未轉為 paid 的付款留下一筆逾期付款異常；掛單量與賣方鎖定額度守恆。
-func TestOrderNotifyRacesWithTimeoutAndCancel(t *testing.T) {
+// TestOrderNotifyRacesWithCancel 付款確認與買方取消並發：取消一定成功，付款只記一筆逾期付款異常；
+// 掛單量與賣方鎖定額度守恆。
+func TestOrderNotifyRacesWithCancel(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
-	ctx := context.Background()
 
 	for i := 0; i < 6; i++ {
-		withTimeout := i%2 == 0
 		orderID := h.createOrder(t, p)
 		pay := h.startPayment(t, p, orderID, "credit")
 		gatewayTradeNo := fmt.Sprintf("26120910%08d", i)
 		h.gateway.SetTrade(pay.MerchantTradeNo, ecpaytest.Trade{TradeNo: gatewayTradeNo, TradeAmt: 300, TradeStatus: ecpay.TradeStatusPaid})
-		if withTimeout {
-			if _, err := h.db.Exec(ctx, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 second' WHERE id = $1`, orderID); err != nil {
-				t.Fatal(err)
-			}
-		}
 
 		var wg sync.WaitGroup
 		start := make(chan struct{})
 		var body string
+		var cancel kycResult
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
@@ -632,136 +575,82 @@ func TestOrderNotifyRacesWithTimeoutAndCancel(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			if withTimeout {
-				if err := order_service.ProcessExpiredOrders(ctx, h.expired); err != nil {
-					t.Error(err)
-				}
-				return
-			}
-			h.call(t, http.MethodPut, fmt.Sprintf("/app/orders/%d/cancel", orderID), p.buyer.token, `{"reason":"race"}`)
+			cancel = h.call(t, http.MethodPut, fmt.Sprintf("/app/orders/%d/cancel", orderID), p.buyer.token, `{"reason":"race"}`)
 		}()
 		close(start)
 		wg.Wait()
 
-		if body != "1|OK" {
-			t.Fatalf("round %d: notify = %q", i, body)
+		if body != "1|OK" || cancel.status != http.StatusOK {
+			t.Fatalf("round %d: notify = %q, cancel = %d (%s)", i, body, cancel.status, cancel.raw)
 		}
-		status := h.orderStatus(t, orderID)
-		lost := "cancelled"
-		if withTimeout {
-			lost = "timeout"
+		if s := h.orderStatus(t, orderID); s != "cancelled" {
+			t.Fatalf("round %d: status = %s", i, s)
 		}
-		late := h.anomalyCount(t, pay.MerchantTradeNo, "late_payment")
-		switch status {
-		case "paid":
-			if late != 0 {
-				t.Fatalf("round %d: paid order has %d late anomalies", i, late)
-			}
-		case lost:
-			if late != 1 {
-				t.Fatalf("round %d: %s order has %d late anomalies", i, status, late)
-			}
-		default:
-			t.Fatalf("round %d: status = %s", i, status)
+		if late := h.anomalyCount(t, pay.MerchantTradeNo, "late_payment"); late != 1 {
+			t.Fatalf("round %d: %d late anomalies", i, late)
 		}
 		if n := h.count(t, `SELECT COUNT(*) FROM order_status_logs WHERE order_id = $1 AND from_status = 'matched'`, orderID); n != 1 {
 			t.Fatalf("round %d: %d transitions out of matched", i, n)
 		}
 		h.assertListingConserved(t, p)
-		// 已轉為 paid 的訂單由賣方放行，避免進行中訂單數影響下一輪。
-		if status == "paid" {
-			if _, err := h.db.Exec(ctx, `UPDATE orders SET status = 'completed' WHERE id = $1`, orderID); err != nil {
-				t.Fatal(err)
-			}
-		}
 	}
 }
 
-// TestOrderPaymentAnomalies 逾時後才付款與多付各留一筆異常（重送不重複）；少付照常轉 paid、不記異常；
-// 作廢的付款嘗試在訂單仍待付款時照常轉 paid；後台付款異常列表權限同訂單查詢。
+// TestOrderPaymentAnomalies 取消後才付款、少付、多付、作廢付款嘗試收到付款都只記一筆逾期付款異常（重送不重複），
+// 訂單、實付金額與付款嘗試不變；後台付款異常列表權限同訂單查詢。
 func TestOrderPaymentAnomalies(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
-	ctx := context.Background()
 
-	// 逾時後才付款。
+	notify := func(label, tradeNo, gatewayTradeNo string, amount int64) {
+		t.Helper()
+		h.gateway.SetTrade(tradeNo, ecpaytest.Trade{TradeNo: gatewayTradeNo, TradeAmt: amount, TradeStatus: ecpay.TradeStatusPaid})
+		for i := 0; i < 3; i++ {
+			if body := h.postWebhook(t, "/webhook/ecpay/order-notify", paidNotify(tradeNo, gatewayTradeNo, 300), true); body != "1|OK" {
+				t.Fatalf("%s notify = %q", label, body)
+			}
+		}
+		if n := h.count(t, `SELECT COUNT(*) FROM payment_anomalies WHERE merchant_trade_no = $1 AND type = 'late_payment' AND amount = $2`,
+			tradeNo, amount); n != 1 {
+			t.Fatalf("%s anomalies = %d", label, n)
+		}
+	}
+
+	// 取消後才付款。
 	late := h.createOrder(t, p)
 	latePay := h.startPayment(t, p, late, "atm")
-	if _, err := h.db.Exec(ctx, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 second' WHERE id = $1`, late); err != nil {
-		t.Fatal(err)
-	}
-	if err := order_service.ProcessExpiredOrders(ctx, h.expired); err != nil {
-		t.Fatal(err)
-	}
-	h.gateway.SetTrade(latePay.MerchantTradeNo, ecpaytest.Trade{TradeNo: "2612091100000001", TradeAmt: 300, TradeStatus: ecpay.TradeStatusPaid})
-	for i := 0; i < 3; i++ {
-		if body := h.postWebhook(t, "/webhook/ecpay/order-notify", paidNotify(latePay.MerchantTradeNo, "2612091100000001", 300), true); body != "1|OK" {
-			t.Fatalf("late notify = %q", body)
-		}
-	}
-	if s := h.orderStatus(t, late); s != "timeout" {
+	h.want(t, "cancel before late payment", http.StatusOK, http.MethodPut, fmt.Sprintf("/app/orders/%d/cancel", late), p.buyer.token, `{"reason":"x"}`)
+	notify("late", latePay.MerchantTradeNo, "2612091100000001", 300)
+	if s := h.orderStatus(t, late); s != "cancelled" {
 		t.Fatalf("late order status = %s", s)
 	}
-	if n := h.anomalyCount(t, latePay.MerchantTradeNo, "late_payment"); n != 1 {
-		t.Fatalf("late anomalies = %d", n)
-	}
 
-	// 少付：照常轉 paid 並記錄實付金額，不記異常；重送不重複轉換。
-	under := h.createOrder(t, p)
-	underPay := h.startPayment(t, p, under, "atm")
-	h.gateway.SetTrade(underPay.MerchantTradeNo, ecpaytest.Trade{TradeNo: "2612091100000002", TradeAmt: 299, TradeStatus: ecpay.TradeStatusPaid})
-	for i := 0; i < 3; i++ {
-		if body := h.postWebhook(t, "/webhook/ecpay/order-notify", paidNotify(underPay.MerchantTradeNo, "2612091100000002", 300), true); body != "1|OK" {
-			t.Fatalf("underpaid notify = %q", body)
+	// 少付與多付：訂單維持待放行，不寫實付金額，付款嘗試仍為 pending。
+	for i, amount := range []int64{299, 301} {
+		orderID := h.createOrder(t, p)
+		pay := h.startPayment(t, p, orderID, "atm")
+		notify(fmt.Sprintf("amount %d", amount), pay.MerchantTradeNo, fmt.Sprintf("261209110000001%d", i), amount)
+		if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND status = 'matched' AND paid_amount IS NULL`, orderID); n != 1 {
+			t.Fatalf("amount %d: order changed", amount)
+		}
+		if n := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE merchant_trade_no = $1 AND status = 'pending'`, pay.MerchantTradeNo); n != 1 {
+			t.Fatalf("amount %d: payment attempt changed", amount)
 		}
 	}
-	if s := h.orderStatus(t, under); s != "paid" {
-		t.Fatalf("underpaid order status = %s", s)
-	}
-	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND paid_amount = 299`, under); n != 1 {
-		t.Fatal("underpaid order paid_amount")
-	}
-	if n := h.count(t, `SELECT COUNT(*) FROM payment_anomalies WHERE merchant_trade_no = $1`, underPay.MerchantTradeNo); n != 0 {
-		t.Fatalf("underpayment recorded %d anomalies", n)
-	}
 
-	// 多付：照常轉 paid，記一筆金額不符異常（重送不重複）。
-	over := h.createOrder(t, p)
-	overPay := h.startPayment(t, p, over, "atm")
-	h.gateway.SetTrade(overPay.MerchantTradeNo, ecpaytest.Trade{TradeNo: "2612091100000005", TradeAmt: 301, TradeStatus: ecpay.TradeStatusPaid})
-	for i := 0; i < 3; i++ {
-		if body := h.postWebhook(t, "/webhook/ecpay/order-notify", paidNotify(overPay.MerchantTradeNo, "2612091100000005", 300), true); body != "1|OK" {
-			t.Fatalf("overpaid notify = %q", body)
-		}
-	}
-	if s := h.orderStatus(t, over); s != "paid" {
-		t.Fatalf("overpaid order status = %s", s)
-	}
-	if n := h.count(t, `SELECT COUNT(*) FROM payment_anomalies WHERE merchant_trade_no = $1 AND order_id = $2 AND amount = 301
-		AND type = 'amount_mismatch'`, overPay.MerchantTradeNo, over); n != 1 {
-		t.Fatalf("overpaid anomalies = %d", n)
-	}
-
-	// 作廢的 ATM 嘗試收到付款且訂單仍待付款：照常轉 paid，另一筆待付款嘗試作廢；之後該筆付款為逾期付款。
+	// 作廢的 ATM 嘗試收到付款：付款嘗試仍為作廢，另一筆待付款嘗試不變。
 	voided := h.createOrder(t, p)
 	atm := h.startPayment(t, p, voided, "atm")
 	credit := h.startPayment(t, p, voided, "credit")
-	h.gateway.SetTrade(atm.MerchantTradeNo, ecpaytest.Trade{TradeNo: "2612091100000003", TradeAmt: 300, TradeStatus: ecpay.TradeStatusPaid})
-	if body := h.postWebhook(t, "/webhook/ecpay/order-notify", paidNotify(atm.MerchantTradeNo, "2612091100000003", 300), true); body != "1|OK" {
-		t.Fatalf("void notify = %q", body)
-	}
-	if s := h.orderStatus(t, voided); s != "paid" {
+	notify("void", atm.MerchantTradeNo, "2612091100000003", 300)
+	if s := h.orderStatus(t, voided); s != "matched" {
 		t.Fatalf("voided payment order status = %s", s)
 	}
-	if n := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE order_id = $1 AND status = 'pending'`, voided); n != 0 {
-		t.Fatalf("pending payments after paid = %d", n)
+	if n := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE merchant_trade_no = $1 AND status = 'void'`, atm.MerchantTradeNo); n != 1 {
+		t.Fatal("void payment changed")
 	}
-	h.gateway.SetTrade(credit.MerchantTradeNo, ecpaytest.Trade{TradeNo: "2612091100000004", TradeAmt: 300, TradeStatus: ecpay.TradeStatusPaid})
-	if body := h.postWebhook(t, "/webhook/ecpay/order-notify", paidNotify(credit.MerchantTradeNo, "2612091100000004", 300), true); body != "1|OK" {
-		t.Fatalf("second payment notify = %q", body)
-	}
-	if n := h.anomalyCount(t, credit.MerchantTradeNo, "late_payment"); n != 1 {
-		t.Fatalf("second payment anomalies = %d", n)
+	if n := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE merchant_trade_no = $1 AND status = 'pending'`, credit.MerchantTradeNo); n != 1 {
+		t.Fatal("pending payment changed")
 	}
 
 	list := h.want(t, "cs list", http.StatusOK, http.MethodGet, "/backend/payment-anomalies?limit=2", h.tokens["cs"], "")
@@ -775,7 +664,7 @@ func TestOrderPaymentAnomalies(t *testing.T) {
 	if err := json.Unmarshal(list.data, &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.Total != 3 || len(out.List) != 2 { // 逾期付款、多付、作廢嘗試的逾期付款
+	if out.Total != 4 || len(out.List) != 2 { // 取消後付款、少付、多付、作廢嘗試的付款
 		t.Fatalf("anomaly list = %s", list.raw)
 	}
 	h.want(t, "finance list", http.StatusForbidden, http.MethodGet, "/backend/payment-anomalies", h.tokens["finance"], "")

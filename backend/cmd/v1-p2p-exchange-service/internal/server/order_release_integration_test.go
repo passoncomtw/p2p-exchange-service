@@ -1,6 +1,7 @@
 package server
 
-// 依實付金額放行（issue #42）的整合測試：綠界通知經正式的回調路由、放行經 App 的 PUT /app/orders/:id/confirm，
+// 依實付金額放行（issue #42）的整合測試：v1.0.0 起綠界付款不再轉換訂單，有實付金額的 paid 訂單只會是本版之前的舊資料，
+// 以 seedLegacyPaid 種入；放行經 App 的 PUT /app/orders/:id/confirm，
 // 資料庫為 payHarness 的暫存資料庫（TEST_DATABASE_DSN、TEST_REDIS_ADDR 未設定時略過）。
 //
 // 每個情境建立自己的賣方、買方與掛單（單價 30），斷言只針對該情境的資料。
@@ -18,7 +19,6 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 
 	listing_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/listing"
-	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	"p2p-exchange/pkg/ecpay"
 	"p2p-exchange/pkg/ecpay/ecpaytest"
 )
@@ -34,15 +34,39 @@ func noListingGuard(context.Context, sqlx.Session) error { return nil }
 
 var gatewaySeq int64
 
-// payOrder 買方以 ATM 付款，綠界查詢確認的實付金額為 amount；回傳付款的特店交易編號。
-func (h *payHarness) payOrder(t *testing.T, p payParties, orderID, amount int64) string {
+// seedLegacyPaid 種入本版之前經綠界付款確認的舊訂單：建立 ATM 付款嘗試後，在同一交易把訂單改為 paid
+// （實付金額 amount、付款時間、放行期限）、付款嘗試改為 paid 並寫入系統的付款狀態紀錄，與舊版付款確認寫入的資料相同；
+// 不動錢包與掛單。回傳付款的特店交易編號。
+func (h *payHarness) seedLegacyPaid(t *testing.T, p payParties, orderID, amount int64) string {
 	t.Helper()
 	form := h.startPayment(t, p, orderID, "atm")
 	gatewaySeq++
 	gatewayTradeNo := fmt.Sprintf("2612092%09d", gatewaySeq)
 	h.gateway.SetTrade(form.MerchantTradeNo, ecpaytest.Trade{TradeNo: gatewayTradeNo, TradeAmt: amount, TradeStatus: ecpay.TradeStatusPaid})
-	if body := h.postWebhook(t, "/webhook/ecpay/order-notify", paidNotify(form.MerchantTradeNo, gatewayTradeNo, 300), true); body != "1|OK" {
-		t.Fatalf("notify = %q", body)
+	ctx := context.Background()
+	tx, err := h.db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`UPDATE orders SET status = 'paid', paid_at = NOW(), paid_amount = $2, release_deadline = NOW() + INTERVAL '15 minutes'
+			WHERE id = $1 AND status = 'matched'`, []any{orderID, amount}},
+		{`UPDATE order_payments SET status = 'paid', gateway_trade_no = $2, paid_at = NOW() WHERE merchant_trade_no = $1 AND status = 'pending'`,
+			[]any{form.MerchantTradeNo, gatewayTradeNo}},
+		{`INSERT INTO order_status_logs (order_id, from_status, to_status, operator_type, remark, created_at)
+			VALUES ($1, 'matched', 'paid', 'system', 'ecpay', NOW())`, []any{orderID}},
+	} {
+		tag, err := tx.Exec(ctx, q.sql, q.args...)
+		if err != nil || tag.RowsAffected() != 1 {
+			t.Fatalf("seed legacy paid order %d: %v (rows %d)", orderID, err, tag.RowsAffected())
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
 	}
 	return form.MerchantTradeNo
 }
@@ -208,7 +232,7 @@ func TestUnderpaidOrderPartialRelease(t *testing.T) {
 		t.Run(listingState, func(t *testing.T) {
 			p := h.parties(t)
 			orderID := h.createOrder(t, p)
-			h.payOrder(t, p, orderID, 299)
+			h.seedLegacyPaid(t, p, orderID, 299)
 
 			got := h.orderAmounts(t, p, orderID)
 			if got.Status != "paid" {
@@ -217,10 +241,6 @@ func TestUnderpaidOrderPartialRelease(t *testing.T) {
 			requireField(t, "paidAmount", got.PaidAmount, "299")
 			requireField(t, "releasableAmount", got.ReleasableAmount, underReleased.String())
 			requireField(t, "releasedAmount", got.ReleasedAmount, "")
-			if n := h.count(t, `SELECT COUNT(*) FROM order_status_logs WHERE order_id = $1 AND to_status = 'paid'
-				AND remark LIKE '%少付%'`, orderID); n != 1 {
-				t.Fatal("paid status log must note the underpayment")
-			}
 
 			switch listingState {
 			case "paused":
@@ -273,29 +293,29 @@ func TestUnderpaidOrderPartialRelease(t *testing.T) {
 	}
 }
 
-// TestFullOverAndManualRelease 足額與多付放行訂單數量（多付記一筆異常，重送不重複轉換）；manual 訂單放行訂單數量；
-// 已放行的訂單再次放行被拒且不重複轉帳。
+// TestFullOverAndManualRelease 舊資料的足額與多付 paid 訂單放行訂單數量（重送已處理的付款通知不記異常、不重複轉換）；
+// 本版建立的 manual 訂單待放行並放行訂單數量；已放行的訂單再次放行被拒且不重複轉帳。
 func TestFullOverAndManualRelease(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
 
 	full := h.createOrder(t, p)
-	h.payOrder(t, p, full, 300)
+	h.seedLegacyPaid(t, p, full, 300)
 	got := h.orderAmounts(t, p, full)
 	requireField(t, "full paidAmount", got.PaidAmount, "300")
 	requireField(t, "full releasableAmount", got.ReleasableAmount, "10")
 	h.confirm(t, p.seller.token, full, http.StatusOK)
 
 	over := h.createOrder(t, p)
-	overTradeNo := h.payOrder(t, p, over, 301)
+	overTradeNo := h.seedLegacyPaid(t, p, over, 301)
 	gatewayTradeNo := fmt.Sprintf("2612092%09d", gatewaySeq)
 	for i := 0; i < 3; i++ {
 		if body := h.postWebhook(t, "/webhook/ecpay/order-notify", paidNotify(overTradeNo, gatewayTradeNo, 300), true); body != "1|OK" {
 			t.Fatalf("resend = %q", body)
 		}
 	}
-	if n := h.anomalyCount(t, overTradeNo, "amount_mismatch"); n != 1 {
-		t.Fatalf("overpaid anomalies = %d", n)
+	if n := h.count(t, `SELECT COUNT(*) FROM payment_anomalies WHERE merchant_trade_no = $1`, overTradeNo); n != 0 {
+		t.Fatalf("resent notifies of the processed payment recorded %d anomalies", n)
 	}
 	if n := h.count(t, `SELECT COUNT(*) FROM order_status_logs WHERE order_id = $1 AND to_status = 'paid'`, over); n != 1 {
 		t.Fatalf("paid transitions = %d", n)
@@ -308,10 +328,9 @@ func TestFullOverAndManualRelease(t *testing.T) {
 	h.cfg.ECPay.PublicBaseURL = ""
 	manual := h.createOrder(t, p)
 	h.cfg.ECPay.PublicBaseURL = payTestPublicBase
-	h.want(t, "manual pay", http.StatusOK, http.MethodPut, fmt.Sprintf("/app/orders/%d/pay", manual), p.buyer.token, "")
 	got = h.orderAmounts(t, p, manual)
 	requireField(t, "manual paidAmount", got.PaidAmount, "")
-	requireField(t, "manual releasableAmount", got.ReleasableAmount, "10")
+	requireField(t, "manual releasableAmount", got.ReleasableAmount, "")
 	h.confirm(t, p.seller.token, manual, http.StatusOK)
 
 	for _, id := range []int64{full, over, manual} {
@@ -331,25 +350,21 @@ func TestFullOverAndManualRelease(t *testing.T) {
 	h.assertReleaseInvariants(t, p)
 }
 
-// TestSecondPaymentAfterUnderpaymentIsLate 少付轉為 paid 後，同訂單另一筆付款嘗試的付款記為逾期付款，實付金額不變。
-func TestSecondPaymentAfterUnderpaymentIsLate(t *testing.T) {
+// TestLatePaymentOnLegacyPaidOrderKeepsPaidAmount 舊資料的少付 paid 訂單：同一付款嘗試再收到另一筆綠界交易的付款時
+// 記一筆逾期付款異常（重送不重複），實付金額不變，放行數量仍依原實付金額換算。
+func TestLatePaymentOnLegacyPaidOrderKeepsPaidAmount(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
 	orderID := h.createOrder(t, p)
-	atm := h.startPayment(t, p, orderID, "atm")
-	credit := h.startPayment(t, p, orderID, "credit")
+	tradeNo := h.seedLegacyPaid(t, p, orderID, 299)
 
-	h.gateway.SetTrade(credit.MerchantTradeNo, ecpaytest.Trade{TradeNo: "2612093000000001", TradeAmt: 299, TradeStatus: ecpay.TradeStatusPaid})
-	if body := h.postWebhook(t, "/webhook/ecpay/order-notify", paidNotify(credit.MerchantTradeNo, "2612093000000001", 300), true); body != "1|OK" {
-		t.Fatalf("first payment = %q", body)
-	}
-	h.gateway.SetTrade(atm.MerchantTradeNo, ecpaytest.Trade{TradeNo: "2612093000000002", TradeAmt: 300, TradeStatus: ecpay.TradeStatusPaid})
+	h.gateway.SetTrade(tradeNo, ecpaytest.Trade{TradeNo: "2612093000000002", TradeAmt: 300, TradeStatus: ecpay.TradeStatusPaid})
 	for i := 0; i < 2; i++ {
-		if body := h.postWebhook(t, "/webhook/ecpay/order-notify", paidNotify(atm.MerchantTradeNo, "2612093000000002", 300), true); body != "1|OK" {
+		if body := h.postWebhook(t, "/webhook/ecpay/order-notify", paidNotify(tradeNo, "2612093000000002", 300), true); body != "1|OK" {
 			t.Fatalf("second payment = %q", body)
 		}
 	}
-	if n := h.anomalyCount(t, atm.MerchantTradeNo, "late_payment"); n != 1 {
+	if n := h.anomalyCount(t, tradeNo, "late_payment"); n != 1 {
 		t.Fatalf("late anomalies = %d", n)
 	}
 	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND status = 'paid' AND paid_amount = 299`, orderID); n != 1 {
@@ -367,7 +382,7 @@ func TestConcurrentConfirmReleasesOnce(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
 	orderID := h.createOrder(t, p)
-	h.payOrder(t, p, orderID, 299)
+	h.seedLegacyPaid(t, p, orderID, 299)
 
 	statuses := make([]int, 8)
 	var wg sync.WaitGroup
@@ -424,7 +439,7 @@ func TestConfirmRacesListingCancel(t *testing.T) {
 	t.Run("confirm then cancel", func(t *testing.T) {
 		p := h.parties(t)
 		orderID := h.createOrder(t, p)
-		h.payOrder(t, p, orderID, 299)
+		h.seedLegacyPaid(t, p, orderID, 299)
 		h.confirm(t, p.seller.token, orderID, http.StatusOK)
 		if err := h.listings.Cancel(ctx, p.seller.id, p.listingID, noListingGuard); err != nil {
 			t.Fatal(err)
@@ -435,7 +450,7 @@ func TestConfirmRacesListingCancel(t *testing.T) {
 	t.Run("cancel then confirm", func(t *testing.T) {
 		p := h.parties(t)
 		orderID := h.createOrder(t, p)
-		h.payOrder(t, p, orderID, 299)
+		h.seedLegacyPaid(t, p, orderID, 299)
 		if err := h.listings.Cancel(ctx, p.seller.id, p.listingID, noListingGuard); err != nil {
 			t.Fatal(err)
 		}
@@ -447,7 +462,7 @@ func TestConfirmRacesListingCancel(t *testing.T) {
 		for round := 0; round < 4; round++ {
 			p := h.parties(t)
 			orderID := h.createOrder(t, p)
-			h.payOrder(t, p, orderID, 299)
+			h.seedLegacyPaid(t, p, orderID, 299)
 			var wg sync.WaitGroup
 			start := make(chan struct{})
 			var confirmStatus int
@@ -484,8 +499,8 @@ func TestLastUnderpaidOrderKeepsListingOpen(t *testing.T) {
 	full := h.listingWithTotal(t, p.seller, "10")
 	underOrder := h.createOrderOn(t, p, under, "300")
 	fullOrder := h.createOrderOn(t, p, full, "300")
-	h.payOrder(t, p, underOrder, 299)
-	h.payOrder(t, p, fullOrder, 300)
+	h.seedLegacyPaid(t, p, underOrder, 299)
+	h.seedLegacyPaid(t, p, fullOrder, 300)
 	h.confirm(t, p.seller.token, underOrder, http.StatusOK)
 	h.confirm(t, p.seller.token, fullOrder, http.StatusOK)
 
@@ -505,12 +520,11 @@ func TestLastUnderpaidOrderKeepsListingOpen(t *testing.T) {
 	h.assertReleaseInvariants(t, p)
 }
 
-// TestUnreleasableAmountStaysMatched 實付金額不為正（換算放行數量為 0）：訂單維持 matched、不寫實付金額，
-// 記一筆金額不符異常（重送不重複），之後照常逾時並還原掛單。
-func TestUnreleasableAmountStaysMatched(t *testing.T) {
+// TestNonPositivePaymentAmountRecordedAsAnomaly 綠界確認的實付金額不為正：訂單維持 matched、不寫實付金額，
+// 記一筆逾期付款異常（重送不重複），之後買方照常取消並還原掛單。
+func TestNonPositivePaymentAmountRecordedAsAnomaly(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
-	ctx := context.Background()
 
 	for i, amount := range []int64{0, -300} {
 		orderID := h.createOrder(t, p)
@@ -525,19 +539,14 @@ func TestUnreleasableAmountStaysMatched(t *testing.T) {
 		if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND status = 'matched' AND paid_amount IS NULL AND paid_at IS NULL`, orderID); n != 1 {
 			t.Fatalf("amount %d: order changed", amount)
 		}
-		if n := h.anomalyCount(t, form.MerchantTradeNo, "amount_mismatch"); n != 1 {
+		if n := h.anomalyCount(t, form.MerchantTradeNo, "late_payment"); n != 1 {
 			t.Fatalf("amount %d: anomalies = %d", amount, n)
 		}
 		if n := h.count(t, `SELECT COUNT(*) FROM order_payments WHERE merchant_trade_no = $1 AND status = 'pending'`, form.MerchantTradeNo); n != 1 {
 			t.Fatalf("amount %d: payment must stay pending", amount)
 		}
-		if _, err := h.db.Exec(ctx, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 second' WHERE id = $1`, orderID); err != nil {
-			t.Fatal(err)
-		}
-		if err := order_service.ProcessExpiredOrders(ctx, h.expired); err != nil {
-			t.Fatal(err)
-		}
-		if s := h.orderStatus(t, orderID); s != "timeout" {
+		h.want(t, "buyer cancel", http.StatusOK, http.MethodPut, fmt.Sprintf("/app/orders/%d/cancel", orderID), p.buyer.token, `{"reason":"x"}`)
+		if s := h.orderStatus(t, orderID); s != "cancelled" {
 			t.Fatalf("amount %d: status = %s", amount, s)
 		}
 	}
@@ -545,8 +554,8 @@ func TestUnreleasableAmountStaysMatched(t *testing.T) {
 	h.assertReleaseInvariants(t, p)
 }
 
-// TestSimulatedPaymentIgnoredInProMode 服務模式為正式（pro）時，即使設定接受模擬付款，模擬付款通知也不查詢、不轉狀態、不入帳；
-// 非正式模式且設定接受時照常處理。
+// TestSimulatedPaymentIgnoredInProMode 服務模式為正式（pro）時，即使設定接受模擬付款，模擬付款通知也不查詢、不記異常、不入帳；
+// 非正式模式且設定接受時照常處理（訂單付款只記逾期付款異常，訂單不變）。
 func TestSimulatedPaymentIgnoredInProMode(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
@@ -578,7 +587,7 @@ func TestSimulatedPaymentIgnoredInProMode(t *testing.T) {
 	if h.gateway.Queries(form.MerchantTradeNo) != 0 || h.gateway.Queries("P000000000000501") != 0 {
 		t.Fatal("simulated payments must not be queried in pro mode")
 	}
-	if s := h.orderStatus(t, orderID); s != "matched" {
+	if s := h.orderStatus(t, orderID); s != "matched" || h.anomalyCount(t, form.MerchantTradeNo, "late_payment") != 0 {
 		t.Fatalf("pro mode: order status = %s", s)
 	}
 	if n := h.count(t, `SELECT COUNT(*) FROM fiat_deposits WHERE merchant_trade_no = 'P000000000000501' AND status = 'pending'`); n != 1 {
@@ -589,7 +598,7 @@ func TestSimulatedPaymentIgnoredInProMode(t *testing.T) {
 	if body := h.postWebhook(t, "/webhook/ecpay/order-notify", simulated(form.MerchantTradeNo, "2612095000000001", 300), true); body != "1|OK" {
 		t.Fatalf("dev order notify = %q", body)
 	}
-	if s := h.orderStatus(t, orderID); s != "paid" {
+	if s := h.orderStatus(t, orderID); s != "matched" || h.anomalyCount(t, form.MerchantTradeNo, "late_payment") != 1 {
 		t.Fatalf("dev mode with the flag on: order status = %s", s)
 	}
 }

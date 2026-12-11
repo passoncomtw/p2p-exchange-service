@@ -68,11 +68,6 @@ var Module = fx.Module("service",
 	fx.Provide(kyc_service.New),
 	// 定時任務：注冊進 schedule_runner group，由 Scheduler 統一啟停
 	fx.Provide(fx.Annotate(
-		order_service.NewOrderTimeoutRunner,
-		fx.As(new(schedule.Runner)),
-		fx.ResultTags(`group:"schedule_runner"`),
-	)),
-	fx.Provide(fx.Annotate(
 		cryptodeposit_service.NewTronScannerRunner,
 		fx.As(new(schedule.Runner)),
 		fx.ResultTags(`group:"schedule_runner"`),
@@ -95,7 +90,6 @@ var Module = fx.Module("service",
 	// 充值地址 xpub 啟動檢查：已設定 xpub 但與既有地址不一致或查表失敗時啟動失敗
 	fx.Invoke(cryptodeposit_service.RunDepositAddressStartupCheck),
 	// NATS Consumer：fx.Invoke 在啟動時訂閱 subject
-	fx.Invoke(order_service.RegisterExpiredOrderConsumer),
 	fx.Invoke(notification_service.RegisterWsEventConsumer),
 	fx.Invoke(notification_service.RegisterPushNotificationConsumer),
 )

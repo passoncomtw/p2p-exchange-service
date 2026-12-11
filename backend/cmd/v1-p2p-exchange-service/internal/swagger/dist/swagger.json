@@ -997,14 +997,14 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "訂單必須為 paid 狀態且呼叫者為賣方，成功後轉為 completed：依實付金額換算的數量（不超過訂單數量）放行給買方，\n未放行的數量退回掛單（掛單已下架或完成時解除鎖定）。放行不可撤回；同一訂單只會放行一次。",
+                "description": "訂單必須為待放行（paid，或建立時已有放行期限的 matched）且呼叫者為賣方，成功後轉為 completed；\n部署前遺留、沒有放行期限的 matched 訂單回 400。依實付金額換算的數量（沒有實付金額時為訂單數量）放行給買方，\n未放行的數量退回掛單（掛單已下架或完成時解除鎖定）。放行不可撤回；同一訂單只會放行一次。",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "app-orders"
                 ],
-                "summary": "確認收款",
+                "summary": "放行訂單",
                 "parameters": [
                     {
                         "type": "integer",
@@ -1023,7 +1023,13 @@
                         }
                     },
                     "400": {
-                        "description": "請求格式錯誤或驗證失敗",
+                        "description": "請求格式錯誤，或訂單不是待放行",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "呼叫者不是賣方",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -1036,65 +1042,6 @@
                     },
                     "409": {
                         "description": "訂單狀態已變更，或沒有可放行的數量",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    },
-                    "500": {
-                        "description": "內部錯誤",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    }
-                }
-            }
-        },
-        "/app/orders/{id}/pay": {
-            "put": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
-                "description": "訂單必須為 matched 狀態，成功後轉為 paid。綠界付款的訂單（paymentChannel=ecpay）不可手動標記，回 400。",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "app-orders"
-                ],
-                "summary": "標記已付款",
-                "parameters": [
-                    {
-                        "type": "integer",
-                        "example": 1,
-                        "description": "訂單 ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/response.Body"
-                        }
-                    },
-                    "400": {
-                        "description": "請求格式錯誤或驗證失敗",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    },
-                    "404": {
-                        "description": "訂單不存在",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    },
-                    "409": {
-                        "description": "訂單狀態已變更",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -1172,93 +1119,6 @@
                     },
                     "500": {
                         "description": "內部錯誤",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    }
-                }
-            },
-            "post": {
-                "security": [
-                    {
-                        "ApiKeyAuth": []
-                    }
-                ],
-                "description": "只有該訂單的買方可呼叫，其他人（含賣方）回 404。訂單須為綠界付款（paymentChannel=ecpay）、matched 且未逾付款時限。\n已有同方式的待付款嘗試時回傳原嘗試；改用另一種方式時原嘗試作廢。回傳綠界付款表單，前端以 POST form 將 formParams 送往 paymentUrl。\nATM 虛擬帳號繳費期限為 1 天；訂單只在綠界確認付款且金額相符時轉為 paid，付款時限內未確認仍會逾時。\n回應另含付款頁一次性連結 pageUrl（GET /pay/ecpay/{token}）：5 分鐘內有效、開啟一次即失效，每次呼叫都產生新連結。無法產生連結時回 503。",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "app-orders"
-                ],
-                "summary": "建立訂單的綠界付款",
-                "parameters": [
-                    {
-                        "type": "integer",
-                        "example": 1,
-                        "description": "訂單 ID",
-                        "name": "id",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "description": "請求內容",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/app_interface.CreateOrderPaymentRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/response.Body"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/app_interface.OrderPaymentFormResponse"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "400": {
-                        "description": "付款方式錯誤、訂單非綠界付款、非待付款或已逾付款時限",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    },
-                    "401": {
-                        "description": "未登入",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    },
-                    "404": {
-                        "description": "訂單不存在",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    },
-                    "500": {
-                        "description": "內部錯誤",
-                        "schema": {
-                            "$ref": "#/definitions/response.ErrorBody"
-                        }
-                    },
-                    "503": {
-                        "description": "綠界付款未開放或暫時無法產生付款頁連結",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -2910,7 +2770,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "回傳目前登入的管理員帳號與角色（取自 DB）、審核中的實名申請數 pendingKycCount（不含商家專屬帳號），\n放行逾時（已付款且超過放行期限）的訂單數 overdueReleaseCount，以及營運指標：\ntodayTradeAmount／todayTradeCount（台北時間今日完成的訂單，以 completed_at 判斷，金額為 fiat_amount 加總，新台幣）、\nactiveOrderCount（matched、paid、releasing）、pendingAnomalyCount（待處理的付款異常，status = pending）、\npendingWithdrawalCount（待審核下發 pending_review）。所有角色皆為 view 權限，指標只有筆數與金額彙總。",
+                "description": "回傳目前登入的管理員帳號與角色（取自 DB）、審核中的實名申請數 pendingKycCount（不含商家專屬帳號），\n放行逾時（待放行且超過放行期限）的訂單數 overdueReleaseCount，以及營運指標：\ntodayTradeAmount／todayTradeCount（台北時間今日完成的訂單，以 completed_at 判斷，金額為 fiat_amount 加總，新台幣）、\nactiveOrderCount（matched、paid、releasing）、pendingAnomalyCount（待處理的付款異常，status = pending）、\npendingWithdrawalCount（待審核下發 pending_review）。所有角色皆為 view 權限，指標只有筆數與金額彙總。",
                 "produces": [
                     "application/json"
                 ],
@@ -4888,7 +4748,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "依 tab 與 status 篩選並分頁（新到舊，total 為總筆數），兩者同時指定時皆須符合。\ntab：matched、paid（不含放行逾時）、overdue（已付款且超過放行期限）、completed、cancelled、timeout；其他值回 400。\nlimit 為 1-100、offset 不可為負，否則回 400。每筆附放行期限、是否放行逾時與最近一次催辦時間，以及賣方、買方顯示名稱 sellerName、buyerName（商家為商戶名稱，帳號名即手機號碼時遮蔽中間四碼）。",
+                "description": "依 tab 與 status 篩選並分頁（新到舊，total 為總筆數），兩者同時指定時皆須符合。\ntab：matched、paid（皆不含放行逾時）、overdue（matched 或 paid 且超過放行期限）、completed、cancelled、timeout；其他值回 400。\nlimit 為 1-100、offset 不可為負，否則回 400。每筆附放行期限、是否放行逾時與最近一次催辦時間，以及賣方、買方顯示名稱 sellerName、buyerName（商家為商戶名稱，帳號名即手機號碼時遮蔽中間四碼）。",
                 "produces": [
                     "application/json"
                 ],
@@ -5073,7 +4933,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "僅超級管理員（獨立權限）。只適用待付款（matched）且沒有待付款綠界付款嘗試的訂單；訂單轉為 cancelled，\n佔用的額度依掛單狀態退回（與使用者取消相同）。reason 去除前後空白後須為 1-100 字，寫入取消原因，買賣雙方可見。\n不計入買方的每日取消次數；同一交易寫入處理紀錄（操作人取自 Backend JWT）。",
+                "description": "超級管理員與客服（獨立權限）。只適用待付款（matched）的訂單；待付款的綠界付款嘗試在同一交易作廢，訂單轉為 cancelled，\n佔用的額度依掛單狀態退回（與使用者取消相同）。reason 去除前後空白後須為 1-100 字，寫入取消原因，買賣雙方可見。\n不計入買方的每日取消次數；同一交易寫入處理紀錄（操作人取自 Backend JWT）。",
                 "consumes": [
                     "application/json"
                 ],
@@ -5135,7 +4995,7 @@
                         }
                     },
                     "409": {
-                        "description": "訂單不是待付款，或付款進行中（由付款逾時處理）",
+                        "description": "訂單不是待付款",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -5156,7 +5016,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "只適用放行逾時（已付款且超過放行期限）的訂單；同一訂單 5 分鐘內只能催辦一次，並發催辦只會成功一次。\n寫入催辦時間與催辦紀錄（操作人取自 Backend JWT）。不改變訂單狀態。",
+                "description": "只適用放行逾時（matched 或 paid 且超過放行期限）的訂單；同一訂單 5 分鐘內只能催辦一次，並發催辦只會成功一次。\n寫入催辦時間與催辦紀錄（操作人取自 Backend JWT）。不改變訂單狀態。",
                 "produces": [
                     "application/json"
                 ],
@@ -6720,7 +6580,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "僅本人為賣方且為 paid 狀態的訂單；成功後轉為 completed，依實付金額換算的數量（不超過訂單數量）放行給買方，\n未放行的數量退回掛單（掛單已下架或完成時解除鎖定）。放行不可撤回；同一訂單只會放行一次。",
+                "description": "僅本人為賣方且為待放行（paid，或建立時已有放行期限的 matched）的訂單；成功後轉為 completed，\n依實付金額換算的數量（沒有實付金額時為訂單數量）放行給買方，\n未放行的數量退回掛單（掛單已下架或完成時解除鎖定）。放行不可撤回；同一訂單只會放行一次。",
                 "produces": [
                     "application/json"
                 ],
@@ -6746,7 +6606,7 @@
                         }
                     },
                     "400": {
-                        "description": "請求格式錯誤或訂單不是 paid 狀態",
+                        "description": "請求格式錯誤或訂單不是待放行",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -8240,20 +8100,6 @@
                 }
             }
         },
-        "app_interface.CreateOrderPaymentRequest": {
-            "type": "object",
-            "properties": {
-                "method": {
-                    "description": "atm：ATM 虛擬帳號；credit：信用卡",
-                    "type": "string",
-                    "enum": [
-                        "atm",
-                        "credit"
-                    ],
-                    "example": "atm"
-                }
-            }
-        },
         "app_interface.CreateOrderRequest": {
             "type": "object",
             "properties": {
@@ -9050,7 +8896,9 @@
                     "example": 0
                 },
                 "paymentMethodId": {
+                    "description": "沒有收款帳戶的訂單為 null",
                     "type": "integer",
+                    "x-nullable": true,
                     "example": 1
                 },
                 "platformFeeAmount": {
@@ -9072,13 +8920,13 @@
                     "example": "9.966666666666666666"
                 },
                 "releaseDeadline": {
-                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：訂單轉為 paid 時寫入（付款時間 + 當下系統設定的放行逾時分鐘數）；尚未付款為 null。",
+                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：建立訂單時寫入（下單時間 + 當下系統設定的放行逾時分鐘數）；部署前遺留且尚未付款的訂單為 null。",
                     "type": "string",
                     "x-nullable": true,
                     "example": "2026-11-21T04:50:00Z"
                 },
                 "releaseOverdue": {
-                    "description": "ReleaseOverdue paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
+                    "description": "ReleaseOverdue matched 或 paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
                     "type": "boolean",
                     "example": false
                 },
@@ -9112,55 +8960,6 @@
                 "totalFee": {
                     "type": "number",
                     "example": 0
-                }
-            }
-        },
-        "app_interface.OrderPaymentFormResponse": {
-            "type": "object",
-            "properties": {
-                "amount": {
-                    "description": "新台幣整數元",
-                    "type": "integer",
-                    "example": 3000
-                },
-                "formParams": {
-                    "description": "已含 CheckMacValue",
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    },
-                    "example": {
-                        "MerchantID": "2000132",
-                        "TotalAmount": "3000"
-                    }
-                },
-                "merchantTradeNo": {
-                    "type": "string",
-                    "example": "O3K9ZQ2M7X1B8C4D6E0F"
-                },
-                "method": {
-                    "type": "string",
-                    "enum": [
-                        "atm",
-                        "credit"
-                    ],
-                    "example": "atm"
-                },
-                "pageUrl": {
-                    "description": "PageURL 付款頁一次性連結：5 分鐘內有效，開啟一次即失效；每次建立付款都會產生新連結。",
-                    "type": "string",
-                    "example": "https://api.example.com/pay/ecpay/3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-                },
-                "paymentUrl": {
-                    "type": "string",
-                    "example": "https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5"
-                },
-                "status": {
-                    "type": "string",
-                    "enum": [
-                        "pending"
-                    ],
-                    "example": "pending"
                 }
             }
         },
@@ -9812,7 +9611,9 @@
                     "example": "atm"
                 },
                 "paymentMethodId": {
+                    "description": "沒有收款帳戶的訂單為 null",
                     "type": "integer",
+                    "x-nullable": true,
                     "example": 1
                 },
                 "platformFeeAmount": {
@@ -9834,13 +9635,13 @@
                     "example": "9.966666666666666666"
                 },
                 "releaseDeadline": {
-                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：訂單轉為 paid 時寫入（付款時間 + 當下系統設定的放行逾時分鐘數）；尚未付款為 null。",
+                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：建立訂單時寫入（下單時間 + 當下系統設定的放行逾時分鐘數）；部署前遺留且尚未付款的訂單為 null。",
                     "type": "string",
                     "x-nullable": true,
                     "example": "2026-11-21T04:50:00Z"
                 },
                 "releaseOverdue": {
-                    "description": "ReleaseOverdue paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
+                    "description": "ReleaseOverdue matched 或 paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
                     "type": "boolean",
                     "example": false
                 },
@@ -9996,7 +9797,9 @@
                     "example": 0
                 },
                 "paymentMethodId": {
+                    "description": "沒有收款帳戶的訂單為 null",
                     "type": "integer",
+                    "x-nullable": true,
                     "example": 1
                 },
                 "platformFeeAmount": {
@@ -10018,13 +9821,13 @@
                     "example": "9.966666666666666666"
                 },
                 "releaseDeadline": {
-                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：訂單轉為 paid 時寫入（付款時間 + 當下系統設定的放行逾時分鐘數）；尚未付款為 null。",
+                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：建立訂單時寫入（下單時間 + 當下系統設定的放行逾時分鐘數）；部署前遺留且尚未付款的訂單為 null。",
                     "type": "string",
                     "x-nullable": true,
                     "example": "2026-11-21T04:50:00Z"
                 },
                 "releaseOverdue": {
-                    "description": "ReleaseOverdue paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
+                    "description": "ReleaseOverdue matched 或 paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
                     "type": "boolean",
                     "example": false
                 },
@@ -10388,7 +10191,7 @@
                     "example": 4
                 },
                 "overdueReleaseCount": {
-                    "description": "OverdueReleaseCount 放行逾時（已付款且超過放行期限）的訂單數。",
+                    "description": "OverdueReleaseCount 放行逾時（待放行且超過放行期限）的訂單數。",
                     "type": "integer",
                     "example": 2
                 },
@@ -11955,7 +11758,9 @@
                     "example": "atm"
                 },
                 "paymentMethodId": {
+                    "description": "沒有收款帳戶的訂單為 null",
                     "type": "integer",
+                    "x-nullable": true,
                     "example": 1
                 },
                 "platformFeeAmount": {
@@ -11986,13 +11791,13 @@
                     "example": "9.966666666666666666"
                 },
                 "releaseDeadline": {
-                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：訂單轉為 paid 時寫入（付款時間 + 當下系統設定的放行逾時分鐘數）；尚未付款為 null。",
+                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：建立訂單時寫入（下單時間 + 當下系統設定的放行逾時分鐘數）；部署前遺留且尚未付款的訂單為 null。",
                     "type": "string",
                     "x-nullable": true,
                     "example": "2026-11-21T04:50:00Z"
                 },
                 "releaseOverdue": {
-                    "description": "ReleaseOverdue paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
+                    "description": "ReleaseOverdue matched 或 paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
                     "type": "boolean",
                     "example": false
                 },
@@ -12132,7 +11937,9 @@
                     "example": 0
                 },
                 "paymentMethodId": {
+                    "description": "沒有收款帳戶的訂單為 null",
                     "type": "integer",
+                    "x-nullable": true,
                     "example": 1
                 },
                 "platformFeeAmount": {
@@ -12154,13 +11961,13 @@
                     "example": "9.966666666666666666"
                 },
                 "releaseDeadline": {
-                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：訂單轉為 paid 時寫入（付款時間 + 當下系統設定的放行逾時分鐘數）；尚未付款為 null。",
+                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：建立訂單時寫入（下單時間 + 當下系統設定的放行逾時分鐘數）；部署前遺留且尚未付款的訂單為 null。",
                     "type": "string",
                     "x-nullable": true,
                     "example": "2026-11-21T04:50:00Z"
                 },
                 "releaseOverdue": {
-                    "description": "ReleaseOverdue paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
+                    "description": "ReleaseOverdue matched 或 paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
                     "type": "boolean",
                     "example": false
                 },

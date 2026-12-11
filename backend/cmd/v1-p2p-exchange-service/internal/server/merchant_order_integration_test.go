@@ -1,7 +1,7 @@
 package server
 
 // 商家訂單詳情、處理紀錄與 App／商家並發放行的整合測試（bizHarness，TEST_DATABASE_DSN 未設定時略過）。
-// 綠界付款資料以測試資料寫入（訂單由手動付款轉為 paid 後改為 ecpay 管道並寫入實付金額與付款嘗試）。
+// 綠界付款資料以測試資料寫入（本版之前的舊訂單：轉為 paid 並改為 ecpay 管道，寫入實付金額、付款狀態紀錄與付款嘗試）。
 
 import (
 	"context"
@@ -21,7 +21,7 @@ import (
 
 const testVirtualAccount = "9103522175887271"
 
-// paidECPayOrder 買方在商家掛單以 300 元下單並轉為 paid，再寫入綠界測試資料：實付 299 元、
+// paidECPayOrder 買方在商家掛單以 300 元下單，再以舊資料寫入 paid 與綠界測試資料：實付 299 元、
 // 一筆已確認付款的 ATM 付款嘗試（含虛擬帳號）與一筆作廢的信用卡付款嘗試。回傳訂單 ID 與綠界交易編號。
 func (h *bizHarness) paidECPayOrder(t *testing.T, buyer, listingID int64) (int64, string) {
 	t.Helper()
@@ -29,12 +29,12 @@ func (h *bizHarness) paidECPayOrder(t *testing.T, buyer, listingID int64) (int64
 	if err != nil {
 		t.Fatalf("take listing: %v", err)
 	}
-	if err := h.orderSvc.Pay(context.Background(), buyer, order.ID); err != nil {
-		t.Fatalf("pay: %v", err)
-	}
 	seq := time.Now().UnixNano() % 1_000_000_000_000
 	gatewayTradeNo := fmt.Sprintf("G%015d", seq)
-	h.exec(t, `UPDATE orders SET payment_channel = 'ecpay', paid_amount = 299 WHERE id = $1`, order.ID)
+	h.exec(t, `UPDATE orders SET status = 'paid', paid_at = NOW(), release_deadline = NOW() + INTERVAL '15 minutes',
+		payment_channel = 'ecpay', paid_amount = 299 WHERE id = $1 AND status = 'matched'`, order.ID)
+	h.exec(t, `INSERT INTO order_status_logs (order_id, from_status, to_status, operator_type, operator_id, created_at)
+		VALUES ($1, 'matched', 'paid', 'buyer', $2, NOW())`, order.ID, buyer)
 	h.exec(t, `INSERT INTO order_payments (order_id, method, merchant_trade_no, amount, status, gateway_trade_no, bank_code,
 		virtual_account, expire_at, paid_at) VALUES ($1, 'atm', $2, 300, 'paid', $3, '812', $4, NOW(), NOW())`,
 		order.ID, fmt.Sprintf("A%015d", seq), gatewayTradeNo, testVirtualAccount)

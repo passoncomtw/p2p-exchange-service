@@ -20,7 +20,7 @@
 | settings | full | none | none |
 | manual_deposit（手動入金，後端獨立權限） | full | none | none |
 | listing_force_cancel（強制下架掛單，後端獨立權限） | full | none | none |
-| order_force_cancel（強制取消訂單，後端獨立權限） | full | none | none |
+| order_force_cancel（強制取消訂單，後端獨立權限） | full | full | none |
 
 - 前端權限表：`frontend/service-console/src/screens/AdminListScreen/roles.js`；後端：`service/backend_permission`。兩者須一致（`go test` 逐格比對）。
 - 後端路由：查詢需 `view` 以上，寫入需 `full`。

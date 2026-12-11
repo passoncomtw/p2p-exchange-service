@@ -58,7 +58,6 @@ type harness struct {
 	settings    systemsettingrepo.SystemSettingRepository
 	listingSvc  listing_service.ListingService
 	orderSvc    order_service.OrderService
-	expired     order_service.ExpiredOrderConsumerDeps
 }
 
 func newHarness(t *testing.T) *harness {
@@ -85,7 +84,6 @@ func newHarness(t *testing.T) *harness {
 			DB:             conn,
 			OrderRepo:      orders,
 			ListingRepo:    listings,
-			PaymentRepo:    paymentrepo.New(conn),
 			WalletRepo:     wallets,
 			EscrowRepo:     escrowrepo.New(conn),
 			StatusLogRepo:  statusLogs,
@@ -93,13 +91,6 @@ func newHarness(t *testing.T) *harness {
 			SettingRepo:    settings,
 			KYCRepo:        kycrepo.New(conn),
 		}),
-		expired: order_service.ExpiredOrderConsumerDeps{
-			DB:            conn,
-			OrderRepo:     orders,
-			ListingRepo:   listings,
-			WalletRepo:    wallets,
-			StatusLogRepo: statusLogs,
-		},
 	}
 }
 
@@ -270,26 +261,17 @@ func (h *harness) orderCryptoAmount(t *testing.T, id int64) string {
 	return decimal.RequireFromString(amount).String()
 }
 
-func (h *harness) mustPay(t *testing.T, buyer user, o placedOrder) {
+// markLegacyPaid 種入本版之前以手動標記付款轉為 paid 的舊訂單：寫入付款時間與放行期限，不動額度。
+func (h *harness) markLegacyPaid(t *testing.T, o placedOrder) {
 	t.Helper()
-	if err := h.orderSvc.Pay(context.Background(), buyer.id, o.id); err != nil {
-		t.Fatalf("pay: %v", err)
+	if n := h.count(t, `WITH u AS (UPDATE orders SET status = 'paid', paid_at = NOW(), release_deadline = NOW() + INTERVAL '15 minutes'
+		WHERE id = $1 AND status = 'matched' RETURNING 1) SELECT COUNT(*) FROM u`, o.id); n != 1 {
+		t.Fatalf("mark legacy paid: order %d not matched", o.id)
 	}
 }
 
 func (h *harness) cancelOrder(uid int64, o placedOrder) error {
 	return h.orderSvc.Cancel(context.Background(), uid, app_interface.CancelOrderRequest{ID: o.id, Reason: "test"})
-}
-
-// expireAndProcess 把訂單的付款期限改到過去，再呼叫 expired consumer 的處理函式。
-func (h *harness) expireAndProcess(t *testing.T, orders ...placedOrder) {
-	t.Helper()
-	for _, o := range orders {
-		h.exec(t, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 minute' WHERE id = $1`, o.id)
-	}
-	if err := order_service.ProcessExpiredOrders(context.Background(), h.expired); err != nil {
-		t.Fatalf("process expired orders: %v", err)
-	}
 }
 
 func (h *harness) exec(t *testing.T, query string, args ...any) {
@@ -529,8 +511,9 @@ func TestPlaceOrder(t *testing.T) {
 	h.requireConsistent(t, "after order", seller, buyer)
 }
 
-// TestCancelAndTimeoutActiveListing 掛單有效時取消或付款逾時：保留數量退回掛單，鎖定維持不變。
-func TestCancelAndTimeoutActiveListing(t *testing.T) {
+// TestCancelActiveListingAndPastPaymentDeadline 掛單有效時取消：保留數量退回掛單，鎖定維持不變。
+// 付款期限已過的訂單不會被取消，仍為 matched 且可由商家放行（v1.0.0 待放行）。
+func TestCancelActiveListingAndPastPaymentDeadline(t *testing.T) {
 	h := newHarness(t)
 	seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 	listingID := h.createSellListing(t, seller, "100")
@@ -542,44 +525,44 @@ func TestCancelAndTimeoutActiveListing(t *testing.T) {
 	h.requireListing(t, "after cancel", listingID, "active", "100")
 	h.requireBalance(t, "seller after cancel", seller, "0", "100")
 
-	expired := h.placeOrder(t, buyer, listingID, "600")
-	h.expireAndProcess(t, expired)
-	if got := h.orderStatus(t, expired.id); got != "timeout" {
-		t.Fatalf("expired order status = %s, want timeout", got)
+	pastDeadline := h.placeOrder(t, buyer, listingID, "600")
+	h.exec(t, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 minute' WHERE id = $1`, pastDeadline.id)
+	if got := h.orderStatus(t, pastDeadline.id); got != "matched" {
+		t.Fatalf("order past payment deadline status = %s, want matched", got)
 	}
-	h.requireListing(t, "after timeout", listingID, "active", "100")
-	h.requireBalance(t, "seller after timeout", seller, "0", "100")
-	h.requireBalance(t, "buyer after timeout", buyer, "0", "0")
-	h.requireConsistent(t, "after cancel and timeout", seller, buyer)
+	h.requireListing(t, "after payment deadline", listingID, "active", "80")
+	h.requireBalance(t, "seller after payment deadline", seller, "0", "100")
+
+	if err := h.orderSvc.Confirm(context.Background(), seller.id, pastDeadline.id); err != nil {
+		t.Fatalf("confirm after payment deadline: %v", err)
+	}
+	if got := h.orderStatus(t, pastDeadline.id); got != "completed" {
+		t.Fatalf("order status = %s, want completed", got)
+	}
+	h.requireListing(t, "after confirm", listingID, "active", "80")
+	h.requireBalance(t, "seller after confirm", seller, "0", "80")
+	h.requireBalance(t, "buyer after confirm", buyer, "20", "0")
+	h.requireConsistent(t, "after cancel and confirm", seller, buyer)
 }
 
-// TestCancelOnCompletedListing 掛單已下架（completed）時訂單取消或逾時：該訂單的鎖定 → 可用，掛單剩餘量不還原。
+// TestCancelOnCompletedListing 掛單已下架（completed）時訂單取消：該訂單的鎖定 → 可用，掛單剩餘量不還原。
 // 現行流程不會自然產生 completed，以 SQL 設定；設定前讓訂單吃完全部數量，維持「鎖定 = 保留中 + 剩餘」。
 func TestCancelOnCompletedListing(t *testing.T) {
 	h := newHarness(t)
+	seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
+	listingID := h.createSellListing(t, seller, "100")
+	o := h.placeOrder(t, buyer, listingID, "3000")
+	h.requireListing(t, "before completing listing", listingID, "active", "0")
+	h.exec(t, `UPDATE listings SET status = 'completed' WHERE id = $1`, listingID)
 
-	for _, path := range []string{"cancel", "timeout"} {
-		t.Run(path, func(t *testing.T) {
-			seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
-			listingID := h.createSellListing(t, seller, "100")
-			o := h.placeOrder(t, buyer, listingID, "3000")
-			h.requireListing(t, "before completing listing", listingID, "active", "0")
-			h.exec(t, `UPDATE listings SET status = 'completed' WHERE id = $1`, listingID)
-
-			if path == "cancel" {
-				if err := h.cancelOrder(seller.id, o); err != nil {
-					t.Fatalf("cancel: %v", err)
-				}
-			} else {
-				h.expireAndProcess(t, o)
-			}
-
-			h.requireListing(t, "after release", listingID, "completed", "0")
-			h.requireBalance(t, "seller after release", seller, "100", "0")
-			h.requireBalance(t, "buyer after release", buyer, "0", "0")
-			h.requireConsistent(t, "after release", seller, buyer)
-		})
+	if err := h.cancelOrder(seller.id, o); err != nil {
+		t.Fatalf("cancel: %v", err)
 	}
+
+	h.requireListing(t, "after release", listingID, "completed", "0")
+	h.requireBalance(t, "seller after release", seller, "100", "0")
+	h.requireBalance(t, "buyer after release", buyer, "0", "0")
+	h.requireConsistent(t, "after release", seller, buyer)
 }
 
 // TestConfirmRelease 商家放行（依訂單數量）：賣方鎖定減少、買方可用增加。
@@ -588,8 +571,6 @@ func TestConfirmRelease(t *testing.T) {
 	seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 	listingID := h.createSellListing(t, seller, "100")
 	o := h.placeOrder(t, buyer, listingID, "900")
-	h.mustPay(t, buyer, o)
-
 	if err := h.orderSvc.Confirm(context.Background(), seller.id, o.id); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
@@ -609,7 +590,6 @@ func TestCancelListingNoOrders(t *testing.T) {
 	seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 	listingID := h.createSellListing(t, seller, "100")
 	o := h.placeOrder(t, buyer, listingID, "900")
-	h.mustPay(t, buyer, o)
 	if err := h.orderSvc.Confirm(context.Background(), seller.id, o.id); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
@@ -708,15 +688,14 @@ func TestInsufficientFrozenRollsBack(t *testing.T) {
 		seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 		listingID := h.createSellListing(t, seller, "100")
 		o := h.placeOrder(t, buyer, listingID, "900")
-		h.mustPay(t, buyer, o)
 		// 模擬資料不一致：賣方鎖定被其他流程移走，只剩 10（少於訂單的 30）。
 		h.exec(t, `UPDATE wallets SET frozen_balance = 10, available_balance = 90 WHERE user_id = $1 AND currency = $2`, seller.id, currency)
 
 		err := h.orderSvc.Confirm(ctx, seller.id, o.id)
 		requireAppError(t, "confirm", err, 400, "insufficient frozen balance")
 
-		if got := h.orderStatus(t, o.id); got != "paid" {
-			t.Fatalf("order status = %s, want paid (rolled back)", got)
+		if got := h.orderStatus(t, o.id); got != "matched" {
+			t.Fatalf("order status = %s, want matched (rolled back)", got)
 		}
 		h.requireBalance(t, "seller after rejected confirm", seller, "90", "10")
 		h.requireBalance(t, "buyer after rejected confirm", buyer, "0", "0")
@@ -726,7 +705,7 @@ func TestInsufficientFrozenRollsBack(t *testing.T) {
 	})
 }
 
-// TestRepeatConfirmAndCancel 同一訂單重複放行、重複取消、取消後再逾時，都只異動一次。
+// TestRepeatConfirmAndCancel 同一訂單重複放行、重複取消，都只異動一次。
 func TestRepeatConfirmAndCancel(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -734,18 +713,16 @@ func TestRepeatConfirmAndCancel(t *testing.T) {
 	listingID := h.createSellListing(t, seller, "100")
 
 	confirmed := h.placeOrder(t, buyer, listingID, "900")
-	h.mustPay(t, buyer, confirmed)
 	if err := h.orderSvc.Confirm(ctx, seller.id, confirmed.id); err != nil {
 		t.Fatalf("first confirm: %v", err)
 	}
-	requireAppError(t, "second confirm", h.orderSvc.Confirm(ctx, seller.id, confirmed.id), 400, "order is not in paid status")
+	requireAppError(t, "second confirm", h.orderSvc.Confirm(ctx, seller.id, confirmed.id), 400, "order is not awaiting release")
 
 	cancelled := h.placeOrder(t, buyer, listingID, "600")
 	if err := h.cancelOrder(buyer.id, cancelled); err != nil {
 		t.Fatalf("first cancel: %v", err)
 	}
 	requireAppError(t, "second cancel", h.cancelOrder(seller.id, cancelled), 400, "order can only be cancelled in matched status")
-	h.expireAndProcess(t, cancelled)
 	if got := h.orderStatus(t, cancelled.id); got != "cancelled" {
 		t.Fatalf("cancelled order status = %s, want cancelled", got)
 	}
@@ -771,7 +748,7 @@ func TestRepeatConfirmAndCancel(t *testing.T) {
 	}
 }
 
-// TestConcurrentOrderCancelConfirm 並發下單、付款與取消、逾時、放行（Redis 為 nil，只靠資料庫守衛）：
+// TestConcurrentOrderCancelConfirm 並發下單、付款與取消、放行（Redis 為 nil，只靠資料庫守衛）：
 // 不超賣、不重複釋放、不產生負值，最後額度與各訂單的終態一致。
 func TestConcurrentOrderCancelConfirm(t *testing.T) {
 	h := newHarness(t)
@@ -823,27 +800,22 @@ func TestConcurrentOrderCancelConfirm(t *testing.T) {
 	}
 	h.requireListing(t, "after concurrent orders", listingID, "active", "0")
 
-	// 前兩筆：付款、取消（買方與賣方）與逾時同時競爭，只能有一個生效。
+	// 前兩筆：放行與取消（買方與賣方）同時競爭，只能有一個生效。
 	for _, p := range orders[:2] {
-		h.exec(t, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 minute' WHERE id = $1`, p.order.id)
 		var wg sync.WaitGroup
 		start := make(chan struct{})
 		run := func(fn func()) {
 			wg.Add(1)
 			go func() { defer wg.Done(); <-start; fn() }()
 		}
-		run(func() { _ = h.orderSvc.Pay(ctx, p.buyer.id, p.order.id) })
+		run(func() { _ = h.orderSvc.Confirm(ctx, seller.id, p.order.id) })
 		run(func() { _ = h.cancelOrder(p.buyer.id, p.order) })
 		run(func() { _ = h.cancelOrder(seller.id, p.order) })
-		run(func() { _ = order_service.ProcessExpiredOrders(ctx, h.expired) })
 		close(start)
 		wg.Wait()
 	}
 
-	// 其餘三筆先付款，再各自同時放行三次：只能成功一次；同時下架掛單（有進行中訂單也可下架）。
-	for _, p := range orders[2:] {
-		h.mustPay(t, p.buyer, p.order)
-	}
+	// 其餘三筆（待放行）各自同時放行三次：只能成功一次；同時下架掛單（有進行中訂單也可下架）。
 	var successes atomic.Int64
 	{
 		var wg sync.WaitGroup
@@ -883,7 +855,7 @@ func TestConcurrentOrderCancelConfirm(t *testing.T) {
 		case "completed":
 			completed = completed.Add(a)
 			h.requireBalance(t, "buyer of completed order", p.buyer, "20", "0")
-		case "cancelled", "timeout":
+		case "cancelled":
 			h.requireBalance(t, "buyer of released order", p.buyer, "0", "0")
 		default:
 			t.Fatalf("order %d has unexpected status %s", p.order.id, status)
@@ -919,7 +891,6 @@ func TestLedgerRefs(t *testing.T) {
 	// 賣幣掛單：建立（freeze L）→ 成交（transfer 訂單）→ 下架（unfreeze L）。
 	sellID := h.createSellListing(t, seller, "100")
 	sold := h.placeOrder(t, buyer, sellID, "900")
-	h.mustPay(t, buyer, sold)
 	if err := h.orderSvc.Confirm(ctx, seller.id, sold.id); err != nil {
 		t.Fatal(err)
 	}
@@ -984,7 +955,7 @@ func TestLedgerRefs(t *testing.T) {
 	}
 }
 
-// TestBalanceConserved 混合流程（掛單、下單、取消、逾時、放行、下架）結束後，
+// TestBalanceConserved 混合流程（掛單、下單、買賣雙方取消、放行、下架）結束後，
 // 參與者各自的總額變化只來自成交轉移，合計守恆，且流水重算結果與錢包一致。
 func TestBalanceConserved(t *testing.T) {
 	h := newHarness(t)
@@ -996,8 +967,6 @@ func TestBalanceConserved(t *testing.T) {
 	o2 := h.placeOrder(t, b2, listingID, "9")
 	o3 := h.placeOrder(t, b1, listingID, "700") // 700 / 30 = 23.333333333333333333（無條件捨去）
 	o4 := h.placeOrder(t, b2, listingID, "1500")
-	h.mustPay(t, b1, o1)
-	h.mustPay(t, b1, o3)
 	if err := h.orderSvc.Confirm(ctx, seller.id, o1.id); err != nil {
 		t.Fatal(err)
 	}
@@ -1007,7 +976,9 @@ func TestBalanceConserved(t *testing.T) {
 	if err := h.cancelOrder(b2.id, o2); err != nil {
 		t.Fatal(err)
 	}
-	h.expireAndProcess(t, o4)
+	if err := h.cancelOrder(seller.id, o4); err != nil {
+		t.Fatal(err)
+	}
 	if err := h.cancelListing(ctx, seller, listingID); err != nil {
 		t.Fatal(err)
 	}
