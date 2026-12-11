@@ -1,6 +1,7 @@
-// Package merchant_order_service 商家查詢本人（賣方）訂單的詳情與處理紀錄。
+// Package merchant_order_service 商家查詢本人掛單的訂單詳情與處理紀錄。
 //
-// 只認訂單的賣方為目前商家的專屬 app_users.id；不是本人的訂單與不存在的訂單回相同的 404，不透露訂單是否存在。
+// 只認訂單的掛單擁有者（sell 訂單的賣方、buy 訂單的買方）為目前商家的專屬 app_users.id；
+// 不是本人的訂單與不存在的訂單回相同的 404，不透露訂單是否存在。
 // 回應不含 ATM 虛擬帳號、銀行代碼與付款連結；manual 訂單附訂單成立時的收款帳戶。
 package merchant_order_service
 
@@ -23,14 +24,14 @@ import (
 )
 
 type MerchantOrderService interface {
-	// List 本人為賣方的訂單（新到舊）；status 為空時不過濾。
-	List(ctx context.Context, sellerID int64, status string, limit, offset int64) (*merchant_interface.ListOrdersResponse, error)
-	// Summary 本人為賣方的全部訂單彙總：各狀態筆數與各掛單的成交、保留數量。
-	Summary(ctx context.Context, sellerID int64) (*merchant_interface.OrderSummaryResponse, error)
-	// Get 本人為賣方的訂單詳情。
-	Get(ctx context.Context, sellerID, orderID int64) (*merchant_interface.OrderDetailResponse, error)
-	// ListLogs 本人為賣方的訂單處理紀錄。
-	ListLogs(ctx context.Context, sellerID, orderID int64) (*merchant_interface.OrderLogsResponse, error)
+	// List 本人為掛單擁有者的訂單（新到舊）；status 為空時不過濾。
+	List(ctx context.Context, ownerID int64, status string, limit, offset int64) (*merchant_interface.ListOrdersResponse, error)
+	// Summary 本人為掛單擁有者的全部訂單彙總：各狀態筆數與各掛單的成交、保留數量。
+	Summary(ctx context.Context, ownerID int64) (*merchant_interface.OrderSummaryResponse, error)
+	// Get 本人為掛單擁有者的訂單詳情。
+	Get(ctx context.Context, ownerID, orderID int64) (*merchant_interface.OrderDetailResponse, error)
+	// ListLogs 本人為掛單擁有者的訂單處理紀錄。
+	ListLogs(ctx context.Context, ownerID, orderID int64) (*merchant_interface.OrderLogsResponse, error)
 }
 
 type merchantOrderService struct {
@@ -49,9 +50,9 @@ func New(
 	return &merchantOrderService{orderRepo: orderRepo, paymentRepo: paymentRepo, statusLogRepo: statusLogRepo, paymentMethodRepo: paymentMethodRepo}
 }
 
-// ownOrder 讀取訂單並確認賣方為 sellerID；不存在與非本人回相同的 404。
-func (s *merchantOrderService) ownOrder(ctx context.Context, sellerID, orderID int64) (*entity.Order, error) {
-	if sellerID <= 0 || orderID <= 0 {
+// ownOrder 讀取訂單並確認掛單擁有者為 ownerID；不存在與非本人（含吃單者）回相同的 404。
+func (s *merchantOrderService) ownOrder(ctx context.Context, ownerID, orderID int64) (*entity.Order, error) {
+	if ownerID <= 0 || orderID <= 0 {
 		return nil, apierrors.ErrNotFound
 	}
 	order, err := s.orderRepo.FindByID(ctx, orderID)
@@ -61,20 +62,20 @@ func (s *merchantOrderService) ownOrder(ctx context.Context, sellerID, orderID i
 	if err != nil {
 		return nil, err
 	}
-	if order.SellerID != sellerID {
+	if order.OwnerID() != ownerID {
 		return nil, apierrors.ErrNotFound
 	}
 	return order, nil
 }
 
-// sellerRole 商家只能是賣方，訂單列表固定查詢本人為賣方的訂單。
-const sellerRole = "seller"
+// ownerRole 商家訂單列表固定查詢本人為掛單擁有者的訂單。
+const ownerRole = "owner"
 
-func (s *merchantOrderService) List(ctx context.Context, sellerID int64, status string, limit, offset int64) (*merchant_interface.ListOrdersResponse, error) {
-	if sellerID <= 0 {
+func (s *merchantOrderService) List(ctx context.Context, ownerID int64, status string, limit, offset int64) (*merchant_interface.ListOrdersResponse, error) {
+	if ownerID <= 0 {
 		return nil, apierrors.ErrUnauthorized
 	}
-	rows, err := s.orderRepo.List(ctx, sellerID, sellerRole, status, limit, offset)
+	rows, err := s.orderRepo.List(ctx, ownerID, ownerRole, status, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -92,11 +93,11 @@ func toListItem(o *entity.Order) merchant_interface.OrderListItem {
 	}
 }
 
-func (s *merchantOrderService) Summary(ctx context.Context, sellerID int64) (*merchant_interface.OrderSummaryResponse, error) {
-	if sellerID <= 0 {
+func (s *merchantOrderService) Summary(ctx context.Context, ownerID int64) (*merchant_interface.OrderSummaryResponse, error) {
+	if ownerID <= 0 {
 		return nil, apierrors.ErrUnauthorized
 	}
-	groups, err := s.orderRepo.GroupBySeller(ctx, sellerID)
+	groups, err := s.orderRepo.GroupByOwner(ctx, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +110,7 @@ type listingAmounts struct {
 }
 
 // summarize 把分組結果轉為各狀態筆數與各掛單的成交、保留數量；groups 依掛單排序，輸出維持同一順序。
-func summarize(groups []*orderrepo.SellerOrderGroup) *merchant_interface.OrderSummaryResponse {
+func summarize(groups []*orderrepo.OwnerOrderGroup) *merchant_interface.OrderSummaryResponse {
 	var counts merchant_interface.OrderStatusCounts
 	countOf := map[string]*int64{
 		"matched":   &counts.Matched,
@@ -149,8 +150,8 @@ func summarize(groups []*orderrepo.SellerOrderGroup) *merchant_interface.OrderSu
 	return &merchant_interface.OrderSummaryResponse{StatusCounts: counts, Listings: listings}
 }
 
-func (s *merchantOrderService) Get(ctx context.Context, sellerID, orderID int64) (*merchant_interface.OrderDetailResponse, error) {
-	order, err := s.ownOrder(ctx, sellerID, orderID)
+func (s *merchantOrderService) Get(ctx context.Context, ownerID, orderID int64) (*merchant_interface.OrderDetailResponse, error) {
+	order, err := s.ownOrder(ctx, ownerID, orderID)
 	if err != nil {
 		return nil, err
 	}
@@ -205,8 +206,8 @@ func (s *merchantOrderService) receivingAccount(ctx context.Context, order *enti
 	}, nil
 }
 
-func (s *merchantOrderService) ListLogs(ctx context.Context, sellerID, orderID int64) (*merchant_interface.OrderLogsResponse, error) {
-	order, err := s.ownOrder(ctx, sellerID, orderID)
+func (s *merchantOrderService) ListLogs(ctx context.Context, ownerID, orderID int64) (*merchant_interface.OrderLogsResponse, error) {
+	order, err := s.ownOrder(ctx, ownerID, orderID)
 	if err != nil {
 		return nil, err
 	}

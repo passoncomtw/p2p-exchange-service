@@ -4,22 +4,23 @@
 
 ## 概述
 
-撮合（Matching）發生在吃單方呼叫 `POST /app/orders` 時。吃單方輸入新台幣金額，系統驗證掛單條件、依單價換算加密貨幣數量、從掛單已鎖定的額度分配，並建立訂單。只有商家的賣單（`sell`）可成交。
+撮合（Matching）發生在吃單方呼叫 `POST /app/orders` 時。吃單方輸入新台幣金額，系統驗證掛單條件、依單價換算加密貨幣數量並建立訂單。
+商家的賣幣（`sell`）與買幣（`buy`）掛單都可成交：吃賣幣掛單時從掛單已鎖定的額度分配；吃買幣掛單時鎖定吃單者（賣方）本人的 USDT。
 
 ---
 
 ## 不變式
 
-1. **可成交掛單**：掛單類型為 `sell`、狀態為 `active`，且擁有者為正常（`active`）商家。
+1. **可成交掛單**：掛單類型為 `sell` 或 `buy`、狀態為 `active`，且擁有者為正常（`active`）商家。
 2. **剩餘量足夠**：listing.remainingAmount >= 由 fiatAmount 換算的 cryptoAmount。
 3. **不能吃自己的掛單**：listing.userID 不得等於呼叫者的 userID，否則回傳 400 "cannot take own listing"。
-4. **收款帳戶**：訂單記錄掛單的收款方式（`listing.paymentMethodID`）。不要求吃單者（買方）有收款帳戶。
-5. **buy 掛單不可成交**：App 無法建立掛單，既有的 `buy` 掛單不符合第 1 點的可成交條件。
+4. **收款帳戶**：訂單記錄掛單的收款方式（`listing.paymentMethodID`，買幣掛單為 NULL）。不要求吃單者有收款帳戶。
+5. **買幣掛單鎖定吃單者**：吃 `buy` 掛單時，吃單者為訂單賣方、掛單擁有者為買方；同一交易內鎖定吃單者的 `cryptoAmount`（流水 `type=freeze`、`ref_order_no` 為訂單編號），可用額度不足回 400 `insufficient balance` 並整筆回滾。
 6. **以新台幣下單**：請求的 `fiatAmount` 為新台幣元，必須為正整數，否則回 400 `fiatAmount must be a positive whole number`。
    `cryptoAmount = fiatAmount / price`，以 Decimal 計算並無條件捨去至 18 位小數（`money.FiatToCrypto`），`cryptoAmount * price <= fiatAmount`；換算結果須大於 0。
    訂單的 `fiatAmount` 存輸入值；換算量超過剩餘量時回 400 `insufficient remaining amount in listing`，不自動調整為剩餘量。
    本版不收手續費：訂單的 `platformFeeBase`、`platformFeeAmount`、`paymentFeeBase`、`paymentFeeAmount`、`totalFee` 皆為 0，`totalAmount = fiatAmount`。
-7. **Escrow 原子性**：扣減掛單剩餘量、寫入訂單、託管紀錄與狀態日誌必須在同一事務中完成。掛單的額度在建立掛單時已鎖定，吃單時不再異動錢包。
+7. **Escrow 原子性**：鎖定吃單者額度（只有買幣掛單）、扣減掛單剩餘量、寫入訂單、託管紀錄與狀態日誌必須在同一事務中完成。賣幣掛單的額度在建立掛單時已鎖定，吃單時不再異動錢包。
 8. **暫停下單**：吃單者被後台暫停下單時回 403 並帶原因；掛單者被暫停時，他人吃該掛單回 400 `listing is not available`，不透露原因。
    檢查在交易內鎖定掛單列之後、錢包之前，依 user id 升冪鎖定兩人的使用者列（吃單者 `FOR NO KEY UPDATE`、掛單者 `FOR SHARE`），詳見 [`backend/member-order-suspension`](../../backend/member-order-suspension/spec.md)。
 9. **實名認證**：吃單者須已通過實名（商家專屬帳號視為通過），否則回 HTTP 403、body `code` 為 `40303` 並回滾。
@@ -39,10 +40,11 @@
 1. 驗證 fiatAmount 為正整數
 2. 交易內：
    a. SELECT listing FOR UPDATE
-   b. 驗證可成交條件（sell、active、擁有者為 active 商家）
+   b. 驗證可成交條件（sell 或 buy、active、擁有者為 active 商家）
    c. 依序檢查暫停下單、實名認證、系統設定
    d. 驗證金額上下限與剩餘量，依單價換算 cryptoAmount（手續費為 0）
    e. 檢查吃單者的進行中訂單數與今日取消次數
+   e2. 買幣掛單：鎖定吃單者的 cryptoAmount（可用不足回 400 並回滾）
    f. INSERT orders（status=matched, paymentDeadline=now+系統付款時限, payment_method_id=listing.paymentMethodID）
    g. UPDATE listings SET remaining_amount = remaining_amount - cryptoAmount
    h. INSERT escrow_records（action=lock）
@@ -55,6 +57,7 @@
 | 掛單者角色 | 吃單者角色 | 賣方（持有 USDT） | Escrow 來源 |
 |-----------|-----------|----------------|------------|
 | 賣方（商家） | 買方 | 掛單者（listing.userID） | 建立掛單時已鎖定，分配給訂單 |
+| 買方（商家） | 賣方 | 吃單者 | 吃單時鎖定吃單者的 USDT |
 
 ---
 

@@ -43,9 +43,11 @@ type fakeWalletRepo struct {
 	freezeRef    string
 	freezeErr    error
 	lockErr      error
+	lockCalls    int
 }
 
 func (r *fakeWalletRepo) AcquireLocks(context.Context, []int64, string) (func(), error) {
+	r.lockCalls++
 	return func() {}, r.lockErr
 }
 

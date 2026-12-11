@@ -48,11 +48,11 @@ type MeResponse struct {
 	TOTPBound          bool   `json:"totpBound" example:"false"`
 }
 
-// CreateListingRequest 商家建立賣出掛單。type 可省略（視為 sell），其他值回 400。
-// 建立時鎖定 totalAmount 的 USDT。收款帳戶固定為商家唯一啟用中的收款方式（沒有時 400）；
-// 訂單付款時限取自系統設定。paymentTimeLimit 與 paymentMethodId 為舊版欄位，送出時忽略。
+// CreateListingRequest 商家建立掛單。type 可省略（視為 sell），sell 為賣幣、buy 為買幣，其他值回 400。
+// 賣幣掛單建立時鎖定 totalAmount 的 USDT，收款帳戶固定為商家唯一啟用中的收款方式（沒有時 400）；
+// 買幣掛單建立時不鎖定、不需要收款方式。訂單付款時限取自系統設定。paymentTimeLimit 與 paymentMethodId 為舊版欄位，送出時忽略。
 type CreateListingRequest struct {
-	Type             string       `json:"type,optional" enums:"sell" example:"sell"`
+	Type             string       `json:"type,optional" enums:"sell,buy" example:"sell"`
 	CryptoCurrency   string       `json:"cryptoCurrency" example:"USDT"`
 	FiatCurrency     string       `json:"fiatCurrency" example:"TWD"`                       // 本版只接受 TWD
 	TotalAmount      money.Amount `json:"totalAmount" swaggertype:"string" example:"500"`   // 字串，必須大於 0

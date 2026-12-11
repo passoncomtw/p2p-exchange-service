@@ -9,7 +9,7 @@
 | 狀態 | 說明 |
 |------|------|
 | `matched` | 訂單已建立。建立時寫入放行期限者為待放行，可由掛單商家放行；放行期限為 NULL 者為本版之前建立的舊訂單，不可放行，只能取消 |
-| `paid` | 舊資料：本版之前已付款、等待賣方確認的訂單。本版不再產生，仍可放行 |
+| `paid` | 舊資料：本版之前已付款、等待賣方確認的訂單。本版不再產生；賣幣（`sell`）訂單仍可放行，買幣（`buy`）訂單不可放行 |
 | `releasing` | 資料表允許的狀態，現行程式不寫入（放行直接轉為 `completed`） |
 | `completed` | 交易完成，加密貨幣已轉至買方 |
 | `cancelled` | 訂單取消，加密貨幣退還賣方並恢復掛單剩餘量 |
@@ -18,20 +18,20 @@
 ### 狀態轉換圖
 
 ```
-matched（有放行期限） ──[掛單商家 confirm]──> completed
-                     ──[取消／強制取消]────> cancelled
+matched（有放行期限） ──[掛單擁有者 confirm]──> completed
+                     ──[取消／強制取消]──────> cancelled
 
 matched（放行期限為 NULL，舊資料） ──[取消／強制取消]──> cancelled
 
-paid（舊資料） ──[賣方 confirm]──> completed
+paid（舊資料，sell 訂單） ──[掛單擁有者（賣方）confirm]──> completed
 ```
 
 ### 觸發者對照
 
 | 轉換 | 觸發者 | API Endpoint |
 |------|--------|-------------|
-| → `matched` | 吃單方（買方） | `POST /app/orders` |
-| `matched`（有放行期限）／`paid` → `completed` | 賣方（掛單商家） | `PUT /app/orders/:id/confirm`、`PUT /merchant/orders/:id/confirm` |
+| → `matched` | 吃單方（sell 掛單為買方、buy 掛單為賣方） | `POST /app/orders` |
+| `matched`（有放行期限）／`paid`（只有 sell 訂單）→ `completed` | 掛單擁有者（商家；sell 訂單為賣方、buy 訂單為買方） | `PUT /app/orders/:id/confirm`、`PUT /merchant/orders/:id/confirm` |
 | `matched` → `cancelled` | 買方或賣方 | `PUT /app/orders/:id/cancel` |
 | `matched` → `cancelled` | 管理員（超級管理員、客服，強制取消） | `POST /backend/orders/:id/force-cancel` |
 
@@ -46,7 +46,7 @@ paid（舊資料） ──[賣方 confirm]──> completed
 2. **Escrow 完整性（buy listing）**：訂單存在期間，賣方錢包中對應加密貨幣的凍結量必須 >= 訂單 `cryptoAmount`，直到 completed 或 cancelled 釋放。
 3. **狀態不可逆**：`completed`、`cancelled`、`timeout` 為終態，任何狀態均不得從這些狀態往回轉換。
 4. **timeout 屬於 cancelled**：舊資料的 `timeout` 資產釋放邏輯與 `cancelled` 相同。
-5. **放行前必須是待放行**：賣方確認只能在 `paid`，或 `matched` 且放行期限不為 NULL 時觸發；鎖內重新判斷，防止重複放幣。
+5. **放行前必須是待放行**：只有掛單擁有者可放行，且只能在 `matched` 且放行期限不為 NULL，或 sell 訂單的 `paid` 時觸發（buy 訂單的 `paid` 舊資料不可放行）；鎖內與鎖外以相同條件重新判斷，防止重複放幣。資金一律由賣方鎖定轉給買方。
 6. **付款期限（paymentDeadline）**：建立時仍寫入（建立時間 + 系統設定的付款時限），僅為相容欄位，不觸發任何狀態轉換。
 7. **放行數量**：放行數量 = 預計放行數量（見 [`order/payment`](../../order/payment/spec.md)「實付金額與放行數量」）；新訂單的 `paid_amount` 為 null，放行 `cryptoAmount`。退回數量 = `cryptoAmount` − 放行數量。兩者合計恆等於 `cryptoAmount`，每筆訂單只放行一次。
 8. **放行期限（releaseDeadline）**：訂單建立時寫入，為建立時間 + 系統設定的放行時限（分鐘）；修改系統設定不影響既有訂單。舊資料的 `paid` 訂單保留轉為 `paid` 時寫入的值；本版之前建立且未付款的 `matched` 訂單為 null。
@@ -96,7 +96,8 @@ paid（舊資料） ──[賣方 confirm]──> completed
 ### 建立訂單
 `POST /app/orders`
 
-- 前置條件：商家的 `sell` 掛單且狀態為 `active`，剩餘量足夠，吃單方非掛單者本人；其餘條件見 [`order/matching`](../../order/matching/spec.md)。不要求吃單方或掛單有收款帳戶。
+- 前置條件：商家的 `sell` 或 `buy` 掛單且狀態為 `active`，剩餘量足夠，吃單方非掛單者本人；其餘條件見 [`order/matching`](../../order/matching/spec.md)。不要求吃單方或掛單有收款帳戶。
+- buy 掛單另於同一交易鎖定吃單者（賣方）的 `cryptoAmount`，可用額度不足回 400 並整筆回滾。
 - 副作用：INSERT order（狀態 `matched`，寫入 `release_deadline`；`payment_method_id` 沿用掛單，未指定為 NULL）、UPDATE listing.remainingAmount、INSERT escrow_records(lock)、INSERT order_status_logs
 - 回傳：訂單 ID 與訂單編號
 
@@ -109,20 +110,20 @@ paid（舊資料） ──[賣方 confirm]──> completed
 ### 確認收款
 `PUT /app/orders/:id/confirm`
 
-- 前置條件：訂單待放行（`paid`，或 `matched` 且放行期限不為 NULL，否則 400），呼叫者為賣方（掛單商家；其他使用者回 403）；商家端 `PUT /merchant/orders/:id/confirm` 為同一流程。
+- 前置條件：呼叫者為掛單擁有者（sell 訂單的賣方、buy 訂單的買方；吃單者與其他使用者回 403），訂單待放行（`matched` 且放行期限不為 NULL，或 sell 訂單的 `paid`，否則 400）；商家端 `PUT /merchant/orders/:id/confirm` 為同一流程。
 - 單一交易，鎖序為訂單列（`FOR UPDATE`）→ 掛單列（`FOR UPDATE`）→ 錢包列（另有雙方錢包的 Redis 鎖）：
   1. 鎖訂單列並依鎖內讀到的 `paid_amount` 計算放行與退回數量；放行數量為 0 時回 409，不做任何變更。
   2. 條件式 `<鎖內狀態> → completed`（`matched` 或 `paid`），同時寫入 confirmedAt、completedAt 與 `released_amount`；影響 0 列回 409。
   3. Wallet.TransferInTx（放行數量，由賣方鎖定轉給買方）、escrow_records(release)。
   4. 退回數量大於 0 時依 BC-6 退回、escrow_records(refund)。
   5. 掛單仍為 `active` / `paused`、剩餘量為 0 且沒有其他進行中訂單時轉為 `completed`。
-  6. 寫入狀態紀錄（operator=seller；部分放行時備註放行與退回數量）。
+  6. 寫入狀態紀錄（operator 依掛單擁有者的身分為 seller 或 buyer；部分放行時備註放行與退回數量）。
 - 發布：NATS `order.status.changed`（status=completed）
 
 ### 取消訂單
 `PUT /app/orders/:id/cancel`
 
-- 前置條件：訂單狀態為 `matched`，呼叫者為買方或賣方；`ecpay` 訂單僅買方可取消（賣方回 400）
+- 前置條件：訂單狀態為 `matched`，呼叫者為買方或賣方；`ecpay` 訂單掛單擁有者不可取消（回 400），吃單者一律可取消；狀態紀錄的 operator 依呼叫者的身分為 seller 或 buyer
 - sell listing 副作用：TransactCtx 內 status→cancelled、escrow_records(restore)、Listing.RestoreAmountInTx（恢復 remainingAmount，凍結金額退回 listing 凍結池）
 - buy listing 副作用：TransactCtx 內 status→cancelled、escrow_records(refund)、Wallet.UnfreezeInTx、Listing.RestoreAmountInTx
 

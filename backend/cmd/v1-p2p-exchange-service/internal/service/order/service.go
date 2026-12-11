@@ -47,7 +47,7 @@ const supportedFiatCurrency = "TWD"
 
 var errFiatCurrencyNotSupported = apierrors.New(400, "listing fiat currency is not supported")
 
-// errListingNotTradable 掛單不符合可成交條件（非 sell、非 active，或擁有者不是 active 商家）。
+// errListingNotTradable 掛單不符合可成交條件（類型不是 sell 或 buy、非 active，或擁有者不是 active 商家）。
 var errListingNotTradable = apierrors.New(400, "listing is not available")
 
 // errInvalidFiatAmount 下單金額以新台幣元計，只接受正整數。
@@ -56,7 +56,7 @@ var errInvalidFiatAmount = apierrors.New(400, "fiatAmount must be a positive who
 // errFiatAmountTooSmall 下單金額依單價換算後的加密貨幣數量為 0。
 var errFiatAmountTooSmall = apierrors.New(400, "fiatAmount is too small for the listing price")
 
-// errECPayOrderSellerCancel 綠界付款的訂單在待付款時只有買方可取消。
+// errECPayOrderSellerCancel 綠界付款管道的訂單，掛單擁有者不可取消（只有吃單者可取消）。
 var errECPayOrderSellerCancel = apierrors.New(400, "seller cannot cancel an ECPay order awaiting payment")
 
 type OrderService interface {
@@ -146,7 +146,7 @@ func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.
 			return err
 		}
 
-		// 可成交條件（與市場列表相同）：sell、active、擁有者為 active 商家；金額下限由 buildOrder 檢查。
+		// 可成交條件（與市場列表相同）：sell 或 buy、active、擁有者為 active 商家；金額下限由 buildOrder 檢查。
 		// 商家狀態不加鎖讀取：停權交易會先鎖商家列再鎖掛單列，本交易已持有掛單列鎖，不可再等商家列。
 		if err := s.requireTradableInTx(ctx, session, listing); err != nil {
 			return err
@@ -229,7 +229,7 @@ func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.
 
 // requireTradableInTx 由伺服器強制可成交條件的類型、狀態與擁有者部分（必須在取得掛單列鎖之後呼叫）。
 func (s *orderService) requireTradableInTx(ctx context.Context, session sqlx.Session, listing *entity.Listing) error {
-	if listing.Type != entity.ListingTypeSell || listing.Status != entity.ListingStatusActive {
+	if !isTradableType(listing.Type) || listing.Status != entity.ListingStatusActive {
 		return errListingNotTradable
 	}
 	ownerStatus, err := s.listingRepo.FindOwnerMerchantStatusInTx(ctx, session, listing.UserID)
@@ -240,6 +240,11 @@ func (s *orderService) requireTradableInTx(ctx context.Context, session sqlx.Ses
 		return errListingNotTradable
 	}
 	return nil
+}
+
+// isTradableType 可成交的掛單類型：sell（吃單者為買方）與 buy（吃單者為賣方）。
+func isTradableType(listingType string) bool {
+	return listingType == entity.ListingTypeSell || listingType == entity.ListingTypeBuy
 }
 
 // requireTakerWithinLimitsInTx 吃單者的進行中訂單與今日本人取消或付款逾時的訂單（皆只計本人為吃單者的訂單）不得達到系統上限。
@@ -396,7 +401,8 @@ func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
 		}
 		return apierrors.ErrInternal
 	}
-	if order.SellerID != uid {
+	// 只有掛單擁有者可放行；吃單者與第三人回 403。資金一律由賣方鎖定轉給買方。
+	if uid <= 0 || order.OwnerID() != uid {
 		return apierrors.ErrForbidden
 	}
 	if !order.AwaitingRelease() {
@@ -418,7 +424,7 @@ func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
 		if err != nil {
 			return err
 		}
-		if !locked.AwaitingRelease() || locked.SellerID != uid {
+		if !locked.AwaitingRelease() || locked.OwnerID() != uid {
 			return errOrderStatusChanged
 		}
 		fromStatus := locked.Status
@@ -468,7 +474,7 @@ func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
 			OrderID:      id,
 			FromStatus:   &fromStatus,
 			ToStatus:     "completed",
-			OperatorType: "seller",
+			OperatorType: partyRole(locked, uid),
 			OperatorID:   &uid,
 			Remark:       partialReleaseRemark(locked, released, returned),
 		})
@@ -480,7 +486,15 @@ func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
 	return nil
 }
 
-// errNotAwaitingRelease 訂單不是待放行（paid，或建立時已有放行期限的 matched）。
+// partyRole 狀態紀錄的操作人身分：uid 為訂單賣方時為 seller，否則為 buyer（呼叫端已確認 uid 為買賣其中一方）。
+func partyRole(o *entity.Order, uid int64) string {
+	if uid == o.SellerID {
+		return "seller"
+	}
+	return "buyer"
+}
+
+// errNotAwaitingRelease 訂單不是待放行（建立時已有放行期限的 matched，或 sell 掛單的 paid 舊資料）。
 var errNotAwaitingRelease = apierrors.New(400, "order is not awaiting release")
 
 // errNothingToRelease 依實付金額換算的放行數量為 0，訂單不可放行（狀態與資金皆不變）。
@@ -533,8 +547,8 @@ func (s *orderService) Cancel(ctx context.Context, uid int64, req app_interface.
 	if order.Status != "matched" {
 		return apierrors.New(400, "order can only be cancelled in matched status")
 	}
-	// 綠界付款的訂單：買方可能已在綠界付款而通知尚未送達，賣方不可在待付款時取消。
-	if order.PaymentChannel == entity.PaymentChannelECPay && uid == order.SellerID {
+	// 綠界付款管道的訂單：掛單擁有者（商家）不可取消，吃單的使用者一律可取消。
+	if order.PaymentChannel == entity.PaymentChannelECPay && uid == order.OwnerID() {
 		return errECPayOrderSellerCancel
 	}
 
@@ -566,15 +580,11 @@ func (s *orderService) Cancel(ctx context.Context, uid int64, req app_interface.
 		return err
 	}
 
-	operatorType := "buyer"
-	if uid == order.SellerID {
-		operatorType = "seller"
-	}
 	_ = s.statusLogRepo.Append(ctx, &orderstatuslogrepo.OrderStatusLog{
 		OrderID:      req.ID,
 		FromStatus:   &fromStatus,
 		ToStatus:     "cancelled",
-		OperatorType: operatorType,
+		OperatorType: partyRole(order, uid),
 		OperatorID:   &uid,
 		Remark:       &reason,
 	})
@@ -607,17 +617,17 @@ func PublishOrderStatusChanged(publisher mq.Publisher, order *entity.Order, stat
 	pushOrderStatus(publisher, order, status)
 }
 
-// pushOrderStatus 依訂單狀態推播給需要知道的一方。
+// pushOrderStatus 依訂單狀態推播給需要知道的一方：新訂單通知掛單擁有者，完成通知吃單者。
 func pushOrderStatus(publisher mq.Publisher, order *entity.Order, status string) {
 	var title string
 	var recipients []int64
 	switch status {
 	case "matched":
-		title, recipients = "收到新訂單", []int64{order.SellerID}
+		title, recipients = "收到新訂單", []int64{order.OwnerID()}
 	case "paid":
 		title, recipients = "訂單已付款", []int64{order.BuyerID, order.SellerID}
 	case "completed":
-		title, recipients = "訂單已完成", []int64{order.BuyerID}
+		title, recipients = "訂單已完成", []int64{order.TakerID()}
 	case "cancelled":
 		title, recipients = "訂單已取消", []int64{order.BuyerID, order.SellerID}
 	default:

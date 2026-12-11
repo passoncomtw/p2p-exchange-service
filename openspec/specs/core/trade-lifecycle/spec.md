@@ -42,12 +42,12 @@ paused → cancelled        （下架）
 
 吃單交易在取得掛單列鎖後、任何寫入之前檢查，市場列表（`GET /app/listings`）與之一致：
 
-1. `type = sell`；
+1. `type` 為 `sell` 或 `buy`（市場列表依查詢的 `type` 只回其中一種）；
 2. `status = active`；
 3. 擁有者為 `active` 商家（商家狀態不加鎖讀取：吃單交易已持有掛單列鎖，不可再等待商家列）；
 4. 市場列表另要求 `remainingAmount × price >= max(minOrderFiat, 系統單筆下限)`，剩餘量不足一筆最低金額的掛單不列出（吃單時由金額檢查拒絕）。
 
-不符 1 至 3 時回 400 `listing is not available`，不透露原因、不留下任何資料。一般使用者的掛單、本版之前的 buy 掛單、暫停中的掛單、停權或待啟用商家的掛單都不可被吃單。
+不符 1 至 3 時回 400 `listing is not available`，不透露原因、不留下任何資料。一般使用者的掛單、暫停中的掛單、停權或待啟用商家的掛單都不可被吃單。
 
 ---
 
@@ -56,6 +56,7 @@ paused → cancelled        （下架）
 1. **剩餘量範圍**：`0 <= remainingAmount <= totalAmount`；資料庫 CHECK 約束 `listings_remaining_in_range`（只檢查之後的寫入），訂單釋放時的剩餘量還原為條件式 UPDATE，超出總量時不寫入並回錯誤。
 2. **鎖定量**：sell 掛單的擁有者鎖定額度 = 該人 `active` / `paused` 掛單的 `remainingAmount` 合計 + 其掛單上進行中（`matched`、`paid`）訂單的數量合計。
    `active` / `paused` 掛單另有：`remainingAmount` + 進行中訂單數量 + 已完成訂單的放行數量 = `totalAmount`。
+   buy 掛單不鎖定擁有者的額度；其上進行中訂單的數量鎖定在吃單者（訂單賣方）的錢包，訂單取消、逾時或強制取消時以訂單編號解除並還原剩餘量（掛單已下架也還原），放行時由吃單者的鎖定轉給擁有者。
 3. **下架只解除剩餘量**：下架交易以 `FOR UPDATE` 鎖定掛單列，條件式改為 `cancelled`（影響 0 列時 409，不解除任何額度），sell 掛單再把 `remainingAmount` 的鎖定轉回可用，流水 `type=unfreeze`、`ref_order_no = "L{listingID}"`。進行中訂單保留的數量不在剩餘量內：之後放行時由鎖定轉出（部分放行的退回數量以訂單編號解除鎖定），取消或逾時時以訂單編號解除鎖定，已下架掛單的剩餘量不還原。同一數量只會解除一次。
 4. **完成**：放行交易的鎖序為訂單列（`FOR UPDATE` 與條件式 UPDATE）→ 掛單列（`FOR UPDATE`）→ 錢包列；轉帳與退回後在同一交易、同一把掛單列鎖內，若掛單仍為 `active` / `paused`、剩餘量為 0 且沒有其他進行中訂單，條件式改為 `completed`。部分放行的退回數量還原到剩餘量，因此最後一筆訂單部分放行後掛單維持原狀態。
 5. **修改條件**：只有 `active` / `paused` 掛單可修改（否則 400）；可修改 `price`（最多 8 位小數）、`minOrderFiat`、`maxOrderFiat`，同樣受系統單筆上下限限制。只改掛單列，既有訂單的單價與法幣金額在成立時已寫入訂單，不受影響。
@@ -92,9 +93,10 @@ paused → cancelled        （下架）
 ## API 摘要
 
 ### 市場掛單
-`GET /app/listings`（`limit`、`offset`）
-- 只回符合可成交條件的掛單，依建立時間新到舊。
-- 每筆為掛單欄位加上 `merchantName`、`completedOrders`（該商家為賣方的已完成訂單數）。
+`GET /app/listings`（`type`、`limit`、`offset`）
+- `type` 空值為 `sell`（賣幣掛單），`buy` 為買幣掛單，其他值 400；`status` 忽略。
+- 只回該類型且符合可成交條件的掛單，依建立時間新到舊。
+- 每筆為掛單欄位加上 `merchantName`、`completedOrders`（該商家為掛單擁有者的已完成訂單數：賣幣訂單的賣方、買幣訂單的買方）。
 
 `GET /app/listings/:id`：同一格式的單筆資料。
 

@@ -466,7 +466,7 @@ func (h *bizHarness) requireBalance(t *testing.T, label string, uid int64, wantA
 }
 
 // TestMerchantBusinessIsolation 兩個商家互不可見、不可操作對方的掛單與訂單；
-// 只能掛賣單，收款方式固定為本人唯一啟用中的收款方式（請求帶入的 paymentMethodId 不採用）；本人可放行自己的訂單。
+// type 只接受 sell 或 buy，收款方式固定為本人唯一啟用中的收款方式（請求帶入的 paymentMethodId 不採用）；本人可放行自己的訂單。
 func TestMerchantBusinessIsolation(t *testing.T) {
 	h := newBizHarness(t)
 	a, b := h.newActiveMerchant(t, "1000"), h.newActiveMerchant(t, "1000")
@@ -500,10 +500,10 @@ func TestMerchantBusinessIsolation(t *testing.T) {
 		t.Fatalf("peer action changed listing to %s", st.Status)
 	}
 
-	// 只能掛賣單；被拒的請求不留下掛單或鎖定。請求帶入他人的收款方式時不採用，掛單使用本人的收款方式。
-	buy := listingBody("10")
-	buy["type"] = "buy"
-	h.expectStatus(t, "buy listing", http.StatusBadRequest, http.MethodPost, "/merchant/listings", a.token, buy)
+	// type 只接受 sell 或 buy；被拒的請求不留下掛單或鎖定。請求帶入他人的收款方式時不採用，掛單使用本人的收款方式。
+	invalid := listingBody("10")
+	invalid["type"] = "swap"
+	h.expectStatus(t, "invalid listing type", http.StatusBadRequest, http.MethodPost, "/merchant/listings", a.token, invalid)
 	withPeerMethod := listingBody("10")
 	withPeerMethod["paymentMethodId"] = h.paymentMethodOf(t, a)
 	var created app_interface.CreateListingResponse

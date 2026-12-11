@@ -330,21 +330,56 @@ func TestCreateOrderSellListingDoesNotFreeze(t *testing.T) {
 	}
 }
 
-// TestCreateOrderRejectsBuyListing 本版不開放 buy 掛單：既有的 buy 掛單不可再被吃單，
-// 在掛單列鎖之後立即回 400，不凍結吃單者、不建立訂單、不查詢擁有者。
-func TestCreateOrderRejectsBuyListing(t *testing.T) {
+// TestCreateOrderBuyListingFreezesTaker 吃 buy 掛單：吃單者為賣方，在同一交易內凍結 cryptoAmount（流水 ref 為訂單編號），
+// 擁有者為買方；訂單為 matched、listing_type=buy，掛單剩餘量扣減，擁有者錢包不動。
+func TestCreateOrderBuyListingFreezesTaker(t *testing.T) {
 	d := newBuyDeps()
+
+	resp, err := d.create(testSellerID, testFiatValue)
+	if err != nil {
+		t.Fatalf("expected success, got %v", err)
+	}
+	assertWallet(t, d, testSellerID, testListingSize-testCryptoValue, testCryptoValue)
+	assertWallet(t, d, testBuyerID, 0, 0)
+	assertRemaining(t, d, testListingSize-testCryptoValue)
+
+	o := d.store.state.orders[resp.ID]
+	if o.SellerID != testSellerID || o.BuyerID != testBuyerID || o.ListingType != entity.ListingTypeBuy || o.Status != "matched" || o.ReleaseDeadline == nil {
+		t.Fatalf("unexpected order: %+v", o)
+	}
+	if o.OwnerID() != testBuyerID || o.TakerID() != testSellerID || !o.AwaitingRelease() {
+		t.Fatalf("owner=%d taker=%d awaiting=%v", o.OwnerID(), o.TakerID(), o.AwaitingRelease())
+	}
+}
+
+// TestCreateOrderBuyListingInsufficientBalance 吃 buy 掛單時吃單者可用額度不足：回 400 並整筆回滾，
+// 不留下訂單、凍結、扣量、託管紀錄或狀態日誌。
+func TestCreateOrderBuyListingInsufficientBalance(t *testing.T) {
+	d := newBuyDeps()
+	d.store.setWallet(testSellerID, testCryptoValue-1, 0)
 	before := d.store.state.clone()
 
 	_, err := d.create(testSellerID, testFiatValue)
-	if code := errCode(t, err); code != 400 || err.Error() != "listing is not available" {
-		t.Fatalf("expected 400 listing is not available, got %d %q", code, err.Error())
-	}
-	if want := []string{"lockListing"}; !reflect.DeepEqual(d.store.calls, want) {
-		t.Fatalf("calls = %v, want %v", d.store.calls, want)
+	if code := errCode(t, err); code != 400 || err.Error() != "insufficient balance" {
+		t.Fatalf("expected 400 insufficient balance, got %d %q", code, err.Error())
 	}
 	if d.store.rollbacks != 1 || !reflect.DeepEqual(d.store.state, before) {
 		t.Fatalf("state must be fully rolled back (rollbacks=%d)", d.store.rollbacks)
+	}
+}
+
+// TestCreateOrderRejectsOwnBuyListing buy 掛單的擁有者不可吃自己的掛單，回 400 且不動錢包。
+func TestCreateOrderRejectsOwnBuyListing(t *testing.T) {
+	d := newBuyDeps()
+	d.store.setWallet(testBuyerID, testListingSize, 0)
+	before := d.store.state.clone()
+
+	_, err := d.create(testBuyerID, testFiatValue)
+	if code := errCode(t, err); code != 400 {
+		t.Fatalf("expected 400, got %d (%v)", code, err)
+	}
+	if !reflect.DeepEqual(d.store.state, before) {
+		t.Fatal("state changed after self-take")
 	}
 }
 
@@ -482,12 +517,26 @@ type statusTransitionCase struct {
 	run        func(svc OrderService) error
 }
 
-func statusTransitionCases() []statusTransitionCase {
+// ownerOf 回傳掛單擁有者：sell 掛單為賣方，buy 掛單為買方。
+func ownerOf(listingType string) int64 {
+	if listingType == "buy" {
+		return testBuyerID
+	}
+	return testSellerID
+}
+
+// statusTransitionCases 放行由掛單擁有者執行：sell 掛單以 paid 舊資料放行，buy 掛單以有放行期限的 matched 放行
+// （buy 掛單的 paid 舊資料不可放行）。
+func statusTransitionCases(listingType string) []statusTransitionCase {
 	ctx := context.Background()
+	confirmFrom := "paid"
+	if listingType == "buy" {
+		confirmFrom = "matched"
+	}
 	return []statusTransitionCase{
 		{
-			name: "Confirm", fromStatus: "paid", toStatus: "completed",
-			run: func(svc OrderService) error { return svc.Confirm(ctx, testSellerID, testOrderID) },
+			name: "Confirm", fromStatus: confirmFrom, toStatus: "completed",
+			run: func(svc OrderService) error { return svc.Confirm(ctx, ownerOf(listingType), testOrderID) },
 		},
 		{
 			name: "Cancel", fromStatus: "matched", toStatus: "cancelled",
@@ -506,10 +555,11 @@ func statusTransitionCases() []statusTransitionCase {
 // 並各自執行一次轉帳或解凍，造成同一筆託管資金被重複放出。
 func TestStatusTransitionConflictSkipsWalletOps(t *testing.T) {
 	for _, listingType := range []string{"sell", "buy"} {
-		for _, tc := range statusTransitionCases() {
+		for _, tc := range statusTransitionCases(listingType) {
 			t.Run(listingType+"/"+tc.name, func(t *testing.T) {
 				d := newDepsFor(listingType)
 				seedOrder(d, tc.fromStatus)
+				setReleaseDeadline(d)
 				zero := int64(0)
 				d.store.forceOrderRows = &zero
 				before := d.store.state.clone()
@@ -539,7 +589,7 @@ func TestStatusTransitionConflictSkipsWalletOps(t *testing.T) {
 
 // TestStatusTransitionSucceedsWhenRowUpdated 對照組：影響 1 列時操作成功，狀態紀錄一次。
 func TestStatusTransitionSucceedsWhenRowUpdated(t *testing.T) {
-	for _, tc := range statusTransitionCases() {
+	for _, tc := range statusTransitionCases("sell") {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newSellDeps()
 			seedOrder(d, tc.fromStatus)
@@ -567,26 +617,22 @@ func (d *testDeps) cancel(uid int64) error {
 	return d.svc.Cancel(context.Background(), uid, app_interface.CancelOrderRequest{ID: testOrderID, Reason: "changed mind"})
 }
 
-// confirm 賣方放行測試訂單。本版建立的訂單有放行期限，可直接放行；本版之前未付款的 matched 舊單不可放行，
-// 先種入舊版手動標記付款後的狀態（paid，並寫入放行期限）。
+// setReleaseDeadline 為測試訂單寫入放行期限（v1.0.0 起建立的訂單都有放行期限）。
+func setReleaseDeadline(d *testDeps) {
+	o := d.store.state.orders[testOrderID]
+	deadline := time.Now().Add(15 * time.Minute)
+	o.ReleaseDeadline = &deadline
+	d.store.state.orders[testOrderID] = o
+}
+
+// confirm 掛單擁有者放行測試訂單（本版建立的訂單有放行期限，可直接放行）。
 func (d *testDeps) confirm() error {
-	if o := d.store.state.orders[testOrderID]; !o.AwaitingRelease() {
-		deadline := time.Now().Add(15 * time.Minute)
-		o.Status, o.ReleaseDeadline = "paid", &deadline
-		d.store.state.orders[testOrderID] = o
-	}
-	return d.svc.Confirm(context.Background(), testSellerID, testOrderID)
+	o := d.store.state.orders[testOrderID]
+	return d.svc.Confirm(context.Background(), o.OwnerID(), testOrderID)
 }
 
 type walletWant struct {
 	sellerAvailable, sellerFrozen, buyerAvailable, buyerFrozen, remaining float64
-}
-
-// seedLegacyBuyOrder 種入本版之前吃 buy 掛單成立的 matched 訂單：賣方已凍結 cryptoAmount，掛單剩餘量已扣減。
-func seedLegacyBuyOrder(d *testDeps) {
-	seedOrder(d, "matched")
-	d.store.setWallet(testSellerID, testListingSize-testCryptoValue, testCryptoValue)
-	d.store.state.listing.RemainingAmount = toDecimal(testListingSize - testCryptoValue)
 }
 
 // TestAccountingPaths 依 p2p-order「吃單的凍結規則」驗證 buy/sell × 建單後取消/確認 的記帳結果，
@@ -636,10 +682,7 @@ func TestAccountingPaths(t *testing.T) {
 				d := newDepsFor(listingType)
 				total := d.store.totalUSDT()
 
-				// buy 掛單已不可吃單，只剩本版之前成立的在途訂單：以建單後的狀態直接種入。
-				if listingType == "buy" {
-					seedLegacyBuyOrder(d)
-				} else if _, err := d.create(testBuyerID, testFiatValue); err != nil {
+				if _, err := d.create(takerOf(listingType), testFiatValue); err != nil {
 					t.Fatalf("create: %v", err)
 				}
 				w := afterCreate[listingType]

@@ -154,7 +154,7 @@ func TestOrderStatusChangedReachesBackendBuyerAndSeller(t *testing.T) {
 }
 
 // TestSellerEventReachesMerchantConsole 賣方事件同時送達賣方的 App 與商家後台連線（以 app_users.id 識別）；
-// 其他商家與買方事件不會送到商家後台。
+// 其他商家與買方的商家後台連線收不到賣方事件。
 func TestSellerEventReachesMerchantConsole(t *testing.T) {
 	subscriber, hub := newConsumer()
 	merchant := connectClient(t, hub, sellerID, pkgws.PlatformMerchant)
@@ -168,11 +168,37 @@ func TestSellerEventReachesMerchantConsole(t *testing.T) {
 		t.Fatalf("marshal order data: %v", err)
 	}
 	deliver(t, subscriber, "notify.seller.*", data)
-	deliver(t, subscriber, "notify.buyer.*", data)
 
 	expectMessage(t, merchant, pkgws.EventOrderStatusChanged, want)
 	expectMessage(t, sellerApp, pkgws.EventOrderStatusChanged, want)
-	for name, received := range map[string]<-chan []byte{"other merchant": otherMerchant, "buyer id on merchant partition": buyerAsMerchant} {
+	expectSilence(t, map[string]<-chan []byte{"other merchant": otherMerchant, "buyer id on merchant partition": buyerAsMerchant})
+}
+
+// TestBuyerEventReachesMerchantConsole 買方事件同時送達買方的 App 與商家後台連線（買幣掛單的商家為買方）；
+// 其他商家與賣方的商家後台連線收不到買方事件。
+func TestBuyerEventReachesMerchantConsole(t *testing.T) {
+	subscriber, hub := newConsumer()
+	merchant := connectClient(t, hub, buyerID, pkgws.PlatformMerchant)
+	buyerApp := connectClient(t, hub, buyerID, pkgws.PlatformApp)
+	otherMerchant := connectClient(t, hub, buyerID+1, pkgws.PlatformMerchant)
+	sellerAsMerchant := connectClient(t, hub, sellerID, pkgws.PlatformMerchant)
+
+	want := pkgws.OrderStatusChangedData{OrderID: 9, Status: "matched", BuyerID: buyerID, SellerID: sellerID}
+	data, err := json.Marshal(want)
+	if err != nil {
+		t.Fatalf("marshal order data: %v", err)
+	}
+	deliver(t, subscriber, "notify.buyer.*", data)
+
+	expectMessage(t, merchant, pkgws.EventOrderStatusChanged, want)
+	expectMessage(t, buyerApp, pkgws.EventOrderStatusChanged, want)
+	expectSilence(t, map[string]<-chan []byte{"other merchant": otherMerchant, "seller id on merchant partition": sellerAsMerchant})
+}
+
+// expectSilence 指定的連線在短時間內都沒有收到任何訊息。
+func expectSilence(t *testing.T, clients map[string]<-chan []byte) {
+	t.Helper()
+	for name, received := range clients {
 		select {
 		case raw := <-received:
 			t.Fatalf("%s must not receive the event, got %s", name, raw)

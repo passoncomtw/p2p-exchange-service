@@ -35,12 +35,8 @@ import (
 	apierrors "p2p-exchange/internal/errors"
 )
 
-var (
-	// ErrSellOnly 商家只能建立賣單。
-	ErrSellOnly = apierrors.New(http.StatusBadRequest, "商家只能建立賣出掛單")
-	// ErrPaymentMethodExists 商家只能設定一個啟用中的收款方式。
-	ErrPaymentMethodExists = apierrors.New(http.StatusConflict, "已有收款方式，商家只能設定一個收款帳戶")
-)
+// ErrPaymentMethodExists 商家只能設定一個啟用中的收款方式。
+var ErrPaymentMethodExists = apierrors.New(http.StatusConflict, "已有收款方式，商家只能設定一個收款帳戶")
 
 // Merchant 目前商家：MerchantID 用於鎖定商家列，AppUserID 為業務資料的使用者身分。
 type Merchant struct {
@@ -50,7 +46,8 @@ type Merchant struct {
 }
 
 type MerchantTradeService interface {
-	// CreateListing 建立賣出掛單（鎖定 totalAmount）；商家在交易開頭已非 active 時回 401。
+	// CreateListing 建立掛單（type 空值或 sell 為賣幣、buy 為買幣，其他值 400）；賣幣掛單鎖定 totalAmount，
+	// 買幣掛單不鎖定。商家在交易開頭已非 active 時回 401。
 	CreateListing(ctx context.Context, m Merchant, req merchant_interface.CreateListingRequest) (*app_interface.CreateListingResponse, error)
 	// UpdateListing 修改本人掛單的單價與單筆限額（只套用到之後成立的訂單）。
 	UpdateListing(ctx context.Context, m Merchant, req merchant_interface.UpdateListingRequest) error
@@ -98,10 +95,8 @@ func (s *merchantTradeService) CreateListing(ctx context.Context, m Merchant, re
 	if !m.valid() {
 		return nil, merchant_auth_service.ErrSessionInvalid
 	}
-	if req.Type != "" && req.Type != entity.ListingTypeSell {
-		return nil, ErrSellOnly
-	}
 	return s.listingSvc.Create(ctx, m.AppUserID, listing_service.CreateInput{
+		Type:           req.Type,
 		CryptoCurrency: req.CryptoCurrency,
 		FiatCurrency:   req.FiatCurrency,
 		TotalAmount:    req.TotalAmount.Decimal,

@@ -16,7 +16,7 @@ type CreateListingRequest struct {
 	PaymentMethodID  *int64       `json:"paymentMethodId,optional,omitempty" example:"1"`
 }
 
-// ListListingsRequest 掛單列表查詢。市場列表（GET /app/listings）只回可成交的掛單，忽略 type 與 status。
+// ListListingsRequest 掛單列表查詢。市場列表（GET /app/listings）只回 type 指定類型（空值為 sell）的可成交掛單，忽略 status。
 type ListListingsRequest struct {
 	Type   string `form:"type,optional" example:"sell" enums:"buy,sell"`
 	Status string `form:"status,optional" example:"active" enums:"active,paused,completed,cancelled"`

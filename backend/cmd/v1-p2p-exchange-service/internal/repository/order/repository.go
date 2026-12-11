@@ -84,8 +84,8 @@ type UserName struct {
 	Phone *string `db:"phone"`
 }
 
-// SellerOrderGroup 賣方訂單依掛單與狀態分組的筆數與數量；ReleasedAmount 沒有放行數量的訂單以訂單數量計。
-type SellerOrderGroup struct {
+// OwnerOrderGroup 掛單擁有者的訂單依掛單與狀態分組的筆數與數量；ReleasedAmount 沒有放行數量的訂單以訂單數量計。
+type OwnerOrderGroup struct {
 	ListingID      int64           `db:"listing_id"`
 	Status         string          `db:"status"`
 	Count          int64           `db:"order_count"`
@@ -94,8 +94,8 @@ type SellerOrderGroup struct {
 }
 
 type OrderRepository interface {
-	// GroupBySeller 以一次查詢回傳 sellerID 全部訂單依掛單與狀態分組的彙總。
-	GroupBySeller(ctx context.Context, sellerID int64) ([]*SellerOrderGroup, error)
+	// GroupByOwner 以一次查詢回傳 ownerID 為掛單擁有者的全部訂單（sell 訂單的賣方、buy 訂單的買方）依掛單與狀態分組的彙總。
+	GroupByOwner(ctx context.Context, ownerID int64) ([]*OwnerOrderGroup, error)
 	Create(ctx context.Context, o *entity.Order) (int64, error)
 	// CreateInTx 與 Create 相同，但在呼叫端傳入的交易 session 內寫入，
 	// 讓「凍結 + 寫入訂單 + 扣減剩餘量 + 託管紀錄 + 狀態日誌」是同一個原子交易。
@@ -113,6 +113,8 @@ type OrderRepository interface {
 	FindByID(ctx context.Context, id int64) (*entity.Order, error)
 	// FindByIDForUpdateInTx 在交易內以 FOR UPDATE 讀取並鎖定訂單列；查無資料時回傳 sqlx.ErrNotFound。
 	FindByIDForUpdateInTx(ctx context.Context, session sqlx.Session, id int64) (*entity.Order, error)
+	// List 訂單列表（新到舊）。role 為 buyer、seller 時只查該身分，owner 時只查 userID 為掛單擁有者的訂單，
+	// 其他值查 userID 為買方或賣方的訂單；status 為空時不過濾。
 	List(ctx context.Context, userID int64, role, status string, limit, offset int64) ([]*entity.Order, error)
 	// BackendList 後台訂單列表（新到舊）；filter.Tab 不在 BackendOrderTabs 內時回 ErrUnknownTab。
 	BackendList(ctx context.Context, filter BackendListFilter, limit, offset int64) ([]*entity.Order, error)
@@ -236,6 +238,10 @@ func (r *orderRepository) List(ctx context.Context, userID int64, role, status s
 		query += fmt.Sprintf(" AND seller_id = $%d", argIdx)
 		args = append(args, userID)
 		argIdx++
+	case "owner":
+		query += " AND " + fmt.Sprintf(ownerConditionFormat, argIdx)
+		args = append(args, userID)
+		argIdx++
 	default:
 		query += fmt.Sprintf(" AND (buyer_id = $%d OR seller_id = $%d)", argIdx, argIdx)
 		args = append(args, userID)
@@ -255,13 +261,16 @@ func (r *orderRepository) List(ctx context.Context, userID int64, role, status s
 	return rows, err
 }
 
-const groupBySellerQuery = `SELECT listing_id, status, COUNT(*) AS order_count,
-	SUM(crypto_amount) AS crypto_amount, SUM(COALESCE(released_amount, crypto_amount)) AS released_amount
-	FROM orders WHERE seller_id = $1 GROUP BY listing_id, status ORDER BY listing_id, status`
+// ownerConditionFormat 訂單的掛單擁有者為參數 $%[1]d：sell 訂單為賣方、buy 訂單為買方。
+const ownerConditionFormat = `((listing_type = 'sell' AND seller_id = $%[1]d) OR (listing_type = 'buy' AND buyer_id = $%[1]d))`
 
-func (r *orderRepository) GroupBySeller(ctx context.Context, sellerID int64) ([]*SellerOrderGroup, error) {
-	var rows []*SellerOrderGroup
-	err := r.db.QueryRowsCtx(ctx, &rows, groupBySellerQuery, sellerID)
+var groupByOwnerQuery = `SELECT listing_id, status, COUNT(*) AS order_count,
+	SUM(crypto_amount) AS crypto_amount, SUM(COALESCE(released_amount, crypto_amount)) AS released_amount
+	FROM orders WHERE ` + fmt.Sprintf(ownerConditionFormat, 1) + ` GROUP BY listing_id, status ORDER BY listing_id, status`
+
+func (r *orderRepository) GroupByOwner(ctx context.Context, ownerID int64) ([]*OwnerOrderGroup, error) {
+	var rows []*OwnerOrderGroup
+	err := r.db.QueryRowsCtx(ctx, &rows, groupByOwnerQuery, ownerID)
 	return rows, err
 }
 

@@ -363,11 +363,12 @@ func (h *MerchantBusinessHandler) ListListings(w http.ResponseWriter, r *http.Re
 	writeMerchantResult(w, r, resp, err)
 }
 
-// CreateListing 商家建立賣出掛單。
+// CreateListing 商家建立賣幣或買幣掛單。
 //
-//	@Summary		商家建立賣出掛單
-//	@Description	商家只能掛賣單（type 省略或為 sell，其他值 400）。建立時鎖定 totalAmount 的 USDT（可用額度不足 400）。
-//	@Description	收款帳戶固定為本人唯一啟用中的收款方式（沒有時 400）；訂單付款時限取自系統設定，掛單不可設定。
+//	@Summary		商家建立掛單
+//	@Description	type 省略或為 sell 為賣幣掛單、buy 為買幣掛單，其他值 400。
+//	@Description	賣幣掛單建立時鎖定 totalAmount 的 USDT（可用額度不足 400），收款帳戶固定為本人唯一啟用中的收款方式（沒有時 400）。
+//	@Description	買幣掛單建立時不鎖定額度、不需要收款方式；使用者下單時鎖定自己的 USDT。訂單付款時限取自系統設定，掛單不可設定。
 //	@Description	minOrderFiat 不可低於系統單筆下限、maxOrderFiat 不可高於系統單筆上限；price 最多 8 位小數。商家在建立當下已停權時回 401。
 //	@Tags			merchant-listings
 //	@Security		ApiKeyAuth
@@ -505,10 +506,10 @@ func (h *MerchantBusinessHandler) listingAction(w http.ResponseWriter, r *http.R
 	writeMerchantResult(w, r, nil, err)
 }
 
-// ListOrders 商家本人（賣方）的訂單。
+// ListOrders 商家本人掛單的訂單。
 //
 //	@Summary		商家訂單
-//	@Description	只回傳本人為賣方的訂單，依建立時間新到舊。每筆附放行期限、是否放行逾時與最近一次營運催辦時間。
+//	@Description	只回傳本人為掛單擁有者的訂單（賣幣掛單本人為賣方、買幣掛單本人為買方），依建立時間新到舊。每筆附放行期限、是否放行逾時與最近一次營運催辦時間。
 //	@Tags			merchant-orders
 //	@Security		ApiKeyAuth
 //	@Produce		json
@@ -533,10 +534,10 @@ func (h *MerchantBusinessHandler) ListOrders(w http.ResponseWriter, r *http.Requ
 	writeMerchantResult(w, r, resp, err)
 }
 
-// GetOrderSummary 商家本人（賣方）的訂單彙總。
+// GetOrderSummary 商家本人掛單的訂單彙總。
 //
 //	@Summary		商家訂單彙總
-//	@Description	本人為賣方的全部訂單：各狀態筆數，以及各掛單已完成的放行數量與進行中保留的數量。
+//	@Description	本人為掛單擁有者的全部訂單（含買幣掛單）：各狀態筆數，以及各掛單已完成的放行數量與進行中保留的數量。
 //	@Tags			merchant-orders
 //	@Security		ApiKeyAuth
 //	@Produce		json
@@ -555,10 +556,10 @@ func (h *MerchantBusinessHandler) GetOrderSummary(w http.ResponseWriter, r *http
 	writeMerchantResult(w, r, resp, err)
 }
 
-// GetOrder 商家本人（賣方）的訂單詳情。
+// GetOrder 商家本人掛單的訂單詳情。
 //
 //	@Summary		商家訂單詳情
-//	@Description	只回本人為賣方的訂單；不是本人的訂單與不存在的訂單回相同的 404。
+//	@Description	只回本人為掛單擁有者的訂單；不是本人的訂單與不存在的訂單回相同的 404。
 //	@Description	訂單欄位另含最近一次營運催辦時間（remindedAt）、付款方式（paymentMethod）與綠界交易編號（gatewayTradeNo），
 //	@Description	manual 訂單另含收款帳戶（receivingAccount：訂單成立時的帳戶，更換收款帳戶後仍為原帳戶），其餘為 null。
 //	@Description	不含虛擬帳號、銀行代碼與付款連結。
@@ -587,7 +588,7 @@ func (h *MerchantBusinessHandler) GetOrder(w http.ResponseWriter, r *http.Reques
 	writeMerchantResult(w, r, resp, err)
 }
 
-// ListOrderLogs 商家本人（賣方）訂單的處理紀錄。
+// ListOrderLogs 商家本人掛單的訂單處理紀錄。
 //
 //	@Summary		商家訂單處理紀錄
 //	@Description	訂單的狀態轉換紀錄，依時間舊到新；不是本人的訂單與不存在的訂單回相同的 404。
@@ -619,8 +620,8 @@ func (h *MerchantBusinessHandler) ListOrderLogs(w http.ResponseWriter, r *http.R
 // ConfirmOrder 商家確認收款並放行。
 //
 //	@Summary		商家確認收款並放行
-//	@Description	僅本人為賣方且為待放行（paid，或建立時已有放行期限的 matched）的訂單；成功後轉為 completed，
-//	@Description	依實付金額換算的數量（沒有實付金額時為訂單數量）放行給買方，
+//	@Description	僅本人為掛單擁有者（sell 掛單為賣方、buy 掛單為買方）且為待放行（建立時已有放行期限的 matched，
+//	@Description	或 sell 掛單的 paid 舊資料）的訂單；成功後轉為 completed，依實付金額換算的數量（沒有實付金額時為訂單數量）由賣方鎖定放行給買方，
 //	@Description	未放行的數量退回掛單（掛單已下架或完成時解除鎖定）。放行不可撤回；同一訂單只會放行一次。
 //	@Tags			merchant-orders
 //	@Security		ApiKeyAuth
@@ -629,7 +630,7 @@ func (h *MerchantBusinessHandler) ListOrderLogs(w http.ResponseWriter, r *http.R
 //	@Success		200	{object}	response.Body
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或訂單不是待放行"
 //	@Failure		401	{object}	response.ErrorBody	"未登入或登入已失效（含停權）"
-//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302），或不是本人的訂單"
+//	@Failure		403	{object}	response.ErrorBody	"尚未完成首次設定（code 40302），或本人不是掛單擁有者"
 //	@Failure		404	{object}	response.ErrorBody	"訂單不存在"
 //	@Failure		409	{object}	response.ErrorBody	"訂單狀態已變更，或沒有可放行的數量"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"

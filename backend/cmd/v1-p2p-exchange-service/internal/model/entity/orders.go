@@ -55,10 +55,42 @@ type Order struct {
 	UpdatedAt  time.Time  `db:"updated_at"`
 }
 
-// AwaitingRelease 訂單是否可由賣方放行：paid，或建立時已寫入放行期限的 matched（v1.0.0 起的待放行訂單）。
-// 部署前遺留的 matched 訂單放行期限為 NULL，仍須付款，不可放行。
+// OwnerID 掛單擁有者：sell 掛單為賣方、buy 掛單為買方。依建立後不變的 listing_type 判斷，未知類型回 0（一律不授權）。
+func (o *Order) OwnerID() int64 {
+	switch o.ListingType {
+	case ListingTypeSell:
+		return o.SellerID
+	case ListingTypeBuy:
+		return o.BuyerID
+	default:
+		return 0
+	}
+}
+
+// TakerID 吃單者：sell 掛單為買方、buy 掛單為賣方；未知類型回 0。
+func (o *Order) TakerID() int64 {
+	switch o.ListingType {
+	case ListingTypeSell:
+		return o.BuyerID
+	case ListingTypeBuy:
+		return o.SellerID
+	default:
+		return 0
+	}
+}
+
+// AwaitingRelease 訂單是否可由掛單擁有者放行：建立時已寫入放行期限的 matched（v1.0.0 起的待放行訂單），
+// 或 sell 掛單的 paid 舊資料。
+// 部署前遺留的 matched 訂單放行期限為 NULL，不可放行；buy 掛單的 paid 舊資料原本由賣方使用者放行，一律不可放行。
 func (o *Order) AwaitingRelease() bool {
-	return o.Status == "paid" || (o.Status == "matched" && o.ReleaseDeadline != nil)
+	switch o.Status {
+	case "matched":
+		return o.ReleaseDeadline != nil
+	case "paid":
+		return o.ListingType == ListingTypeSell
+	default:
+		return false
+	}
 }
 
 // IsReleaseOverdue 訂單是否放行逾時：status 為 matched 或 paid 且已超過放行期限。放行逾時不是訂單狀態，不影響放行。

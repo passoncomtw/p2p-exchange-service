@@ -92,13 +92,13 @@ func runConcurrently(fns ...func()) {
 	wg.Wait()
 }
 
-// TestTakeRequiresTradableListing 可成交條件由吃單交易強制：一般使用者的掛單、本版之前的 buy 掛單、暫停中的掛單、
+// TestTakeRequiresTradableListing 可成交條件由吃單交易強制：一般使用者的 sell 與 buy 掛單、暫停中的掛單、
 // 停權或待開通商家的掛單一律回 400 且不留下任何資料；市場列表也不含這些掛單。恢復上架後可再吃單。
 func TestTakeRequiresTradableListing(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	merchant, taker := h.newUser(t, "1000"), h.newUser(t, "0")
-	nonMerchant, legacyBuyer := h.newUser(t, "0"), h.newUser(t, "0")
+	nonMerchant, nonMerchantBuyer := h.newUser(t, "0"), h.newUser(t, "0")
 	suspendedOwner, pendingOwner := h.newUser(t, "100"), h.newUser(t, "100")
 
 	tradable := h.createSellListing(t, merchant, "100")
@@ -113,7 +113,7 @@ func TestTakeRequiresTradableListing(t *testing.T) {
 
 	rejected := map[string]int64{
 		"non-merchant listing": h.insertLegacyListing(t, nonMerchant, "sell", "TWD", "100"),
-		"legacy buy listing":   h.insertLegacyListing(t, legacyBuyer, "buy", "TWD", "100"),
+		"non-merchant buy":     h.insertLegacyListing(t, nonMerchantBuyer, "buy", "TWD", "100"),
 		"paused listing":       paused,
 		"suspended merchant":   suspendedListing,
 		"pending merchant":     pendingListing,
