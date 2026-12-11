@@ -77,6 +77,32 @@ func TestOrderWithoutPaymentMethodIsReadable(t *testing.T) {
 	}
 }
 
+// TestCreateOrderWithoutPaymentMethod 掛單未指定收款帳戶時照常建單：訂單 payment_method_id 為 NULL，
+// 掛單商家可放行，可用加凍結守恆。
+func TestCreateOrderWithoutPaymentMethod(t *testing.T) {
+	h := newPayHarness(t)
+	p := h.parties(t)
+	if _, err := h.db.Exec(context.Background(), `UPDATE listings SET payment_method_id = NULL WHERE id = $1`, p.listingID); err != nil {
+		t.Fatal(err)
+	}
+	orderID := h.createOrder(t, p)
+	_, _, sellerBefore := h.usdtTotal(t, p.seller)
+	_, _, buyerBefore := h.usdtTotal(t, p.buyer)
+	before := sellerBefore.Add(buyerBefore)
+	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND status = 'matched' AND payment_method_id IS NULL
+		AND release_deadline IS NOT NULL`, orderID); n != 1 {
+		t.Fatal("order without a payment method must be matched with a NULL payment_method_id")
+	}
+
+	h.confirm(t, p.seller.token, orderID, http.StatusOK)
+	_, _, sellerAfter := h.usdtTotal(t, p.seller)
+	_, _, buyerAfter := h.usdtTotal(t, p.buyer)
+	if !sellerAfter.Add(buyerAfter).Equal(before) {
+		t.Fatalf("seller %s + buyer %s != %s", sellerAfter, buyerAfter, before)
+	}
+	h.assertReleaseInvariants(t, p)
+}
+
 func requireNullPaymentMethod(t *testing.T, label string, data json.RawMessage) {
 	t.Helper()
 	var fields map[string]json.RawMessage

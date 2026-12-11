@@ -29,7 +29,6 @@ const (
 
 type testDeps struct {
 	store       *fakeStore
-	payments    *fakePaymentRepo
 	suspensions *fakeSuspensionRepo
 	kyc         *fakeKYCRepo
 	settings    *fakeSettingRepo
@@ -43,13 +42,11 @@ func newTestDeps(listing entity.Listing) *testDeps {
 	listings := &fakeListingRepo{store: st}
 	wallets := &fakeWalletRepo{store: st}
 	logs := &fakeStatusLogRepo{store: st}
-	payments := &fakePaymentRepo{store: st}
 	suspensions := &fakeSuspensionRepo{store: st, suspended: map[int64]string{}}
 	settings := &fakeSettingRepo{store: st, settings: permissiveSettings()}
 	kyc := &fakeKYCRepo{store: st, unverified: map[int64]bool{}}
 	return &testDeps{
 		store:       st,
-		payments:    payments,
 		suspensions: suspensions,
 		kyc:         kyc,
 		settings:    settings,
@@ -58,7 +55,6 @@ func newTestDeps(listing entity.Listing) *testDeps {
 			MQPublisher:    fakePublisher{store: st},
 			OrderRepo:      orders,
 			ListingRepo:    listings,
-			PaymentRepo:    payments,
 			WalletRepo:     wallets,
 			EscrowRepo:     &fakeEscrowRepo{store: st},
 			StatusLogRepo:  logs,
@@ -1002,5 +998,17 @@ func TestConfirmNothingToRelease(t *testing.T) {
 	}
 	if len(d.store.publishLog) != 0 {
 		t.Fatalf("nothing must be published")
+	}
+}
+
+// TestCreateOrderWithoutPaymentMethod 掛單未指定收款帳戶時建單成功，訂單的收款帳戶為 nil。
+func TestCreateOrderWithoutPaymentMethod(t *testing.T) {
+	d := newSellDeps()
+	d.store.state.listing.PaymentMethodID = nil
+	if _, err := d.create(testBuyerID, testFiatValue); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if o := d.store.state.orders[testOrderID]; o.PaymentMethodID != nil {
+		t.Fatalf("payment method = %d, want nil", *o.PaymentMethodID)
 	}
 }

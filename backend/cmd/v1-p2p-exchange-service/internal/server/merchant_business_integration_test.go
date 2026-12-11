@@ -170,7 +170,6 @@ func newBizHarnessOn(t *testing.T, conn sqlx.SqlConn, publisher mq.Publisher) *b
 		MQPublisher:    publisher,
 		OrderRepo:      orders,
 		ListingRepo:    listings,
-		PaymentRepo:    payments,
 		WalletRepo:     wallets,
 		EscrowRepo:     escrowrepo.New(conn),
 		StatusLogRepo:  statusLogs,

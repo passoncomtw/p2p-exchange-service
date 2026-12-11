@@ -18,7 +18,6 @@ import (
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
 	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
-	paymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_method"
 	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	kyc_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/kyc"
@@ -74,7 +73,6 @@ type orderService struct {
 	mqPublisher    mq.Publisher
 	orderRepo      orderrepo.OrderRepository
 	listingRepo    listingrepo.ListingRepository
-	paymentRepo    paymentrepo.PaymentMethodRepository
 	walletRepo     walletrepo.WalletRepository
 	escrowRepo     escrowrepo.EscrowRepository
 	statusLogRepo  orderstatuslogrepo.OrderStatusLogRepository
@@ -91,7 +89,6 @@ type Params struct {
 	MQPublisher   mq.Publisher
 	OrderRepo     orderrepo.OrderRepository
 	ListingRepo   listingrepo.ListingRepository
-	PaymentRepo   paymentrepo.PaymentMethodRepository
 	WalletRepo    walletrepo.WalletRepository
 	EscrowRepo    escrowrepo.EscrowRepository
 	StatusLogRepo orderstatuslogrepo.OrderStatusLogRepository
@@ -111,7 +108,6 @@ func New(p Params) OrderService {
 		mqPublisher:    p.MQPublisher,
 		orderRepo:      p.OrderRepo,
 		listingRepo:    p.ListingRepo,
-		paymentRepo:    p.PaymentRepo,
 		walletRepo:     p.WalletRepo,
 		escrowRepo:     p.EscrowRepo,
 		statusLogRepo:  p.StatusLogRepo,
@@ -135,9 +131,6 @@ func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.
 		return nil, errInvalidFiatAmount
 	}
 
-	// 收款帳戶查詢走連線池而非交易 session，必須在交易外完成：交易已持有一條連線時再向連線池要第二條，
-	// 並發量高時會耗盡連線池而互相等待。只有吃 buy 掛單（且掛單未指定收款帳戶）時才會用到結果。
-	takerPaymentMethods, takerPaymentErr := s.paymentRepo.FindByUserID(ctx, uid)
 	paymentChannel := s.newOrderPaymentChannel()
 
 	var order *entity.Order
@@ -178,7 +171,7 @@ func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.
 			return err
 		}
 
-		order, err = buildOrder(uid, listing, req.FiatAmount.Decimal, settings, takerPaymentMethods, takerPaymentErr)
+		order, err = buildOrder(uid, listing, req.FiatAmount.Decimal, settings)
 		if err != nil {
 			return err
 		}
@@ -282,7 +275,7 @@ func newOrderNo(now time.Time) string {
 // 付款時限與放行期限（下單時間 + 放行逾時分鐘數）取自系統設定，不取自掛單；法幣金額須同時落在掛單與系統的單筆上下限內（系統上下限以 TWD 計）。
 // 本版不收手續費：訂單的各項手續費皆為 0，應付總額等於法幣金額。
 // takerPaymentMethods / takerPaymentErr 為交易外查到的吃單者收款帳戶，只在 buy 掛單未指定收款帳戶時使用。
-func buildOrder(uid int64, listing *entity.Listing, fiatAmount decimal.Decimal, settings *entity.SystemSettings, takerPaymentMethods []*entity.PaymentMethod, takerPaymentErr error) (*entity.Order, error) {
+func buildOrder(uid int64, listing *entity.Listing, fiatAmount decimal.Decimal, settings *entity.SystemSettings) (*entity.Order, error) {
 	// 買賣方為同一人沒有合法的交易意義，且屬於單一帳號自行造幣的路徑，一律拒絕。
 	if listing.UserID == uid {
 		return nil, apierrors.New(400, "cannot take own listing")
@@ -330,14 +323,11 @@ func buildOrder(uid int64, listing *entity.Listing, fiatAmount decimal.Decimal, 
 		buyerID = listing.UserID
 	}
 
-	var paymentMethodID int64
+	// 收款帳戶沿用掛單指定的帳戶；掛單未指定時為 NULL，建單不要求收款帳戶。
+	var paymentMethodID *int64
 	if listing.PaymentMethodID != nil {
-		paymentMethodID = *listing.PaymentMethodID
-	} else if listing.Type == "buy" {
-		if takerPaymentErr != nil || len(takerPaymentMethods) == 0 {
-			return nil, apierrors.New(400, "seller has no active payment method")
-		}
-		paymentMethodID = takerPaymentMethods[0].ID
+		id := *listing.PaymentMethodID
+		paymentMethodID = &id
 	}
 
 	now := time.Now()
@@ -359,7 +349,7 @@ func buildOrder(uid int64, listing *entity.Listing, fiatAmount decimal.Decimal, 
 		PaymentFeeAmount:  decimal.Zero,
 		TotalFee:          decimal.Zero,
 		TotalAmount:       fiatAmount,
-		PaymentMethodID:   &paymentMethodID,
+		PaymentMethodID:   paymentMethodID,
 		Status:            "matched",
 		PaymentChannel:    entity.PaymentChannelManual,
 		PaymentDeadline:   now.Add(time.Duration(settings.PaymentTimeLimitMinutes) * time.Minute),

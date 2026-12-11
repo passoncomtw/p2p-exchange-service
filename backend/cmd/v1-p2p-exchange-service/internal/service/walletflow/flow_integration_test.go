@@ -84,7 +84,6 @@ func newHarness(t *testing.T) *harness {
 			DB:             conn,
 			OrderRepo:      orders,
 			ListingRepo:    listings,
-			PaymentRepo:    paymentrepo.New(conn),
 			WalletRepo:     wallets,
 			EscrowRepo:     escrowrepo.New(conn),
 			StatusLogRepo:  statusLogs,

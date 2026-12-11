@@ -16,7 +16,6 @@ import (
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
 	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
-	paymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_method"
 	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	apierrors "p2p-exchange/internal/errors"
@@ -510,23 +509,6 @@ func (r *fakeStatusLogRepo) AppendInTx(_ context.Context, session sqlx.Session, 
 	}
 	r.store.state.logs = append(r.store.state.logs, *log)
 	return nil
-}
-
-// fakePaymentRepo 走連線池（非交易 session）；在交易內被呼叫視為錯誤（會與交易搶連線池）。
-type fakePaymentRepo struct {
-	paymentrepo.PaymentMethodRepository
-	store *fakeStore
-	none  bool
-}
-
-func (r *fakePaymentRepo) FindByUserID(_ context.Context, userID int64) ([]*entity.PaymentMethod, error) {
-	if r.store.inTx {
-		return nil, errors.New("payment method lookup must not run inside the transaction")
-	}
-	if r.none {
-		return nil, nil
-	}
-	return []*entity.PaymentMethod{{ID: 9, UserID: userID}}, nil
 }
 
 // fakePublisher 記錄每次發布時是否仍在交易內，用來驗證 NATS 只在交易提交後發布。
