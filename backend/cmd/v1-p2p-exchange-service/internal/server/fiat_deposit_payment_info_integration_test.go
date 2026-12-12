@@ -78,7 +78,7 @@ func (h *payHarness) assertNoATMInfo(t *testing.T, label, tradeNo, wantExpiresAt
 
 // TestFiatDepositPaymentInfo 充值取號通知：驗章錯誤與查無訂單回 0|；RtnCode≠2、信用卡訂單、格式不合、金額不符一律不寫入並回 1|OK；
 // 合法通知只寫入一次（重送不變）並把付款期限延長為繳費期限加 60 分鐘（上限現在加 3 天）；已付款與已逾期的訂單不被改；
-// 整個取號流程不改訂單狀態與錢包。
+// 整個取號流程不改訂單狀態與錢包；所有日誌（含 go-zero 框架的 SQL 日誌）不含銀行代碼、虛擬帳號與簽章。
 func TestFiatDepositPaymentInfo(t *testing.T) {
 	h := newPayHarness(t)
 	logs := captureLogs(t)
@@ -87,6 +87,14 @@ func TestFiatDepositPaymentInfo(t *testing.T) {
 	original := h.atmInfo(t, d.MerchantTradeNo).expiresAt
 	expireDate := tomorrowTaipei()
 
+	// post 送出已簽章的取號通知，並保留簽章供最後的日誌斷言。
+	var signatures []string
+	post := func(fields map[string]string) string {
+		body := h.postPaymentInfo(t, fields)
+		signatures = append(signatures, fields["CheckMacValue"])
+		return body
+	}
+
 	bad := atmInfoNotify(d.MerchantTradeNo, 1000, expireDate)
 	bad["CheckMacValue"] = strings.Repeat("0", 64)
 	if body := h.postWebhook(t, depositPaymentInfoPath, bad, false); body != "0|signature mismatch" {
@@ -94,10 +102,10 @@ func TestFiatDepositPaymentInfo(t *testing.T) {
 	}
 	other := atmInfoNotify(d.MerchantTradeNo, 1000, expireDate)
 	other["MerchantID"] = "3002607"
-	if body := h.postPaymentInfo(t, other); body != "0|merchant mismatch" {
+	if body := post(other); body != "0|merchant mismatch" {
 		t.Fatalf("merchant mismatch = %q", body)
 	}
-	if body := h.postPaymentInfo(t, atmInfoNotify("P999999999999998", 1000, expireDate)); body != "0|deposit not found" {
+	if body := post(atmInfoNotify("P999999999999998", 1000, expireDate)); body != "0|deposit not found" {
 		t.Fatalf("not found = %q", body)
 	}
 
@@ -121,7 +129,7 @@ func TestFiatDepositPaymentInfo(t *testing.T) {
 	for name, mutate := range rejected {
 		n := atmInfoNotify(d.MerchantTradeNo, 1000, expireDate)
 		mutate(n)
-		if body := h.postPaymentInfo(t, n); body != "1|OK" {
+		if body := post(n); body != "1|OK" {
 			t.Fatalf("%s = %q", name, body)
 		}
 		h.assertNoATMInfo(t, name, d.MerchantTradeNo, original)
@@ -131,14 +139,14 @@ func TestFiatDepositPaymentInfo(t *testing.T) {
 	c := h.depositUser(t)
 	cd := h.createDepositWith(t, c, "1000", "credit")
 	creditOriginal := h.atmInfo(t, cd.MerchantTradeNo).expiresAt
-	if body := h.postPaymentInfo(t, atmInfoNotify(cd.MerchantTradeNo, 1000, expireDate)); body != "1|OK" {
+	if body := post(atmInfoNotify(cd.MerchantTradeNo, 1000, expireDate)); body != "1|OK" {
 		t.Fatalf("credit deposit = %q", body)
 	}
 	h.assertNoATMInfo(t, "credit deposit", cd.MerchantTradeNo, creditOriginal)
 	h.assertUSDT(t, "before valid info", u, "1000", depositLocked)
 
 	// 合法通知：寫入取號結果，付款期限延長為繳費期限（台灣時間當日 23:59:59）加 60 分鐘；狀態與錢包不變。
-	if body := h.postPaymentInfo(t, atmInfoNotify(d.MerchantTradeNo, 1000, expireDate)); body != "1|OK" {
+	if body := post(atmInfoNotify(d.MerchantTradeNo, 1000, expireDate)); body != "1|OK" {
 		t.Fatalf("valid info = %q", body)
 	}
 	day, err := time.ParseInLocation("2006/01/02", expireDate, taipeiTZ)
@@ -159,7 +167,7 @@ func TestFiatDepositPaymentInfo(t *testing.T) {
 	again := atmInfoNotify(d.MerchantTradeNo, 1000, time.Now().In(taipeiTZ).AddDate(0, 0, 2).Format("2006/01/02"))
 	again["vAccount"] = "1234567890"
 	for _, n := range []map[string]string{atmInfoNotify(d.MerchantTradeNo, 1000, expireDate), again} {
-		if body := h.postPaymentInfo(t, n); body != "1|OK" {
+		if body := post(n); body != "1|OK" {
 			t.Fatalf("resend = %q", body)
 		}
 		if got := h.atmInfo(t, d.MerchantTradeNo); *got.account != *recorded.account || got.expiresAt != recorded.expiresAt ||
@@ -172,7 +180,7 @@ func TestFiatDepositPaymentInfo(t *testing.T) {
 	// 繳費期限很遠：付款期限上限為現在加 3 天。
 	far := h.depositUser(t)
 	fd := h.createDepositWith(t, far, "1000", "atm")
-	if body := h.postPaymentInfo(t, atmInfoNotify(fd.MerchantTradeNo, 1000, time.Now().In(taipeiTZ).AddDate(0, 0, 10).Format("2006/01/02"))); body != "1|OK" {
+	if body := post(atmInfoNotify(fd.MerchantTradeNo, 1000, time.Now().In(taipeiTZ).AddDate(0, 0, 10).Format("2006/01/02"))); body != "1|OK" {
 		t.Fatalf("far info = %q", body)
 	}
 	if n := h.count(t, `SELECT COUNT(*) FROM fiat_deposits WHERE merchant_trade_no = $1 AND virtual_account IS NOT NULL
@@ -188,7 +196,7 @@ func TestFiatDepositPaymentInfo(t *testing.T) {
 		t.Fatalf("paid notify = %q", body)
 	}
 	paidBefore := h.atmInfo(t, pd.MerchantTradeNo)
-	if body := h.postPaymentInfo(t, atmInfoNotify(pd.MerchantTradeNo, 1000, expireDate)); body != "1|OK" {
+	if body := post(atmInfoNotify(pd.MerchantTradeNo, 1000, expireDate)); body != "1|OK" {
 		t.Fatalf("paid info = %q", body)
 	}
 	if got := h.atmInfo(t, pd.MerchantTradeNo); got.status != "paid" || got.account != nil || got.expiresAt != paidBefore.expiresAt {
@@ -205,7 +213,7 @@ func TestFiatDepositPaymentInfo(t *testing.T) {
 	if goneBefore.status != "expired" {
 		t.Fatalf("expired setup status = %s", goneBefore.status)
 	}
-	if body := h.postPaymentInfo(t, atmInfoNotify(gd.MerchantTradeNo, 1000, expireDate)); body != "1|OK" {
+	if body := post(atmInfoNotify(gd.MerchantTradeNo, 1000, expireDate)); body != "1|OK" {
 		t.Fatalf("expired info = %q", body)
 	}
 	if got := h.atmInfo(t, gd.MerchantTradeNo); got.status != "expired" || got.account != nil || got.expiresAt != goneBefore.expiresAt {
@@ -214,20 +222,29 @@ func TestFiatDepositPaymentInfo(t *testing.T) {
 	h.assertUSDT(t, "expired", gone, "1000", "0")
 	h.assertFrozenAccounted(t, u, c, far, paid, gone)
 
-	// 取號流程自己寫的日誌只記訂單 ID 與交易號：不含虛擬帳號、簽章或整包通知。
-	// go-zero sqlx 的 SQL 語句日誌（caller 為 sqlx/）會帶入參數值，屬框架層既有行為，不在此斷言範圍。
-	var app []string
-	for _, line := range strings.Split(logs.String(), "\n") {
-		if line != "" && !strings.Contains(line, `"caller":"sqlx/`) {
-			app = append(app, line)
-		}
-	}
-	out := strings.Join(app, "\n")
+	// 全部日誌（不排除任何來源，含 go-zero sqlx 的 SQL 語句日誌）都不含虛擬帳號、銀行代碼、簽章或整包通知。
+	// 取號流程自己寫的日誌只記訂單 ID 與交易號；取號寫入不經 go-zero sqlx，SQL 日誌不會帶出參數值。
+	out := logs.String()
 	if !strings.Contains(out, "[ecpay-deposit-payment-info] invalid payment info format") ||
 		!strings.Contains(out, "[ecpay-deposit-payment-info] payment info recorded") {
 		t.Fatalf("payment info logs not captured:\n%s", out)
 	}
-	for _, secret := range []string{depositVirtualAccount, "91035221758872710", "1234567890", strings.Repeat("0", 64), "vAccount"} {
+	if !strings.Contains(out, `"caller":"sqlx/`) {
+		t.Fatalf("go-zero sqlx logs not captured, assertion would be vacuous:\n%s", out)
+	}
+	secrets := []string{depositVirtualAccount, "91035221758872710", "9103-5221", "1234567890", "vAccount", "BankCode"}
+	// 銀行代碼只有 3 碼，以參數被寫出時的形式比對（SQL 字串常值 '812'、JSON 字串 "812"），避免與 ID 或時間戳記的數字誤判。
+	for _, code := range []string{depositBankCode, "8A2"} {
+		secrets = append(secrets, "'"+code+"'", `"`+code+`"`)
+	}
+	secrets = append(secrets, bad["CheckMacValue"])
+	for _, s := range signatures {
+		if s == "" {
+			t.Fatal("payment info notification was not signed")
+		}
+		secrets = append(secrets, s)
+	}
+	for _, secret := range secrets {
 		if strings.Contains(out, secret) {
 			t.Fatalf("logs contain %q:\n%s", secret, out)
 		}

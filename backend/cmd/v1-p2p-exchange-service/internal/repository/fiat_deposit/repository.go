@@ -202,8 +202,14 @@ const (
 	atmExpiryCap   = "3 days"
 )
 
+// RecordATMInfo 走 database/sql 的原始連線（RawDB，與 go-zero 共用同一個連線池）而不經 go-zero sqlx：
+// go-zero 會把 SQL 連同參數值寫進語句、慢查詢與錯誤日誌，參數含銀行代碼與虛擬帳號。
 func (r *fiatDepositRepository) RecordATMInfo(ctx context.Context, id int64, bankCode, virtualAccount string, paymentExpireAt time.Time) (int64, error) {
-	return affected(r.db.ExecCtx(ctx,
+	db, err := r.db.RawDB()
+	if err != nil {
+		return 0, err
+	}
+	return affected(db.ExecContext(ctx,
 		`UPDATE fiat_deposits SET bank_code = $2, virtual_account = $3, payment_expire_at = $4,
 		   expires_at = LEAST($4::timestamptz + interval '`+atmExpiryGrace+`', NOW() + interval '`+atmExpiryCap+`'),
 		   updated_at = NOW()
