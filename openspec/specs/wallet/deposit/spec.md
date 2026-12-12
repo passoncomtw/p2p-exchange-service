@@ -69,7 +69,7 @@ pending → expired  (逾期處理程序：綠界確認未付款或查無交易)
 
 - 綠界以 `POST /webhook/ecpay/deposit-payment-info` 通知取號結果。驗簽與 MerchantID 同付款通知；查無訂單回 `0|`。
 - 只處理 `RtnCode=2` 且訂單為 `atm`：`BankCode` 須為 3 位數字、`vAccount` 為 1-16 位數字、`ExpireDate` 須存在且可解析（只有日期時取台灣時間當日 23:59:59）、`TradeAmt` 須為整數元且等於訂單金額；任一不符只記日誌（不含帳號與簽章），不寫入，回 `1|OK`。
-- 寫入以單一條件式 UPDATE（`WHERE status = 'pending' AND payment_method = 'atm' AND virtual_account IS NULL`）寫入 `bank_code`、`virtual_account`、`payment_expire_at`，並將 `expires_at` 延長為 `LEAST(payment_expire_at + 60 分鐘, NOW() + 3 天)`；只寫入一次，重送或亂序影響 0 列，回 `1|OK`。不改狀態、不碰錢包。
+- 寫入以單一條件式 UPDATE（`WHERE status = 'pending' AND payment_method = 'atm' AND virtual_account IS NULL`）寫入 `bank_code`、`virtual_account`、`payment_expire_at`，並將 `expires_at` 延長為 `GREATEST(expires_at, LEAST(payment_expire_at + 60 分鐘, NOW() + 3 天))`（只延長、不縮短）；只寫入一次，重送或亂序影響 0 列，回 `1|OK`。不改狀態、不碰錢包。
 - 條件不含 `expires_at`：已過原期限但逾期程序尚未處理的訂單仍可延長。與逾期（`status = 'pending' AND expires_at <= NOW()`）的互斥由同一列的列鎖與 READ COMMITTED 重新評估保證，只有一方影響 1 列。
 - 取號失敗或取號結果無效時 `expires_at` 維持原本的 30 分鐘，逾期後照常移除鎖定。
 - 已知殘餘風險：取號通知在訂單逾期之後才到達或遺失時，虛擬帳號在綠界仍有效，之後的繳費依 BC-4 記 `late_payment`，人工退款，不自動救回。
