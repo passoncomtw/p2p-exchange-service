@@ -7720,6 +7720,94 @@
                 }
             }
         },
+        "/webhook/ecpay/deposit-payment-info": {
+            "post": {
+                "description": "由 ECPay 以 form-urlencoded 呼叫，不含 JWT。驗簽與 MerchantID 檢查同付款結果通知；查無充值訂單回 0|。\nRtnCode=2 且充值訂單為 ATM 時，BankCode 須為 3 位數字、vAccount 為 1-16 位數字、ExpireDate 可解析、TradeAmt 等於訂單金額，\n才以單一條件式更新寫入銀行代碼、虛擬帳號與繳費期限（只在待付款且尚未取號時寫入一次），並把付款期限延長為繳費期限加 60 分鐘（最長為現在加 3 天）。\n不改變充值訂單狀態與錢包。其餘情況（非 2、非 ATM 訂單、格式或金額不符、已取號、已非待付款）不寫入並回 1|OK。\n回應為純文字：成功 1|OK，失敗 0|錯誤訊息，HTTP 狀態碼一律 200。",
+                "consumes": [
+                    "application/x-www-form-urlencoded"
+                ],
+                "produces": [
+                    "text/plain"
+                ],
+                "tags": [
+                    "ecpay-webhook"
+                ],
+                "summary": "綠界充值 ATM 取號結果通知",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "example": "2000132",
+                        "description": "綠界商店代號",
+                        "name": "MerchantID",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "example": "P178495360000000",
+                        "description": "對應 fiat_deposits.merchant_trade_no",
+                        "name": "MerchantTradeNo",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "example": "2",
+                        "description": "ATM 取號成功為 2",
+                        "name": "RtnCode",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "example": "1000",
+                        "description": "交易金額，須等於充值訂單金額",
+                        "name": "TradeAmt",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "example": "812",
+                        "description": "銀行代碼（3 位數字）",
+                        "name": "BankCode",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "example": "9103522175887271",
+                        "description": "虛擬帳號（1-16 位數字）",
+                        "name": "vAccount",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "example": "2026/12/13",
+                        "description": "繳費期限（yyyy/MM/dd，台灣時間當日 23:59:59）",
+                        "name": "ExpireDate",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "ECPay 簽章",
+                        "name": "CheckMacValue",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "1|OK",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/webhook/ecpay/notify": {
             "post": {
                 "description": "由 ECPay 以 form-urlencoded 呼叫，不含 JWT。所有 form 欄位皆納入 CheckMacValue 驗簽，且 MerchantID 須與本服務相同。\nRtnCode=1 時另以綠界查詢訂單確認已付款，確認且金額與入金記錄相同才入帳；查詢失敗或未確認回 0|，由 ECPay 重送。\n金額不符時不入帳，記一筆付款異常並回 1|OK；未開放的模擬付款不入帳並回 1|OK。\n回應為純文字：成功 1|OK，失敗 0|錯誤訊息，HTTP 狀態碼一律 200。",

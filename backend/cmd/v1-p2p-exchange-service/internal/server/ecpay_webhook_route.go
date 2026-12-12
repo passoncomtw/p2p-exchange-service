@@ -19,6 +19,8 @@ const (
 	ecpayNotifyPath      = "/webhook/ecpay/notify"
 	ecpayOrderNotifyPath = "/webhook/ecpay/order-notify"
 	ecpayPaymentInfoPath = "/webhook/ecpay/order-payment-info"
+	// ecpayDepositPaymentInfoPath 充值 ATM 取號結果通知，與 fiatdeposit_service.PaymentInfoPath 相同。
+	ecpayDepositPaymentInfoPath = "/webhook/ecpay/deposit-payment-info"
 
 	// ecpayWebhookTimeout 綠界通知的處理逾時：綠界查詢逾時加上資料庫事務的餘裕。
 	// 須不超過 extendNetworkTimeouts 放寬後的讀寫逾時（kycSubmitTimeout）。
@@ -51,7 +53,7 @@ func (e *ecpayWebhookRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	e.Router.ServeHTTP(w, r)
 }
 
-// newECPayWebhookRoutes 組出三條綠界通知路由：復原（不記錄請求）→ 請求大小限制 → 逾時 → handler。
+// newECPayWebhookRoutes 組出四條綠界通知路由：復原（不記錄請求）→ 請求大小限制 → 逾時 → handler。
 // maxBytes 沿用 go-zero 的請求大小上限設定（<= 0 表示不限制）。
 func newECPayWebhookRoutes(h *handlers.ECPayWebhookHandler, maxBytes int64, timeout time.Duration) map[string]http.Handler {
 	wrap := func(next http.HandlerFunc) http.Handler {
@@ -62,6 +64,8 @@ func newECPayWebhookRoutes(h *handlers.ECPayWebhookHandler, maxBytes int64, time
 		ecpayNotifyPath:      wrap(h.Notify),
 		ecpayOrderNotifyPath: wrap(h.OrderNotify),
 		ecpayPaymentInfoPath: wrap(h.OrderPaymentInfo),
+
+		ecpayDepositPaymentInfoPath: wrap(h.DepositPaymentInfo),
 	}
 }
 

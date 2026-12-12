@@ -57,6 +57,13 @@ type FiatDepositRepository interface {
 	MarkFailedInTx(ctx context.Context, session sqlx.Session, id int64, p SettlePayment) (int64, error)
 	// ExpireInTx pending → expired，只在 expires_at 已到（資料庫時間）時成立。
 	ExpireInTx(ctx context.Context, session sqlx.Session, id int64) (int64, error)
+	// RecordATMInfo 以單一條件式 UPDATE 寫入 ATM 取號結果（銀行代碼、虛擬帳號、繳費期限），並把付款期限 expires_at
+	// 延長為繳費期限加 atmExpiryGrace（上限為資料庫時間加 atmExpiryCap）；只在 pending、ATM 且尚未取號時成立，
+	// 不改狀態、不碰錢包。回傳異動筆數：0 代表已取號過或訂單已非 pending（已付款、未完成或已逾期）。
+	//
+	// 條件不含 expires_at：已過原付款期限但逾期程序尚未處理的訂單仍可延長。與 ExpireInTx 的互斥由同一列的列鎖保證：
+	// 先提交者成立，後執行者在 READ COMMITTED 下對新版本重新評估條件（status 或 expires_at 已不符）而影響 0 列。
+	RecordATMInfo(ctx context.Context, id int64, bankCode, virtualAccount string, paymentExpireAt time.Time) (int64, error)
 	// MarkNotified 記錄收到付款未成功通知的時間；只更新 pending，不結案。
 	MarkNotified(ctx context.Context, id int64) error
 	// ListForAdmin 後台信用卡充值列表：依對外狀態篩選（status 為空代表全部），建立時間新到舊排序，含使用者帳號與對外狀態。
@@ -183,6 +190,22 @@ func (r *fiatDepositRepository) ExpireInTx(ctx context.Context, session sqlx.Ses
 		`UPDATE fiat_deposits SET status = 'expired', updated_at = NOW()
 		 WHERE id = $1 AND status = 'pending' AND expires_at <= NOW()`,
 		id,
+	))
+}
+
+// ATM 取號後的付款期限：繳費期限之後再保留 atmExpiryGrace 等待付款通知，最長不超過取號當下加 atmExpiryCap。
+const (
+	atmExpiryGrace = "60 minutes"
+	atmExpiryCap   = "3 days"
+)
+
+func (r *fiatDepositRepository) RecordATMInfo(ctx context.Context, id int64, bankCode, virtualAccount string, paymentExpireAt time.Time) (int64, error) {
+	return affected(r.db.ExecCtx(ctx,
+		`UPDATE fiat_deposits SET bank_code = $2, virtual_account = $3, payment_expire_at = $4,
+		   expires_at = LEAST($4::timestamptz + interval '`+atmExpiryGrace+`', NOW() + interval '`+atmExpiryCap+`'),
+		   updated_at = NOW()
+		 WHERE id = $1 AND status = 'pending' AND payment_method = 'atm' AND virtual_account IS NULL`,
+		id, bankCode, virtualAccount, paymentExpireAt,
 	))
 }
 
