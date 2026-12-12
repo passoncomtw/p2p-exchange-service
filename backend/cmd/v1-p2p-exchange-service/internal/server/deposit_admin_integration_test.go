@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -247,5 +248,24 @@ func TestBackendFiatDepositList(t *testing.T) {
 			t.Fatalf("filtered pagination: total=%d len=%d", body.Total, len(body.List))
 		}
 		h.expect(t, "invalid status", http.StatusBadRequest, http.MethodGet, "/backend/fiat-deposits?status=pending", h.tokens["super"], "")
+	})
+
+	// 後台不顯示 ATM 取號結果（虛擬帳號只回本人），回應欄位不變。
+	t.Run("ATM 取號欄位不出現在後台", func(t *testing.T) {
+		h.exec(t, `UPDATE fiat_deposits SET payment_method = 'atm', bank_code = '812', virtual_account = '9103522175887271',
+			payment_expire_at = NOW() + interval '1 day' WHERE merchant_trade_no = 'FD_WAITING'`)
+		res := h.expect(t, "atm row", http.StatusOK, http.MethodGet, "/backend/fiat-deposits?limit=100", h.tokens["super"], "")
+		for _, leaked := range []string{"bankCode", "virtualAccount", "paymentExpireAt", "paymentMethod", "9103522175887271"} {
+			if strings.Contains(res.raw, leaked) {
+				t.Fatalf("backend fiat deposit list contains %q: %s", leaked, res.raw)
+			}
+		}
+		var one struct {
+			List []json.RawMessage `json:"list"`
+		}
+		if err := json.Unmarshal(res.data, &one); err != nil || len(one.List) != len(wantStatus) {
+			t.Fatalf("list: %v %s", err, res.raw)
+		}
+		requireKeys(t, "fiat deposit item", one.List[0], fiatDepositKeys...)
 	})
 }

@@ -103,7 +103,8 @@ func NewServer(p Params) *rest.Server {
 		Path:    "/app/auth/register",
 		Handler: p.RegisterHandler.Handle,
 	})
-	// 綠界通知（/webhook/ecpay/notify、/webhook/ecpay/order-notify、/webhook/ecpay/order-payment-info）：
+	// 綠界通知（/webhook/ecpay/notify、/webhook/ecpay/deposit-payment-info、/webhook/ecpay/order-notify、
+	// /webhook/ecpay/order-payment-info）：
 	// 由 ECPay 伺服器直接呼叫，不可能帶我方 JWT，呼叫方身分由 CheckMacValue 簽章驗證；
 	// 已在 newRestServer 的 ecpayWebhookRouter 註冊，不再註冊到 go-zero router。
 	// 付款頁（GET /pay/ecpay/<token>）：由 App 以瀏覽器開啟，不帶 JWT，以一次性連結代碼識別付款嘗試；
