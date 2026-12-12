@@ -260,8 +260,9 @@ func publicStatus(status string) string {
 	}
 }
 
-// withdrawalAmounts 回傳總額、手續費與鏈上送出數量（正規化的十進位字串）。
-func withdrawalAmounts(w *entity.CryptoWithdrawal) (amount, fee, receive decimal.Decimal, err error) {
+// withdrawalAmounts 回傳單上的總額、手續費、網路費與鏈上送出數量 receive = amount - fee - networkFee。
+// 任一欄位無法解析時回傳錯誤，呼叫端不得以預設值代替。
+func withdrawalAmounts(w *entity.CryptoWithdrawal) (amount, fee, networkFee, receive decimal.Decimal, err error) {
 	amount, err = decimal.NewFromString(w.Amount)
 	if err != nil {
 		return
@@ -270,7 +271,11 @@ func withdrawalAmounts(w *entity.CryptoWithdrawal) (amount, fee, receive decimal
 	if err != nil {
 		return
 	}
-	return amount, fee, amount.Sub(fee), nil
+	networkFee, err = decimal.NewFromString(w.NetworkFee)
+	if err != nil {
+		return
+	}
+	return amount, fee, networkFee, amount.Sub(fee).Sub(networkFee), nil
 }
 
 // toWithdrawalItem 組出 App 與商家的回應；不含審核人、通過方式與交易到期時間。
@@ -286,11 +291,11 @@ func toWithdrawalItem(w *entity.CryptoWithdrawal) app_interface.CryptoWithdrawal
 		TxHash:       w.TxHash,
 		CreatedAt:    w.CreatedAt.UTC().Format(time.RFC3339),
 	}
-	if amount, fee, receive, err := withdrawalAmounts(w); err == nil {
+	if amount, fee, _, receive, err := withdrawalAmounts(w); err == nil {
 		item.Amount, item.Fee, item.ReceiveAmount = amount.String(), fee.String(), receive.String()
 	} else {
 		// 資料庫的 NUMERIC 皆可解析；萬一無法解析時保留原值、不回傳到帳數量。
-		logx.Errorf("[crypto-withdraw] id=%d unparsable amount %q fee %q", w.ID, w.Amount, w.Fee)
+		logx.Errorf("[crypto-withdraw] id=%d unparsable amount %q fee %q networkFee %q", w.ID, w.Amount, w.Fee, w.NetworkFee)
 	}
 	if w.ConfirmedAt != nil {
 		confirmedAt := w.ConfirmedAt.UTC().Format(time.RFC3339)

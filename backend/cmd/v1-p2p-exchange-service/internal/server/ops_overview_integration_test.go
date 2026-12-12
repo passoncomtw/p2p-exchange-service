@@ -309,7 +309,7 @@ func TestBackendLedgers(t *testing.T) {
 		return wallets.FreezeInTx(ctx, s, merchantUser, "USDT", "40", withdrawalNo)
 	})
 	tx(func(s sqlx.Session) error {
-		return wallets.DeductFrozenForWithdrawalInTx(ctx, s, merchantUser, "USDT", usdt("39"), usdt("1"), withdrawalNo, "txhash1")
+		return wallets.DeductFrozenForWithdrawalInTx(ctx, s, merchantUser, "USDT", usdt("39"), usdt("1"), usdt("0"), withdrawalNo, "txhash1")
 	})
 	h.exec(t, `INSERT INTO wallet_ledgers (wallet_id, type, amount, balance_after, ref_order_no)
 		SELECT id, 'transfer_in', 1, 1, 'ZZ-UNKNOWN-REF' FROM wallets WHERE user_id = $1 AND currency = 'USDT'`, other)

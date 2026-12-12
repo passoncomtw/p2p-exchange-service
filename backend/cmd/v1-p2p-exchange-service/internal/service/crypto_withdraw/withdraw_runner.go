@@ -43,7 +43,7 @@ const (
 
 // TronWithdrawRunner 定時處理鏈上 USDT 提幣：
 //  1. sendApproved：只認領已通過（approved）的提幣，建立並驗證交易、簽章、先寫入 tx_hash 再廣播；
-//     鏈上送出數量為 amount - fee。待審核、已駁回的提幣不會被認領，也不會觸發任何鏈上 API。
+//     鏈上送出數量為 amount - fee - network_fee。待審核、已駁回的提幣不會被認領，也不會觸發任何鏈上 API。
 //  2. confirmSending：依固化節點的交易收據完成扣除（sending 與既有的 broadcasting），或判定失敗後全額解除鎖定。
 //
 // 資金完整性：
@@ -51,7 +51,7 @@ const (
 //     認領不到就完全不碰鏈上 API。鏈上轉帳不可回滾，重複廣播等於熱錢包真實多付一次錢。
 //   - 簽章的位元組（raw_data_hex）必須先通過內容驗證；簽章後先持久化 tx_hash 與 expiration，
 //     持久化成功才廣播。廣播之後的任何錯誤都維持 sending，由確認流程依鏈上結果決定。
-//   - 只有簽章前失敗、固化收據失敗、或交易確定已過期且未上鏈時才全額解除鎖定（不收手續費）；
+//   - 只有簽章前失敗、固化收據失敗、或交易確定已過期且未上鏈時才全額解除鎖定（不收手續費與網路費）；
 //     狀態轉換與解除鎖定／扣除都在同一個 DB 交易內，以條件式 UPDATE 的 RowsAffected 為唯一依據。
 type TronWithdrawRunner struct {
 	db           sqlx.SqlConn
@@ -185,13 +185,13 @@ type signedTx struct {
 }
 
 // prepareSignedTx 請節點建立交易，驗證實際被簽章的位元組內容後才簽章。
-// 鏈上送出數量為 amount - fee（使用者鎖定的總額扣除平台手續費）。回傳錯誤時保證沒有產生簽章。
+// 鏈上送出數量為 amount - fee - network_fee（使用者鎖定的總額扣除平台手續費與網路費）。回傳錯誤時保證沒有產生簽章。
 func (r *TronWithdrawRunner) prepareSignedTx(ctx context.Context, client *tron.Client, w *entity.CryptoWithdrawal) (*signedTx, error) {
 	conf := r.cfg.Tron
 
-	_, _, receive, err := withdrawalAmounts(w)
+	_, _, _, receive, err := withdrawalAmounts(w)
 	if err != nil {
-		return nil, fmt.Errorf("parse amount %s fee %s: %w", w.Amount, w.Fee, err)
+		return nil, fmt.Errorf("parse amount %s fee %s network fee %s: %w", w.Amount, w.Fee, w.NetworkFee, err)
 	}
 	sunAmount, err := tron.USDTToSun(receive.String())
 	if err != nil {
@@ -271,7 +271,7 @@ func (r *TronWithdrawRunner) recordSignedTx(ctx context.Context, id int64, v *tr
 	return affected, nil
 }
 
-// markFailedAndUnfreeze 在同一個交易內把 sending（或既有的 broadcasting）轉為 failed，並把全額鎖定退回可用（不收手續費）。
+// markFailedAndUnfreeze 在同一個交易內把 sending（或既有的 broadcasting）轉為 failed，並把全額鎖定退回可用（不收手續費與網路費）。
 //
 // 轉 failed 帶目前狀態守衛並檢查 RowsAffected：
 // 只有真的完成轉換的執行緒才會解除鎖定，避免重複解除鎖定憑空放大可用餘額；
@@ -279,7 +279,7 @@ func (r *TronWithdrawRunner) recordSignedTx(ctx context.Context, id int64, v *tr
 func (r *TronWithdrawRunner) markFailedAndUnfreeze(ctx context.Context, w *entity.CryptoWithdrawal) {
 	unfrozen := false
 	err := r.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
-		amount, _, _, err := withdrawalAmounts(w)
+		amount, _, _, _, err := withdrawalAmounts(w)
 		if err != nil {
 			return err
 		}
@@ -320,7 +320,7 @@ func (r *TronWithdrawRunner) confirmSending(ctx context.Context, client *tron.Cl
 }
 
 // settleSending 單筆已認領提幣的判定：
-//   - 固化收據成功 → confirmed 並自鎖定額度扣除（送出數量與手續費各一筆流水）；
+//   - 固化收據成功 → confirmed 並自鎖定額度扣除（送出數量、手續費與網路費各一筆流水）；
 //   - 固化收據失敗 → failed 並全額解除鎖定；
 //   - 固化節點查無交易，且已超過 expiration 加緩衝、最新固化區塊時間已晚於 expiration → failed 並全額解除鎖定；
 //   - 其他情況（含任何查詢錯誤）維持原狀，下輪再判定。
@@ -383,13 +383,14 @@ func (r *TronWithdrawRunner) settleSending(ctx context.Context, client *tron.Cli
 }
 
 // confirmAndDeduct 在同一個交易內完成已認領 → confirmed 的狀態轉換與鎖定額度扣除。
-// 扣除總額為 amount：送出數量（amount - fee）寫 crypto_withdraw 流水、手續費寫 fee_deduct 流水（為 0 時不寫），
-// 兩筆都帶提幣訂單編號與 tx_hash。
+// 扣除總額為 amount：送出數量（amount - fee - network_fee）寫 crypto_withdraw 流水、手續費寫 fee_deduct 流水、
+// 網路費寫 network_fee_deduct 流水（費用為 0 時不寫），每筆都帶提幣訂單編號與 tx_hash。
+// 扣除前斷言 receive + fee + networkFee == amount，不符時整筆交易回滾（狀態維持原樣）。
 //
 // 條件式 UPDATE 的 RowsAffected 是唯一的扣除依據：確認流程被重複觸發（重啟、重複輪詢、多副本）時，
 // 第二次的 affected 為 0，直接冪等結束，不會重複扣除；狀態轉換與扣除同屬一個交易，也不會有只成功一半的中間態。
 func (r *TronWithdrawRunner) confirmAndDeduct(ctx context.Context, w *entity.CryptoWithdrawal, txHash string, confirmedAt time.Time) error {
-	_, fee, receive, err := withdrawalAmounts(w)
+	amount, fee, networkFee, receive, err := withdrawalAmounts(w)
 	if err != nil {
 		return err
 	}
@@ -402,9 +403,13 @@ func (r *TronWithdrawRunner) confirmAndDeduct(ctx context.Context, w *entity.Cry
 		if affected == 0 {
 			return nil
 		}
+		// 三筆扣除合計必須等於鎖定的 amount，否則回滾，避免多扣或少扣鎖定額度。
+		if !receive.Add(fee).Add(networkFee).Equal(amount) {
+			return fmt.Errorf("deduction %s + %s + %s does not equal amount %s", receive, fee, networkFee, amount)
+		}
 		deducted = true
 		return r.walletRepo.DeductFrozenForWithdrawalInTx(ctx, session,
-			w.UserID, w.Currency, receive, fee, w.OrderNo, txHash)
+			w.UserID, w.Currency, receive, fee, networkFee, w.OrderNo, txHash)
 	})
 	if err == nil && deducted {
 		appevent.WalletChangedWithPush(r.publisher, w.UserID, w.Currency, "提幣完成", "提幣訂單 "+w.OrderNo+" 已完成")

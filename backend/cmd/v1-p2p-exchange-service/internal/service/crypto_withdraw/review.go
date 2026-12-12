@@ -138,7 +138,7 @@ func (s *cryptoWithdrawReviewService) Reject(ctx context.Context, operatorID, wi
 			return err
 		}
 		rejected = w
-		amount, _, _, err := withdrawalAmounts(w)
+		amount, _, _, _, err := withdrawalAmounts(w)
 		if err != nil {
 			return err
 		}
@@ -186,7 +186,7 @@ func toReviewItem(r *entity.CryptoWithdrawalReviewRow) backend_interface.CryptoW
 		TxHash:       r.TxHash,
 		CreatedAt:    r.CreatedAt.UTC().Format(time.RFC3339),
 	}
-	if amount, fee, receive, err := withdrawalAmounts(&r.CryptoWithdrawal); err == nil {
+	if amount, fee, _, receive, err := withdrawalAmounts(&r.CryptoWithdrawal); err == nil {
 		item.Amount, item.Fee, item.ReceiveAmount = amount.String(), fee.String(), receive.String()
 	}
 	if r.ReviewedAt != nil {
