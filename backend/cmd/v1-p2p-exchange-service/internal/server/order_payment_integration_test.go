@@ -166,6 +166,8 @@ func newPayHarnessWith(t *testing.T, publisher mq.Publisher) *payHarness {
 		{Method: http.MethodGet, Path: "/app/orders/:id/payment", Handler: paymentHandler.Get},
 		{Method: http.MethodPost, Path: "/app/wallets/fiat/deposit", Handler: depositHandler.Create},
 		{Method: http.MethodGet, Path: "/app/wallets/fiat/deposits", Handler: depositHandler.List},
+		{Method: http.MethodGet, Path: "/app/wallets/fiat/deposits/:id", Handler: depositHandler.Get},
+		{Method: http.MethodPost, Path: "/app/wallets/fiat/deposits/:id/payment-url", Handler: depositHandler.RefreshPaymentURL},
 	} {
 		if err := rt.Handle(r.Method, r.Path, appJWT(r.Handler)); err != nil {
 			t.Fatal(err)

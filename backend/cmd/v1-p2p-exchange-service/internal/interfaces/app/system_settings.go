@@ -10,6 +10,6 @@ type SystemSettingsResponse struct {
 	OrderMaxFiat            string `json:"orderMaxFiat" example:"500000"`        // 單筆上限
 	MaxActiveOrders         int64  `json:"maxActiveOrders" example:"1"`          // 同時進行中訂單上限
 	MaxDailyCancellations   int64  `json:"maxDailyCancellations" example:"3"`    // 每日取消上限
-	CardDepositMinFiat      string `json:"cardDepositMinFiat" example:"100"`     // 信用卡充值下限
-	CardDepositMaxFiat      string `json:"cardDepositMaxFiat" example:"50000"`   // 信用卡充值上限
+	CardDepositMinFiat      string `json:"cardDepositMinFiat" example:"100"`     // 充值下限（信用卡與 ATM 共用）
+	CardDepositMaxFiat      string `json:"cardDepositMaxFiat" example:"50000"`   // 充值上限（信用卡與 ATM 共用）
 }

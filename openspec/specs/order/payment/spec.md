@@ -80,7 +80,9 @@
 
 不需 JWT。回應純文字 `1|OK`（已處理，不需重送）或 `0|<原因>`（綠界會重送）。
 
-三條綠界通知路由（含 `/webhook/ecpay/notify`）共同規則：
+充值另有兩條通知路由：`POST /webhook/ecpay/notify`（付款結果）與 `POST /webhook/ecpay/deposit-payment-info`（ATM 取號結果），規則見 [`wallet/deposit`](../../wallet/deposit/spec.md)。
+
+四條綠界通知路由（訂單兩條、充值兩條）共同規則：
 - 處理逾時為綠界查詢逾時（10 秒）加 10 秒；逾時回 HTTP 503 `0|timeout`，處理中 panic 回 HTTP 500 `0|internal error`，綠界會依其規則重送。
 - 請求大小上限與其他路由相同（`MaxBytes`），超過回 413。
 - 通知內容不寫入日誌（任何狀態碼皆同）。

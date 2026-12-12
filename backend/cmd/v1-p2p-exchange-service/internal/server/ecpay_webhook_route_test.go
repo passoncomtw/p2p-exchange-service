@@ -21,6 +21,7 @@ import (
 	orderpaymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_payment"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/handlers"
 	ecpaywebhook_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/ecpay_webhook"
+	fiatdeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/fiat_deposit"
 	"p2p-exchange/pkg/ecpay"
 )
 
@@ -161,7 +162,7 @@ func postForm(t *testing.T, target, body string) (int, string) {
 	return resp.StatusCode, string(out)
 }
 
-// TestECPayWebhookNeverLogsRequestBody 三條綠界通知路由在逾時、panic 與請求過大時，日誌都不含簽章與帳號；
+// TestECPayWebhookNeverLogsRequestBody 綠界通知路由（含充值取號）在逾時、panic 與請求過大時，日誌都不含簽章與帳號；
 // 對照組證明一般 go-zero 路由在 5xx 時確實會把請求內容寫入日誌。
 func TestECPayWebhookNeverLogsRequestBody(t *testing.T) {
 	query, lookup := &webhookBehaviour{}, &webhookBehaviour{}
@@ -193,6 +194,8 @@ func TestECPayWebhookNeverLogsRequestBody(t *testing.T) {
 		{"取號逾時", ecpayPaymentInfoPath, infoBody, 0, time.Second, false, http.StatusServiceUnavailable, ecpayWebhookTimeoutBody},
 		{"查詢 panic", ecpayOrderNotifyPath, notifyBody, 0, 0, true, http.StatusInternalServerError, ecpayWebhookPanicBody},
 		{"入金 panic", ecpayNotifyPath, notifyBody, 0, 0, false, http.StatusInternalServerError, ecpayWebhookPanicBody},
+		{"充值取號 panic", ecpayDepositPaymentInfoPath, infoBody, 0, 0, false, http.StatusInternalServerError, ecpayWebhookPanicBody},
+		{"充值取號請求過大", ecpayDepositPaymentInfoPath, infoBody + "&pad=" + strings.Repeat("A", 8192), 0, 0, false, http.StatusRequestEntityTooLarge, ""},
 		{"請求過大", ecpayOrderNotifyPath, notifyBody + "&pad=" + strings.Repeat("A", 8192), 0, 0, false, http.StatusRequestEntityTooLarge, ""},
 		{"正常回應", ecpayOrderNotifyPath, notifyBody, 0, 0, false, http.StatusOK, "0|payment not confirmed"},
 	}
@@ -246,7 +249,7 @@ func TestECPayWebhookRouterKeepsOtherRoutes(t *testing.T) {
 	inner := http.NewServeMux()
 	inner.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	r := newECPayWebhookRouter(routerAdapter{inner}, map[string]http.Handler{
-		ecpayNotifyPath: bypass, ecpayOrderNotifyPath: bypass, ecpayPaymentInfoPath: bypass,
+		ecpayNotifyPath: bypass, ecpayOrderNotifyPath: bypass, ecpayPaymentInfoPath: bypass, ecpayDepositPaymentInfoPath: bypass,
 	})
 	for _, tc := range []struct {
 		method, path string
@@ -255,6 +258,9 @@ func TestECPayWebhookRouterKeepsOtherRoutes(t *testing.T) {
 		{http.MethodPost, ecpayNotifyPath, http.StatusTeapot},
 		{http.MethodPost, ecpayOrderNotifyPath, http.StatusTeapot},
 		{http.MethodPost, ecpayPaymentInfoPath, http.StatusTeapot},
+		{http.MethodPost, ecpayDepositPaymentInfoPath, http.StatusTeapot},
+		{http.MethodPost, "//webhook/ecpay/./deposit-payment-info/", http.StatusTeapot},
+		{http.MethodGet, ecpayDepositPaymentInfoPath, http.StatusNoContent},
 		{http.MethodPost, "/webhook/ecpay/notify/", http.StatusTeapot},
 		{http.MethodGet, ecpayOrderNotifyPath, http.StatusNoContent},
 		{http.MethodPost, "/webhook/ecpay", http.StatusNoContent},
@@ -266,6 +272,19 @@ func TestECPayWebhookRouterKeepsOtherRoutes(t *testing.T) {
 		r.ServeHTTP(rec, req)
 		if rec.code != tc.want {
 			t.Errorf("%s %s: %d, want %d", tc.method, tc.path, rec.code, tc.want)
+		}
+	}
+}
+
+// TestECPayWebhookRoutesIncludeDepositPaymentInfo 正式的通知路由表包含充值取號路徑，且與表單送出的 PaymentInfoURL 路徑相同。
+func TestECPayWebhookRoutesIncludeDepositPaymentInfo(t *testing.T) {
+	if ecpayDepositPaymentInfoPath != fiatdeposit_service.PaymentInfoPath {
+		t.Fatalf("route %q != PaymentInfoURL path %q", ecpayDepositPaymentInfoPath, fiatdeposit_service.PaymentInfoPath)
+	}
+	routes := newECPayWebhookRoutes(newBehaviourWebhookHandler(&webhookBehaviour{}, &webhookBehaviour{}), 1<<20, ecpayWebhookTimeout)
+	for _, p := range []string{ecpayNotifyPath, ecpayOrderNotifyPath, ecpayPaymentInfoPath, ecpayDepositPaymentInfoPath} {
+		if routes[p] == nil {
+			t.Fatalf("webhook route %s missing", p)
 		}
 	}
 }

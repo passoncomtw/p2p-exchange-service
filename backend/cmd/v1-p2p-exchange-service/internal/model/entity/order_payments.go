@@ -36,7 +36,7 @@ type OrderPayment struct {
 const (
 	PaymentAnomalyLatePayment    = "late_payment"
 	PaymentAnomalyAmountMismatch = "amount_mismatch"
-	// PaymentAnomalyWrongPaymentType 充值訂單：綠界確認的付款方式不是信用卡。
+	// PaymentAnomalyWrongPaymentType 充值訂單：綠界確認的付款方式與訂單的付款方式（信用卡或 ATM）不符。
 	PaymentAnomalyWrongPaymentType = "wrong_payment_type"
 	// PaymentAnomalyCallbackMissing 充值訂單：逾期後綠界查詢為已付款，寬限時間內仍未收到付款通知。
 	PaymentAnomalyCallbackMissing = "callback_missing"

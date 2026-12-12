@@ -24,8 +24,8 @@ func NewBackendPaymentAnomalyHandler(svc paymentanomaly_service.PaymentAnomalySe
 //	@Summary		後台查詢付款異常列表
 //	@Description	需人工處理的付款紀錄，依建立時間新到舊。late_payment：訂單已不在待付款或付款嘗試已非有效時收到付款；
 //	@Description	amount_mismatch：綠界確認的付款金額與應付金額不符（充值訂單為多付或實付換算為 0）；
-//	@Description	wrong_payment_type：充值訂單的付款方式不是信用卡；callback_missing：充值訂單逾期後綠界查詢為已付款，但寬限時間內未收到付款通知。
-//	@Description	orderId 為空代表信用卡充值訂單。status 篩選處理狀態（pending 待處理、resolved 已處理），type 篩選異常類型，空白為不篩選；
+//	@Description	wrong_payment_type：充值訂單實際付款方式與建立時選擇的付款方式（信用卡或 ATM）不符；callback_missing：充值訂單逾期後綠界查詢為已付款，但寬限時間內未收到付款通知。
+//	@Description	orderId 為空代表充值訂單。status 篩選處理狀態（pending 待處理、resolved 已處理），type 篩選異常類型，空白為不篩選；
 //	@Description	其他值回 400。total 為符合篩選條件的總筆數。權限同後台訂單查詢。
 //	@Tags			backend-admin
 //	@Security		ApiKeyAuth

@@ -8,8 +8,8 @@ import (
 	ecpaywebhook_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/ecpay_webhook"
 )
 
-// ECPayWebhookHandler 接收 ECPay 的伺服器端通知（public route，無 JWT）：法幣入金付款結果、
-// 購買訂單付款結果與 ATM 取號結果。
+// ECPayWebhookHandler 接收 ECPay 的伺服器端通知（public route，無 JWT）：充值付款結果、充值 ATM 取號結果、
+// 購買訂單付款結果與購買訂單 ATM 取號結果。
 //
 // 回應格式是 ECPay 通知協定規定的純文字，不是本服務標準的 JSON envelope：
 // 成功回 "1|OK"，失敗回 "0|<message>"，且兩者都是 HTTP 200。
@@ -42,6 +42,31 @@ func NewECPayWebhookHandler(svc ecpaywebhook_service.ECPayWebhookService) *ECPay
 //	@Router			/webhook/ecpay/notify [post]
 func (h *ECPayWebhookHandler) Notify(w http.ResponseWriter, r *http.Request) {
 	h.handle(w, r, h.svc.HandleNotify)
+}
+
+// DepositPaymentInfo 接收充值的綠界 ATM 取號結果通知（PaymentInfoURL）。
+//
+//	@Summary		綠界充值 ATM 取號結果通知
+//	@Description	由 ECPay 以 form-urlencoded 呼叫，不含 JWT。驗簽與 MerchantID 檢查同付款結果通知；查無充值訂單回 0|。
+//	@Description	RtnCode=2 且充值訂單為 ATM 時，BankCode 須為 3 位數字、vAccount 為 1-16 位數字、ExpireDate 可解析、TradeAmt 等於訂單金額，
+//	@Description	才以單一條件式更新寫入銀行代碼、虛擬帳號與繳費期限（只在待付款且尚未取號時寫入一次），並把付款期限延長為繳費期限加 60 分鐘（最長為現在加 3 天）。
+//	@Description	不改變充值訂單狀態與錢包。其餘情況（非 2、非 ATM 訂單、格式或金額不符、已取號、已非待付款）不寫入並回 1|OK。
+//	@Description	回應為純文字：成功 1|OK，失敗 0|錯誤訊息，HTTP 狀態碼一律 200。
+//	@Tags			ecpay-webhook
+//	@Accept			x-www-form-urlencoded
+//	@Produce		plain
+//	@Param			MerchantID		formData	string	true	"綠界商店代號"	Example(2000132)
+//	@Param			MerchantTradeNo	formData	string	true	"對應 fiat_deposits.merchant_trade_no"	Example(P178495360000000)
+//	@Param			RtnCode			formData	string	true	"ATM 取號成功為 2"	Example(2)
+//	@Param			TradeAmt		formData	string	true	"交易金額，須等於充值訂單金額"	Example(1000)
+//	@Param			BankCode		formData	string	true	"銀行代碼（3 位數字）"	Example(812)
+//	@Param			vAccount		formData	string	true	"虛擬帳號（1-16 位數字）"	Example(9103522175887271)
+//	@Param			ExpireDate		formData	string	true	"繳費期限（yyyy/MM/dd，台灣時間當日 23:59:59）"	Example(2026/12/13)
+//	@Param			CheckMacValue	formData	string	true	"ECPay 簽章"
+//	@Success		200				{string}	string	"1|OK"
+//	@Router			/webhook/ecpay/deposit-payment-info [post]
+func (h *ECPayWebhookHandler) DepositPaymentInfo(w http.ResponseWriter, r *http.Request) {
+	h.handle(w, r, h.svc.HandleDepositPaymentInfo)
 }
 
 // OrderNotify 接收購買訂單的綠界付款結果通知（ReturnURL）。

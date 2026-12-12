@@ -46,7 +46,7 @@
 | App (Mobile) | React Native 0.85, Expo SDK 56, React 19, TypeScript 6, Redux/Saga |
 | Web（營運後台、商戶後台） | React 19, MUI 9, Vite 8, JSX, Redux Toolkit/Saga；共用程式在 `frontend/pkg/console-web` |
 | Auth | JWT（App、Backend、Merchant 各自獨立 secret）；商戶另有 TOTP 二次驗證 |
-| 金流 | ECPay（信用卡充值與訂單付款通知） |
+| 金流 | ECPay（充值：信用卡或 ATM 虛擬帳號；訂單付款通知） |
 | 加密貨幣 | Tron（TRX/USDT），鏈上掃描 + 熱錢包出金 |
 
 ## 領域表
@@ -59,7 +59,7 @@
 | order/posting | 掛單發布規則 | `specs/order/posting/` |
 | order/matching | 訂單撮合邏輯 | `specs/order/matching/` |
 | order/payment | 訂單綠界付款 | `specs/order/payment/` |
-| wallet/deposit | 入金（綠界信用卡 / 加密貨幣鏈上） | `specs/wallet/deposit/` |
+| wallet/deposit | 入金（綠界信用卡或 ATM / 加密貨幣鏈上） | `specs/wallet/deposit/` |
 | wallet/withdrawal | 出金（法幣銀行轉帳 / 加密貨幣鏈上） | `specs/wallet/withdrawal/` |
 | app/auth | App 手機號碼註冊與登入 | `specs/app/auth/` |
 | app/kyc | 實名認證 | `specs/app/kyc/` |
@@ -100,6 +100,8 @@ CryptoWithdraw: pending_review → approved → sending → confirmed / failed
                 (門檻內直接建立為 approved；broadcasting 僅限升級前資料)
 FiatDeposit:    pending → paid / failed / expired
 ```
+
+FiatDeposit 付款期限：建立後 30 分鐘。ATM 繳費期限 1 天（建立表單時送 `ExpireDate=1`），取號成功後付款期限延長為繳費期限加 60 分鐘（最長為取號當下加 3 天）；未取號或取號結果無效者 30 分鐘後逾期並移除鎖定。
 
 ## 架構約定
 

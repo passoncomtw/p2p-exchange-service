@@ -19,8 +19,19 @@ import (
 	pkgws "p2p-exchange/pkg/ws"
 )
 
-// creditPaymentTypePrefix 綠界信用卡類付款方式（PaymentType）的前綴，例如 Credit_CreditCard。
-const creditPaymentTypePrefix = "Credit_"
+// paymentTypePrefixes 依充值訂單的付款方式，綠界確認的付款方式（PaymentType）必須具備的前綴：
+// 信用卡為 Credit_（例如 Credit_CreditCard），ATM 為 ATM_（例如 ATM_TAISHIN）。
+// 兩者互不接受；不在表內的付款方式一律不入帳。
+var paymentTypePrefixes = map[string]string{
+	entity.FiatDepositMethodCredit: "Credit_",
+	entity.FiatDepositMethodATM:    "ATM_",
+}
+
+// paymentTypeMatches 綠界確認的付款方式是否與充值訂單建立時選擇的付款方式相符。
+func paymentTypeMatches(method, paymentType string) bool {
+	prefix, ok := paymentTypePrefixes[method]
+	return ok && strings.HasPrefix(paymentType, prefix)
+}
 
 // SettleOutcome 付款確認的處理結果。
 type SettleOutcome int
@@ -28,7 +39,7 @@ type SettleOutcome int
 const (
 	// OutcomeCredited 已入帳：鎖定移除 L，可用增加 min(C, L)。
 	OutcomeCredited SettleOutcome = iota + 1
-	// OutcomeRejected 已確認付款但不入帳（付款方式不是信用卡或實付換算為 0）：轉為 failed、移除鎖定、記異常。
+	// OutcomeRejected 已確認付款但不入帳（付款方式與訂單不符或實付換算為 0）：轉為 failed、移除鎖定、記異常。
 	OutcomeRejected
 	// OutcomeAlreadySettled 同一綠界交易已處理過（重送通知），不再異動。
 	OutcomeAlreadySettled
@@ -66,7 +77,7 @@ func NewSettler(db sqlx.SqlConn, repo fiatdepositrepo.FiatDepositRepository, wal
 type settlement struct {
 	credit      decimal.Decimal // 入帳數量（> 0 時入帳）
 	overpaid    bool            // C > L：只入帳 L，記 amount_mismatch
-	rejectKind  string          // 非空時不入帳：轉 failed、移除鎖定、記此類異常
+	rejectKind  string          // 非空時不入帳：轉 failed、移除鎖定、記此類異常（付款方式不符為 wrong_payment_type）
 	unsupported bool            // 舊單（無匯率或鎖定），不可入帳
 }
 
@@ -74,7 +85,7 @@ func planSettlement(d *entity.FiatDeposit, info *ecpay.TradeInfo) settlement {
 	if !d.ExchangeRate.Valid || !d.LockedUSDT.Valid || !d.LockedUSDT.Decimal.IsPositive() {
 		return settlement{unsupported: true}
 	}
-	if !strings.HasPrefix(info.PaymentType, creditPaymentTypePrefix) {
+	if !paymentTypeMatches(d.PaymentMethod, info.PaymentType) {
 		return settlement{rejectKind: entity.PaymentAnomalyWrongPaymentType}
 	}
 	converted := decimal.Zero

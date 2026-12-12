@@ -138,7 +138,7 @@ func TestAppWalletLockBreakdown(t *testing.T) {
 	if n := h.count(t, `SELECT COUNT(*) FROM crypto_withdrawals WHERE user_id = $1 AND status IN ('approved', 'pending_review')`, user); n != 2 {
 		t.Fatalf("withdrawals in approved/pending_review = %d, want 2", n)
 	}
-	if _, err := deposits.CreateDeposit(ctx, user, "1000"); err != nil {
+	if _, err := deposits.CreateDeposit(ctx, user, "1000", ""); err != nil {
 		t.Fatalf("card deposit: %v", err)
 	}
 	var depositLocked string

@@ -66,3 +66,15 @@ func (c *Client) IncrWithTTL(ctx context.Context, key string, ttl time.Duration)
 	}
 	return incr.Val(), nil
 }
+
+// IncrFixedWindow 固定時間窗計數：key 不存在時建立並設定存活時間 window，之後只加一、不延長存活時間，回傳加一後的值。
+// 以 MULTI/EXEC 依序執行 SET NX PX 與 INCR，不依賴 Redis 7 的 EXPIRE NX。
+func (c *Client) IncrFixedWindow(ctx context.Context, key string, window time.Duration) (int64, error) {
+	pipe := c.rdb.TxPipeline()
+	pipe.SetNX(ctx, key, 0, window)
+	incr := pipe.Incr(ctx, key)
+	if _, err := pipe.Exec(ctx); err != nil {
+		return 0, err
+	}
+	return incr.Val(), nil
+}

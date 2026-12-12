@@ -14,9 +14,16 @@ const (
 	FiatDepositStatusExpired = "expired" // 未完成：逾期且綠界確認未付款
 )
 
-// FiatDeposit 對應 fiat_deposits 表（綠界信用卡充值訂單）。
+// 充值訂單付款方式（fiat_deposits.payment_method）。
+const (
+	FiatDepositMethodCredit = "credit" // 信用卡
+	FiatDepositMethodATM    = "atm"    // ATM 虛擬帳號
+)
+
+// FiatDeposit 對應 fiat_deposits 表（綠界充值訂單，信用卡或 ATM 虛擬帳號）。
 // Amount 為訂單新台幣整數元；MerchantTradeNo 為平台產生的唯一交易號（送給綠界），EcpayOrderNo 為綠界交易編號。
-// 改版前的舊列沒有匯率與鎖定欄位（皆為 NULL）。
+// 改版前的舊列沒有匯率與鎖定欄位（皆為 NULL），付款方式為 credit。
+// BankCode、VirtualAccount、PaymentExpireAt 為 ATM 取號結果，未取號時為 NULL；PageOpenedAt 為付款頁第一次送出表單的時間。
 type FiatDeposit struct {
 	ID              int64               `db:"id"`
 	UserID          int64               `db:"user_id"`
@@ -35,6 +42,11 @@ type FiatDeposit struct {
 	PaidAmount      decimal.NullDecimal `db:"paid_amount"`
 	ExpiresAt       *time.Time          `db:"expires_at"`
 	NotifiedAt      *time.Time          `db:"notified_at"`
+	PaymentMethod   string              `db:"payment_method"`
+	BankCode        *string             `db:"bank_code"`
+	VirtualAccount  *string             `db:"virtual_account"`
+	PaymentExpireAt *time.Time          `db:"payment_expire_at"`
+	PageOpenedAt    *time.Time          `db:"page_opened_at"`
 	CreatedAt       time.Time           `db:"created_at"`
 	UpdatedAt       time.Time           `db:"updated_at"`
 }

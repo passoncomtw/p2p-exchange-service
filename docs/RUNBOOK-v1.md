@@ -225,14 +225,14 @@ curl -s -X POST $B/backend/members/<memberId>/deposit -H "$J" -H "Authorization:
 | `TRON_DEPOSIT_XPUB` | 配發使用者專屬充值地址的帳戶擴充公鑰 | 只放 Secret；未設定時地址配發停用，格式錯誤或與既有地址不一致時啟動失敗 |
 | `ECPAY_HASH_KEY`、`ECPAY_HASH_IV` | 綠界金鑰 | Secret，須與 `MerchantID` 對應；未設定時法幣入金回 503 |
 | `ECPAY_RETURN_URL`、`ECPAY_CLIENT_BACK_URL` | 綠界付款通知與返回頁 | 須為本環境可由綠界連入的網址 |
-| `ECPAY_PUBLIC_BASE_URL` | 本 API 對外 https 基底網址 | 未設定時新建購買訂單不走綠界付款 |
+| `ECPAY_PUBLIC_BASE_URL` | 本 API 對外 https 基底網址 | 未設定時新建購買訂單不走綠界付款、充值回 503；充值 ATM 的取號通知網址（PaymentInfoURL）一律由此組成 `<基底網址>/webhook/ecpay/deposit-payment-info`，須可由綠界從外部連入 |
 | `ECPAY_ALLOW_SIMULATED_PAID` | 是否接受綠界後台模擬付款 | 保持關閉；僅在需要於測試站模擬付款時，由維運人員短暫開啟並於驗證後關閉 |
 
 現況落差：`k8s/backend/deployment.yaml` 未宣告 `MERCHANT_*`、`KYC_ENCRYPTION_KEY`、`TRON_DEPOSIT_XPUB`、`ECPAY_PUBLIC_BASE_URL`、`ECPAY_ALLOW_SIMULATED_PAID`，映像為 `ghcr.io/OWNER/...` 佔位值。部署前須補齊。
 
 ### 8.4 部署注意
 
-- 先套用全部 migration（目前 `001` 至 `025`，已套用者會略過），再部署後端；流程見第 7 節。
+- 先套用全部 migration（目前 `001` 至 `028`，已套用者會略過），再部署後端；流程見第 7 節。
 - `002_seeds.sql` 的 `admin001` 預設密碼為已知值，Demo 環境上線前須更換，不得沿用。
 - `ECPAY_ALLOW_SIMULATED_PAID` 保持關閉；`TRON_DEPOSIT_XPUB` 與熱錢包私鑰只放 Secret，不寫入映像、設定檔、文件或 issue。
 - 測試資料只使用測試網資產與綠界測試信用卡，不得輸入真實卡號。
@@ -244,6 +244,7 @@ curl -s -X POST $B/backend/members/<memberId>/deposit -H "$J" -H "Authorization:
 | #25 USDT 鏈上充值 | 取得專屬充值地址（`022`）；從 Nile 轉入測試 USDT，掃鏈（`023`）達確認數後入帳、產生充值紀錄與帳務流水、增加可用額度；重複掃描不重複入帳 |
 | #27 提領 | App 建立提領、後台審核（`024`）、鎖定後扣除；熱錢包在 Nile 廣播成功與逾時（`021`）情境；駁回時解鎖額度 |
 | #29 綠界信用卡充值 | 建單鎖定額度、開啟綠界測試付款頁（`025`）、使用綠界測試卡付款後回調入帳並由鎖定轉可用；付款失敗或逾時的處理；模擬付款通知在關閉設定下被拒絕 |
+| 充值 ATM（B4） | 以 `method=atm` 建單、開啟綠界測試付款頁並取號；取號通知送達 `/webhook/ecpay/deposit-payment-info`（App 單筆查詢看到銀行代碼、虛擬帳號與繳費期限，付款期限延長）；以綠界測試站模擬 ATM 繳費後付款通知（`PaymentType` 為 `ATM_` 開頭）入帳。取號通知與 ATM 付款通知的實際欄位值尚未在測試站驗證 |
 | #41 新台幣下單與綠界付款 | 以新台幣下單、綠界付款通知更新訂單已付金額（`018`、`019`）與放行期限（`020`）；回調網址由 `ECPAY_PUBLIC_BASE_URL` 組成且可由綠界連入 |
 
 ### 8.6 訂單改為待放行（B1）的部署與回復
@@ -303,7 +304,15 @@ B2 開放商家建立買幣掛單、使用者吃買幣掛單出售 USDT，放行
 - 部署前：以 `git revert` 回復 B2 的 commit。
 - 部署後：只修正前進（fix forward），不回復程式；部署後成立的買幣掛單與訂單依賴 B2 的放行與取消規則。
 
-### 8.8 轉正式上線前待辦
+### 8.8 充值 ATM 與重取付款連結（B4）的部署與回復
+
+- migration `028` 只新增欄位與檢查約束：既有充值訂單的 `payment_method` 為 `credit`，其餘新欄位為空，部署前不需清查。
+- 綠界商店端：確認 `ECPAY_PUBLIC_BASE_URL` 組出的 `/webhook/ecpay/deposit-payment-info` 可由綠界從外部連入；連不到時 ATM 訂單取號後仍在 30 分鐘後逾期並解除鎖定，之後的繳費記 `late_payment`。
+- 已知殘餘風險：取號通知在逾期處理程序把訂單轉為 `expired` 之後才到達或遺失時，虛擬帳號在綠界仍有效；使用者若仍繳費，系統不入帳、記 `late_payment`，由人工退款，不自動救回。於後台付款異常列表追蹤。
+- 付款方式與訂單不符（信用卡訂單收到 ATM 付款或相反）不入帳、記 `wrong_payment_type`，由人工退款。
+- 回復：部署前以 `git revert` 回復 B4 的 commit（migration `028` 的欄位保留無害）；部署後只修正前進。
+
+### 8.9 轉正式上線前待辦
 
 Demo 轉正式前必須完成，且完成前不得收取真實款項：
 

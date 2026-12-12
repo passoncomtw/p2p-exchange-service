@@ -8,23 +8,24 @@
 
 | 渠道 | 幣種 | 觸發方式 |
 |------|------|---------|
-| 信用卡充值（ECPay） | 新台幣付款、入帳 USDT | 用戶在 ECPay 以信用卡付款，Webhook 回呼並經查詢確認 |
+| 充值（ECPay，信用卡或 ATM） | 新台幣付款、入帳 USDT | 用戶在 ECPay 以信用卡付款或 ATM 虛擬帳號轉帳，Webhook 回呼並經查詢確認 |
 | 加密貨幣入金（Tron 鏈上） | TRX / USDT | 鏈上掃描 Scanner Job 自動偵測 |
 
 ---
 
-## 信用卡充值（ECPay，新台幣換 USDT）
+## 充值（ECPay，新台幣換 USDT，信用卡或 ATM）
 
-用戶以新台幣信用卡付款，依建立時固定的匯率取得 USDT。鎖定與入帳的 USDT 沒有鏈上支撐：本版沿用手動入金的增發做法，
+用戶以新台幣付款，依建立時固定的匯率取得 USDT。建立時以 `method` 選擇付款方式（`payment_method`）：空值或 `credit` 為信用卡，
+`atm` 為 ATM 虛擬帳號（其他值 400）；兩者共用金額上下限、鎖定、結案與逾期流程，差別只在付款頁表單、ATM 取號與付款方式比對。鎖定與入帳的 USDT 沒有鏈上支撐：本版沿用手動入金的增發做法，
 入帳時直接增加可用額度。
 
 ### 狀態機
 
 | 狀態 | 說明 |
 |------|------|
-| `pending` | 已建立充值訂單並鎖定 L（預計取得的 USDT），等待付款；付款期限 30 分鐘 |
+| `pending` | 已建立充值訂單並鎖定 L（預計取得的 USDT），等待付款；付款期限 30 分鐘（ATM 取號後延長，見「ATM 取號」） |
 | `paid` | 綠界確認付款，已移除鎖定 L 並入帳 min(C, L) |
-| `failed` | 綠界確認付款但不入帳（付款方式不是信用卡、實付換算為 0），已移除鎖定 L，記付款異常；或改版前未完成的舊單（migration 025 轉入，無匯率與鎖定） |
+| `failed` | 綠界確認付款但不入帳（付款方式與訂單不符、實付換算為 0），已移除鎖定 L，記付款異常；或改版前未完成的舊單（migration 025 轉入，無匯率與鎖定） |
 | `expired` | 逾期且綠界確認未付款或查無交易，已移除鎖定 L，可用不變 |
 
 ```
@@ -33,7 +34,7 @@ pending → failed   (付款通知 + 查詢確認，但不可入帳)
 pending → expired  (逾期處理程序：綠界確認未付款或查無交易)
 ```
 
-`paid`、`failed`、`expired` 為終態。付款未成功的通知（`RtnCode≠1`）不改變狀態，只記錄 `notified_at`。
+`paid`、`failed`、`expired` 為終態。付款未成功的通知（`RtnCode≠1`）不改變狀態，只記錄 `notified_at`。ATM 取號通知不改變狀態與錢包。
 
 ### 數量定義
 
@@ -51,7 +52,7 @@ pending → expired  (逾期處理程序：綠界確認未付款或查無交易)
 6. **一筆待付款**：每位使用者同時最多一筆 `pending`（部分唯一索引），重複建立回 409。
 7. **金額**：只接受新台幣整數元字串，範圍取自系統設定 `card_deposit_min_fiat` ~ `card_deposit_max_fiat`；客戶端不可指定匯率或 USDT 數量。
 8. **鎖定不可動用**：L 計入 `frozen_balance`，不可用於掛單、訂單或提幣；USDT 錢包的鎖定額度 = 進行中掛單 + 賣方進行中訂單 + 未結案提幣 + 待付款充值的 L。
-9. **多付與異常**：C > L 只入帳 L，記 `amount_mismatch`；C = 0 不入帳、轉 `failed`、移除鎖定，記 `amount_mismatch`；付款方式不是信用卡（`PaymentType` 不以 `Credit_` 開頭）不入帳、轉 `failed`、移除鎖定，記 `wrong_payment_type`。異常的 `order_id` 為空，沿用後台付款異常列表（見 [`order/payment`](../../order/payment/spec.md)）。
+9. **多付與異常**：C > L 只入帳 L，記 `amount_mismatch`；C = 0 不入帳、轉 `failed`、移除鎖定，記 `amount_mismatch`；付款方式與訂單不符（`credit` 訂單的 `PaymentType` 不以 `Credit_` 開頭、`atm` 訂單的 `PaymentType` 不以 `ATM_` 開頭）不入帳、轉 `failed`、移除鎖定，記 `wrong_payment_type`，人工退款。異常的 `order_id` 為空，沿用後台付款異常列表（見 [`order/payment`](../../order/payment/spec.md)）。
 10. **模擬付款**：`SimulatePaid=1` 且 `ECPAY_ALLOW_SIMULATED_PAID` 未開啟時回 `1|OK`，不查詢、不入帳。
 11. **逾期處理程序不入帳**：每 60 秒處理逾期的 `pending`，先在交易外查詢綠界：確認未付款（TradeStatus 0）或查無交易（10200095）才轉 `expired` 並移除 L；查詢錯誤、回應不符或狀態不明保持原狀；查詢為已付款時不逾期、等待通知，逾期超過 10 分鐘仍未收到通知記 `callback_missing`，不入帳也不移除鎖定，交人工處理。
 12. **舊單**：migration 025 將既有 `pending` 轉為 `failed`（新欄位為 NULL）；舊單收到付款確認不入帳，記 `late_payment`。
@@ -59,7 +60,20 @@ pending → expired  (逾期處理程序：綠界確認未付款或查無交易)
 ### 付款頁
 
 - 建立回應的 `paymentUrl` 為一次性付款頁 `GET /pay/ecpay/deposit/<token>`：5 分鐘內有效、開啟一次即失效，與訂單付款頁 `/pay/ecpay/<token>` 的代碼分開存放（Redis 鍵前綴 `fiat_deposit:page:`，值為 `fiat_deposits.id`），互不相通。
-- 表單只由充值訂單組出（`ChoosePayment=Credit`）；訂單非 `pending` 或已逾付款期限時一律 404。標頭、CSP、逾時與不記錄請求的處理與訂單付款頁相同。
+- 表單只由充值訂單組出：信用卡 `ChoosePayment=Credit`；ATM `ChoosePayment=ATM`，並明確送出 `ExpireDate=1`（繳費期限 1 天）與 `PaymentInfoURL`（一律以 `ECPAY_PUBLIC_BASE_URL` 組出 `/webhook/ecpay/deposit-payment-info`，不受 `ECPAY_RETURN_URL` 覆寫）。
+- 綠界對同一 `MerchantTradeNo` 只接受一次表單：付款頁開啟時以條件式 UPDATE 記錄 `page_opened_at`（`WHERE status = 'pending' AND page_opened_at IS NULL`），影響 0 列表示已開啟過，不再送出表單。同一訂單同時有多個有效連結時，只有第一個被開啟者送出表單。
+- 訂單非 `pending`、已逾付款期限或付款頁已開啟過時一律 404。標頭、CSP、逾時與不記錄請求的處理與訂單付款頁相同。
+- 重取連結：`POST /app/wallets/fiat/deposits/:id/payment-url`，只限本人、`pending`、未逾付款期限且 `page_opened_at` 為空，產生新的一次性連結（5 分鐘內有效），不改訂單與錢包、不作廢舊連結；實名檢查同建立充值；每位使用者 10 分鐘內最多 5 次（固定時間窗，自第一次起算，Redis 鍵 `fiat_deposit:refresh:<uid>`），超過 429。
+
+### ATM 取號
+
+- 綠界以 `POST /webhook/ecpay/deposit-payment-info` 通知取號結果。驗簽與 MerchantID 同付款通知；查無訂單回 `0|`。
+- 只處理 `RtnCode=2` 且訂單為 `atm`：`BankCode` 須為 3 位數字、`vAccount` 為 1-16 位數字、`ExpireDate` 須存在且可解析（只有日期時取台灣時間當日 23:59:59）、`TradeAmt` 須為整數元且等於訂單金額；任一不符只記日誌（不含帳號與簽章），不寫入，回 `1|OK`。
+- 寫入以單一條件式 UPDATE（`WHERE status = 'pending' AND payment_method = 'atm' AND virtual_account IS NULL`）寫入 `bank_code`、`virtual_account`、`payment_expire_at`，並將 `expires_at` 延長為 `GREATEST(expires_at, LEAST(payment_expire_at + 60 分鐘, NOW() + 3 天))`（只延長、不縮短）；只寫入一次，重送或亂序影響 0 列，回 `1|OK`。不改狀態、不碰錢包。
+- 條件不含 `expires_at`：已過原期限但逾期程序尚未處理的訂單仍可延長。與逾期（`status = 'pending' AND expires_at <= NOW()`）的互斥由同一列的列鎖與 READ COMMITTED 重新評估保證，只有一方影響 1 列。
+- 取號失敗或取號結果無效時 `expires_at` 維持原本的 30 分鐘，逾期後照常移除鎖定。
+- 已知殘餘風險：取號通知在訂單逾期之後才到達或遺失時，虛擬帳號在綠界仍有效，之後的繳費依 BC-4 記 `late_payment`，人工退款，不自動救回。
+- 取號結果只回給本人（App 單筆與列表），後台充值列表不顯示虛擬帳號。
 
 ### 流水
 
@@ -185,17 +199,23 @@ pending → confirmed  (固化收據驗證通過，且使用者與金額與記�
 
 ## API 摘要
 
-### 信用卡充值建立
+### 充值建立
 `POST /app/wallets/fiat/deposit`
 
-請求：`{ amount: "1000" }`（新台幣整數元）
-回應：`{ id, merchantTradeNo, status: "pending", amount, exchangeRate, rateSource, rateUpdatedAt, expectedUsdt, expiresAt, paymentUrl }`
-錯誤：400 金額不合法、403（`40303`）未通過實名、409 已有待付款、503 ECPay 未啟用／匯率不可用／付款頁無法使用。
+請求：`{ amount: "1000", method: "atm" }`（新台幣整數元；`method` 選填，空值或 `credit` 為信用卡、`atm` 為 ATM）
+回應：`{ id, merchantTradeNo, paymentMethod, status: "pending", amount, exchangeRate, rateSource, rateUpdatedAt, expectedUsdt, expiresAt, paymentUrl }`
+錯誤：400 金額或付款方式不合法、403（`40303`）未通過實名、409 已有待付款、503 ECPay 未啟用／匯率不可用／付款頁無法使用。
 
-### 信用卡充值記錄
-`GET /app/wallets/fiat/deposits`
+### 充值記錄與單筆
+`GET /app/wallets/fiat/deposits`、`GET /app/wallets/fiat/deposits/:id`
 
-每筆含 `merchantTradeNo`、`amount`、`status`（`pending`／`paid`／`failed`／`expired`）、`exchangeRate`、`lockedUsdt`、`creditedUsdt`、`paidAmount`、`paymentType`、`expiresAt`、`paidAt`、`createdAt`。
+每筆含 `id`、`currency`、`merchantTradeNo`、`amount`、`status`（`pending`／`paid`／`failed`／`expired`）、`exchangeRate`、`lockedUsdt`、`creditedUsdt`、`paidAmount`、`paymentType`、`expiresAt`、`paidAt`、`createdAt`、`paymentMethod`、`bankCode`、`virtualAccount`、`paymentExpireAt`（後三者 ATM 取號後才有值，否則 null）。
+單筆以 `WHERE id = $1 AND user_id = $2` 單一查詢：不存在與非本人回相同的 404；id 不是正整數 400。
+
+### 重取付款頁連結
+`POST /app/wallets/fiat/deposits/:id/payment-url`
+
+回應：`{ id, paymentUrl }`。錯誤：400 id 格式錯誤、403（`40303`）未通過實名、404 不存在或非本人、409 付款頁已開啟過／已逾期／已結案、429 重取次數過多、503 ECPay 未啟用或付款頁無法使用。規則見「付款頁」。
 
 ### 加密貨幣入金地址查詢
 `GET /app/wallets/crypto/deposit-info`（商家：`GET /merchant/wallets/crypto/deposit-info`）
@@ -216,8 +236,8 @@ pending → confirmed  (固化收據驗證通過，且使用者與金額與記�
 
 - 依建立時間新到舊分頁（limit 預設 20、上限 100），回傳 `{ list, total }`；`status` 未帶或 `all` 為全部，不合法為 400
 - 鏈上：`status` 為 `pending`、`confirmed`、`failed`；每筆含使用者帳號、`orderNo`、專屬充值地址 `depositAddress`（熱錢包 memo 的舊資料為 null）、`amount`、`txHash`、`status`、`createdAt`、`confirmedAt`
-- 信用卡：每筆含使用者帳號、`merchantTradeNo`、`amount`（新台幣）、`paidAmount`、`exchangeRate`、`lockedUsdt`、`creditedUsdt`、`ecpayOrderNo`、`status`、`createdAt`、`expiresAt`、`paidAt`；改版前舊單的匯率與鎖定欄位為 null
-- 信用卡對外 `status`：
+- 充值（新台幣）：每筆含使用者帳號、`merchantTradeNo`、`amount`（新台幣）、`paidAmount`、`exchangeRate`、`lockedUsdt`、`creditedUsdt`、`ecpayOrderNo`、`status`、`createdAt`、`expiresAt`、`paidAt`；改版前舊單的匯率與鎖定欄位為 null
+- 充值對外 `status`：
 
 | 對外狀態 | 條件 |
 |----------|------|
@@ -230,10 +250,11 @@ pending → confirmed  (固化收據驗證通過，且使用者與金額與記�
 - 本版不提供財務人工補單，也沒有任何寫入端點（避免增發入口）
 
 ### ECPay Webhook（系統內部）
-`POST /webhook/ecpay/notify`
+`POST /webhook/ecpay/notify`、`POST /webhook/ecpay/deposit-payment-info`
 
-- 由 ECPay 主動呼叫，不需 JWT
-- 驗簽並經查詢確認後依上述規則結案（入帳 USDT 或不入帳並記異常）
+- 由 ECPay 主動呼叫，不需 JWT；回應一律 HTTP 200 純文字 `1|OK` 或 `0|訊息`
+- 付款通知：驗簽並經查詢確認後依上述規則結案（入帳 USDT 或不入帳並記異常）
+- 取號通知：依「ATM 取號」只寫入一次取號結果並延長付款期限
 
 ---
 
@@ -242,9 +263,9 @@ pending → confirmed  (固化收據驗證通過，且使用者與金額與記�
 | 層級 | 路徑 |
 |------|------|
 | ECPay Webhook | `backend/cmd/v1-p2p-exchange-service/internal/service/ecpay_webhook/service.go` |
-| 信用卡充值（建立、付款頁、結案、逾期） | `backend/cmd/v1-p2p-exchange-service/internal/service/fiat_deposit/` |
+| 充值（建立、付款頁、重取連結、結案、逾期） | `backend/cmd/v1-p2p-exchange-service/internal/service/fiat_deposit/` |
 | 後台充值列表 | `backend/cmd/v1-p2p-exchange-service/internal/service/backend_deposit/service.go` |
-| 信用卡充值資料表變更 | `backend/migrations/025_fiat_deposit_card_usdt.sql` |
+| 充值資料表變更 | `backend/migrations/025_fiat_deposit_card_usdt.sql`、`backend/migrations/028_fiat_deposit_atm.sql`（付款方式與 ATM 取號欄位） |
 | Tron Scanner | `backend/cmd/v1-p2p-exchange-service/internal/service/crypto_deposit/scanner_runner.go` |
 | Model | `backend/cmd/v1-p2p-exchange-service/internal/model/entity/fiat_deposits.go`, `backend/cmd/v1-p2p-exchange-service/internal/model/entity/crypto_deposits.go` |
 | Tron 節點用戶端 | `backend/pkg/tron/` |

@@ -60,7 +60,7 @@ func TestAppLedgerMerchantName(t *testing.T) {
 	if _, err := withdrawals.RequestWithdraw(ctx, user, bizTronAddress, "20", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := deposits.CreateDeposit(ctx, user, "1000"); err != nil {
+	if _, err := deposits.CreateDeposit(ctx, user, "1000", ""); err != nil {
 		t.Fatal(err)
 	}
 

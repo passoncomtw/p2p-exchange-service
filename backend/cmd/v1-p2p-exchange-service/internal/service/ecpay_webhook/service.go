@@ -1,5 +1,5 @@
-// Package ecpaywebhook_service 處理 ECPay 的伺服器端通知（Webhook）：信用卡充值付款結果、
-// 購買訂單付款結果與 ATM 取號結果。
+// Package ecpaywebhook_service 處理 ECPay 的伺服器端通知（Webhook）：充值付款結果、充值 ATM 取號結果、
+// 購買訂單付款結果與購買訂單 ATM 取號結果。
 //
 // 這些端點沒有 JWT 保護，呼叫方身分完全靠 ECPay 的 CheckMacValue 簽章驗證。任何寫入之前依序確認：
 //  1. conf.IsEnabled()：HashKey/HashIV 未注入時一律拒絕（空金鑰任何人都能自算出合法簽章）。
@@ -10,7 +10,9 @@
 // 付款成功（RtnCode=1）的通知只是付款的線索：本服務另以綠界「查詢訂單」確認已付款
 // （回應驗章通過、商店代號與交易號相符、TradeStatus=1），查詢失敗或未確認時回 0| 讓綠界重送。
 // 一律只採用查詢確認的金額：
-//   - 信用卡充值：入帳數量依實付金額與建立時固定的匯率換算，不超過建立時鎖定的數量（見 fiatdeposit_service.Settler）。
+//   - 充值（信用卡或 ATM）：入帳數量依實付金額與建立時固定的匯率換算，不超過建立時鎖定的數量（見 fiatdeposit_service.Settler）。
+//
+// 充值的 ATM 取號結果只寫入銀行代碼、虛擬帳號、繳費期限並延長付款期限，不改狀態、不碰錢包（見 HandleDepositPaymentInfo）。
 //   - 購買訂單：v1.0.0 起訂單建立即待放行，付款確認不再改變訂單狀態與實付金額，
 //     確認付款的通知一律記一筆逾期付款異常（late_payment）供人工處理。
 package ecpaywebhook_service
@@ -18,8 +20,11 @@ package ecpaywebhook_service
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 	"time"
+
+	"github.com/shopspring/decimal"
 
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -52,13 +57,23 @@ var taipei = time.FixedZone("Asia/Taipei", 8*60*60)
 
 var errNotConfirmed = errors.New("payment not confirmed by gateway")
 
+// 充值 ATM 取號結果的格式：銀行代碼 3 位數字、虛擬帳號 1-16 位數字、通知金額為整數元。
+var (
+	bankCodePattern       = regexp.MustCompile(`^[0-9]{3}$`)
+	virtualAccountPattern = regexp.MustCompile(`^[0-9]{1,16}$`)
+	tradeAmtPattern       = regexp.MustCompile(`^[0-9]{1,12}$`)
+)
+
 // ECPayWebhookService 處理 ECPay 通知。
 //
 // 回傳的 ok/message 直接對應 ECPay 通知協定的回應內容（"1|OK" / "0|<message>"）：
 // ok=true 代表本次通知已處理完畢、ECPay 不需再重送；ok=false 代表未被接受，ECPay 會依其重送機制再送一次。
 type ECPayWebhookService interface {
-	// HandleNotify 處理信用卡充值的付款結果通知：確認付款後依實付金額入帳（或不入帳並記異常）；付款未成功只記錄通知時間。
+	// HandleNotify 處理充值的付款結果通知：確認付款後依實付金額入帳（或不入帳並記異常）；付款未成功只記錄通知時間。
 	HandleNotify(ctx context.Context, params map[string]string) (ok bool, message string)
+	// HandleDepositPaymentInfo 處理充值的 ATM 取號結果通知：格式與金額相符時只寫入一次取號結果並延長付款期限，
+	// 不改狀態、不碰錢包；不符或已寫入過一律回 1|OK 不寫入。
+	HandleDepositPaymentInfo(ctx context.Context, params map[string]string) (ok bool, message string)
 	// HandleOrderNotify 處理購買訂單的付款結果通知：確認付款後只記付款異常，不改變訂單與付款嘗試。
 	HandleOrderNotify(ctx context.Context, params map[string]string) (ok bool, message string)
 	// HandleOrderPaymentInfo 處理購買訂單的 ATM 取號結果通知：只記錄虛擬帳號與繳費期限，不改變訂單。
@@ -212,13 +227,68 @@ func (s *ecpayWebhookService) HandleNotify(ctx context.Context, params map[strin
 	switch outcome {
 	case fiatdeposit_service.OutcomeCredited:
 		logx.WithContext(ctx).Infof("[%s] deposit credited: id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
-		appevent.WalletChangedWithPush(s.publisher, deposit.UserID, fiatdeposit_service.CreditCurrency, "充值已入帳", "信用卡充值已完成")
+		appevent.WalletChangedWithPush(s.publisher, deposit.UserID, fiatdeposit_service.CreditCurrency, "充值已入帳", "充值已完成")
 	case fiatdeposit_service.OutcomeRejected:
 		logx.WithContext(ctx).Errorf("[%s] deposit not credited, anomaly recorded: id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
 	case fiatdeposit_service.OutcomeLatePayment:
 		logx.WithContext(ctx).Errorf("[%s] late deposit payment recorded: id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
 	}
 	return true, "OK"
+}
+
+func (s *ecpayWebhookService) HandleDepositPaymentInfo(ctx context.Context, params map[string]string) (bool, string) {
+	const tag = "ecpay-deposit-payment-info"
+	if ok, msg := s.authenticate(ctx, tag, params); !ok {
+		return false, msg
+	}
+	tradeNo := params["MerchantTradeNo"]
+	deposit, err := s.repo.FindByMerchantTradeNo(ctx, tradeNo)
+	if err != nil {
+		if errors.Is(err, sqlx.ErrNotFound) {
+			logx.WithContext(ctx).Errorf("[%s] deposit not found: tradeNo=%s", tag, tradeNo)
+			return false, "deposit not found"
+		}
+		logx.WithContext(ctx).Errorf("[%s] find deposit tradeNo=%s: %v", tag, tradeNo, err)
+		return false, "internal error"
+	}
+	// 以下日誌只記充值訂單 ID 與交易號，不記銀行代碼、虛擬帳號、簽章或整包通知。
+	if params["RtnCode"] != rtnCodeATMIssued || deposit.PaymentMethod != entity.FiatDepositMethodATM {
+		logx.WithContext(ctx).Infof("[%s] ignored: id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
+		return true, "OK"
+	}
+	bankCode, account := params["BankCode"], params["vAccount"]
+	expireAt := parseExpireDate(params["ExpireDate"])
+	if !bankCodePattern.MatchString(bankCode) || !virtualAccountPattern.MatchString(account) || expireAt == nil {
+		logx.WithContext(ctx).Errorf("[%s] invalid payment info format, not recorded: id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
+		return true, "OK"
+	}
+	if !tradeAmtEquals(params["TradeAmt"], deposit.Amount) {
+		logx.WithContext(ctx).Errorf("[%s] trade amount mismatch, not recorded: id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
+		return true, "OK"
+	}
+	n, err := s.repo.RecordATMInfo(ctx, deposit.ID, bankCode, account, *expireAt)
+	if err != nil {
+		logx.WithContext(ctx).Errorf("[%s] record payment info: id=%d tradeNo=%s: %v", tag, deposit.ID, tradeNo, err)
+		return false, "internal error"
+	}
+	if n == 0 {
+		logx.WithContext(ctx).Infof("[%s] not recorded (already recorded or no longer pending): id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
+		return true, "OK"
+	}
+	logx.WithContext(ctx).Infof("[%s] payment info recorded: id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
+	return true, "OK"
+}
+
+// tradeAmtEquals 通知的 TradeAmt（整數元）是否等於充值訂單金額；缺漏或格式不合一律視為不符。
+func tradeAmtEquals(notified, orderAmount string) bool {
+	if !tradeAmtPattern.MatchString(notified) {
+		return false
+	}
+	want, err := decimal.NewFromString(orderAmount)
+	if err != nil {
+		return false
+	}
+	return decimal.RequireFromString(notified).Equal(want)
 }
 
 // findOrderPayment 依通知的交易號查付款嘗試；查不到或查詢失敗回 ok=false。
