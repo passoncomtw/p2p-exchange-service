@@ -468,9 +468,6 @@ API 同「訂單完成」，另有 `PUT /app/orders/:id/cancel`（`server/app_ro
 | 商家買幣掛單列表與單筆查詢 | `GET /app/listings` 只回 `type='sell'`（`repository/listing/repository.go:115-118`） | market-sell、detail-sell |
 | 以買幣掛單建立出售訂單並鎖定賣方 USDT | `POST /app/orders` 只接受 sell 掛單（`service/order/service.go:242-245`） | detail-sell、waiting-sell |
 | 使用者出售給商家時由商家放行 | Confirm 以 `order.SellerID` 檢查（`service/order/service.go`），此情境賣方是使用者 | waiting-sell |
-| 單筆充值訂單查詢 | 只有 `GET /app/wallets/fiat/deposits`（`server/app_routes.go:24`） | topup、topup-done |
-| 重新取得付款頁連結 | 只有建立訂單回應的一次性 `paymentUrl`（`interfaces/app/fiat_deposit.go`） | topup |
-| 以 ATM 虛擬帳號建立充值訂單 | 付款表單固定 `ChoosePayment=Credit`（`service/fiat_deposit/service.go:298`） | deposit-bank、topup-atm、topup-bank |
 | 服務條款、隱私權政策內容 | `server/app_routes.go` 無相關路由 | register |
 
 ### 現有路由缺的欄位
@@ -478,7 +475,6 @@ API 同「訂單完成」，另有 `PUT /app/orders/:id/cancel`（`server/app_ro
 | 路由 | 缺的欄位 | 使用頁面 |
 |------|----------|----------|
 | `GET /app/wallets/crypto/withdraw-info`（response） | 自動通過門檻金額 | withdraw |
-| `GET /app/wallets/fiat/deposits`（response） | 銀行代碼、虛擬帳號 | topup-bank |
 
 ### 已補的欄位（B3）
 
@@ -490,6 +486,15 @@ API 同「訂單完成」，另有 `PUT /app/orders/:id/cancel`（`server/app_ro
 | `GET /app/system-settings`（response） | `releaseTimeoutMinutes` | detail、detail-sell、waiting |
 | `GET /app/wallets`（response） | 每筆 `withdrawLocked`、`orderLocked`、`depositLocked`，USDT 三者合計等於 `frozenBalance`，其他幣別為 `"0"` | wallet |
 | `GET /app/wallets/:currency/ledgers`（response） | 每筆 `merchantName`：訂單流水的掛單擁有者商家名稱，其他流水為空字串 | wallet |
+
+### 已補的路由與欄位（B4）
+
+| 路由 | 補上的能力或欄位 | 使用頁面 |
+|------|------------------|----------|
+| `GET /app/wallets/fiat/deposits/:id` | 單筆充值訂單查詢，只回本人；不存在與非本人同為 404 | topup、topup-done、topup-bank |
+| `POST /app/wallets/fiat/deposits/:id/payment-url` | 重取付款頁連結：只限付款頁從未開啟過、待付款且未逾期的訂單（開啟過回 409）；實名檢查同建單；每人 10 分鐘最多 5 次 | topup |
+| `POST /app/wallets/fiat/deposit`（request、response） | request `method`（空值或 `credit` 為信用卡、`atm` 為 ATM）；response `paymentMethod`。ATM 繳費期限 1 天，取號後付款期限延長 | deposit-bank、topup-atm |
+| `GET /app/wallets/fiat/deposits`、`GET /app/wallets/fiat/deposits/:id`（response） | 每筆 `paymentMethod`、`bankCode`、`virtualAccount`、`paymentExpireAt`（ATM 取號後才有值） | topup-bank |
 
 ### 流程缺口（路由存在）
 
