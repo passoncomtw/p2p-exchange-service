@@ -48,17 +48,20 @@ const (
 
 var (
 	errFeeChanged          = apierrors.New(409, "手續費已變更，請重新確認提幣資訊")
+	errNetworkFeeChanged   = apierrors.New(409, "網路費已變更，請重新確認提幣資訊")
 	errPendingReviewLimit  = apierrors.New(400, fmt.Sprintf("待審核的提幣已達上限（%d 筆），請待審核完成後再申請", maxPendingReviewPerUser))
-	errAmountNotAboveFee   = apierrors.New(400, "提幣數量須大於手續費")
+	errAmountNotAboveFees  = apierrors.New(400, "提幣數量須大於手續費與網路費合計")
 	errAmountTooManyDigits = apierrors.New(400, fmt.Sprintf("提幣數量最多 %d 位小數", usdtChainDecimals))
 )
 
 // CryptoWithdrawService 提供 App 與商家共用的鏈上 USDT 提幣申請與查詢。
 type CryptoWithdrawService interface {
-	// RequestWithdraw 在同一交易內鎖定使用者錢包、依系統設定計算手續費與是否需審核、鎖定可用額度並建立提幣。
+	// RequestWithdraw 在同一交易內鎖定使用者錢包、依系統設定計算手續費、網路費與是否需審核、鎖定可用額度並建立提幣。
+	// 兩費用皆從 amount 內扣，鎖定總額為 amount；數量須大於兩費用合計。
 	// 數量不超過自動通過門檻時直接通過，否則待後台審核；實際出金由 TronWithdrawRunner 非同步處理。
-	// expectedFee 非空且與目前手續費不同時回 409，不建立提幣。
-	RequestWithdraw(ctx context.Context, uid int64, toAddress, amount, expectedFee string) (*app_interface.CryptoWithdrawalItem, error)
+	// expectedFee 非空且與目前手續費不同時回 409；expectedNetworkFee 必填（空白或無效回 400），與目前網路費不同時回 409；
+	// 回 409 時不建立提幣。
+	RequestWithdraw(ctx context.Context, uid int64, toAddress, amount, expectedFee, expectedNetworkFee string) (*app_interface.CryptoWithdrawalItem, error)
 	// ListWithdrawals 分頁回傳使用者的提幣記錄。
 	ListWithdrawals(ctx context.Context, uid int64, limit, offset int64) (*app_interface.AppListCryptoWithdrawalsResponse, error)
 	// GetWithdrawInfo 回傳建立提幣前顯示的手續費與最低數量（不含自動通過門檻）。
@@ -98,10 +101,11 @@ func parseWithdrawAmount(raw string) (decimal.Decimal, error) {
 	return parsed, nil
 }
 
-func (s *cryptoWithdrawService) RequestWithdraw(ctx context.Context, uid int64, toAddress, amount, expectedFee string) (*app_interface.CryptoWithdrawalItem, error) {
+func (s *cryptoWithdrawService) RequestWithdraw(ctx context.Context, uid int64, toAddress, amount, expectedFee, expectedNetworkFee string) (*app_interface.CryptoWithdrawalItem, error) {
 	toAddress = strings.TrimSpace(toAddress)
 	amount = strings.TrimSpace(amount)
 	expectedFee = strings.TrimSpace(expectedFee)
+	expectedNetworkFee = strings.TrimSpace(expectedNetworkFee)
 
 	if toAddress == "" {
 		return nil, apierrors.New(400, "toAddress 為必填")
@@ -125,6 +129,13 @@ func (s *cryptoWithdrawService) RequestWithdraw(ctx context.Context, uid int64, 
 		}
 		parsedExpectedFee = &fee
 	}
+	if expectedNetworkFee == "" {
+		return nil, apierrors.New(400, "expectedNetworkFee 為必填")
+	}
+	parsedExpectedNetworkFee, err := money.Parse(expectedNetworkFee)
+	if err != nil || parsedExpectedNetworkFee.IsNegative() {
+		return nil, apierrors.New(400, "無效的 expectedNetworkFee")
+	}
 
 	var created *entity.CryptoWithdrawal
 	if err := s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
@@ -136,12 +147,16 @@ func (s *cryptoWithdrawService) RequestWithdraw(ctx context.Context, uid int64, 
 		if err != nil {
 			return fmt.Errorf("read system settings: %w", err)
 		}
-		fee := settings.WithdrawFee
+		// 兩費用取自同一次讀取的設定，並保存在單上；之後的扣除與鏈上送出一律以單上的值計算。
+		fee, networkFee := settings.WithdrawFee, settings.WithdrawNetworkFee
 		if parsedExpectedFee != nil && !parsedExpectedFee.Equal(fee) {
 			return errFeeChanged
 		}
-		if !parsedAmount.GreaterThan(fee) {
-			return errAmountNotAboveFee
+		if !parsedExpectedNetworkFee.Equal(networkFee) {
+			return errNetworkFeeChanged
+		}
+		if !parsedAmount.GreaterThan(fee.Add(networkFee)) {
+			return errAmountNotAboveFees
 		}
 
 		autoApprove := !parsedAmount.GreaterThan(settings.WithdrawAutoApproveThreshold)
@@ -156,11 +171,12 @@ func (s *cryptoWithdrawService) RequestWithdraw(ctx context.Context, uid int64, 
 		}
 
 		row, err := s.repo.CreateInTx(ctx, session, &entity.CryptoWithdrawal{
-			UserID:    uid,
-			Currency:  usdtCurrency,
-			Amount:    parsedAmount.String(),
-			Fee:       fee.String(),
-			ToAddress: toAddress,
+			UserID:     uid,
+			Currency:   usdtCurrency,
+			Amount:     parsedAmount.String(),
+			Fee:        fee.String(),
+			NetworkFee: networkFee.String(),
+			ToAddress:  toAddress,
 		}, autoApprove)
 		if err != nil {
 			return err

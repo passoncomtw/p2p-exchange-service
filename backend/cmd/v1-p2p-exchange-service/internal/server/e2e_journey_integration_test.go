@@ -805,14 +805,14 @@ func TestE2EJourney(t *testing.T) {
 	})
 
 	step("11 提幣：審核通過與駁回、廣播、鏈上確認、帳本可追溯", func(t *testing.T) {
-		e.exec(t, `UPDATE system_settings SET withdraw_fee = 1, withdraw_auto_approve_threshold = 100 WHERE id = 1`)
+		e.exec(t, `UPDATE system_settings SET withdraw_fee = 1, withdraw_network_fee = 0, withdraw_auto_approve_threshold = 100 WHERE id = 1`)
 		e.extraWant(t, "unverified withdraw", http.StatusForbidden, http.MethodPost, "/app/wallets/crypto/withdraw", rejected.token, withdrawBody("120"))
 
 		availBefore, _ := e.usdt(t, buyer.kycUser)
 		create := func(amount string) int64 {
 			t.Helper()
 			e.extraWant(t, "withdraw "+amount, http.StatusOK, http.MethodPost, "/app/wallets/crypto/withdraw", buyer.token,
-				fmt.Sprintf(`{"toAddress":%q,"amount":%q}`, e2eRecipient, amount))
+				fmt.Sprintf(`{"toAddress":%q,"amount":%q,"expectedNetworkFee":"0"}`, e2eRecipient, amount))
 			return int64(e.count(t, `SELECT id FROM crypto_withdrawals WHERE user_id = $1 AND amount = $2`, buyer.id, amount))
 		}
 		withdrawApprovedID = create("120")

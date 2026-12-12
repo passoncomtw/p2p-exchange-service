@@ -212,7 +212,7 @@ func (s *merchantTradeService) RequestWithdraw(ctx context.Context, m Merchant, 
 	if err := s.authSvc.VerifyActionCode(ctx, m.Session, req.TOTPCode); err != nil {
 		return nil, err
 	}
-	resp, err := s.withdrawSvc.RequestWithdraw(ctx, m.AppUserID, req.ToAddress, req.Amount, req.ExpectedFee)
+	resp, err := s.withdrawSvc.RequestWithdraw(ctx, m.AppUserID, req.ToAddress, req.Amount, req.ExpectedFee, req.ExpectedNetworkFee)
 	if err != nil {
 		return nil, err
 	}

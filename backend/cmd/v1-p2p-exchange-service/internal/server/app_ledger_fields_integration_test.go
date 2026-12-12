@@ -57,7 +57,7 @@ func TestAppLedgerMerchantName(t *testing.T) {
 	// 本人的舊 sell 掛單：掛單鎖定流水（L 開頭）。
 	h.legacySellListing(t, user, h.fundedAppUser(t, "1"), "50", "300")
 	// 提幣與信用卡充值流水。
-	if _, err := withdrawals.RequestWithdraw(ctx, user, bizTronAddress, "20", ""); err != nil {
+	if _, err := withdrawals.RequestWithdraw(ctx, user, bizTronAddress, "20", "", "0"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := deposits.CreateDeposit(ctx, user, "1000", ""); err != nil {

@@ -70,7 +70,7 @@ func (h *CryptoWithdrawHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	// 提幣歸屬人一律取自 JWT context，不接受 request body 指定。
 	uid := ctxUID(r)
-	resp, err := h.svc.RequestWithdraw(r.Context(), uid, req.ToAddress, req.Amount, req.ExpectedFee)
+	resp, err := h.svc.RequestWithdraw(r.Context(), uid, req.ToAddress, req.Amount, req.ExpectedFee, req.ExpectedNetworkFee)
 	if err != nil {
 		code := appErrCode(err)
 		httpx.WriteJsonCtx(r.Context(), w, code, response.Fail(code, err.Error()))

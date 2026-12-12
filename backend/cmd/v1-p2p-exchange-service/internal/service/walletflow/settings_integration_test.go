@@ -307,7 +307,7 @@ func TestWithdrawAndTakeListingDoNotDeadlock(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			_, withdrawErr = withdrawSvc.RequestWithdraw(ctx, taker.id, validTronAddress, "10", "")
+			_, withdrawErr = withdrawSvc.RequestWithdraw(ctx, taker.id, validTronAddress, "10", "", "0")
 		}()
 		close(start)
 		wg.Wait()

@@ -3,10 +3,13 @@ package app_interface
 // CryptoWithdrawRequest 鏈上 USDT 提幣申請；提幣歸屬人取自 JWT，不接受呼叫端指定。
 type CryptoWithdrawRequest struct {
 	ToAddress string `json:"toAddress" example:"TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf"` // Tron Base58Check 地址
-	// Amount 自可用額度扣除的總額（含平台手續費）：十進位正數字串，最多 6 位小數，最低 10 USDT，且須大於手續費。
+	// Amount 自可用額度鎖定的總額（含平台手續費與網路費）：十進位正數字串，最多 6 位小數，最低 10 USDT，
+	// 且須大於手續費加網路費。鏈上送出 Amount - 手續費 - 網路費。
 	Amount string `json:"amount" example:"10"`
 	// ExpectedFee 畫面顯示的平台手續費；有帶且與目前設定不同時回 409，不建立提幣。
 	ExpectedFee string `json:"expectedFee,optional" example:"1"`
+	// ExpectedNetworkFee 畫面顯示的鏈上網路費（必填）；空白或無效回 400，與目前設定不同時回 409，不建立提幣。
+	ExpectedNetworkFee string `json:"expectedNetworkFee" example:"0.5"`
 }
 
 // 對外提幣狀態。

@@ -701,14 +701,14 @@ func TestMerchantWithdrawRequiresTOTP(t *testing.T) {
 	h := newBizHarness(t)
 	m := h.newActiveMerchant(t, "100")
 	withdraw := func(code string) map[string]any {
-		return map[string]any{"toAddress": bizTronAddress, "amount": "10", "totpCode": code}
+		return map[string]any{"toAddress": bizTronAddress, "amount": "10", "expectedNetworkFee": "0", "totpCode": code}
 	}
 	withdrawals := func() int64 {
 		return h.count(t, `SELECT COUNT(*) FROM crypto_withdrawals WHERE user_id = $1`, m.appUserID)
 	}
 
 	h.expectStatus(t, "missing code", http.StatusBadRequest, http.MethodPost, "/merchant/wallets/crypto/withdraw", m.token,
-		map[string]any{"toAddress": bizTronAddress, "amount": "10"})
+		map[string]any{"toAddress": bizTronAddress, "amount": "10", "expectedNetworkFee": "0"})
 	h.expectStatus(t, "blank code", http.StatusBadRequest, http.MethodPost, "/merchant/wallets/crypto/withdraw", m.token, withdraw("  "))
 	valid := h.freshCode(t, m)
 	wrong := "000000"

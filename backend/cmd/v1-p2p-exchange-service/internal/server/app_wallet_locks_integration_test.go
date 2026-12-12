@@ -119,7 +119,7 @@ func TestAppWalletLockBreakdown(t *testing.T) {
 	ctx := context.Background()
 	deposits := newCardDepositService(t, h)
 	withdrawals := cryptowithdraw_service.New(h.conn, walletrepo.New(h.conn, nil), cryptowithdrawrepo.New(h.conn), systemsettingrepo.New(h.conn), nil)
-	h.exec(t, `UPDATE system_settings SET withdraw_fee = 1, withdraw_auto_approve_threshold = 100 WHERE id = 1`)
+	h.exec(t, `UPDATE system_settings SET withdraw_fee = 1, withdraw_network_fee = 0, withdraw_auto_approve_threshold = 100 WHERE id = 1`)
 
 	user := h.fundedAppUser(t, "1000")
 	taker := h.fundedAppUser(t, "50")
@@ -129,10 +129,10 @@ func TestAppWalletLockBreakdown(t *testing.T) {
 	// 出售鎖定：sell 掛單 100，被吃 10 後剩餘 90，訂單 10 仍鎖在本人錢包；吃 buy 掛單另鎖 10。
 	sellListing, sellOrder := h.legacySellListing(t, user, taker, "100", "300")
 	buyOrder := h.mustTake(t, user, buyListing, "300")
-	if _, err := withdrawals.RequestWithdraw(ctx, user, bizTronAddress, "20", ""); err != nil {
+	if _, err := withdrawals.RequestWithdraw(ctx, user, bizTronAddress, "20", "", "0"); err != nil {
 		t.Fatalf("auto-approved withdrawal: %v", err)
 	}
-	if _, err := withdrawals.RequestWithdraw(ctx, user, bizTronAddress, "150", ""); err != nil {
+	if _, err := withdrawals.RequestWithdraw(ctx, user, bizTronAddress, "150", "", "0"); err != nil {
 		t.Fatalf("pending-review withdrawal: %v", err)
 	}
 	if n := h.count(t, `SELECT COUNT(*) FROM crypto_withdrawals WHERE user_id = $1 AND status IN ('approved', 'pending_review')`, user); n != 2 {
@@ -157,7 +157,7 @@ func TestAppWalletLockBreakdown(t *testing.T) {
 	// 他人的資料不出現：另一位使用者也有提幣與 sell 掛單時，本人的明細不變。
 	other := h.fundedAppUser(t, "500")
 	h.legacySellListing(t, other, taker, "40", "300")
-	if _, err := withdrawals.RequestWithdraw(ctx, other, bizTronAddress, "30", ""); err != nil {
+	if _, err := withdrawals.RequestWithdraw(ctx, other, bizTronAddress, "30", "", "0"); err != nil {
 		t.Fatal(err)
 	}
 	h.requireLocks(t, "after other user's activity", user, "170", "110", depositLocked)

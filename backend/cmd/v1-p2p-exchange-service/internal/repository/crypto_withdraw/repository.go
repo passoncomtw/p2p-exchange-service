@@ -13,7 +13,7 @@ import (
 const defaultScanLimit = 100
 
 // cryptoWithdrawalColumns 查詢共用欄位；金額以 ::text 取出避免浮點誤差。
-const cryptoWithdrawalColumns = `id, order_no, user_id, currency, amount::text, fee::text, to_address, tx_hash, status,
+const cryptoWithdrawalColumns = `id, order_no, user_id, currency, amount::text, fee::text, network_fee::text, to_address, tx_hash, status,
 	approval_mode, reviewed_by, reviewed_at, reject_reason, tx_expiration, broadcast_at, confirmed_at, created_at, updated_at`
 
 // ReviewTab 後台下發列表的分頁籤。
@@ -108,16 +108,16 @@ func New(db sqlx.SqlConn) CryptoWithdrawRepository {
 
 func (r *cryptoWithdrawRepository) CreateInTx(ctx context.Context, session sqlx.Session, w *entity.CryptoWithdrawal, autoApprove bool) (*entity.CryptoWithdrawal, error) {
 	// 狀態由 SQL 依 autoApprove 決定，不採用呼叫端傳入的值；之後的狀態只能由審核與出金流程推進。
-	query := `INSERT INTO crypto_withdrawals (user_id, currency, amount, fee, to_address, status)
-		 VALUES ($1, $2, $3, $4, $5, 'pending_review')
+	query := `INSERT INTO crypto_withdrawals (user_id, currency, amount, fee, network_fee, to_address, status)
+		 VALUES ($1, $2, $3, $4, $5, $6, 'pending_review')
 		 RETURNING ` + cryptoWithdrawalColumns
 	if autoApprove {
-		query = `INSERT INTO crypto_withdrawals (user_id, currency, amount, fee, to_address, status, approval_mode)
-		 VALUES ($1, $2, $3, $4, $5, 'approved', 'auto')
+		query = `INSERT INTO crypto_withdrawals (user_id, currency, amount, fee, network_fee, to_address, status, approval_mode)
+		 VALUES ($1, $2, $3, $4, $5, $6, 'approved', 'auto')
 		 RETURNING ` + cryptoWithdrawalColumns
 	}
 	var row entity.CryptoWithdrawal
-	if err := session.QueryRowCtx(ctx, &row, query, w.UserID, w.Currency, w.Amount, w.Fee, w.ToAddress); err != nil {
+	if err := session.QueryRowCtx(ctx, &row, query, w.UserID, w.Currency, w.Amount, w.Fee, w.NetworkFee, w.ToAddress); err != nil {
 		return nil, err
 	}
 	return &row, nil
@@ -266,7 +266,8 @@ func (r *cryptoWithdrawRepository) CountByUserID(ctx context.Context, userID int
 }
 
 // reviewColumns 後台列表欄位：提幣欄位加上使用者帳號與審核人名稱（未設定名稱時以帳號代替）。
-const reviewColumns = `w.id, w.order_no, w.user_id, w.currency, w.amount::text AS amount, w.fee::text AS fee, w.to_address, w.tx_hash,
+const reviewColumns = `w.id, w.order_no, w.user_id, w.currency, w.amount::text AS amount, w.fee::text AS fee,
+	w.network_fee::text AS network_fee, w.to_address, w.tx_hash,
 	w.status, w.approval_mode, w.reviewed_by, w.reviewed_at, w.reject_reason, w.tx_expiration, w.broadcast_at, w.confirmed_at,
 	w.created_at, w.updated_at, u.username, COALESCE(NULLIF(b.name, ''), b.username) AS reviewer_name`
 

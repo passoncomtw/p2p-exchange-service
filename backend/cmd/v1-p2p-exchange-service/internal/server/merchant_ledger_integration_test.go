@@ -42,7 +42,7 @@ func TestMerchantLedgerFilters(t *testing.T) {
 	// 提幣：建立時鎖定（ref 為提幣單號，屬於 withdraw 分類，而不是掛單鎖定）。
 	var created app_interface.CryptoWithdrawalItem
 	h.mustDo(t, http.MethodPost, "/merchant/wallets/crypto/withdraw", m.token,
-		map[string]any{"toAddress": bizTronAddress, "amount": "20", "expectedFee": "1", "totpCode": h.freshCode(t, m)}, &created)
+		map[string]any{"toAddress": bizTronAddress, "amount": "20", "expectedFee": "1", "expectedNetworkFee": "0", "totpCode": h.freshCode(t, m)}, &created)
 	// 其餘類型以測試資料寫入：信用卡充值三種、放行轉出、轉入、提幣出金與手續費。
 	h.exec(t, `INSERT INTO wallet_ledgers (wallet_id, type, amount, balance_after, ref_order_no) VALUES
 		($1, 'fiat_dep_lock', 100, 100, $2), ($1, 'fiat_dep_credit', 98, 1000, $2), ($1, 'fiat_dep_release', -100, 0, $2),

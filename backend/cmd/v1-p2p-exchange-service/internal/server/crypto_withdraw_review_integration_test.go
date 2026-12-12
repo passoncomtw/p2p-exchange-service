@@ -275,7 +275,7 @@ func requireKeys(t *testing.T, label string, raw json.RawMessage, want ...string
 var appWithdrawalKeys = []string{"id", "orderNo", "amount", "fee", "receiveAmount", "toAddress", "status", "rejectReason", "txHash", "createdAt", "confirmedAt"}
 
 func withdrawBody(amount string) string {
-	return `{"toAddress":"` + bizTronAddress + `","amount":"` + amount + `"}`
+	return `{"toAddress":"` + bizTronAddress + `","amount":"` + amount + `","expectedNetworkFee":"0"}`
 }
 
 // TestCryptoWithdrawAppRoutes App：費用資訊不含門檻；未實名 403；超過 6 位小數 400；建立與列表的回應鍵為白名單。
@@ -295,13 +295,22 @@ func TestCryptoWithdrawAppRoutes(t *testing.T) {
 	h.expect(t, "unverified", http.StatusForbidden, http.MethodPost, "/app/wallets/crypto/withdraw", unverified.token, withdrawBody("50"))
 	h.expect(t, "7 decimals", http.StatusBadRequest, http.MethodPost, "/app/wallets/crypto/withdraw", u.token, withdrawBody("10.0000001"))
 	h.expect(t, "stale fee", http.StatusConflict, http.MethodPost, "/app/wallets/crypto/withdraw", u.token,
-		`{"toAddress":"`+bizTronAddress+`","amount":"50","expectedFee":"2"}`)
+		`{"toAddress":"`+bizTronAddress+`","amount":"50","expectedFee":"2","expectedNetworkFee":"0"}`)
+	// expectedNetworkFee 必填：缺欄位、空白、負數回 400；與目前網路費（0）不同回 409。
+	h.expect(t, "missing network fee", http.StatusBadRequest, http.MethodPost, "/app/wallets/crypto/withdraw", u.token,
+		`{"toAddress":"`+bizTronAddress+`","amount":"50"}`)
+	h.expect(t, "blank network fee", http.StatusBadRequest, http.MethodPost, "/app/wallets/crypto/withdraw", u.token,
+		`{"toAddress":"`+bizTronAddress+`","amount":"50","expectedNetworkFee":" "}`)
+	h.expect(t, "negative network fee", http.StatusBadRequest, http.MethodPost, "/app/wallets/crypto/withdraw", u.token,
+		`{"toAddress":"`+bizTronAddress+`","amount":"50","expectedNetworkFee":"-0.5"}`)
+	h.expect(t, "stale network fee", http.StatusConflict, http.MethodPost, "/app/wallets/crypto/withdraw", u.token,
+		`{"toAddress":"`+bizTronAddress+`","amount":"50","expectedNetworkFee":"0.5"}`)
 	if n := h.count(t, `SELECT COUNT(*) FROM crypto_withdrawals`); n != 0 {
 		t.Fatalf("rejected requests created %d withdrawals", n)
 	}
 
 	created := h.expect(t, "create", http.StatusOK, http.MethodPost, "/app/wallets/crypto/withdraw", u.token,
-		`{"toAddress":"`+bizTronAddress+`","amount":"150.5","expectedFee":"1"}`)
+		`{"toAddress":"`+bizTronAddress+`","amount":"150.5","expectedFee":"1","expectedNetworkFee":"0"}`)
 	requireKeys(t, "create", created.data, appWithdrawalKeys...)
 	var item struct{ Status, Amount, Fee, ReceiveAmount string }
 	_ = json.Unmarshal(created.data, &item)
