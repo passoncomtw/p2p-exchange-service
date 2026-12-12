@@ -29,12 +29,12 @@ type SettlePayment struct {
 	PaidAt         time.Time       // 只在轉為 paid 時寫入
 }
 
-// FiatDepositRepository 存取 fiat_deposits 表（綠界信用卡充值訂單）。
+// FiatDepositRepository 存取 fiat_deposits 表（綠界充值訂單，信用卡或 ATM）。
 //
 // 狀態轉換一律為條件式 UPDATE（WHERE status = 'pending'），回傳異動筆數：0 代表已被其他流程結案，
 // 呼叫端必須在同一交易內重讀並不再異動錢包。
 type FiatDepositRepository interface {
-	// CreateInTx 新增一筆 pending 充值訂單，expires_at 為資料庫時間加 ttlMinutes 分鐘；回填 ID、CreatedAt 與 ExpiresAt。
+	// CreateInTx 新增一筆 pending 充值訂單（含付款方式），expires_at 為資料庫時間加 ttlMinutes 分鐘；回填 ID、CreatedAt 與 ExpiresAt。
 	// 同一使用者已有 pending 時違反唯一索引 uq_fiat_deposits_one_pending。
 	CreateInTx(ctx context.Context, session sqlx.Session, d *entity.FiatDeposit, ttlMinutes int) error
 	// HasPendingInTx 回傳使用者是否已有 pending 充值訂單。
@@ -83,11 +83,11 @@ func (r *fiatDepositRepository) CreateInTx(ctx context.Context, session sqlx.Ses
 	}
 	err := session.QueryRowCtx(ctx, &row,
 		`INSERT INTO fiat_deposits (user_id, currency, amount, merchant_trade_no, status,
-		   exchange_rate, rate_record_id, rate_source, locked_usdt, expires_at)
-		 VALUES ($1, $2, $3, $4, 'pending', $5, $6, $7, $8, NOW() + make_interval(mins => $9))
+		   exchange_rate, rate_record_id, rate_source, locked_usdt, expires_at, payment_method)
+		 VALUES ($1, $2, $3, $4, 'pending', $5, $6, $7, $8, NOW() + make_interval(mins => $9), $10)
 		 RETURNING id, created_at, expires_at`,
 		d.UserID, d.Currency, d.Amount, d.MerchantTradeNo,
-		d.ExchangeRate, d.RateRecordID, d.RateSource, d.LockedUSDT, ttlMinutes,
+		d.ExchangeRate, d.RateRecordID, d.RateSource, d.LockedUSDT, ttlMinutes, d.PaymentMethod,
 	)
 	if err != nil {
 		return err

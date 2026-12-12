@@ -34,13 +34,14 @@ import (
 
 // 測試匯率 32（kycHarness 寫入的使用中來源同步紀錄）：1000 TWD 鎖定 31.25 USDT。
 const (
-	depositPageNotice = "信用卡充值：付款成功後依實付金額與建立訂單時的匯率換算 USDT 入帳"
+	depositPageNotice = "充值：付款成功後依實付金額與建立訂單時的匯率換算 USDT 入帳"
 	depositLocked     = "31.25"
 )
 
 type depositCreated struct {
 	ID              int64  `json:"id"`
 	MerchantTradeNo string `json:"merchantTradeNo"`
+	PaymentMethod   string `json:"paymentMethod"`
 	Status          string `json:"status"`
 	Amount          string `json:"amount"`
 	ExchangeRate    string `json:"exchangeRate"`
@@ -291,7 +292,7 @@ func TestFiatDepositCreate(t *testing.T) {
 		Rates:       exchangerate_service.New(h.conn, exchangeraterepo.New(h.conn)),
 		RDB:         broken,
 	})
-	_, err = brokenSvc.CreateDeposit(ctx, noRate.id, "1000")
+	_, err = brokenSvc.CreateDeposit(ctx, noRate.id, "1000", "")
 	var appErr *apierrors.AppError
 	if !errors.As(err, &appErr) || appErr.Code != http.StatusServiceUnavailable {
 		t.Fatalf("broken redis create err = %v", err)

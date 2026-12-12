@@ -1,15 +1,17 @@
 package app_interface
 
-// FiatDepositRequest 建立信用卡充值訂單的請求。只接受新台幣整數元字串；匯率與 USDT 數量由後端決定。
+// FiatDepositRequest 建立充值訂單的請求。只接受新台幣整數元字串；匯率與 USDT 數量由後端決定。
 type FiatDepositRequest struct {
-	Amount string `json:"amount" example:"1000"` // 新台幣整數元字串，範圍取自系統設定（預設 100 ~ 50000）
+	Amount string `json:"amount" example:"1000"`                                             // 新台幣整數元字串，範圍取自系統設定（預設 100 ~ 50000，信用卡與 ATM 共用）
+	Method string `json:"method,optional" example:"atm" enums:"credit,atm" default:"credit"` // 付款方式：空值或 credit 為信用卡，atm 為 ATM 虛擬帳號
 }
 
 // FiatDepositResponse 建立充值訂單的結果。PaymentURL 為一次性付款頁（5 分鐘內有效、只能開啟一次），
-// 以瀏覽器開啟後自動以 POST 表單導向綠界信用卡付款頁。
+// 以瀏覽器開啟後自動以 POST 表單導向綠界付款頁（信用卡或 ATM 取號）。
 type FiatDepositResponse struct {
 	ID              int64  `json:"id" example:"1"`
 	MerchantTradeNo string `json:"merchantTradeNo" example:"P178495360000000"`
+	PaymentMethod   string `json:"paymentMethod" example:"credit" enums:"credit,atm"` // credit：信用卡；atm：ATM 虛擬帳號
 	Status          string `json:"status" example:"pending"`
 	Amount          string `json:"amount" example:"1000"`                        // 新台幣整數元
 	ExchangeRate    string `json:"exchangeRate" example:"32.15"`                 // 建立時固定的匯率（1 USDT 可換多少 TWD）

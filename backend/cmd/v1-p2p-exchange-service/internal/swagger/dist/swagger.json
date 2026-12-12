@@ -1749,7 +1749,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "以使用中匯率（GET /app/exchange-rate 的來源）固定匯率，鎖定預計取得的 USDT（金額 ÷ 匯率，18 位小數無條件捨去）；\n鎖定數量不可用於掛單、訂單或提幣。金額為新台幣整數元字串，範圍取自系統設定（預設 100 ~ 50000）。\n回應的 paymentUrl 為一次性付款頁（5 分鐘內有效、只能開啟一次），以瀏覽器開啟後導向綠界信用卡付款。\n訂單 30 分鐘內未付款即逾期並移除鎖定；付款成功後依綠界確認的實付金額換算入帳（不超過鎖定數量）。每人同時只能有一筆待付款訂單。",
+                "description": "以使用中匯率（GET /app/exchange-rate 的來源）固定匯率，鎖定預計取得的 USDT（金額 ÷ 匯率，18 位小數無條件捨去）；\n鎖定數量不可用於掛單、訂單或提幣。金額為新台幣整數元字串，範圍取自系統設定（預設 100 ~ 50000，信用卡與 ATM 共用）。\nmethod 空值或 credit 為信用卡，atm 為 ATM 虛擬帳號（繳費期限 1 天），其他值回 400。\n回應的 paymentUrl 為一次性付款頁（5 分鐘內有效、只能開啟一次），以瀏覽器開啟後導向綠界付款（信用卡付款或 ATM 取號）。\n訂單 30 分鐘內未付款（ATM 為未取號）即逾期並移除鎖定；ATM 取號後付款期限延長至繳費期限之後，取號結果見 GET /app/wallets/fiat/deposits/{id}。\n付款成功後依綠界確認的實付金額換算入帳（不超過鎖定數量）。每人同時只能有一筆待付款訂單。",
                 "consumes": [
                     "application/json"
                 ],
@@ -1759,7 +1759,7 @@
                 "tags": [
                     "app-fiat-deposit"
                 ],
-                "summary": "建立信用卡充值訂單（新台幣換 USDT）",
+                "summary": "建立充值訂單（新台幣換 USDT，信用卡或 ATM）",
                 "parameters": [
                     {
                         "description": "請求內容",
@@ -1791,7 +1791,7 @@
                         }
                     },
                     "400": {
-                        "description": "請求格式錯誤、金額非整數或超出範圍",
+                        "description": "請求格式錯誤、付款方式不正確、金額非整數或超出範圍",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -1836,7 +1836,7 @@
                 "tags": [
                     "app-fiat-deposit"
                 ],
-                "summary": "查詢信用卡充值訂單",
+                "summary": "查詢充值訂單",
                 "parameters": [
                     {
                         "type": "integer",
@@ -5147,7 +5147,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "需人工處理的付款紀錄，依建立時間新到舊。late_payment：訂單已不在待付款或付款嘗試已非有效時收到付款；\namount_mismatch：綠界確認的付款金額與應付金額不符（充值訂單為多付或實付換算為 0）；\nwrong_payment_type：充值訂單的付款方式不是信用卡；callback_missing：充值訂單逾期後綠界查詢為已付款，但寬限時間內未收到付款通知。\norderId 為空代表信用卡充值訂單。status 篩選處理狀態（pending 待處理、resolved 已處理），type 篩選異常類型，空白為不篩選；\n其他值回 400。total 為符合篩選條件的總筆數。權限同後台訂單查詢。",
+                "description": "需人工處理的付款紀錄，依建立時間新到舊。late_payment：訂單已不在待付款或付款嘗試已非有效時收到付款；\namount_mismatch：綠界確認的付款金額與應付金額不符（充值訂單為多付或實付換算為 0）；\nwrong_payment_type：充值訂單實際付款方式與建立時選擇的付款方式（信用卡或 ATM）不符；callback_missing：充值訂單逾期後綠界查詢為已付款，但寬限時間內未收到付款通知。\norderId 為空代表充值訂單。status 篩選處理狀態（pending 待處理、resolved 已處理），type 篩選異常類型，空白為不篩選；\n其他值回 400。total 為符合篩選條件的總筆數。權限同後台訂單查詢。",
                 "produces": [
                     "application/json"
                 ],
@@ -7640,14 +7640,14 @@
         },
         "/pay/ecpay/deposit/{token}": {
             "get": {
-                "description": "App 以瀏覽器開啟 POST /app/wallets/fiat/deposit 回傳的 paymentUrl。不需 JWT；連結 5 分鐘內有效且只能開啟一次。\n回傳 HTML：自動以 POST 表單導向綠界信用卡付款頁（ChoosePayment=Credit），另有可手動點擊的送出鈕。\n連結無效、已使用、已過期，或充值訂單已非待付款、已逾付款期限時一律回相同的 404 頁面；訂單付款頁的連結代碼在此無效。",
+                "description": "App 以瀏覽器開啟 POST /app/wallets/fiat/deposit 回傳的 paymentUrl。不需 JWT；連結 5 分鐘內有效且只能開啟一次。\n回傳 HTML：自動以 POST 表單導向綠界付款頁（信用卡為 ChoosePayment=Credit；ATM 為 ChoosePayment=ATM、繳費期限 1 天），另有可手動點擊的送出鈕。\n連結無效、已使用、已過期，或充值訂單已非待付款、已逾付款期限時一律回相同的 404 頁面；訂單付款頁的連結代碼在此無效。",
                 "produces": [
                     "text/html"
                 ],
                 "tags": [
                     "app-fiat-deposit"
                 ],
-                "summary": "綠界信用卡充值付款頁",
+                "summary": "綠界充值付款頁",
                 "parameters": [
                     {
                         "type": "string",
@@ -8771,9 +8771,19 @@
             "type": "object",
             "properties": {
                 "amount": {
-                    "description": "新台幣整數元字串，範圍取自系統設定（預設 100 ~ 50000）",
+                    "description": "新台幣整數元字串，範圍取自系統設定（預設 100 ~ 50000，信用卡與 ATM 共用）",
                     "type": "string",
                     "example": "1000"
+                },
+                "method": {
+                    "description": "付款方式：空值或 credit 為信用卡，atm 為 ATM 虛擬帳號",
+                    "type": "string",
+                    "default": "credit",
+                    "enum": [
+                        "credit",
+                        "atm"
+                    ],
+                    "example": "atm"
                 }
             }
         },
@@ -8807,6 +8817,15 @@
                 "merchantTradeNo": {
                     "type": "string",
                     "example": "P178495360000000"
+                },
+                "paymentMethod": {
+                    "description": "credit：信用卡；atm：ATM 虛擬帳號",
+                    "type": "string",
+                    "enum": [
+                        "credit",
+                        "atm"
+                    ],
+                    "example": "credit"
                 },
                 "paymentUrl": {
                     "type": "string",
@@ -9309,12 +9328,12 @@
             "type": "object",
             "properties": {
                 "cardDepositMaxFiat": {
-                    "description": "信用卡充值上限",
+                    "description": "充值上限（信用卡與 ATM 共用）",
                     "type": "string",
                     "example": "50000"
                 },
                 "cardDepositMinFiat": {
-                    "description": "信用卡充值下限",
+                    "description": "充值下限（信用卡與 ATM 共用）",
                     "type": "string",
                     "example": "100"
                 },
@@ -11392,7 +11411,7 @@
                     "example": "pending"
                 },
                 "type": {
-                    "description": "late_payment：逾期或非有效付款；amount_mismatch：金額不符；wrong_payment_type：充值付款方式不是信用卡；callback_missing：充值逾期後綠界為已付款但未收到通知",
+                    "description": "late_payment：逾期或非有效付款；amount_mismatch：金額不符；wrong_payment_type：充值付款方式與訂單選擇的付款方式不符；callback_missing：充值逾期後綠界為已付款但未收到通知",
                     "type": "string",
                     "enum": [
                         "late_payment",

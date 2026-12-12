@@ -40,10 +40,10 @@ const (
 `
 )
 
-// 付款頁上的付款規則說明：訂單付款與信用卡充值各一。
+// 付款頁上的付款規則說明：訂單付款與充值（信用卡或 ATM）各一。
 const (
 	paymentPageNotice = "請轉入與訂單完全相同的金額；少付依實付金額計算放行數量，多付部分由客服人工處理；逾時後付款不會成交，以人工退款處理。"
-	depositPageNotice = "信用卡充值：付款成功後依實付金額與建立訂單時的匯率換算 USDT 入帳；逾期後付款不會入帳，以人工處理。"
+	depositPageNotice = "充值：付款成功後依實付金額與建立訂單時的匯率換算 USDT 入帳；逾期後付款不會入帳，以人工處理。"
 )
 
 // formActionOrigin CSP form-action 只接受 scheme://host[:port]，避免設定值把其他指令帶進 CSP。
@@ -86,7 +86,7 @@ type paymentPageView struct {
 var paymentMethodLabels = map[string]string{"atm": "ATM 轉帳", "credit": "信用卡"}
 
 // PaymentPageHandler 綠界付款頁（不需 JWT）：以一次性連結代碼取出付款表單，輸出自動送往綠界的 POST 表單。
-// 訂單付款頁為 GET /pay/ecpay/<token>、信用卡充值付款頁為 GET /pay/ecpay/deposit/<token>，兩者的代碼各自存放、互不相通。
+// 訂單付款頁為 GET /pay/ecpay/<token>、充值付款頁為 GET /pay/ecpay/deposit/<token>，兩者的代碼各自存放、互不相通。
 // 不記錄請求路徑與表單內容。
 type PaymentPageHandler struct {
 	cfg      *config.Config
@@ -180,12 +180,12 @@ func (h *PaymentPageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(body.String()))
 }
 
-// DepositPage 信用卡充值付款頁（GET /pay/ecpay/deposit/{token}）。實際請求由 paymentPageRouter 交給 ServeHTTP，
+// DepositPage 充值付款頁（GET /pay/ecpay/deposit/{token}）。實際請求由 paymentPageRouter 交給 ServeHTTP，
 // 與訂單付款頁共用標頭、CSP、逾時與不記錄請求的復原；本方法只為 API 文件標示路由。
 //
-//	@Summary		綠界信用卡充值付款頁
+//	@Summary		綠界充值付款頁
 //	@Description	App 以瀏覽器開啟 POST /app/wallets/fiat/deposit 回傳的 paymentUrl。不需 JWT；連結 5 分鐘內有效且只能開啟一次。
-//	@Description	回傳 HTML：自動以 POST 表單導向綠界信用卡付款頁（ChoosePayment=Credit），另有可手動點擊的送出鈕。
+//	@Description	回傳 HTML：自動以 POST 表單導向綠界付款頁（信用卡為 ChoosePayment=Credit；ATM 為 ChoosePayment=ATM、繳費期限 1 天），另有可手動點擊的送出鈕。
 //	@Description	連結無效、已使用、已過期，或充值訂單已非待付款、已逾付款期限時一律回相同的 404 頁面；訂單付款頁的連結代碼在此無效。
 //	@Tags			app-fiat-deposit
 //	@Produce		html
@@ -217,7 +217,7 @@ func (h *PaymentPageHandler) redeem(ctx context.Context, kind int, token string)
 	return page, paymentPageNotice, err
 }
 
-// paymentPageToken 只接受 GET /pay/ecpay/<token>（訂單付款）與 GET /pay/ecpay/deposit/<token>（信用卡充值），
+// paymentPageToken 只接受 GET /pay/ecpay/<token>（訂單付款）與 GET /pay/ecpay/deposit/<token>（充值），
 // 路徑正規化後代碼恰好一段。
 func paymentPageToken(r *http.Request) (int, string, bool) {
 	if r.Method != http.MethodGet {

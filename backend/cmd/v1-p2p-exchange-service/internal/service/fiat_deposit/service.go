@@ -1,4 +1,4 @@
-// Package fiatdeposit_service 綠界信用卡充值取得 USDT：建立充值訂單（固定匯率、鎖定 USDT）、
+// Package fiatdeposit_service 綠界充值（信用卡或 ATM 虛擬帳號）取得 USDT：建立充值訂單（固定匯率、鎖定 USDT）、
 // 一次性付款頁、付款確認後入帳，以及逾期未付款的鎖定移除。
 //
 // 錢包異動一律與充值訂單的狀態轉換在同一交易內完成，鎖序固定為「使用者 USDT 錢包列 → 充值訂單條件式 UPDATE」：
@@ -52,11 +52,15 @@ const (
 
 	// NotifyPath 綠界付款結果通知（ReturnURL）的路徑。
 	NotifyPath = "/webhook/ecpay/notify"
+	// PaymentInfoPath 綠界 ATM 取號結果通知（PaymentInfoURL）的路徑；與購買訂單的取號通知分開。
+	PaymentInfoPath = "/webhook/ecpay/deposit-payment-info"
 	// DepositPagePathPrefix 充值付款頁路徑前綴，其後接一次性連結代碼；與訂單付款頁（/pay/ecpay/<token>）分開。
 	DepositPagePathPrefix = "/pay/ecpay/deposit/"
 
-	// depositTTLMinutes 充值訂單的付款期限（分鐘）。
+	// depositTTLMinutes 充值訂單的付款期限（分鐘）；ATM 取號後由取號通知延長到繳費期限之後。
 	depositTTLMinutes = 30
+	// atmExpireDays ATM 虛擬帳號繳費期限（天），建立表單時明確送出，不採綠界預設值。
+	atmExpireDays = 1
 	// pageTokenBytes 付款頁連結代碼的隨機位元組數（base64url 編碼後 43 字元），與訂單付款頁相同。
 	pageTokenBytes = 32
 	// pageTokenTTL 付款頁連結的有效時間；開啟一次即失效。
@@ -66,8 +70,8 @@ const (
 	// pendingUniqueIndex 每位使用者最多一筆 pending 的唯一索引。
 	pendingUniqueIndex = "uq_fiat_deposits_one_pending"
 
-	tradeDesc = "P2P信用卡充值"
-	itemName  = "USDT信用卡充值"
+	tradeDesc = "P2P充值"
+	itemName  = "USDT充值"
 )
 
 // taipei 綠界 MerchantTradeDate 使用台灣時間（UTC+8，無日光節約）。
@@ -78,23 +82,25 @@ var wholeTWDPattern = regexp.MustCompile(`^[1-9][0-9]{0,11}$`)
 
 var (
 	errInvalidAmount   = apierrors.New(400, "充值金額須為新台幣整數元")
+	errInvalidMethod   = apierrors.New(400, "付款方式須為 credit 或 atm")
 	errPendingExists   = apierrors.New(409, "已有待付款的充值訂單")
-	errDepositDisabled = apierrors.New(503, "信用卡充值尚未開放")
+	errDepositDisabled = apierrors.New(503, "充值尚未開放")
 	errPageUnavailable = apierrors.New(503, "付款頁暫時無法使用")
 	errInvalidID       = apierrors.New(400, "充值訂單 ID 格式錯誤")
 	errDepositNotFound = apierrors.New(404, "充值訂單不存在")
 )
 
-// FiatDepositService App 端信用卡充值。
+// FiatDepositService App 端充值（信用卡或 ATM 虛擬帳號）。
 type FiatDepositService interface {
 	// CreateDeposit 以使用中匯率建立 pending 充值訂單，同一交易內鎖定 L = amount ÷ 匯率（USDT）並寫 fiat_dep_lock 流水，
-	// 回傳一次性付款頁網址。每位使用者同時只能有一筆 pending（409）；匯率不可用、ECPay 或付款頁無法使用時回 503，皆無任何異動。
-	CreateDeposit(ctx context.Context, uid int64, amount string) (*app_interface.FiatDepositResponse, error)
+	// 回傳一次性付款頁網址。method 空值或 credit 為信用卡、atm 為 ATM 虛擬帳號，其他值回 400；兩者的金額上下限與付款期限相同。
+	// 每位使用者同時只能有一筆 pending（409）；匯率不可用、ECPay 或付款頁無法使用時回 503，皆無任何異動。
+	CreateDeposit(ctx context.Context, uid int64, amount, method string) (*app_interface.FiatDepositResponse, error)
 	// ListDeposits 分頁回傳使用者的充值訂單。
 	ListDeposits(ctx context.Context, uid int64, limit, offset int64) (*app_interface.AppListFiatDepositsResponse, error)
 	// GetDeposit 回傳使用者本人的單筆充值訂單；不存在與不屬於本人一律回相同的 404，id 不是正整數回 400。
 	GetDeposit(ctx context.Context, uid, id int64) (*app_interface.FiatDepositItem, error)
-	// RedeemDepositPage 以付款頁連結代碼取出綠界信用卡付款表單；代碼取出即失效。
+	// RedeemDepositPage 以付款頁連結代碼取出綠界付款表單（依訂單付款方式為信用卡或 ATM）；代碼取出即失效。
 	// 代碼無效、已使用、已過期，或充值訂單非 pending、已逾付款期限時回 orderpayment_service.ErrPaymentPageNotFound。
 	RedeemDepositPage(ctx context.Context, token string) (*orderpayment_service.PaymentPage, error)
 }
@@ -137,12 +143,16 @@ func New(p Params) FiatDepositService {
 	}
 }
 
-func (s *fiatDepositService) CreateDeposit(ctx context.Context, uid int64, amountInput string) (*app_interface.FiatDepositResponse, error) {
+func (s *fiatDepositService) CreateDeposit(ctx context.Context, uid int64, amountInput, methodInput string) (*app_interface.FiatDepositResponse, error) {
 	if uid <= 0 {
 		return nil, apierrors.ErrUnauthorized
 	}
 	if !s.cfg.ECPay.OrderPaymentEnabled() {
 		return nil, errDepositDisabled
+	}
+	method, ok := parseMethod(methodInput)
+	if !ok {
+		return nil, errInvalidMethod
 	}
 	if !wholeTWDPattern.MatchString(amountInput) {
 		return nil, errInvalidAmount
@@ -200,6 +210,7 @@ func (s *fiatDepositService) CreateDeposit(ctx context.Context, uid int64, amoun
 			Currency:        fiatCurrency,
 			Amount:          amount.String(),
 			MerchantTradeNo: newMerchantTradeNo(s.now()),
+			PaymentMethod:   method,
 			ExchangeRate:    decimal.NewNullDecimal(rate.Rate),
 			RateRecordID:    &recordID,
 			RateSource:      &source,
@@ -233,6 +244,7 @@ func (s *fiatDepositService) CreateDeposit(ctx context.Context, uid int64, amoun
 	return &app_interface.FiatDepositResponse{
 		ID:              deposit.ID,
 		MerchantTradeNo: deposit.MerchantTradeNo,
+		PaymentMethod:   deposit.PaymentMethod,
 		Status:          deposit.Status,
 		Amount:          deposit.Amount,
 		ExchangeRate:    rate.Rate.String(),
@@ -242,6 +254,17 @@ func (s *fiatDepositService) CreateDeposit(ctx context.Context, uid int64, amoun
 		ExpiresAt:       deposit.ExpiresAt.UTC().Format(time.RFC3339),
 		PaymentURL:      s.cfg.ECPay.PublicURL(DepositPagePathPrefix + token),
 	}, nil
+}
+
+// parseMethod 充值付款方式：空值或 credit 為信用卡，atm 為 ATM 虛擬帳號，其他值不接受。
+func parseMethod(input string) (string, bool) {
+	switch input {
+	case "", entity.FiatDepositMethodCredit:
+		return entity.FiatDepositMethodCredit, true
+	case entity.FiatDepositMethodATM:
+		return entity.FiatDepositMethodATM, true
+	}
+	return "", false
 }
 
 func isPendingConflict(err error) bool {
@@ -275,22 +298,30 @@ func (s *fiatDepositService) RedeemDepositPage(ctx context.Context, token string
 		return nil, err
 	}
 	amount, err := decimal.NewFromString(d.Amount)
+	choosePayment, knownMethod := methodToChoosePayment[d.PaymentMethod]
 	if err != nil || d.Status != entity.FiatDepositStatusPending || d.ExpiresAt == nil || !d.LockedUSDT.Valid ||
-		!s.now().Before(*d.ExpiresAt) || !amount.IsPositive() || !amount.IsInteger() {
+		!s.now().Before(*d.ExpiresAt) || !amount.IsPositive() || !amount.IsInteger() || !knownMethod {
 		return nil, orderpayment_service.ErrPaymentPageNotFound
 	}
 	return &orderpayment_service.PaymentPage{
 		Action: s.cfg.ECPay.BaseURL + "/Cashier/AioCheckOut/V5",
-		Fields: s.checkoutFields(d, amount.IntPart()),
+		Fields: s.checkoutFields(d, amount.IntPart(), choosePayment),
 		Amount: amount.IntPart(),
-		Method: entity.OrderPaymentMethodCredit,
+		Method: d.PaymentMethod,
 	}, nil
 }
 
-// checkoutFields 由充值訂單組出綠界信用卡付款表單（ChoosePayment=Credit）；同一訂單每次組出的欄位與簽章相同。
-func (s *fiatDepositService) checkoutFields(d *entity.FiatDeposit, amount int64) map[string]string {
+// methodToChoosePayment 充值訂單付款方式對應綠界 ChoosePayment。
+var methodToChoosePayment = map[string]string{
+	entity.FiatDepositMethodCredit: ecpay.ChoosePaymentCredit,
+	entity.FiatDepositMethodATM:    ecpay.ChoosePaymentATM,
+}
+
+// checkoutFields 由充值訂單組出綠界付款表單；同一訂單每次組出的欄位與簽章相同。
+// ATM 另明確送出繳費期限天數（ExpireDate）與取號結果通知網址（PaymentInfoURL，一律以 PublicBaseURL 組出）。
+func (s *fiatDepositService) checkoutFields(d *entity.FiatDeposit, amount int64, choosePayment string) map[string]string {
 	conf := s.cfg.ECPay
-	return ecpay.BuildAioCheckOut(ecpay.CheckoutRequest{
+	req := ecpay.CheckoutRequest{
 		MerchantID:        conf.MerchantID,
 		MerchantTradeNo:   d.MerchantTradeNo,
 		MerchantTradeDate: d.CreatedAt.In(taipei).Format("2006/01/02 15:04:05"),
@@ -299,8 +330,13 @@ func (s *fiatDepositService) checkoutFields(d *entity.FiatDeposit, amount int64)
 		ItemName:          itemName,
 		ReturnURL:         s.returnURL(),
 		ClientBackURL:     conf.ClientBackURL,
-		ChoosePayment:     ecpay.ChoosePaymentCredit,
-	}, conf.HashKey, conf.HashIV)
+		ChoosePayment:     choosePayment,
+	}
+	if d.PaymentMethod == entity.FiatDepositMethodATM {
+		req.ExpireDays = atmExpireDays
+		req.PaymentInfoURL = conf.PublicURL(PaymentInfoPath)
+	}
+	return ecpay.BuildAioCheckOut(req, conf.HashKey, conf.HashIV)
 }
 
 // returnURL 付款結果通知網址：沿用既有的 ECPAY_RETURN_URL 設定，未設定時為 PublicBaseURL 加 NotifyPath。
