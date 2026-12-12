@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	fiatdeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/fiat_deposit"
 	"p2p-exchange/pkg/ecpay"
 )
@@ -122,4 +123,72 @@ func TestFiatDepositCreateATM(t *testing.T) {
 		}
 	}
 	h.assertFrozenAccounted(t, bad, u)
+}
+
+// atmPaidNotify ATM 付款成功通知（通知內容只是線索，入帳以綠界查詢為準）。
+func atmPaidNotify(tradeNo, gatewayTradeNo string, amount int64) map[string]string {
+	n := paidNotify(tradeNo, gatewayTradeNo, amount)
+	n["PaymentType"] = "ATM_TAISHIN"
+	return n
+}
+
+// TestFiatDepositATMSettlement ATM 付款：綠界確認 PaymentType=ATM_ 後入帳恰一次並解除鎖定（重送不重複），
+// 金額只採查詢結果；付款方式與訂單不符（ATM 訂單收到 Credit_、信用卡訂單收到 ATM_）一律不入帳、轉 failed、
+// 解除鎖定並記 wrong_payment_type。
+func TestFiatDepositATMSettlement(t *testing.T) {
+	h := newPayHarness(t)
+
+	u := h.depositUser(t)
+	d := h.createDepositWith(t, u, "1000", "atm")
+	gw := "2612120000001001"
+	h.setPaid(d.MerchantTradeNo, gw, 1000, "ATM_TAISHIN")
+	for i := 0; i < 3; i++ {
+		// 通知的金額與查詢不同：一律以查詢的 TradeAmt 為準。
+		if body := h.notifyDeposit(t, atmPaidNotify(d.MerchantTradeNo, gw, 999999)); body != "1|OK" {
+			t.Fatalf("atm notify #%d = %q", i, body)
+		}
+	}
+	if s := h.depositStatus(t, d.MerchantTradeNo); s != "paid" {
+		t.Fatalf("atm status = %s", s)
+	}
+	h.assertUSDT(t, "atm paid", u, "1031.25", "0")
+	h.assertLedgers(t, "atm paid", d.MerchantTradeNo, 1, 1, 1)
+	if n := h.count(t, `SELECT COUNT(*) FROM fiat_deposits WHERE merchant_trade_no = $1 AND payment_type = 'ATM_TAISHIN'
+		AND paid_amount = 1000 AND credited_usdt = 31.25 AND ecpay_order_no = $2`, d.MerchantTradeNo, gw); n != 1 {
+		t.Fatal("atm paid columns mismatch")
+	}
+	if n := h.count(t, `SELECT COUNT(*) FROM payment_anomalies WHERE merchant_trade_no = $1`, d.MerchantTradeNo); n != 0 {
+		t.Fatalf("atm paid anomalies = %d", n)
+	}
+
+	mismatch := []struct {
+		name, method, paymentType string
+	}{
+		{"ATM 訂單收到信用卡", "atm", "Credit_CreditCard"},
+		{"信用卡訂單收到 ATM", "credit", "ATM_TAISHIN"},
+	}
+	users := []kycUser{u}
+	for i, tc := range mismatch {
+		v := h.depositUser(t)
+		users = append(users, v)
+		vd := h.createDepositWith(t, v, "1000", tc.method)
+		vgw := fmt.Sprintf("26121200000020%02d", i)
+		h.setPaid(vd.MerchantTradeNo, vgw, 1000, tc.paymentType)
+		notify := atmPaidNotify(vd.MerchantTradeNo, vgw, 1000)
+		notify["PaymentType"] = tc.paymentType
+		for r := 0; r < 2; r++ {
+			if body := h.notifyDeposit(t, notify); body != "1|OK" {
+				t.Fatalf("%s notify = %q", tc.name, body)
+			}
+		}
+		if s := h.depositStatus(t, vd.MerchantTradeNo); s != "failed" {
+			t.Fatalf("%s status = %s", tc.name, s)
+		}
+		h.assertUSDT(t, tc.name, v, "1000", "0")
+		h.assertLedgers(t, tc.name, vd.MerchantTradeNo, 1, 0, 1)
+		if n := h.anomalyCount(t, vd.MerchantTradeNo, entity.PaymentAnomalyWrongPaymentType); n != 1 {
+			t.Fatalf("%s wrong_payment_type anomalies = %d", tc.name, n)
+		}
+	}
+	h.assertFrozenAccounted(t, users...)
 }
