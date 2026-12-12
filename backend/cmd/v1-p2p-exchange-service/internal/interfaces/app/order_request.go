@@ -13,7 +13,7 @@ type GetOrderRequest struct {
 
 type ListOrdersRequest struct {
 	Role   string `form:"role,optional" enums:"buyer,seller" example:"buyer"`
-	Status string `form:"status,optional" enums:"matched,paid,releasing,completed,cancelled,timeout" example:"matched"`
+	Status string `form:"status,optional" example:"matched,paid"` // 逗號分隔的多個狀態（matched、paid、releasing、completed、cancelled、timeout），回傳聯集；空值不篩選，含其他值回 400
 	Limit  int64  `form:"limit,optional,default=20" default:"20" example:"20"`
 	Offset int64  `form:"offset,optional,default=0" default:"0" example:"0"`
 }
@@ -26,4 +26,3 @@ type CancelOrderRequest struct {
 	ID     int64  `path:"id" swaggerignore:"true"`
 	Reason string `json:"reason" example:"買方無法付款"` // 僅 matched 狀態可取消
 }
-

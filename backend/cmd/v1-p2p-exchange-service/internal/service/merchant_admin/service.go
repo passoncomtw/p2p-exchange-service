@@ -190,9 +190,22 @@ func (s *merchantAdminService) List(ctx context.Context, req backend_interface.L
 		logx.WithContext(ctx).Errorf("[merchant-admin] count merchants failed: %v", err)
 		return nil, apierrors.ErrInternal
 	}
-	items := make([]backend_interface.MerchantItem, 0, len(rows))
+	appUserIDs := make([]int64, 0, len(rows))
 	for _, m := range rows {
-		items = append(items, toItem(m))
+		appUserIDs = append(appUserIDs, m.AppUserID)
+	}
+	stats, err := s.repo.FindListStats(ctx, appUserIDs, walletCurrency)
+	if err != nil {
+		logx.WithContext(ctx).Errorf("[merchant-admin] list stats failed: %v", err)
+		return nil, apierrors.ErrInternal
+	}
+	items := make([]backend_interface.MerchantListItem, 0, len(rows))
+	for _, m := range rows {
+		item := backend_interface.MerchantListItem{MerchantItem: toItem(m), LockedAmount: "0"}
+		if st, ok := stats[m.AppUserID]; ok {
+			item.ActiveListings, item.LockedAmount = st.ActiveListings, st.LockedAmount
+		}
+		items = append(items, item)
 	}
 	return &backend_interface.ListMerchantsResponse{List: items, Total: total}, nil
 }

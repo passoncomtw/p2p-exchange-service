@@ -699,7 +699,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "role 為 buyer / seller 時只回該身分的訂單；留空則買賣雙方皆含。",
+                "description": "role 為 buyer / seller 時只回該身分的訂單；留空則買賣雙方皆含。每筆附掛單擁有者的商戶名稱（merchantName，擁有者不是商家時為空字串）。\ncancelledToday 為本人今日計入每日取消上限的次數（與下單檢查相同條件），不受 role、status 與分頁參數影響。",
                 "produces": [
                     "application/json"
                 ],
@@ -733,16 +733,9 @@
                         "in": "query"
                     },
                     {
-                        "enum": [
-                            "matched",
-                            "paid",
-                            "releasing",
-                            "completed",
-                            "cancelled",
-                            "timeout"
-                        ],
                         "type": "string",
-                        "example": "matched",
+                        "example": "matched,paid",
+                        "description": "逗號分隔的多個狀態（matched、paid、releasing、completed、cancelled、timeout），回傳聯集；空值不篩選，含其他值回 400",
                         "name": "status",
                         "in": "query"
                     }
@@ -885,7 +878,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/app_interface.OrderItem"
+                                            "$ref": "#/definitions/app_interface.AppOrderItem"
                                         }
                                     }
                                 }
@@ -1344,7 +1337,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "回傳系統設定中 App 適用的交易限制子集：付款時限、單筆上下限、進行中訂單上限、每日取消上限、信用卡充值上下限。\n金額為 TWD 十進位字串。後台修改設定後立即反映。",
+                "description": "回傳系統設定中 App 適用的交易限制子集：付款時限、放行時限、單筆上下限、進行中訂單上限、每日取消上限、信用卡充值上下限。\n不含提幣自動通過門檻、匯率來源與修改人。\n金額為 TWD 十進位字串。後台修改設定後立即反映。",
                 "produces": [
                     "application/json"
                 ],
@@ -1393,6 +1386,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
+                "description": "USDT 錢包附鎖定明細：withdrawLocked（提幣）、orderLocked（出售：進行中訂單與上架中、暫停中 sell 掛單剩餘量）、\ndepositLocked（待付款信用卡充值），三者合計等於 frozenBalance；其他幣別三欄為 \"0\"。",
                 "produces": [
                     "application/json"
                 ],
@@ -1412,7 +1406,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/app_interface.ListWalletsResponse"
+                                            "$ref": "#/definitions/app_interface.AppListWalletsResponse"
                                         }
                                     }
                                 }
@@ -1900,6 +1894,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
+                "description": "訂單流水（freeze、unfreeze、transfer_in、transfer_out 且關聯單號為訂單）附 merchantName：該訂單掛單擁有者的商家名稱；\n其他流水（提幣、充值、掛單鎖定等）或擁有者非商家為空字串。",
                 "produces": [
                     "application/json"
                 ],
@@ -1943,7 +1938,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/app_interface.ListWalletLedgersResponse"
+                                            "$ref": "#/definitions/app_interface.AppListWalletLedgersResponse"
                                         }
                                     }
                                 }
@@ -3090,7 +3085,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "可依狀態篩選，依送審時間倒序分頁（limit 預設 20、上限 100）。不含姓名、身分證字號與照片；不含商家專屬帳號。",
+                "description": "可依狀態篩選，依送審時間倒序分頁（limit 預設 20、上限 100）。姓名只回遮罩結果 maskedName（保留首字與末字，\n金鑰未設定或解密失敗時為空字串），不含完整姓名、身分證字號與照片，不寫查看紀錄；不含商家專屬帳號。",
                 "produces": [
                     "application/json"
                 ],
@@ -4232,7 +4227,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "僅超級管理員。可依狀態篩選，依 ID 倒序分頁（limit 上限 100）。",
+                "description": "僅超級管理員。可依狀態篩選，依 ID 倒序分頁（limit 上限 100）。\n每筆附 activeListings（上架中掛單數）與 lockedAmount（USDT 錢包鎖定額度），定義與詳情 stats 相同。",
                 "produces": [
                     "application/json"
                 ],
@@ -8045,6 +8040,32 @@
                 }
             }
         },
+        "app_interface.AppListWalletLedgersResponse": {
+            "type": "object",
+            "properties": {
+                "list": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/app_interface.AppWalletLedgerItem"
+                    }
+                },
+                "total": {
+                    "type": "integer",
+                    "example": 1
+                }
+            }
+        },
+        "app_interface.AppListWalletsResponse": {
+            "type": "object",
+            "properties": {
+                "list": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/app_interface.AppWalletItem"
+                    }
+                }
+            }
+        },
         "app_interface.AppLoginResponse": {
             "type": "object",
             "properties": {
@@ -8075,6 +8096,259 @@
                 "name": {
                     "type": "string",
                     "example": "testdemo001"
+                }
+            }
+        },
+        "app_interface.AppOrderItem": {
+            "type": "object",
+            "properties": {
+                "buyerId": {
+                    "type": "integer",
+                    "example": 2
+                },
+                "cancelReason": {
+                    "type": "string",
+                    "example": "買方無法付款"
+                },
+                "cancelledAt": {
+                    "type": "string",
+                    "example": "2026-11-21T04:36:00Z"
+                },
+                "completedAt": {
+                    "type": "string",
+                    "example": "2026-11-21T04:41:00Z"
+                },
+                "confirmedAt": {
+                    "type": "string",
+                    "example": "2026-11-21T04:40:00Z"
+                },
+                "createdAt": {
+                    "type": "string",
+                    "example": "2026-11-21T04:30:00Z"
+                },
+                "cryptoAmount": {
+                    "type": "number",
+                    "example": 100
+                },
+                "cryptoCurrency": {
+                    "type": "string",
+                    "example": "USDT"
+                },
+                "fiatAmount": {
+                    "type": "number",
+                    "example": 3250
+                },
+                "fiatCurrency": {
+                    "type": "string",
+                    "example": "TWD"
+                },
+                "id": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "listingId": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "listingType": {
+                    "description": "buy / sell",
+                    "type": "string",
+                    "enum": [
+                        "buy",
+                        "sell"
+                    ],
+                    "example": "sell"
+                },
+                "merchantName": {
+                    "description": "MerchantName 掛單擁有者目前的商戶名稱；擁有者不是商家時為空字串。",
+                    "type": "string",
+                    "example": "範例商行"
+                },
+                "orderNo": {
+                    "type": "string",
+                    "example": "P2P20261121123456"
+                },
+                "paidAmount": {
+                    "description": "PaidAmount 綠界確認的實付金額（新台幣元）；manual 訂單與尚未付款的訂單為 null。",
+                    "type": "string",
+                    "x-nullable": true,
+                    "example": "299"
+                },
+                "paidAt": {
+                    "type": "string",
+                    "example": "2026-11-21T04:35:00Z"
+                },
+                "paymentChannel": {
+                    "description": "manual：買方標記已付款；ecpay：由綠界付款確認",
+                    "type": "string",
+                    "enum": [
+                        "manual",
+                        "ecpay"
+                    ],
+                    "example": "ecpay"
+                },
+                "paymentDeadline": {
+                    "description": "UTC RFC3339",
+                    "type": "string",
+                    "example": "2026-11-21T04:45:00Z"
+                },
+                "paymentFeeAmount": {
+                    "type": "number",
+                    "example": 0
+                },
+                "paymentFeeBase": {
+                    "type": "number",
+                    "example": 0
+                },
+                "paymentMethodId": {
+                    "description": "沒有收款帳戶的訂單為 null",
+                    "type": "integer",
+                    "x-nullable": true,
+                    "example": 1
+                },
+                "platformFeeAmount": {
+                    "type": "number",
+                    "example": 0
+                },
+                "platformFeeBase": {
+                    "type": "number",
+                    "example": 0
+                },
+                "price": {
+                    "type": "number",
+                    "example": 32.5
+                },
+                "releasableAmount": {
+                    "description": "ReleasableAmount 預計放行數量（依實付金額換算、不超過 cryptoAmount），只有 paid 訂單有值，其餘為 null。",
+                    "type": "string",
+                    "x-nullable": true,
+                    "example": "9.966666666666666666"
+                },
+                "releaseDeadline": {
+                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：建立訂單時寫入（下單時間 + 當下系統設定的放行逾時分鐘數）；部署前遺留且尚未付款的訂單為 null。",
+                    "type": "string",
+                    "x-nullable": true,
+                    "example": "2026-11-21T04:50:00Z"
+                },
+                "releaseOverdue": {
+                    "description": "ReleaseOverdue matched 或 paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
+                    "type": "boolean",
+                    "example": false
+                },
+                "releasedAmount": {
+                    "description": "ReleasedAmount 已放行給買方的數量，只有 completed 訂單有值，其餘為 null。",
+                    "type": "string",
+                    "x-nullable": true,
+                    "example": "9.966666666666666666"
+                },
+                "sellerId": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "status": {
+                    "description": "matched / paid / releasing / completed / cancelled / timeout",
+                    "type": "string",
+                    "enum": [
+                        "matched",
+                        "paid",
+                        "releasing",
+                        "completed",
+                        "cancelled",
+                        "timeout"
+                    ],
+                    "example": "matched"
+                },
+                "totalAmount": {
+                    "type": "number",
+                    "example": 3250
+                },
+                "totalFee": {
+                    "type": "number",
+                    "example": 0
+                }
+            }
+        },
+        "app_interface.AppWalletItem": {
+            "type": "object",
+            "properties": {
+                "availableBalance": {
+                    "description": "字串（NUMERIC(38,18)），避免浮點誤差",
+                    "type": "string",
+                    "example": "1000.000000000000000000"
+                },
+                "currency": {
+                    "type": "string",
+                    "example": "USDT"
+                },
+                "depositLocked": {
+                    "description": "充值鎖定：待付款信用卡充值的鎖定 USDT",
+                    "type": "string",
+                    "example": "31.25"
+                },
+                "frozenBalance": {
+                    "description": "字串（NUMERIC(38,18)），避免浮點誤差",
+                    "type": "string",
+                    "example": "0.000000000000000000"
+                },
+                "orderLocked": {
+                    "description": "出售鎖定：本人為賣方的進行中訂單數量，加上本人上架中與暫停中 sell 掛單的剩餘量",
+                    "type": "string",
+                    "example": "10"
+                },
+                "withdrawLocked": {
+                    "description": "提幣鎖定：尚未完成、駁回或失敗的鏈上提幣申請總額",
+                    "type": "string",
+                    "example": "0"
+                }
+            }
+        },
+        "app_interface.AppWalletLedgerItem": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "description": "字串；正數為增加、負數為減少",
+                    "type": "string",
+                    "example": "1000.000000000000000000"
+                },
+                "balanceAfter": {
+                    "type": "string",
+                    "example": "1000.000000000000000000"
+                },
+                "createdAt": {
+                    "description": "UTC RFC3339",
+                    "type": "string",
+                    "example": "2026-11-21T04:30:00Z"
+                },
+                "merchantName": {
+                    "description": "訂單流水（freeze、unfreeze、transfer_in、transfer_out 且關聯單號為訂單）的掛單擁有者商家名稱；其他流水或擁有者非商家為空字串",
+                    "type": "string",
+                    "example": "範例商行"
+                },
+                "refOrderNo": {
+                    "description": "關聯訂單編號，無關聯時為 null",
+                    "type": "string",
+                    "example": "P2P20261121123456"
+                },
+                "type": {
+                    "description": "deposit / withdraw / freeze / unfreeze / transfer_in / transfer_out / fee_deduct / crypto_deposit / crypto_withdraw / fiat_deposit / fiat_withdraw / fiat_dep_lock（信用卡充值建立：鎖定增加）/ fiat_dep_credit（充值入帳：可用增加）/ fiat_dep_release（充值鎖定移除）",
+                    "type": "string",
+                    "enum": [
+                        "deposit",
+                        "withdraw",
+                        "freeze",
+                        "unfreeze",
+                        "transfer_in",
+                        "transfer_out",
+                        "fee_deduct",
+                        "crypto_deposit",
+                        "crypto_withdraw",
+                        "fiat_deposit",
+                        "fiat_withdraw",
+                        "fiat_dep_lock",
+                        "fiat_dep_credit",
+                        "fiat_dep_release"
+                    ],
+                    "example": "deposit"
                 }
             }
         },
@@ -8554,10 +8828,15 @@
         "app_interface.ListOrdersResponse": {
             "type": "object",
             "properties": {
+                "cancelledToday": {
+                    "description": "CancelledToday 本人今日（台北時間）計入每日取消上限的次數：本人為吃單者且由本人取消或付款逾時的訂單；\n對方取消與客服強制取消不計。與下單時的每日取消上限檢查相同條件，不受 role、status 與分頁參數影響。",
+                    "type": "integer",
+                    "example": 1
+                },
                 "list": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/app_interface.OrderItem"
+                        "$ref": "#/definitions/app_interface.AppOrderItem"
                     }
                 }
             }
@@ -8799,170 +9078,6 @@
                 }
             }
         },
-        "app_interface.OrderItem": {
-            "type": "object",
-            "properties": {
-                "buyerId": {
-                    "type": "integer",
-                    "example": 2
-                },
-                "cancelReason": {
-                    "type": "string",
-                    "example": "買方無法付款"
-                },
-                "cancelledAt": {
-                    "type": "string",
-                    "example": "2026-11-21T04:36:00Z"
-                },
-                "completedAt": {
-                    "type": "string",
-                    "example": "2026-11-21T04:41:00Z"
-                },
-                "confirmedAt": {
-                    "type": "string",
-                    "example": "2026-11-21T04:40:00Z"
-                },
-                "createdAt": {
-                    "type": "string",
-                    "example": "2026-11-21T04:30:00Z"
-                },
-                "cryptoAmount": {
-                    "type": "number",
-                    "example": 100
-                },
-                "cryptoCurrency": {
-                    "type": "string",
-                    "example": "USDT"
-                },
-                "fiatAmount": {
-                    "type": "number",
-                    "example": 3250
-                },
-                "fiatCurrency": {
-                    "type": "string",
-                    "example": "TWD"
-                },
-                "id": {
-                    "type": "integer",
-                    "example": 1
-                },
-                "listingId": {
-                    "type": "integer",
-                    "example": 1
-                },
-                "listingType": {
-                    "description": "buy / sell",
-                    "type": "string",
-                    "enum": [
-                        "buy",
-                        "sell"
-                    ],
-                    "example": "sell"
-                },
-                "orderNo": {
-                    "type": "string",
-                    "example": "P2P20261121123456"
-                },
-                "paidAmount": {
-                    "description": "PaidAmount 綠界確認的實付金額（新台幣元）；manual 訂單與尚未付款的訂單為 null。",
-                    "type": "string",
-                    "x-nullable": true,
-                    "example": "299"
-                },
-                "paidAt": {
-                    "type": "string",
-                    "example": "2026-11-21T04:35:00Z"
-                },
-                "paymentChannel": {
-                    "description": "manual：買方標記已付款；ecpay：由綠界付款確認",
-                    "type": "string",
-                    "enum": [
-                        "manual",
-                        "ecpay"
-                    ],
-                    "example": "ecpay"
-                },
-                "paymentDeadline": {
-                    "description": "UTC RFC3339",
-                    "type": "string",
-                    "example": "2026-11-21T04:45:00Z"
-                },
-                "paymentFeeAmount": {
-                    "type": "number",
-                    "example": 0
-                },
-                "paymentFeeBase": {
-                    "type": "number",
-                    "example": 0
-                },
-                "paymentMethodId": {
-                    "description": "沒有收款帳戶的訂單為 null",
-                    "type": "integer",
-                    "x-nullable": true,
-                    "example": 1
-                },
-                "platformFeeAmount": {
-                    "type": "number",
-                    "example": 0
-                },
-                "platformFeeBase": {
-                    "type": "number",
-                    "example": 0
-                },
-                "price": {
-                    "type": "number",
-                    "example": 32.5
-                },
-                "releasableAmount": {
-                    "description": "ReleasableAmount 預計放行數量（依實付金額換算、不超過 cryptoAmount），只有 paid 訂單有值，其餘為 null。",
-                    "type": "string",
-                    "x-nullable": true,
-                    "example": "9.966666666666666666"
-                },
-                "releaseDeadline": {
-                    "description": "ReleaseDeadline 放行期限（UTC RFC3339）：建立訂單時寫入（下單時間 + 當下系統設定的放行逾時分鐘數）；部署前遺留且尚未付款的訂單為 null。",
-                    "type": "string",
-                    "x-nullable": true,
-                    "example": "2026-11-21T04:50:00Z"
-                },
-                "releaseOverdue": {
-                    "description": "ReleaseOverdue matched 或 paid 訂單已超過放行期限時為 true（放行逾時不是訂單狀態，仍可放行）；其餘為 false。",
-                    "type": "boolean",
-                    "example": false
-                },
-                "releasedAmount": {
-                    "description": "ReleasedAmount 已放行給買方的數量，只有 completed 訂單有值，其餘為 null。",
-                    "type": "string",
-                    "x-nullable": true,
-                    "example": "9.966666666666666666"
-                },
-                "sellerId": {
-                    "type": "integer",
-                    "example": 1
-                },
-                "status": {
-                    "description": "matched / paid / releasing / completed / cancelled / timeout",
-                    "type": "string",
-                    "enum": [
-                        "matched",
-                        "paid",
-                        "releasing",
-                        "completed",
-                        "cancelled",
-                        "timeout"
-                    ],
-                    "example": "matched"
-                },
-                "totalAmount": {
-                    "type": "number",
-                    "example": 3250
-                },
-                "totalFee": {
-                    "type": "number",
-                    "example": 0
-                }
-            }
-        },
         "app_interface.OrderPaymentResponse": {
             "type": "object",
             "properties": {
@@ -9136,6 +9251,11 @@
                 },
                 "paymentTimeLimitMinutes": {
                     "description": "買家付款時限（分鐘）",
+                    "type": "integer",
+                    "example": 15
+                },
+                "releaseTimeoutMinutes": {
+                    "description": "放行時限（分鐘）：下單時間加上此值為訂單的放行期限",
                     "type": "integer",
                     "example": 15
                 }
@@ -10513,9 +10633,14 @@
                 }
             }
         },
-        "backend_interface.KYCListItem": {
+        "backend_interface.KYCListRow": {
             "type": "object",
             "properties": {
+                "maskedName": {
+                    "description": "保留首字與末字；金鑰未設定或解密失敗時為空字串",
+                    "type": "string",
+                    "example": "王*明"
+                },
                 "phone": {
                     "description": "未設定手機時為空字串",
                     "type": "string",
@@ -10639,9 +10764,9 @@
                     "example": 101
                 },
                 "ownerName": {
-                    "description": "使用者帳號；商家為商戶名稱",
+                    "description": "使用者帳號（帳號為手機號碼時遮蔽中間四碼）；商家為商戶名稱",
                     "type": "string",
-                    "example": "0912345678"
+                    "example": "091****678"
                 },
                 "ref": {
                     "description": "Ref 關聯單號（ref_order_no），無關聯時為 null。",
@@ -10735,7 +10860,7 @@
                 "list": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/backend_interface.KYCListItem"
+                        "$ref": "#/definitions/backend_interface.KYCListRow"
                     }
                 },
                 "total": {
@@ -10773,7 +10898,7 @@
                 "list": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/backend_interface.MerchantItem"
+                        "$ref": "#/definitions/backend_interface.MerchantListItem"
                     }
                 },
                 "total": {
@@ -11001,9 +11126,14 @@
                 }
             }
         },
-        "backend_interface.MerchantItem": {
+        "backend_interface.MerchantListItem": {
             "type": "object",
             "properties": {
+                "activeListings": {
+                    "description": "上架中掛單數",
+                    "type": "integer",
+                    "example": 2
+                },
                 "contactName": {
                     "type": "string",
                     "example": "王小明"
@@ -11023,6 +11153,11 @@
                 "legalEntity": {
                     "type": "string",
                     "example": "範例商行有限公司"
+                },
+                "lockedAmount": {
+                    "description": "USDT 錢包的鎖定額度（十進位字串）",
+                    "type": "string",
+                    "example": "500.000000000000000000"
                 },
                 "loginEmail": {
                     "type": "string",

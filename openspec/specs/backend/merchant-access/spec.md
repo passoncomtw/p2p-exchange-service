@@ -147,7 +147,7 @@ suspended → suspended (營運重設密碼或重設二次驗證：狀態不變�
 | Method | Path | 權限 | 說明 |
 |--------|------|------|------|
 | POST | `/backend/merchants` | merchants full | `name`、`legalEntity`、`taxId`（8 位數字）、`contactName`、`contactPhone`、`loginEmail`；回臨時密碼（一次）；名稱或 Email 重複 409 |
-| GET | `/backend/merchants` | merchants view | `status`（選填）、`limit`（上限 100）、`offset`；回 `list`、`total` |
+| GET | `/backend/merchants` | merchants view | `status`（選填）、`limit`（上限 100）、`offset`；回 `list`、`total`。每筆另含 `activeListings`、`lockedAmount`，定義與詳情 `stats` 的同名欄位相同，整頁以一次查詢批次取得 |
 | GET | `/backend/merchants/:id` | merchants view | 基本資料、狀態、`statusBeforeSuspend`、`mustChangePassword`、`totpBound`；`stats`（`activeListings`、`pausedListings`、`lockedAmount`（USDT 鎖定額度）、`matchedOrders`、`paidOrders`（該商家為買方或賣方的進行中訂單數））；`recentDeposits`、`recentWithdrawals`（各最近 20 筆，以 DB 中的 `app_user_id` 查詢） |
 | POST | `/backend/merchants/:id/suspend` | merchants full | 已停權 409；同一交易下架 `active` / `paused` 掛單並解除剩餘量的鎖定 |
 | POST | `/backend/merchants/:id/resume` | merchants full | 未停權 409；不恢復掛單 |

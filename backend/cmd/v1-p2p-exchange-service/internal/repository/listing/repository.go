@@ -211,6 +211,7 @@ func (r *listingRepository) FindMarketByID(ctx context.Context, id int64) (*enti
 func (r *listingRepository) BackendList(ctx context.Context, listType, status string, limit, offset int64) ([]*entity.BackendListing, error) {
 	query := `SELECT ` + prefixedListingCols("l") + `,
 		COALESCE(m.name, u.username) AS owner_name,
+		CASE WHEN m.name IS NULL THEN u.phone END AS owner_phone,
 		COALESCE(m.id, 0) AS merchant_id,
 		s.reserved_amount, s.filled_amount, s.active_order_count
 		FROM listings l

@@ -14,6 +14,7 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	apierrors "p2p-exchange/internal/errors"
+	"p2p-exchange/internal/mask"
 )
 
 const (
@@ -134,7 +135,7 @@ func toItem(r *entity.WalletLedgerAdminRow) backend_interface.LedgerItem {
 	return backend_interface.LedgerItem{
 		ID:           r.ID,
 		UserID:       r.UserID,
-		OwnerName:    r.OwnerName,
+		OwnerName:    mask.NameOrPhone(r.OwnerName, r.OwnerPhone),
 		Currency:     r.Currency,
 		Type:         r.Type,
 		Amount:       normalizeDecimal(r.Amount),

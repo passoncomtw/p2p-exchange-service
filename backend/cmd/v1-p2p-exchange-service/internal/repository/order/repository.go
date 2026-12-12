@@ -108,20 +108,26 @@ type OrderRepository interface {
 	CountActiveAsTakerInTx(ctx context.Context, session sqlx.Session, userID int64) (int64, error)
 	// CountCancelledByTakerTodayInTx 在交易內計算 userID 身為吃單者、且由本人取消或付款逾時的訂單在台北時間今日的筆數。
 	CountCancelledByTakerTodayInTx(ctx context.Context, session sqlx.Session, userID int64) (int64, error)
+	// CountCancelledByTakerToday 與 CountCancelledByTakerTodayInTx 相同條件（下單的每日取消上限即以此判斷），不在交易內。
+	CountCancelledByTakerToday(ctx context.Context, userID int64) (int64, error)
 	// CountActiveAsSellerInTx 在交易內計算 sellerID 身為賣方的進行中訂單（matched、paid、releasing）筆數。
 	CountActiveAsSellerInTx(ctx context.Context, session sqlx.Session, sellerID int64) (int64, error)
 	FindByID(ctx context.Context, id int64) (*entity.Order, error)
 	// FindByIDForUpdateInTx 在交易內以 FOR UPDATE 讀取並鎖定訂單列；查無資料時回傳 sqlx.ErrNotFound。
 	FindByIDForUpdateInTx(ctx context.Context, session sqlx.Session, id int64) (*entity.Order, error)
 	// List 訂單列表（新到舊）。role 為 buyer、seller 時只查該身分，owner 時只查 userID 為掛單擁有者的訂單，
-	// 其他值查 userID 為買方或賣方的訂單；status 為空時不過濾。
-	List(ctx context.Context, userID int64, role, status string, limit, offset int64) ([]*entity.Order, error)
+	// 其他值查 userID 為買方或賣方的訂單；statuses 為空時不過濾，否則只回狀態為其中之一的訂單（以參數佔位符組 IN）。
+	// limit 收斂為 1-100（<= 0 用預設 20），offset 負數視為 0。
+	List(ctx context.Context, userID int64, role string, statuses []string, limit, offset int64) ([]*entity.Order, error)
 	// BackendList 後台訂單列表（新到舊）；filter.Tab 不在 BackendOrderTabs 內時回 ErrUnknownTab。
 	BackendList(ctx context.Context, filter BackendListFilter, limit, offset int64) ([]*entity.Order, error)
 	// BackendCount 與 BackendList 相同條件的總筆數。
 	BackendCount(ctx context.Context, filter BackendListFilter) (int64, error)
 	// UserNames 回傳指定使用者的顯示名稱（商家為商戶名稱，其餘為帳號名）與手機號碼，鍵為使用者 ID；查無的使用者不在結果內。
 	UserNames(ctx context.Context, ids []int64) (map[int64]UserName, error)
+	// MerchantNames 以一次查詢回傳指定使用者的目前商戶名稱（merchants.name），鍵為商家專屬的 app_users.id；
+	// 不是商家的使用者不在結果內（不回退成帳號名或手機號碼）。
+	MerchantNames(ctx context.Context, userIDs []int64) (map[int64]string, error)
 	// CountReleaseOverdue 放行逾時（status 為 matched 或 paid 且 release_deadline < NOW()）的訂單筆數。
 	CountReleaseOverdue(ctx context.Context) (int64, error)
 	// MarkRemindedInTx 以單一條件式 UPDATE 寫入催辦時間：訂單須為放行逾時，且未催辦或上次催辦已超過 cooldown。
@@ -200,6 +206,12 @@ func (r *orderRepository) CountCancelledByTakerTodayInTx(ctx context.Context, se
 	return n, err
 }
 
+func (r *orderRepository) CountCancelledByTakerToday(ctx context.Context, userID int64) (int64, error) {
+	var n int64
+	err := r.db.QueryRowCtx(ctx, &n, countCancelledByTakerTodayQuery, userID)
+	return n, err
+}
+
 func (r *orderRepository) FindByID(ctx context.Context, id int64) (*entity.Order, error) {
 	var o entity.Order
 	err := r.db.QueryRowCtx(ctx, &o,
@@ -224,7 +236,22 @@ func (r *orderRepository) FindByIDForUpdateInTx(ctx context.Context, session sql
 	return &o, nil
 }
 
-func (r *orderRepository) List(ctx context.Context, userID int64, role, status string, limit, offset int64) ([]*entity.Order, error) {
+// defaultListLimit、maxListLimit 訂單列表每頁筆數的預設值與上限。
+const (
+	defaultListLimit = 20
+	maxListLimit     = 100
+)
+
+func (r *orderRepository) List(ctx context.Context, userID int64, role string, statuses []string, limit, offset int64) ([]*entity.Order, error) {
+	if limit <= 0 {
+		limit = defaultListLimit
+	}
+	if limit > maxListLimit {
+		limit = maxListLimit
+	}
+	if offset < 0 {
+		offset = 0
+	}
 	query := `SELECT ` + orderSelectCols + ` FROM orders WHERE 1=1`
 	args := []interface{}{}
 	argIdx := 1
@@ -248,10 +275,14 @@ func (r *orderRepository) List(ctx context.Context, userID int64, role, status s
 		argIdx++
 	}
 
-	if status != "" {
-		query += fmt.Sprintf(" AND status = $%d", argIdx)
-		args = append(args, status)
-		argIdx++
+	if len(statuses) > 0 {
+		placeholders := make([]string, len(statuses))
+		for i, status := range statuses {
+			placeholders[i] = fmt.Sprintf("$%d", argIdx)
+			args = append(args, status)
+			argIdx++
+		}
+		query += " AND status IN (" + strings.Join(placeholders, ", ") + ")"
 	}
 	query += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d", argIdx, argIdx+1)
 	args = append(args, limit, offset)
@@ -420,6 +451,36 @@ func (r *orderRepository) UserNames(ctx context.Context, ids []int64) (map[int64
 	}
 	for _, row := range rows {
 		names[row.ID] = row
+	}
+	return names, nil
+}
+
+type merchantNameRow struct {
+	UserID int64  `db:"app_user_id"`
+	Name   string `db:"name"`
+}
+
+func (r *orderRepository) MerchantNames(ctx context.Context, userIDs []int64) (map[int64]string, error) {
+	names := make(map[int64]string, len(userIDs))
+	if len(userIDs) == 0 {
+		return names, nil
+	}
+	placeholders := make([]string, len(userIDs))
+	args := make([]interface{}, len(userIDs))
+	for i, id := range userIDs {
+		placeholders[i] = fmt.Sprintf("$%d", i+1)
+		args[i] = id
+	}
+	var rows []merchantNameRow
+	err := r.db.QueryRowsCtx(ctx, &rows,
+		`SELECT app_user_id, name FROM merchants WHERE app_user_id IN (`+strings.Join(placeholders, ", ")+`)`,
+		args...,
+	)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		names[row.UserID] = row.Name
 	}
 	return names, nil
 }

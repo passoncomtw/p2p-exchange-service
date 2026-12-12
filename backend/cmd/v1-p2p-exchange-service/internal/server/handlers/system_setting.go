@@ -18,7 +18,8 @@ func NewSystemSettingHandler(svc systemsetting_service.SystemSettingService) *Sy
 // Get 查詢 App 適用的交易限制。
 //
 //	@Summary		查詢交易限制
-//	@Description	回傳系統設定中 App 適用的交易限制子集：付款時限、單筆上下限、進行中訂單上限、每日取消上限、信用卡充值上下限。
+//	@Description	回傳系統設定中 App 適用的交易限制子集：付款時限、放行時限、單筆上下限、進行中訂單上限、每日取消上限、信用卡充值上下限。
+//	@Description	不含提幣自動通過門檻、匯率來源與修改人。
 //	@Description	金額為 TWD 十進位字串。後台修改設定後立即反映。
 //	@Tags			app-system-settings
 //	@Security		ApiKeyAuth

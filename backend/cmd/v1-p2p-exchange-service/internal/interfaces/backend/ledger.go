@@ -18,7 +18,7 @@ type ListLedgersRequest struct {
 type LedgerItem struct {
 	ID           int64  `json:"id" example:"101"`
 	UserID       int64  `json:"userId" example:"12"`
-	OwnerName    string `json:"ownerName" example:"0912345678"` // 使用者帳號；商家為商戶名稱
+	OwnerName    string `json:"ownerName" example:"091****678"` // 使用者帳號（帳號為手機號碼時遮蔽中間四碼）；商家為商戶名稱
 	Currency     string `json:"currency" example:"USDT"`
 	Type         string `json:"type" example:"fiat_dep_credit"`
 	Amount       string `json:"amount" example:"-10.5"`

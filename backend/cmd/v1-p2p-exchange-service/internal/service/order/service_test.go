@@ -491,6 +491,38 @@ func TestGetOrderOnlyForParties(t *testing.T) {
 	}
 }
 
+// TestGetOrderMerchantName 詳情的 merchantName 為掛單擁有者（sell 掛單為賣方、buy 掛單為買方）的商戶名稱，
+// 以一次查詢只查擁有者；擁有者不是商家時為空字串，不回退成帳號名或手機號碼。
+func TestGetOrderMerchantName(t *testing.T) {
+	ctx := context.Background()
+	for _, listingType := range []string{"sell", "buy"} {
+		d := newDepsFor(listingType)
+		seedOrder(d, "matched")
+		owner := testSellerID
+		if listingType == "buy" {
+			owner = testBuyerID
+		}
+		d.store.merchantNames = map[int64]string{owner: "範例商行"}
+
+		item, err := d.svc.Get(ctx, takerOf(listingType), testOrderID)
+		if err != nil {
+			t.Fatalf("%s: %v", listingType, err)
+		}
+		if item.MerchantName != "範例商行" {
+			t.Fatalf("%s: merchantName = %q", listingType, item.MerchantName)
+		}
+		if len(d.store.merchantNameQueries) != 1 || len(d.store.merchantNameQueries[0]) != 1 || d.store.merchantNameQueries[0][0] != owner {
+			t.Fatalf("%s: merchant name queries = %v, want one query for owner %d", listingType, d.store.merchantNameQueries, owner)
+		}
+
+		d.store.merchantNames = nil
+		item, err = d.svc.Get(ctx, takerOf(listingType), testOrderID)
+		if err != nil || item.MerchantName != "" {
+			t.Fatalf("%s: owner without merchant: merchantName = %q, err = %v", listingType, item.MerchantName, err)
+		}
+	}
+}
+
 func seedOrder(d *testDeps, status string) {
 	l := d.store.state.listing
 	o := entity.Order{

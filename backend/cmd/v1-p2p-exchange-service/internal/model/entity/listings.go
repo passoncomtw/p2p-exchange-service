@@ -63,6 +63,7 @@ type MarketListing struct {
 type BackendListing struct {
 	Listing
 	OwnerName        string          `db:"owner_name"`
+	OwnerPhone       *string         `db:"owner_phone"` // 只有非商家才有值，供顯示時判斷帳號是否為手機號碼
 	MerchantID       int64           `db:"merchant_id"`
 	ReservedAmount   decimal.Decimal `db:"reserved_amount"`
 	FilledAmount     decimal.Decimal `db:"filled_amount"`

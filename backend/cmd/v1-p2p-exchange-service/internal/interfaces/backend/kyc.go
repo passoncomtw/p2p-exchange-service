@@ -36,10 +36,16 @@ type KYCListItem struct {
 	RejectReason     string  `json:"rejectReason" example:""`                   // 只在 rejected 時有值
 }
 
+// KYCListRow 實名審核列表的一筆：共用的 KYCListItem 加上遮罩姓名（詳情回應不含此欄位）。
+type KYCListRow struct {
+	KYCListItem
+	MaskedName string `json:"maskedName" example:"王*明"` // 保留首字與末字；金鑰未設定或解密失敗時為空字串
+}
+
 // ListKYCResponse 實名審核列表。
 type ListKYCResponse struct {
-	List  []KYCListItem `json:"list"`
-	Total int64         `json:"total" example:"1"`
+	List  []KYCListRow `json:"list"`
+	Total int64        `json:"total" example:"1"`
 }
 
 // KYCReviewLogItem 一筆審核紀錄（新到舊）。

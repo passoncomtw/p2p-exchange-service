@@ -477,14 +477,19 @@ API 同「訂單完成」，另有 `PUT /app/orders/:id/cancel`（`server/app_ro
 
 | 路由 | 缺的欄位 | 使用頁面 |
 |------|----------|----------|
-| `GET /app/orders`、`GET /app/orders/:id`（response） | `merchantName` | orders、orders-done、orders-closed、waiting、done、closed |
-| `GET /app/orders`（response） | 訂單取消人，或本人今日取消次數 | detail、detail-sell |
-| `GET /app/orders`（request） | `status` 多值或狀態群組 | orders、orders-done、orders-closed |
-| `GET /app/system-settings`（response） | 放行時限分鐘數 | detail、detail-sell、waiting |
-| `GET /app/wallets`（response） | 鎖定明細（提幣審核中、出售訂單鎖定、充值待入帳） | wallet |
-| `GET /app/wallets/:currency/ledgers`（response） | 商家名稱 | wallet |
 | `GET /app/wallets/crypto/withdraw-info`（response） | 自動通過門檻金額 | withdraw |
 | `GET /app/wallets/fiat/deposits`（response） | 銀行代碼、虛擬帳號 | topup-bank |
+
+### 已補的欄位（B3）
+
+| 路由 | 補上的欄位 | 使用頁面 |
+|------|------------|----------|
+| `GET /app/orders`、`GET /app/orders/:id`（response） | 每筆 `merchantName`：掛單擁有者的商家名稱，非商家為空字串 | orders、orders-done、orders-closed、waiting、done、closed |
+| `GET /app/orders`（response） | 頂層 `cancelledToday`：本人今日取消次數，與下單每日取消上限的計算相同 | detail、detail-sell |
+| `GET /app/orders`（request） | `status` 接受逗號分隔多值（matched、paid、releasing、completed、cancelled、timeout），其他值回 400 | orders、orders-done、orders-closed |
+| `GET /app/system-settings`（response） | `releaseTimeoutMinutes` | detail、detail-sell、waiting |
+| `GET /app/wallets`（response） | 每筆 `withdrawLocked`、`orderLocked`、`depositLocked`，USDT 三者合計等於 `frozenBalance`，其他幣別為 `"0"` | wallet |
+| `GET /app/wallets/:currency/ledgers`（response） | 每筆 `merchantName`：訂單流水的掛單擁有者商家名稱，其他流水為空字串 | wallet |
 
 ### 流程缺口（路由存在）
 

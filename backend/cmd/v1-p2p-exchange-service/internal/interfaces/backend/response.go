@@ -203,7 +203,7 @@ type BackendListFiatWithdrawalsResponse struct {
 	Total int64                `json:"total" example:"1"`
 }
 
-// BackendListingItem 營運掛單列表的單筆：掛單欄位加上擁有者名稱（商家為商戶名稱，否則為使用者帳號）、
+// BackendListingItem 營運掛單列表的單筆：掛單欄位加上擁有者名稱（商家為商戶名稱，否則為使用者帳號；帳號為手機號碼時遮蔽中間四碼）、
 // 擁有者的商家 ID（非商家為 0）、matched 與 paid 訂單保留的數量、completed 訂單的成交數量
 // 與進行中訂單（matched、paid、releasing）筆數。
 type BackendListingItem struct {

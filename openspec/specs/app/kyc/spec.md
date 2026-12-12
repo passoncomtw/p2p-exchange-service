@@ -23,7 +23,7 @@ pending  → rejected  (POST /backend/kyc/:id/reject，必填原因)
 2. **金鑰**：`KYC_ENCRYPTION_KEY` 為 base64 編碼的 32 bytes，不得與 `MERCHANT_TOTP_ENCRYPTION_KEY` 相同，只由環境變數注入。未設定或不合法時服務照常啟動，但：
    - 送審、後台詳情、照片、通過、駁回回 503（送審在讀取請求內容之前判斷）。
    - 受限功能的實名檢查照常生效（未通過者仍被擋下）。
-   - App 狀態查詢、後台列表與待審數照常可用（狀態查詢不回遮罩身分證字號）。
+   - App 狀態查詢、後台列表與待審數照常可用（狀態查詢不回遮罩身分證字號，後台列表的 `maskedName` 為空字串）。
 3. **個資不進日誌**：讀寫個資的查詢不經會記錄 SQL 參數的資料存取層；送審路由不經一般請求日誌與一般 JWT 驗證，任何錯誤（含逾時、panic、未登入）都不記錄請求內容。日誌只記錄使用者 ID、操作人 ID 與錯誤。
 4. **送審條件式寫入**：只有 `none`、`rejected` 可送出；`pending`、`approved`（含商家）回 409。並發送審只有一筆生效，其餘回 409。
 5. **審核條件式更新**：通過與駁回以條件式 UPDATE（只有 `pending`）變更狀態，並在同一交易寫入 `user_kyc_review_logs`（`action`、`reason`、`operator_id`、`created_at`）。並發審核只有一筆生效，其餘回 409，審核紀錄只多一筆。操作人一律取自已驗證的後台 token。
@@ -78,7 +78,7 @@ pending  → rejected  (POST /backend/kyc/:id/reject，必填原因)
 
 | Method | Path | 說明 |
 |--------|------|------|
-| GET | `/backend/kyc` | query `status`（空字串為全部，或 `pending` / `approved` / `rejected`）、`limit`（預設 20、上限 100）、`offset`；回 `list`、`total`。每筆 `userId`、`username`、`phone`、`status`、`submittedAt`、`reviewedAt`、`reviewerUsername`、`rejectReason`，不含姓名、身分證字號與照片 |
+| GET | `/backend/kyc` | query `status`（空字串為全部，或 `pending` / `approved` / `rejected`）、`limit`（預設 20、上限 100）、`offset`；回 `list`、`total`。每筆 `userId`、`username`、`phone`、`status`、`submittedAt`、`reviewedAt`、`reviewerUsername`、`rejectReason`、`maskedName`（解密後遮罩：保留首字與末字，中間每字以 `*` 取代；兩字保留首字；單字回 `*`；金鑰未設定或該筆解密失敗為空字串，日誌只記使用者 ID）；不含完整姓名、身分證字號與照片，不寫查看紀錄 |
 | GET | `/backend/kyc/:id` | 列表欄位加 `name`、`idNumber`（明文）、`frontPhotoMime`、`backPhotoMime`、`reviews`（`action`、`reason`、`operatorId`、`operatorUsername`、`createdAt`）；`:id` 為 App 使用者 ID |
 | GET | `/backend/kyc/:id/photos/:side` | `side` 為 `front` / `back`；回 `mime`、`base64` |
 | POST | `/backend/kyc/:id/approve` | 409 非審核中、404 查無 |

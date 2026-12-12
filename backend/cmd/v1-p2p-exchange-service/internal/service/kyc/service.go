@@ -19,6 +19,7 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	kycrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/kyc"
 	apierrors "p2p-exchange/internal/errors"
+	"p2p-exchange/internal/mask"
 	"p2p-exchange/pkg/appevent"
 	"p2p-exchange/pkg/mq"
 	pkgws "p2p-exchange/pkg/ws"
@@ -262,11 +263,28 @@ func (s *kycService) List(ctx context.Context, req backend_interface.ListKYCRequ
 		logx.WithContext(ctx).Errorf("[kyc] count failed: %v", err)
 		return nil, apierrors.ErrInternal
 	}
-	items := make([]backend_interface.KYCListItem, 0, len(rows))
+	items := make([]backend_interface.KYCListRow, 0, len(rows))
 	for _, r := range rows {
-		items = append(items, toListItem(r))
+		items = append(items, backend_interface.KYCListRow{
+			KYCListItem: toListItem(r.KYCListItem),
+			MaskedName:  s.maskedName(ctx, r),
+		})
 	}
 	return &backend_interface.ListKYCResponse{List: items, Total: total}, nil
+}
+
+// maskedName 解密姓名後只回遮罩結果，明文不離開本函式；金鑰未設定或解密失敗回空字串，日誌只記 user id。
+// 列表不寫查看紀錄（回應不含完整姓名）。
+func (s *kycService) maskedName(ctx context.Context, r entity.KYCListRow) string {
+	if !s.settings.Enabled {
+		return ""
+	}
+	name, err := openField(s.settings.Key, r.NameEnc, r.UserID, fieldName)
+	if err != nil {
+		logx.WithContext(ctx).Errorf("[kyc] list name decrypt failed user=%d", r.UserID)
+		return ""
+	}
+	return mask.Name(string(name))
 }
 
 func (s *kycService) Get(ctx context.Context, operatorID, userID int64) (*backend_interface.KYCDetailResponse, error) {

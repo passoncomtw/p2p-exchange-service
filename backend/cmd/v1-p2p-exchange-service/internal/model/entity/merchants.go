@@ -72,6 +72,13 @@ type MerchantOperationLog struct {
 }
 
 // MerchantStats 營運詳情的統計（以商家專屬的 app_users.id 查詢）。LockedAmount 為十進位字串。
+// MerchantListStats 營運商家列表的統計（定義同 MerchantStats 的同名欄位）。
+type MerchantListStats struct {
+	AppUserID      int64  `db:"app_user_id"`
+	ActiveListings int64  `db:"active_listings"`
+	LockedAmount   string `db:"locked_amount"`
+}
+
 type MerchantStats struct {
 	ActiveListings int64  `db:"active_listings"`
 	PausedListings int64  `db:"paused_listings"`

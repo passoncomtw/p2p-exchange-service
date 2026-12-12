@@ -113,7 +113,7 @@ paused → cancelled        （下架）
 - `PUT /merchant/listings/:id/pause`、`PUT /merchant/listings/:id/resume`。
 
 ### 營運掛單管理
-- `GET /backend/listings`（listings view）：`type`、`status`、`limit`、`offset`；回 `list`、`total`。每筆為掛單欄位加上 `ownerName`（商家名稱，非商家為使用者名稱）、`merchantId`（非商家為 0）、`reservedAmount`（`matched`、`paid` 訂單保留的數量）、`filledAmount`（`completed` 訂單實際放行數量的總和，`released_amount` 為 null 時以 `cryptoAmount` 計，字串）、`activeOrderCount`（`matched`、`paid`、`releasing` 訂單筆數）。
+- `GET /backend/listings`（listings view）：`type`、`status`、`limit`、`offset`；回 `list`、`total`。每筆為掛單欄位加上 `ownerName`（商家名稱，非商家為使用者名稱，名稱等於手機號碼時遮蔽中間四碼）、`merchantId`（非商家為 0）、`reservedAmount`（`matched`、`paid` 訂單保留的數量）、`filledAmount`（`completed` 訂單實際放行數量的總和，`released_amount` 為 null 時以 `cryptoAmount` 計，字串）、`activeOrderCount`（`matched`、`paid`、`releasing` 訂單筆數）。
 - `POST /backend/listings/:id/force-cancel`（獨立權限 `listing_force_cancel`，只有 `super`）：與下架相同的額度處理，不檢查擁有者；同一交易寫入一筆 `listing_operation_logs`（`action = force_cancel`、`status_before`、`status_after`、`operator_id`，操作人取自後台 token）。不存在 404，已是終態 400。
 
 ---

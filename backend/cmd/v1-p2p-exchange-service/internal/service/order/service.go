@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
@@ -63,7 +65,7 @@ type OrderService interface {
 	Create(ctx context.Context, uid int64, req app_interface.CreateOrderRequest) (*app_interface.CreateOrderResponse, error)
 	List(ctx context.Context, uid int64, req app_interface.ListOrdersRequest) (*app_interface.ListOrdersResponse, error)
 	// Get 回傳訂單詳情；只有該筆訂單的買方或賣方可查詢，其他人一律視為訂單不存在。
-	Get(ctx context.Context, uid, id int64) (*app_interface.OrderItem, error)
+	Get(ctx context.Context, uid, id int64) (*app_interface.AppOrderItem, error)
 	Confirm(ctx context.Context, uid, id int64) error
 	Cancel(ctx context.Context, uid int64, req app_interface.CancelOrderRequest) error
 }
@@ -363,18 +365,72 @@ func buildOrder(uid int64, listing *entity.Listing, fiatAmount decimal.Decimal, 
 }
 
 func (s *orderService) List(ctx context.Context, uid int64, req app_interface.ListOrdersRequest) (*app_interface.ListOrdersResponse, error) {
-	rows, err := s.orderRepo.List(ctx, uid, req.Role, req.Status, req.Limit, req.Offset)
+	statuses, err := parseStatusFilter(req.Status)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.orderRepo.List(ctx, uid, req.Role, statuses, req.Limit, req.Offset)
 	if err != nil {
 		return nil, apierrors.ErrInternal
 	}
-	list := make([]app_interface.OrderItem, 0, len(rows))
-	for _, row := range rows {
-		list = append(list, ToOrderItem(row))
+	list, err := s.toAppOrderItems(ctx, rows)
+	if err != nil {
+		return nil, apierrors.ErrInternal
 	}
-	return &app_interface.ListOrdersResponse{List: list}, nil
+	cancelledToday, err := s.orderRepo.CountCancelledByTakerToday(ctx, uid)
+	if err != nil {
+		return nil, apierrors.ErrInternal
+	}
+	return &app_interface.ListOrdersResponse{List: list, CancelledToday: cancelledToday}, nil
 }
 
-func (s *orderService) Get(ctx context.Context, uid, id int64) (*app_interface.OrderItem, error) {
+// orderStatuses App 訂單列表 status 參數可用的狀態。
+var orderStatuses = []string{"matched", "paid", "releasing", "completed", "cancelled", "timeout"}
+
+var errInvalidStatusFilter = apierrors.New(400, "status 只接受 matched、paid、releasing、completed、cancelled、timeout，多個以逗號分隔")
+
+// parseStatusFilter 解析逗號分隔的 status：空值不篩選；每一項去除前後空白後須在 orderStatuses 內，任一不符回 400。
+func parseStatusFilter(raw string) ([]string, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	parts := strings.Split(raw, ",")
+	statuses := make([]string, 0, len(parts))
+	for _, part := range parts {
+		status := strings.TrimSpace(part)
+		if !slices.Contains(orderStatuses, status) {
+			return nil, errInvalidStatusFilter
+		}
+		statuses = append(statuses, status)
+	}
+	return statuses, nil
+}
+
+// toAppOrderItems 組出 App 訂單回應；掛單擁有者的商戶名稱以一次查詢取得，不是商家的擁有者為空字串。
+func (s *orderService) toAppOrderItems(ctx context.Context, orders []*entity.Order) ([]app_interface.AppOrderItem, error) {
+	items := make([]app_interface.AppOrderItem, 0, len(orders))
+	if len(orders) == 0 {
+		return items, nil
+	}
+	ownerIDs := make([]int64, 0, len(orders))
+	seen := make(map[int64]bool, len(orders))
+	for _, o := range orders {
+		if id := o.OwnerID(); id > 0 && !seen[id] {
+			seen[id] = true
+			ownerIDs = append(ownerIDs, id)
+		}
+	}
+	names, err := s.orderRepo.MerchantNames(ctx, ownerIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range orders {
+		items = append(items, app_interface.AppOrderItem{OrderItem: ToOrderItem(o), MerchantName: names[o.OwnerID()]})
+	}
+	return items, nil
+}
+
+func (s *orderService) Get(ctx context.Context, uid, id int64) (*app_interface.AppOrderItem, error) {
 	if uid <= 0 {
 		return nil, apierrors.ErrUnauthorized
 	}
@@ -389,8 +445,11 @@ func (s *orderService) Get(ctx context.Context, uid, id int64) (*app_interface.O
 	if order.BuyerID != uid && order.SellerID != uid {
 		return nil, apierrors.ErrNotFound
 	}
-	item := ToOrderItem(order)
-	return &item, nil
+	items, err := s.toAppOrderItems(ctx, []*entity.Order{order})
+	if err != nil {
+		return nil, apierrors.ErrInternal
+	}
+	return &items[0], nil
 }
 
 func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
