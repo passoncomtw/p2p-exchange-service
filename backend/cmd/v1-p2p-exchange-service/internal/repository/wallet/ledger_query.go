@@ -14,7 +14,7 @@ const (
 	LedgerCategoryDeposit  = "deposit"  // 充值：鏈上充值、信用卡充值（建立鎖定、入帳、移除鎖定）、手動入金
 	LedgerCategoryLock     = "lock"     // 掛單與訂單的鎖定與解除（不含提幣的鎖定）
 	LedgerCategoryRelease  = "release"  // 放行轉出
-	LedgerCategoryWithdraw = "withdraw" // 提幣：提幣的鎖定與解除、出金、手續費
+	LedgerCategoryWithdraw = "withdraw" // 提幣：提幣的鎖定與解除、出金、手續費、網路費
 )
 
 // LedgerCategories 依顯示順序列出商家流水可用的分類。
@@ -31,7 +31,7 @@ var ledgerCategoryConditions = map[string]string{
 	LedgerCategoryDeposit: `l.type IN ('deposit', 'crypto_deposit', 'fiat_deposit', 'fiat_dep_lock', 'fiat_dep_credit', 'fiat_dep_release')`,
 	LedgerCategoryLock:    `(l.type IN ('freeze', 'unfreeze') AND COALESCE(l.ref_order_no, '') NOT LIKE '` + withdrawalRefPrefix + `%')`,
 	LedgerCategoryRelease: `l.type = 'transfer_out'`,
-	LedgerCategoryWithdraw: `(l.type IN ('withdraw', 'crypto_withdraw', 'fiat_withdraw', 'fee_deduct')
+	LedgerCategoryWithdraw: `(l.type IN ('withdraw', 'crypto_withdraw', 'fiat_withdraw', 'fee_deduct', 'network_fee_deduct')
 		OR (l.type IN ('freeze', 'unfreeze') AND COALESCE(l.ref_order_no, '') LIKE '` + withdrawalRefPrefix + `%'))`,
 }
 

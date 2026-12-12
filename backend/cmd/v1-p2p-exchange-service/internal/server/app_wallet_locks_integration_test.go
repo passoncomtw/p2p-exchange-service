@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/shopspring/decimal"
 
@@ -24,6 +25,7 @@ import (
 	exchangerate_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/exchange_rate"
 	fiatdeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/fiat_deposit"
 	"p2p-exchange/internal/infra/rdb"
+	"p2p-exchange/pkg/tron/trontest"
 )
 
 // usdtLocks GET /app/wallets 回傳的 USDT 錢包（鎖定明細與鎖定額度）；每個錢包的三欄都須為字串，沒有 USDT 錢包時失敗。
@@ -211,4 +213,69 @@ func TestAppWalletLocksOtherCurrency(t *testing.T) {
 			t.Fatalf("merchant wallets has App-only field %s: %s", key, resp.Data)
 		}
 	}
+}
+
+// TestAppWalletLocksAfterNetworkFeeWithdrawal 同一錢包另有 sell 掛單鎖定時，手續費 1、網路費 0.5 的提幣經出金程序完成後，
+// 鎖定明細三欄合計仍等於 frozen_balance：提幣鎖定歸 0，出售鎖定不受三筆扣除影響。
+func TestAppWalletLocksAfterNetworkFeeWithdrawal(t *testing.T) {
+	h := newAppFieldsHarness(t)
+	ctx := context.Background()
+	withdrawals := cryptowithdraw_service.New(h.conn, walletrepo.New(h.conn, nil), cryptowithdrawrepo.New(h.conn), systemsettingrepo.New(h.conn), nil)
+	h.exec(t, `UPDATE system_settings SET withdraw_fee = 1, withdraw_network_fee = 0.5, withdraw_auto_approve_threshold = 100 WHERE id = 1`)
+
+	user := h.fundedAppUser(t, "200")
+	taker := h.fundedAppUser(t, "50")
+	h.legacySellListing(t, user, taker, "100", "300")
+	item, err := withdrawals.RequestWithdraw(ctx, user, e2eRecipient, "20", "1", "0.5")
+	if err != nil {
+		t.Fatalf("withdrawal: %v", err)
+	}
+	h.requireLocks(t, "before send", user, "20", "100", "0")
+
+	node := trontest.NewNode()
+	t.Cleanup(node.Close)
+	node.SetTrigger(func(req trontest.TriggerRequest) trontest.Reply {
+		spec := trontest.LegitSpec(req, time.Now())
+		return trontest.TriggerReply(spec, spec)
+	})
+	cfg := &config.Config{Tron: config.TronConf{
+		Network:                 "nile",
+		TronGridURL:             node.URL,
+		HotWalletAddress:        e2eHotAddr,
+		HotWalletPrivateKey:     "0101010101010101010101010101010101010101010101010101010101010101",
+		USDTContractAddress:     e2eUSDTAddr,
+		WithdrawIntervalSeconds: 1,
+	}}
+	runner := cryptowithdraw_service.NewTronWithdrawRunner(h.conn, nil, cryptowithdrawrepo.New(h.conn), walletrepo.New(h.conn, nil), cfg, nil)
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); runner.Run(runCtx) }()
+	defer func() { cancel(); <-done }()
+
+	var txHash string
+	waitFor(t, "withdrawal broadcast", func() bool {
+		var row struct {
+			TxHash *string `db:"tx_hash"`
+		}
+		if err := h.conn.QueryRowCtx(ctx, &row, `SELECT tx_hash FROM crypto_withdrawals WHERE id = $1`, item.ID); err != nil {
+			t.Fatal(err)
+		}
+		if row.TxHash == nil {
+			return false
+		}
+		txHash = *row.TxHash
+		return true
+	})
+	node.SetTxInfo(txHash, trontest.JSON(trontest.SuccessInfoJSON(txHash)))
+	waitFor(t, "withdrawal confirmed", func() bool {
+		return h.count(t, `SELECT COUNT(*) FROM crypto_withdrawals WHERE id = $1 AND status = 'confirmed'`, item.ID) == 1
+	})
+	cancel()
+	<-done
+
+	if n := h.count(t, `SELECT COUNT(*) FROM wallet_ledgers l JOIN wallets w ON w.id = l.wallet_id
+		WHERE w.user_id = $1 AND l.type IN ('crypto_withdraw', 'fee_deduct', 'network_fee_deduct')`, user); n != 3 {
+		t.Fatalf("deduction ledgers = %d, want 3", n)
+	}
+	h.requireLocks(t, "after confirmed withdrawal", user, "0", "100", "0")
 }

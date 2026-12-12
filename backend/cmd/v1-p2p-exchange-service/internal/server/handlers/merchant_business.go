@@ -89,7 +89,7 @@ func (h *MerchantBusinessHandler) ListWallets(w http.ResponseWriter, r *http.Req
 //
 //	@Summary		商家 USDT 帳本流水
 //	@Description	依時間新到舊分頁（limit 預設 20、上限 100），回傳 total。
-//	@Description	category 篩選分類：deposit 充值（含信用卡充值）、lock 掛單與訂單的鎖定與解除、release 放行轉出、withdraw 提幣（含提幣的鎖定與解除、手續費）；
+//	@Description	category 篩選分類：deposit 充值（含信用卡充值）、lock 掛單與訂單的鎖定與解除、release 放行轉出、withdraw 提幣（含提幣的鎖定與解除、手續費、網路費）；
 //	@Description	ref 為關聯單號前綴搜尋（輸入完整單號即精確），至多 30 字元。
 //	@Tags			merchant-wallets
 //	@Security		ApiKeyAuth

@@ -43,11 +43,11 @@ func TestMerchantLedgerFilters(t *testing.T) {
 	var created app_interface.CryptoWithdrawalItem
 	h.mustDo(t, http.MethodPost, "/merchant/wallets/crypto/withdraw", m.token,
 		map[string]any{"toAddress": bizTronAddress, "amount": "20", "expectedFee": "1", "expectedNetworkFee": "0", "totpCode": h.freshCode(t, m)}, &created)
-	// 其餘類型以測試資料寫入：信用卡充值三種、放行轉出、轉入、提幣出金與手續費。
+	// 其餘類型以測試資料寫入：信用卡充值三種、放行轉出、轉入、提幣出金、手續費與網路費。
 	h.exec(t, `INSERT INTO wallet_ledgers (wallet_id, type, amount, balance_after, ref_order_no) VALUES
 		($1, 'fiat_dep_lock', 100, 100, $2), ($1, 'fiat_dep_credit', 98, 1000, $2), ($1, 'fiat_dep_release', -100, 0, $2),
 		($1, 'transfer_out', -30, 70, $3), ($1, 'transfer_in', 5, 1005, $3),
-		($1, 'crypto_withdraw', -19, 1, $4), ($1, 'fee_deduct', -1, 0, $4)`, walletID, tradeNo, orderNo, withdrawalNo)
+		($1, 'crypto_withdraw', -18.5, 1.5, $4), ($1, 'fee_deduct', -1, 0.5, $4), ($1, 'network_fee_deduct', -0.5, 0, $4)`, walletID, tradeNo, orderNo, withdrawalNo)
 	h.exec(t, `INSERT INTO wallet_ledgers (wallet_id, type, amount, balance_after, ref_order_no)
 		SELECT id, 'fiat_dep_lock', 1, 1, $2 FROM wallets WHERE user_id = $1 AND currency = 'USDT'`, other.appUserID, tradeNo)
 
@@ -60,7 +60,7 @@ func TestMerchantLedgerFilters(t *testing.T) {
 		case "release":
 			return h.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE wallet_id = $1 AND type = 'transfer_out'`, walletID)
 		default:
-			return h.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE wallet_id = $1 AND (type IN ('withdraw','crypto_withdraw','fiat_withdraw','fee_deduct') OR (type IN ('freeze','unfreeze') AND ref_order_no LIKE 'CW%'))`, walletID)
+			return h.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE wallet_id = $1 AND (type IN ('withdraw','crypto_withdraw','fiat_withdraw','fee_deduct','network_fee_deduct') OR (type IN ('freeze','unfreeze') AND ref_order_no LIKE 'CW%'))`, walletID)
 		}
 	}
 
@@ -80,7 +80,7 @@ func TestMerchantLedgerFilters(t *testing.T) {
 			"deposit":  {"deposit", "fiat_dep_lock", "fiat_dep_credit", "fiat_dep_release"},
 			"lock":     {"freeze"},
 			"release":  {"transfer_out"},
-			"withdraw": {"freeze", "crypto_withdraw", "fee_deduct"},
+			"withdraw": {"freeze", "crypto_withdraw", "fee_deduct", "network_fee_deduct"},
 		}
 		for category, types := range wantKinds {
 			body := h.merchantLedgers(t, m, url.Values{"category": {category}, "limit": {"100"}})

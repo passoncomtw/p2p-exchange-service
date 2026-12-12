@@ -128,7 +128,7 @@ type ChangePaymentMethodResponse struct {
 
 // ListLedgersRequest 商家 USDT 帳本流水查詢。
 type ListLedgersRequest struct {
-	// Category 流水分類：deposit 充值、lock 掛單與訂單的鎖定與解除、release 放行轉出、withdraw 提幣（含提幣的鎖定與解除、手續費）；未帶為全部。
+	// Category 流水分類：deposit 充值、lock 掛單與訂單的鎖定與解除、release 放行轉出、withdraw 提幣（含提幣的鎖定與解除、手續費、網路費）；未帶為全部。
 	Category string `form:"category,optional" example:"deposit" enums:"deposit,lock,release,withdraw"`
 	// Ref 關聯單號搜尋：前綴比對（輸入完整單號即精確），區分大小寫，至多 30 字元；未帶為不搜尋。
 	Ref    string `form:"ref,optional" example:"P2P20261209"`
