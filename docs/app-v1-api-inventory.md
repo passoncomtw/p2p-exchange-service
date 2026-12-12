@@ -249,7 +249,7 @@ API 同「訂單完成」，另有 `PUT /app/orders/:id/cancel`（`server/app_ro
 | `GET /app/kyc` | 存在 `server/app_routes.go:22` | 足夠 |
 | `GET /app/wallets` | 存在 `server/app_routes.go:18` | 足夠 |
 | `GET /app/wallets/crypto/withdraw-info` | 存在 `server/app_routes.go:27` | 缺自動通過門檻（後端有 `WithdrawAutoApproveThreshold`，`service/crypto_withdraw/service.go:142`，回應未帶） |
-| `POST /app/wallets/crypto/withdraw` `{toAddress, amount, expectedFee}` | 存在 `server/app_routes.go:28` | 足夠（`interfaces/app/crypto_withdraw.go`） |
+| `POST /app/wallets/crypto/withdraw` `{toAddress, amount, expectedFee, expectedNetworkFee}` | 存在 `server/app_routes.go:28` | 足夠（`interfaces/app/crypto_withdraw.go`）；`expectedNetworkFee` 必填（B5），App 尚未送出 |
 
 缺少的欄位：自動通過門檻金額。
 
@@ -259,7 +259,7 @@ API 同「訂單完成」，另有 `PUT /app/orders/:id/cancel`（`server/app_ro
 
 | 差異 | 原因 |
 |------|------|
-| 平台手續費顯示後端回傳的固定金額；鏈上網路費顯示「平台負擔」；預估到帳為數量減手續費。設計稿為費率與依實際扣網路費 | 以後端實際扣收為準：到帳 = 數量 − 平台手續費，網路費由平台負擔（`interfaces/app/crypto_withdraw.go` 註解與 `service/crypto_withdraw/service.go`） |
+| 平台手續費顯示後端回傳的固定金額；鏈上網路費顯示「平台負擔」；預估到帳為數量減手續費。設計稿為費率與依實際扣網路費 | App 畫面尚未依 B5 更新。後端自 B5 起：到帳 = 數量 − 平台手續費 − 網路費，網路費為系統設定的固定金額，由 `withdraw-info` 的 `networkFee` 提供（`interfaces/app/crypto_withdraw.go` 註解與 `service/crypto_withdraw/service.go`） |
 | 門檻說明為「小額」，設計稿有門檻金額 | 回應沒有門檻欄位 |
 | 送出前多一個確認框 | 真實寫入，保留既有行為 |
 | 地址、數量的檢查訊息較多（小數位、最低數量、須大於手續費） | 對應後端驗證 |
@@ -495,6 +495,17 @@ API 同「訂單完成」，另有 `PUT /app/orders/:id/cancel`（`server/app_ro
 | `POST /app/wallets/fiat/deposits/:id/payment-url` | 重取付款頁連結：只限付款頁從未開啟過、待付款且未逾期的訂單（開啟過回 409）；實名檢查同建單；每人 10 分鐘最多 5 次 | topup |
 | `POST /app/wallets/fiat/deposit`（request、response） | request `method`（空值或 `credit` 為信用卡、`atm` 為 ATM）；response `paymentMethod`。ATM 繳費期限 1 天，取號後付款期限延長 | deposit-bank、topup-atm |
 | `GET /app/wallets/fiat/deposits`、`GET /app/wallets/fiat/deposits/:id`（response） | 每筆 `paymentMethod`、`bankCode`、`virtualAccount`、`paymentExpireAt`（ATM 取號後才有值） | topup-bank |
+
+### 已補的欄位（B5 提幣網路費）
+
+網路費自使用者輸入的數量內扣：鎖定總額 = 輸入數量，鏈上送出 = 數量 − 平台手續費 − 網路費；駁回、出金失敗或逾時全額退回。
+
+| 路由 | 補上的欄位 | 使用頁面 |
+|------|------------|----------|
+| `GET /app/wallets/crypto/withdraw-info`（response） | `networkFee`：目前的鏈上網路費（固定金額）；`minAmount` 含手續費與網路費；仍不含自動通過門檻 | withdraw |
+| `POST /app/wallets/crypto/withdraw`（request） | `expectedNetworkFee` 必填：未帶、空白或無效回 400，與目前網路費不同回 409，不建立提幣 | withdraw |
+| `POST /app/wallets/crypto/withdraw`、`GET /app/wallets/crypto/withdrawals`（response） | 每筆 `networkFee`（建立時保存在單上）；`receiveAmount` = `amount` − `fee` − `networkFee` | withdraw、wallet |
+| `GET /app/wallets/:currency/ledgers`（response） | 流水類型新增 `network_fee_deduct`（提幣完成時自鎖定扣除網路費，與 `crypto_withdraw`、`fee_deduct` 同一提幣單號） | wallet |
 
 ### 流程缺口（路由存在）
 

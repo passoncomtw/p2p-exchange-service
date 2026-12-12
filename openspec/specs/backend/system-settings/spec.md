@@ -13,6 +13,7 @@
 | `maxActiveOrders` | `max_active_orders` | 使用者同時進行中訂單上限 | 1-100 整數 | 1 |
 | `maxDailyCancellations` | `max_daily_cancellations` | 每日取消上限 | 1-100 整數 | 3 |
 | `withdrawFee` | `withdraw_fee` | 提幣平台手續費（USDT） | 0-100000000 | 1 |
+| `withdrawNetworkFee` | `withdraw_network_fee` | 提幣鏈上網路費（USDT，固定金額） | >= 0，且與 `withdrawFee` 合計須小於最低提幣數量 10 | 0 |
 | `withdrawAutoApproveThreshold` | `withdraw_auto_approve_threshold` | 小額提幣自動通過門檻（USDT） | 0-100000000 | 100 |
 | `cardDepositMinFiat` | `card_deposit_min_fiat` | 充值下限（TWD，信用卡與 ATM 共用） | >= 1 | 100 |
 | `cardDepositMaxFiat` | `card_deposit_max_fiat` | 充值上限（TWD，信用卡與 ATM 共用） | >= 下限且 <= 100000000 | 50000 |
@@ -24,6 +25,7 @@
 放行逾時套用於訂單轉為 `paid` 時寫入的放行期限（見不變式 8）。
 充值上下限套用於建立充值（`POST /app/wallets/fiat/deposit`），信用卡與 ATM 共用同一組，ATM 沒有獨立上下限。
 提幣手續費與自動通過門檻目前只儲存與顯示，由對應功能另行套用。
+提幣網路費套用於建立提幣：寫入提幣記錄並自輸入數量內扣（見 [`wallet/withdrawal`](../../wallet/withdrawal/spec.md)），修改只影響之後建立的提幣；不出現在 `GET /app/system-settings`。
 匯率來源決定 `GET /app/exchange-rate` 與匯率服務回傳的匯率，切換後立即生效。
 
 ## 不變式

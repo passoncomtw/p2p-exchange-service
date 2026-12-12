@@ -232,7 +232,7 @@ curl -s -X POST $B/backend/members/<memberId>/deposit -H "$J" -H "Authorization:
 
 ### 8.4 部署注意
 
-- 先套用全部 migration（目前 `001` 至 `028`，已套用者會略過），再部署後端；流程見第 7 節。
+- 先套用全部 migration（目前 `001` 至 `029`，已套用者會略過），再部署後端；流程見第 7 節。
 - `002_seeds.sql` 的 `admin001` 預設密碼為已知值，Demo 環境上線前須更換，不得沿用。
 - `ECPAY_ALLOW_SIMULATED_PAID` 保持關閉；`TRON_DEPOSIT_XPUB` 與熱錢包私鑰只放 Secret，不寫入映像、設定檔、文件或 issue。
 - 測試資料只使用測試網資產與綠界測試信用卡，不得輸入真實卡號。
@@ -312,7 +312,39 @@ B2 開放商家建立買幣掛單、使用者吃買幣掛單出售 USDT，放行
 - 付款方式與訂單不符（信用卡訂單收到 ATM 付款或相反）不入帳、記 `wrong_payment_type`，由人工退款。
 - 回復：部署前以 `git revert` 回復 B4 的 commit（migration `028` 的欄位保留無害）；部署後只修正前進。
 
-### 8.9 轉正式上線前待辦
+### 8.9 提幣網路費（B5）的部署與回復
+
+網路費自使用者輸入的數量內扣：鎖定 `amount`，鏈上送出 `amount - fee - network_fee`，完成時另寫 `network_fee_deduct` 流水。舊版程式的完成扣除只送出並扣除 `amount - fee`，若處理到 `network_fee > 0` 的提幣，會把網路費一併送上鏈。
+
+部署：
+
+1. 套用 migration `029_withdraw_network_fee.sql`（新欄位預設 0，既有提幣的 `network_fee` 為 0，行為不變），再部署後端。
+2. 所有後端 Pod 都換成新版之前，`withdraw_network_fee` 保持 0，不在後台調整。確認舊版 Pod 已全數下線後才可設定網路費：
+
+   ```sql
+   SELECT withdraw_network_fee FROM system_settings WHERE id = 1;
+   ```
+
+3. 新版的建立提幣（App `POST /app/wallets/crypto/withdraw`、商戶 `POST /merchant/wallets/crypto/withdraw`）要求必填 `expectedNetworkFee`，未帶回 400。App 與商戶後台送出時須帶入提幣資訊回傳的 `networkFee`，否則無法建立提幣。
+4. 後台儲存系統設定時，`withdrawFee + withdrawNetworkFee` 須小於最低提幣數量 10，否則回 400。
+
+回復：
+
+1. 回退前先把 `withdraw_network_fee` 設為 0，並確認下列查詢為 0 筆（有筆數時等這些提幣完成、失敗或駁回後再回退）：
+
+   ```sql
+   SELECT COUNT(*) FROM crypto_withdrawals
+   WHERE network_fee > 0 AND status IN ('pending_review', 'approved', 'sending');
+   ```
+
+2. 程式回退可保留 migration `029` 的欄位（舊版不讀寫新欄位）。
+3. 已有 `network_fee_deduct` 流水時，不得還原 `wallet_ledgers_type_check` 的舊清單，也不得刪除這些流水（帳本只新增不修改）；此時只能往前修正。確認沒有該類流水後，才可依 migration `029` 檔頭的註解還原結構：
+
+   ```sql
+   SELECT COUNT(*) FROM wallet_ledgers WHERE type = 'network_fee_deduct';
+   ```
+
+### 8.10 轉正式上線前待辦
 
 Demo 轉正式前必須完成，且完成前不得收取真實款項：
 

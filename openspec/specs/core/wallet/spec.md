@@ -45,7 +45,7 @@ total_balance = available_balance + frozen_balance
    | 訂單（吃買幣掛單的鎖定、取消或逾時的解除鎖定、放行） | freeze / unfreeze / transfer_out / transfer_in | 訂單編號 orderNo |
    | 法幣提領申請、駁回 | freeze / unfreeze | NULL |
    | USDT 提幣申請、駁回或失敗 | freeze / unfreeze | 提幣訂單編號 `CW...` |
-   | USDT 提幣完成 | crypto_withdraw（`amount - fee`）／fee_deduct（`fee`，為 0 時不寫） | 提幣訂單編號 `CW...`，另帶 `tx_hash` |
+   | USDT 提幣完成 | crypto_withdraw（`amount - fee - network_fee`）／fee_deduct（`fee`，為 0 時不寫）／network_fee_deduct（`network_fee`，為 0 時不寫） | 提幣訂單編號 `CW...`，另帶 `tx_hash` |
    | 充值建立（鎖定 +L，只增加 frozen_balance） | fiat_dep_lock | 充值訂單編號 merchant_trade_no |
    | 充值結案或逾期（移除鎖定 −L，只減少 frozen_balance，不退回可用） | fiat_dep_release | 充值訂單編號 merchant_trade_no |
    | 充值入帳（可用 +min(C, L)） | fiat_dep_credit | 充值訂單編號 merchant_trade_no |
@@ -104,7 +104,7 @@ total_balance = available_balance + frozen_balance
 ### 加密貨幣出金
 `POST /app/wallets/crypto/withdraw`
 
-- 前置條件：available_balance >= amount（手續費內含於 amount，鏈上送出 `amount - fee`）
+- 前置條件：available_balance >= amount（手續費與網路費內含於 amount，鏈上送出 `amount - fee - network_fee`）
 - 副作用：鎖定 amount 並建立 CryptoWithdrawal 記錄；自動通過或審核通過後由 TronWithdrawRunner 處理（見 [`wallet/withdrawal`](../../wallet/withdrawal/spec.md)）
 
 ### 法幣入金（ECPay）

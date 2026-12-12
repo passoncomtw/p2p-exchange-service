@@ -30,11 +30,11 @@
 - 欄位白名單：`id, userId, ownerName, currency, type, amount, balanceAfter, balanceKind, ref, refKind, createdAt`。
 - `ownerName`：商家為商家名稱；非商家為使用者帳號，帳號等於手機號碼時遮蔽中間四碼。
 - `balanceKind`：`amount` 與 `balanceAfter` 所屬餘額，`locked` 或 `available`。
-  - `locked`：`transfer_out`、`withdraw`、`crypto_withdraw`、`fee_deduct`、`fiat_withdraw`、`fiat_dep_lock`、`fiat_dep_release`。
+  - `locked`：`transfer_out`、`withdraw`、`crypto_withdraw`、`fee_deduct`、`network_fee_deduct`、`fiat_withdraw`、`fiat_dep_lock`、`fiat_dep_release`。
   - `available`：其餘類型（含 `freeze`、`unfreeze`，其金額記在可用餘額）。
 - `refKind` 規則（單號追溯）：
   1. 類型為 `fiat_dep_lock`、`fiat_dep_credit`、`fiat_dep_release` 為 `fiat_deposit`（ref 即信用卡充值的 merchantTradeNo）。
-  2. 類型為 `crypto_deposit` 為 `crypto_deposit`；`crypto_withdraw`、`fee_deduct` 為 `withdrawal`。
+  2. 類型為 `crypto_deposit` 為 `crypto_deposit`；`crypto_withdraw`、`fee_deduct`、`network_fee_deduct` 為 `withdrawal`。
   3. 其餘依 ref 前綴：`CW` 為 `withdrawal`、`CD` 為 `crypto_deposit`、`P2P` 為 `order`、`L` 加數字為 `listing`。
   4. ref 為空為 `none`；其他為 `unknown`。
 
@@ -47,7 +47,7 @@
   - `deposit`：`deposit`、`crypto_deposit`、`fiat_deposit`、`fiat_dep_lock`、`fiat_dep_credit`、`fiat_dep_release`
   - `lock`：`freeze`、`unfreeze`，且 ref 不以 `CW` 開頭
   - `release`：`transfer_out`
-  - `withdraw`：`withdraw`、`crypto_withdraw`、`fiat_withdraw`、`fee_deduct`，以及 ref 以 `CW` 開頭的 `freeze`、`unfreeze`（提幣的鎖定與解除）
+  - `withdraw`：`withdraw`、`crypto_withdraw`、`fiat_withdraw`、`fee_deduct`、`network_fee_deduct`，以及 ref 以 `CW` 開頭的 `freeze`、`unfreeze`（提幣的鎖定與解除）
 
 ---
 
