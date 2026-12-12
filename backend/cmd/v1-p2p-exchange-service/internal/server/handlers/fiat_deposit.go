@@ -85,3 +85,33 @@ func (h *FiatDepositHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(resp))
 }
+
+// Get 查詢單筆充值訂單。
+//
+//	@Summary		查詢單筆充值訂單
+//	@Description	只回呼叫者本人的充值訂單；不存在與不屬於本人一律回相同的 404。
+//	@Description	ATM 訂單取號後回傳銀行代碼、虛擬帳號與繳費期限（bankCode、virtualAccount、paymentExpireAt），未取號與信用卡訂單為 null。
+//	@Tags			app-fiat-deposit
+//	@Security		ApiKeyAuth
+//	@Produce		json
+//	@Param			id	path		int	true	"充值訂單 ID"	Example(1)
+//	@Success		200	{object}	response.Body{data=app_interface.FiatDepositItem}
+//	@Failure		400	{object}	response.ErrorBody	"id 格式錯誤"
+//	@Failure		404	{object}	response.ErrorBody	"充值訂單不存在"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Router			/app/wallets/fiat/deposits/{id} [get]
+func (h *FiatDepositHandler) Get(w http.ResponseWriter, r *http.Request) {
+	var req app_interface.GetFiatDepositRequest
+	if err := httpx.Parse(r, &req); err != nil {
+		httpx.WriteJsonCtx(r.Context(), w, http.StatusBadRequest, response.Fail(http.StatusBadRequest, "充值訂單 ID 格式錯誤"))
+		return
+	}
+	// 查詢對象一律限定為 JWT 中的使用者本人。
+	resp, err := h.svc.GetDeposit(r.Context(), ctxUID(r), req.ID)
+	if err != nil {
+		code := appErrCode(err)
+		httpx.WriteJsonCtx(r.Context(), w, code, response.Fail(code, err.Error()))
+		return
+	}
+	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(resp))
+}

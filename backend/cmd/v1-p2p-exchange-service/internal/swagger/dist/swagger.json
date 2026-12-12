@@ -1887,6 +1887,71 @@
                 }
             }
         },
+        "/app/wallets/fiat/deposits/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "只回呼叫者本人的充值訂單；不存在與不屬於本人一律回相同的 404。\nATM 訂單取號後回傳銀行代碼、虛擬帳號與繳費期限（bankCode、virtualAccount、paymentExpireAt），未取號與信用卡訂單為 null。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "app-fiat-deposit"
+                ],
+                "summary": "查詢單筆充值訂單",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 1,
+                        "description": "充值訂單 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.FiatDepositItem"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "id 格式錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "充值訂單不存在",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
         "/app/wallets/{currency}/ledgers": {
             "get": {
                 "security": [
@@ -8617,6 +8682,11 @@
                     "type": "string",
                     "example": "1000"
                 },
+                "bankCode": {
+                    "description": "ATM 銀行代碼",
+                    "type": "string",
+                    "example": "812"
+                },
                 "createdAt": {
                     "type": "string",
                     "example": "2026-11-21T04:30:00Z"
@@ -8661,6 +8731,20 @@
                     "type": "string",
                     "example": "2026-11-21T04:30:00Z"
                 },
+                "paymentExpireAt": {
+                    "description": "ATM 繳費期限",
+                    "type": "string",
+                    "example": "2026-12-13T15:59:59Z"
+                },
+                "paymentMethod": {
+                    "description": "credit：信用卡；atm：ATM 虛擬帳號",
+                    "type": "string",
+                    "enum": [
+                        "credit",
+                        "atm"
+                    ],
+                    "example": "atm"
+                },
                 "paymentType": {
                     "description": "尚未付款時為 null",
                     "type": "string",
@@ -8675,6 +8759,11 @@
                         "expired"
                     ],
                     "example": "paid"
+                },
+                "virtualAccount": {
+                    "description": "ATM 虛擬帳號",
+                    "type": "string",
+                    "example": "9103522175887271"
                 }
             }
         },

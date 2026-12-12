@@ -22,6 +22,7 @@ func appRoutes(p Params) []rest.Route {
 		{Method: http.MethodGet, Path: "/app/kyc", Handler: p.KYCHandler.Get},
 		{Method: http.MethodPost, Path: "/app/wallets/fiat/deposit", Handler: p.FiatDepositHandler.Create},
 		{Method: http.MethodGet, Path: "/app/wallets/fiat/deposits", Handler: p.FiatDepositHandler.List},
+		{Method: http.MethodGet, Path: "/app/wallets/fiat/deposits/:id", Handler: p.FiatDepositHandler.Get},
 		{Method: http.MethodGet, Path: "/app/wallets/crypto/deposit-info", Handler: p.CryptoDepositHandler.GetInfo},
 		{Method: http.MethodGet, Path: "/app/wallets/crypto/deposits", Handler: p.CryptoDepositHandler.List},
 		{Method: http.MethodGet, Path: "/app/wallets/crypto/withdraw-info", Handler: p.CryptoWithdrawHandler.Info},

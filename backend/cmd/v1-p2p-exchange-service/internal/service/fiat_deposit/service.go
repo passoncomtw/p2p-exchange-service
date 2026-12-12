@@ -81,6 +81,8 @@ var (
 	errPendingExists   = apierrors.New(409, "已有待付款的充值訂單")
 	errDepositDisabled = apierrors.New(503, "信用卡充值尚未開放")
 	errPageUnavailable = apierrors.New(503, "付款頁暫時無法使用")
+	errInvalidID       = apierrors.New(400, "充值訂單 ID 格式錯誤")
+	errDepositNotFound = apierrors.New(404, "充值訂單不存在")
 )
 
 // FiatDepositService App 端信用卡充值。
@@ -90,6 +92,8 @@ type FiatDepositService interface {
 	CreateDeposit(ctx context.Context, uid int64, amount string) (*app_interface.FiatDepositResponse, error)
 	// ListDeposits 分頁回傳使用者的充值訂單。
 	ListDeposits(ctx context.Context, uid int64, limit, offset int64) (*app_interface.AppListFiatDepositsResponse, error)
+	// GetDeposit 回傳使用者本人的單筆充值訂單；不存在與不屬於本人一律回相同的 404，id 不是正整數回 400。
+	GetDeposit(ctx context.Context, uid, id int64) (*app_interface.FiatDepositItem, error)
 	// RedeemDepositPage 以付款頁連結代碼取出綠界信用卡付款表單；代碼取出即失效。
 	// 代碼無效、已使用、已過期，或充值訂單非 pending、已逾付款期限時回 orderpayment_service.ErrPaymentPageNotFound。
 	RedeemDepositPage(ctx context.Context, token string) (*orderpayment_service.PaymentPage, error)
@@ -326,23 +330,51 @@ func (s *fiatDepositService) ListDeposits(ctx context.Context, uid int64, limit,
 
 	items := make([]app_interface.FiatDepositItem, 0, len(rows))
 	for _, r := range rows {
-		items = append(items, app_interface.FiatDepositItem{
-			ID:              r.ID,
-			Currency:        r.Currency,
-			Amount:          r.Amount,
-			MerchantTradeNo: r.MerchantTradeNo,
-			Status:          r.Status,
-			ExchangeRate:    decimalString(r.ExchangeRate),
-			LockedUSDT:      decimalString(r.LockedUSDT),
-			CreditedUSDT:    decimalString(r.CreditedUSDT),
-			PaidAmount:      decimalString(r.PaidAmount),
-			PaymentType:     r.PaymentType,
-			ExpiresAt:       formatTime(r.ExpiresAt),
-			PaidAt:          formatTime(r.PaidAt),
-			CreatedAt:       r.CreatedAt.UTC().Format(time.RFC3339),
-		})
+		items = append(items, toDepositItem(r))
 	}
 	return &app_interface.AppListFiatDepositsResponse{List: items, Total: total}, nil
+}
+
+func (s *fiatDepositService) GetDeposit(ctx context.Context, uid, id int64) (*app_interface.FiatDepositItem, error) {
+	if uid <= 0 {
+		return nil, apierrors.ErrUnauthorized
+	}
+	if id <= 0 {
+		return nil, errInvalidID
+	}
+	d, err := s.repo.FindByIDForUser(ctx, id, uid)
+	if err != nil {
+		if errors.Is(err, sqlx.ErrNotFound) {
+			return nil, errDepositNotFound
+		}
+		logx.WithContext(ctx).Errorf("[fiat-deposit] get deposit id=%d uid=%d: %v", id, uid, err)
+		return nil, apierrors.ErrInternal
+	}
+	item := toDepositItem(d)
+	return &item, nil
+}
+
+// toDepositItem App 的充值訂單回應（只用於本人的訂單）。
+func toDepositItem(r *entity.FiatDeposit) app_interface.FiatDepositItem {
+	return app_interface.FiatDepositItem{
+		ID:              r.ID,
+		Currency:        r.Currency,
+		Amount:          r.Amount,
+		MerchantTradeNo: r.MerchantTradeNo,
+		Status:          r.Status,
+		ExchangeRate:    decimalString(r.ExchangeRate),
+		LockedUSDT:      decimalString(r.LockedUSDT),
+		CreditedUSDT:    decimalString(r.CreditedUSDT),
+		PaidAmount:      decimalString(r.PaidAmount),
+		PaymentType:     r.PaymentType,
+		ExpiresAt:       formatTime(r.ExpiresAt),
+		PaidAt:          formatTime(r.PaidAt),
+		CreatedAt:       r.CreatedAt.UTC().Format(time.RFC3339),
+		PaymentMethod:   r.PaymentMethod,
+		BankCode:        r.BankCode,
+		VirtualAccount:  r.VirtualAccount,
+		PaymentExpireAt: formatTime(r.PaymentExpireAt),
+	}
 }
 
 const (

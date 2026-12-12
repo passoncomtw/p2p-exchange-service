@@ -20,14 +20,20 @@ type FiatDepositResponse struct {
 	PaymentURL      string `json:"paymentUrl" example:"https://api.example.com/pay/ecpay/deposit/3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"`
 }
 
+// GetFiatDepositRequest 查詢單筆充值訂單（路徑參數 id）。
+type GetFiatDepositRequest struct {
+	ID int64 `path:"id" swaggerignore:"true"`
+}
+
 type AppListFiatDepositsRequest struct {
 	Limit  int64 `form:"limit,optional,default=20" default:"20" example:"20"`
 	Offset int64 `form:"offset,optional,default=0" default:"0" example:"0"`
 }
 
-// FiatDepositItem 單筆充值訂單。
+// FiatDepositItem 單筆充值訂單（僅 App 使用，只回本人的訂單）。
 // Status: pending（待付款）/ paid（已入帳）/ failed（未完成）/ expired（逾期未付款）。
-// 改版前的舊訂單沒有匯率與 USDT 欄位（null）。
+// 改版前的舊訂單沒有匯率與 USDT 欄位（null），付款方式為 credit。
+// BankCode、VirtualAccount、PaymentExpireAt 為 ATM 取號結果，信用卡訂單與尚未取號時為 null。
 type FiatDepositItem struct {
 	ID              int64   `json:"id" example:"1"`
 	Currency        string  `json:"currency" example:"TWD"`
@@ -42,6 +48,10 @@ type FiatDepositItem struct {
 	ExpiresAt       *string `json:"expiresAt" example:"2026-12-09T03:30:00Z"`
 	PaidAt          *string `json:"paidAt" example:"2026-11-21T04:30:00Z"` // 尚未入帳時為 null
 	CreatedAt       string  `json:"createdAt" example:"2026-11-21T04:30:00Z"`
+	PaymentMethod   string  `json:"paymentMethod" example:"atm" enums:"credit,atm"` // credit：信用卡；atm：ATM 虛擬帳號
+	BankCode        *string `json:"bankCode" example:"812"`                         // ATM 銀行代碼
+	VirtualAccount  *string `json:"virtualAccount" example:"9103522175887271"`      // ATM 虛擬帳號
+	PaymentExpireAt *string `json:"paymentExpireAt" example:"2026-12-13T15:59:59Z"` // ATM 繳費期限
 }
 
 type AppListFiatDepositsResponse struct {

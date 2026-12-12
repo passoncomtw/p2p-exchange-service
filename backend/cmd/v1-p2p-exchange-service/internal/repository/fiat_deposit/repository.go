@@ -43,6 +43,8 @@ type FiatDepositRepository interface {
 	FindByID(ctx context.Context, id int64) (*entity.FiatDeposit, error)
 	// FindByIDInTx 在交易內依主鍵重讀（不加鎖）。
 	FindByIDInTx(ctx context.Context, session sqlx.Session, id int64) (*entity.FiatDeposit, error)
+	// FindByIDForUser 以單一查詢依主鍵與使用者查詢；不存在或不屬於該使用者一律回傳 sqlx.ErrNotFound。
+	FindByIDForUser(ctx context.Context, id, userID int64) (*entity.FiatDeposit, error)
 	// FindByMerchantTradeNo 依平台產生的交易號查詢；查無資料時回傳 sqlx.ErrNotFound。
 	FindByMerchantTradeNo(ctx context.Context, tradeNo string) (*entity.FiatDeposit, error)
 	// ListByUserID 分頁查詢使用者的充值訂單，依建立時間新到舊排序。
@@ -109,6 +111,18 @@ func (r *fiatDepositRepository) FindByID(ctx context.Context, id int64) (*entity
 func (r *fiatDepositRepository) FindByIDInTx(ctx context.Context, session sqlx.Session, id int64) (*entity.FiatDeposit, error) {
 	var d entity.FiatDeposit
 	if err := session.QueryRowCtx(ctx, &d, `SELECT `+fiatDepositColumns+` FROM fiat_deposits WHERE id = $1`, id); err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
+
+func (r *fiatDepositRepository) FindByIDForUser(ctx context.Context, id, userID int64) (*entity.FiatDeposit, error) {
+	var d entity.FiatDeposit
+	err := r.db.QueryRowCtx(ctx, &d,
+		`SELECT `+fiatDepositColumns+` FROM fiat_deposits WHERE id = $1 AND user_id = $2`,
+		id, userID,
+	)
+	if err != nil {
 		return nil, err
 	}
 	return &d, nil
