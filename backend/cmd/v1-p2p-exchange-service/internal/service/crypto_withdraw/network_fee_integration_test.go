@@ -10,6 +10,7 @@ import (
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 
+	backend_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/backend"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	"p2p-exchange/pkg/tron/trontest"
 )
@@ -35,6 +36,13 @@ func TestNetworkFeeCreateFreezesInputAmount(t *testing.T) {
 		t.Fatalf("created: amount=%s fee=%s networkFee=%s", w.Amount, w.Fee, w.NetworkFee)
 	}
 	assertBalances(t, h.row(w), "80", "20")
+	if item.NetworkFee != "0.5" || item.ReceiveAmount != "18.5" {
+		t.Fatalf("app item: networkFee=%s receiveAmount=%s", item.NetworkFee, item.ReceiveAmount)
+	}
+	review, err := h.review.List(context.Background(), backend_interface.ListCryptoWithdrawalsRequest{Tab: "all", Limit: 20})
+	if err != nil || len(review.List) != 1 || review.List[0].NetworkFee != "0.5" || review.List[0].ReceiveAmount != "18.5" {
+		t.Fatalf("review item: %+v %v", review, err)
+	}
 
 	h.setFee(t, "2", "100")
 	h.setNetworkFee(t, "0.7")

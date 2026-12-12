@@ -17,7 +17,7 @@ func TestMerchantWithdrawInfoAndFeeGuard(t *testing.T) {
 	h.expectStatus(t, "info without token", http.StatusUnauthorized, http.MethodGet, "/merchant/wallets/crypto/withdraw-info", "", nil)
 	var info app_interface.CryptoWithdrawInfoResponse
 	h.mustDo(t, http.MethodGet, "/merchant/wallets/crypto/withdraw-info", m.token, nil, &info)
-	if info.Currency != "USDT" || info.Network != "TRC20" || info.Fee != "1" || info.MinAmount != "10" {
+	if info.Currency != "USDT" || info.Network != "TRC20" || info.Fee != "1" || info.NetworkFee != "0" || info.MinAmount != "10" {
 		t.Fatalf("withdraw info = %+v", info)
 	}
 

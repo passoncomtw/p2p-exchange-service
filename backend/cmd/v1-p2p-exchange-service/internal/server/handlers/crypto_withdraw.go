@@ -22,7 +22,8 @@ func NewCryptoWithdrawHandler(svc cryptowithdraw_service.CryptoWithdrawService, 
 // Info 建立提幣前顯示的費用資訊。
 //
 //	@Summary		USDT 提幣費用資訊
-//	@Description	回傳目前的平台手續費與單筆最低數量；預估到帳 = 輸入數量 - 手續費（鏈上網路費由平台負擔）。
+//	@Description	回傳目前的平台手續費、鏈上網路費與單筆最低數量；預估到帳 = 輸入數量 - 手續費 - 網路費。
+//	@Description	送出時以 expectedFee、expectedNetworkFee 帶入此處的費用，已變更時回 409。
 //	@Tags			app-crypto-withdraw
 //	@Security		ApiKeyAuth
 //	@Produce		json
@@ -43,10 +44,11 @@ func (h *CryptoWithdrawHandler) Info(w http.ResponseWriter, r *http.Request) {
 // Create 建立 USDT 提幣。
 //
 //	@Summary		建立 USDT 提幣
-//	@Description	amount 為自可用額度扣除的總額（含平台手續費），最多 6 位小數、最低 10 USDT，且須大於手續費；鏈上送出 amount - 手續費。
+//	@Description	amount 為自可用額度鎖定的總額（含平台手續費與網路費），最多 6 位小數、最低 10 USDT，且須大於手續費加網路費；
+//	@Description	鏈上送出 amount - 手續費 - 網路費；駁回、出金失敗或逾時全額退回。
 //	@Description	建立時在同一交易內鎖定 amount 並建立提幣；可用額度不足時兩者皆不成立。
 //	@Description	amount 不超過自動通過門檻時直接進入出金（processing），否則待後台審核（reviewing）；同一使用者待審核上限 3 筆。
-//	@Description	expectedFee 有帶且與目前手續費不同時回 409。
+//	@Description	expectedFee 有帶且與目前手續費不同時回 409；expectedNetworkFee 必填，未帶、空白或無效回 400，與目前網路費不同時回 409。
 //	@Tags			app-crypto-withdraw
 //	@Security		ApiKeyAuth
 //	@Accept			json
@@ -55,7 +57,7 @@ func (h *CryptoWithdrawHandler) Info(w http.ResponseWriter, r *http.Request) {
 //	@Success		200	{object}	response.Body{data=app_interface.CryptoWithdrawalItem}
 //	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤、驗證失敗、可用額度不足或待審核已達上限"
 //	@Failure		403	{object}	response.ErrorBody	"未通過實名認證（body code 40303）"
-//	@Failure		409	{object}	response.ErrorBody	"手續費已變更"
+//	@Failure		409	{object}	response.ErrorBody	"手續費或網路費已變更"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
 //	@Router			/app/wallets/crypto/withdraw [post]
 func (h *CryptoWithdrawHandler) Create(w http.ResponseWriter, r *http.Request) {

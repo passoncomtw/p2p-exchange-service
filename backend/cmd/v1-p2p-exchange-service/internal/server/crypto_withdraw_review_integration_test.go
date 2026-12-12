@@ -272,7 +272,8 @@ func requireKeys(t *testing.T, label string, raw json.RawMessage, want ...string
 	}
 }
 
-var appWithdrawalKeys = []string{"id", "orderNo", "amount", "fee", "receiveAmount", "toAddress", "status", "rejectReason", "txHash", "createdAt", "confirmedAt"}
+var appWithdrawalKeys = []string{"id", "orderNo", "amount", "fee", "networkFee", "receiveAmount", "toAddress", "status", "rejectReason", "txHash",
+	"createdAt", "confirmedAt"}
 
 func withdrawBody(amount string) string {
 	return `{"toAddress":"` + bizTronAddress + `","amount":"` + amount + `","expectedNetworkFee":"0"}`
@@ -284,10 +285,10 @@ func TestCryptoWithdrawAppRoutes(t *testing.T) {
 	u := h.newUser(t, "1000", true)
 
 	info := h.expect(t, "info", http.StatusOK, http.MethodGet, "/app/wallets/crypto/withdraw-info", u.token, "")
-	requireKeys(t, "info", info.data, "currency", "network", "fee", "minAmount")
-	var infoResp struct{ Fee, MinAmount string }
+	requireKeys(t, "info", info.data, "currency", "network", "fee", "networkFee", "minAmount")
+	var infoResp struct{ Fee, NetworkFee, MinAmount string }
 	_ = json.Unmarshal(info.data, &infoResp)
-	if infoResp.Fee != "1" || infoResp.MinAmount != "10" {
+	if infoResp.Fee != "1" || infoResp.NetworkFee != "0" || infoResp.MinAmount != "10" {
 		t.Fatalf("info = %s", info.data)
 	}
 
@@ -312,10 +313,26 @@ func TestCryptoWithdrawAppRoutes(t *testing.T) {
 	created := h.expect(t, "create", http.StatusOK, http.MethodPost, "/app/wallets/crypto/withdraw", u.token,
 		`{"toAddress":"`+bizTronAddress+`","amount":"150.5","expectedFee":"1","expectedNetworkFee":"0"}`)
 	requireKeys(t, "create", created.data, appWithdrawalKeys...)
-	var item struct{ Status, Amount, Fee, ReceiveAmount string }
+	var item struct{ Status, Amount, Fee, NetworkFee, ReceiveAmount string }
 	_ = json.Unmarshal(created.data, &item)
-	if item.Status != "reviewing" || item.Amount != "150.5" || item.Fee != "1" || item.ReceiveAmount != "149.5" {
+	if item.Status != "reviewing" || item.Amount != "150.5" || item.Fee != "1" || item.NetworkFee != "0" || item.ReceiveAmount != "149.5" {
 		t.Fatalf("create = %s", created.data)
+	}
+
+	// 網路費 0.5：費用資訊回傳網路費（仍不含門檻），建立的單保存網路費，預估到帳 = 數量 - 手續費 - 網路費。
+	h.exec(t, `UPDATE system_settings SET withdraw_network_fee = 0.5 WHERE id = 1`)
+	info = h.expect(t, "info with network fee", http.StatusOK, http.MethodGet, "/app/wallets/crypto/withdraw-info", u.token, "")
+	requireKeys(t, "info with network fee", info.data, "currency", "network", "fee", "networkFee", "minAmount")
+	_ = json.Unmarshal(info.data, &infoResp)
+	if infoResp.NetworkFee != "0.5" {
+		t.Fatalf("info with network fee = %s", info.data)
+	}
+	created = h.expect(t, "create with network fee", http.StatusOK, http.MethodPost, "/app/wallets/crypto/withdraw", u.token,
+		`{"toAddress":"`+bizTronAddress+`","amount":"20","expectedFee":"1","expectedNetworkFee":"0.5"}`)
+	item = struct{ Status, Amount, Fee, NetworkFee, ReceiveAmount string }{}
+	_ = json.Unmarshal(created.data, &item)
+	if item.Amount != "20" || item.Fee != "1" || item.NetworkFee != "0.5" || item.ReceiveAmount != "18.5" {
+		t.Fatalf("create with network fee = %s", created.data)
 	}
 
 	list := h.expect(t, "list", http.StatusOK, http.MethodGet, "/app/wallets/crypto/withdrawals", u.token, "")
@@ -323,10 +340,12 @@ func TestCryptoWithdrawAppRoutes(t *testing.T) {
 		List  []json.RawMessage `json:"list"`
 		Total int64             `json:"total"`
 	}
-	if err := json.Unmarshal(list.data, &listResp); err != nil || listResp.Total != 1 || len(listResp.List) != 1 {
+	if err := json.Unmarshal(list.data, &listResp); err != nil || listResp.Total != 2 || len(listResp.List) != 2 {
 		t.Fatalf("list = %s", list.data)
 	}
-	requireKeys(t, "list item", listResp.List[0], appWithdrawalKeys...)
+	for _, raw := range listResp.List {
+		requireKeys(t, "list item", raw, appWithdrawalKeys...)
+	}
 }
 
 // TestCryptoWithdrawBackendReview 後台：客服 403；財務與超級管理員可查詢與審核；審核人取自登入身分；
@@ -381,7 +400,7 @@ func TestCryptoWithdrawBackendReview(t *testing.T) {
 	if err := json.Unmarshal(res.data, &all); err != nil || all.Total != 3 || len(all.List) != 1 {
 		t.Fatalf("all = %s", res.data)
 	}
-	requireKeys(t, "backend item", all.List[0], "id", "orderNo", "userId", "username", "amount", "fee", "receiveAmount", "toAddress",
+	requireKeys(t, "backend item", all.List[0], "id", "orderNo", "userId", "username", "amount", "fee", "networkFee", "receiveAmount", "toAddress",
 		"status", "approvalMode", "reviewerName", "reviewedAt", "rejectReason", "txHash", "createdAt", "confirmedAt")
 
 	h.expect(t, "blank reason", http.StatusBadRequest, http.MethodPost, fmt.Sprintf("/backend/crypto-withdrawals/%d/reject", ids["200"]),

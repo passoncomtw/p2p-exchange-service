@@ -162,7 +162,7 @@ func TestRequestWithdrawLocksWalletAndCreatesWithFee(t *testing.T) {
 		t.Fatalf("ref=%q created=%+v", wallet.frozenRef, repo.created)
 	}
 	if resp.ID != 99 || resp.OrderNo != repo.created.OrderNo || resp.Status != "processing" ||
-		resp.Amount != "25.5" || resp.Fee != "1" || resp.ReceiveAmount != "24" {
+		resp.Amount != "25.5" || resp.Fee != "1" || resp.NetworkFee != "0.5" || resp.ReceiveAmount != "24" {
 		t.Fatalf("unexpected response: %+v", resp)
 	}
 }

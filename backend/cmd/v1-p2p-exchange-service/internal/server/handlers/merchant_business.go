@@ -195,7 +195,8 @@ func (h *MerchantBusinessHandler) ListWithdrawals(w http.ResponseWriter, r *http
 // GetWithdrawInfo 商家 USDT 下發費用資訊。
 //
 //	@Summary		商家 USDT 下發費用資訊
-//	@Description	回傳目前的平台手續費與單筆最低數量；預估到帳 = 輸入數量 - 手續費（鏈上網路費由平台負擔）。送出時以 expectedFee 帶入此處的手續費，已變更時回 409。
+//	@Description	回傳目前的平台手續費、鏈上網路費與單筆最低數量；預估到帳 = 輸入數量 - 手續費 - 網路費。
+//	@Description	送出時以 expectedFee、expectedNetworkFee 帶入此處的費用，已變更時回 409。
 //	@Tags			merchant-wallets
 //	@Security		ApiKeyAuth
 //	@Produce		json
@@ -216,7 +217,8 @@ func (h *MerchantBusinessHandler) GetWithdrawInfo(w http.ResponseWriter, r *http
 // Withdraw 商家 USDT 下發（提領）申請。
 //
 //	@Summary		商家 USDT 下發申請
-//	@Description	須附二次驗證碼（totpCode）。驗證通過後凍結對應餘額並建立申請，最低 10 USDT。
+//	@Description	須附二次驗證碼（totpCode）。驗證通過後凍結對應餘額並建立申請，最低 10 USDT；鏈上送出 amount - 手續費 - 網路費。
+//	@Description	expectedNetworkFee 必填，未帶、空白或無效回 400，與目前網路費不同時回 409（expectedFee 選填，不同時回 409）。
 //	@Description	未帶驗證碼、驗證碼錯誤或已使用過皆回 400，不建立申請也不凍結；與登入共用失敗計數，連續 5 次鎖定 15 分鐘（429）。
 //	@Tags			merchant-wallets
 //	@Security		ApiKeyAuth

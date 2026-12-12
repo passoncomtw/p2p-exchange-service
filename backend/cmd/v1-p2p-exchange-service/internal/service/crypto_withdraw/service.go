@@ -64,7 +64,7 @@ type CryptoWithdrawService interface {
 	RequestWithdraw(ctx context.Context, uid int64, toAddress, amount, expectedFee, expectedNetworkFee string) (*app_interface.CryptoWithdrawalItem, error)
 	// ListWithdrawals 分頁回傳使用者的提幣記錄。
 	ListWithdrawals(ctx context.Context, uid int64, limit, offset int64) (*app_interface.AppListCryptoWithdrawalsResponse, error)
-	// GetWithdrawInfo 回傳建立提幣前顯示的手續費與最低數量（不含自動通過門檻）。
+	// GetWithdrawInfo 回傳建立提幣前顯示的手續費、網路費與最低數量（不含自動通過門檻）。
 	GetWithdrawInfo(ctx context.Context) (*app_interface.CryptoWithdrawInfoResponse, error)
 }
 
@@ -236,10 +236,11 @@ func (s *cryptoWithdrawService) GetWithdrawInfo(ctx context.Context) (*app_inter
 		return nil, apierrors.ErrInternal
 	}
 	return &app_interface.CryptoWithdrawInfoResponse{
-		Currency:  usdtCurrency,
-		Network:   usdtNetwork,
-		Fee:       settings.WithdrawFee.String(),
-		MinAmount: minUSDTWithdraw.String(),
+		Currency:   usdtCurrency,
+		Network:    usdtNetwork,
+		Fee:        settings.WithdrawFee.String(),
+		NetworkFee: settings.WithdrawNetworkFee.String(),
+		MinAmount:  minUSDTWithdraw.String(),
 	}, nil
 }
 
@@ -285,14 +286,15 @@ func toWithdrawalItem(w *entity.CryptoWithdrawal) app_interface.CryptoWithdrawal
 		OrderNo:      w.OrderNo,
 		Amount:       w.Amount,
 		Fee:          w.Fee,
+		NetworkFee:   w.NetworkFee,
 		ToAddress:    w.ToAddress,
 		Status:       publicStatus(w.Status),
 		RejectReason: w.RejectReason,
 		TxHash:       w.TxHash,
 		CreatedAt:    w.CreatedAt.UTC().Format(time.RFC3339),
 	}
-	if amount, fee, _, receive, err := withdrawalAmounts(w); err == nil {
-		item.Amount, item.Fee, item.ReceiveAmount = amount.String(), fee.String(), receive.String()
+	if amount, fee, networkFee, receive, err := withdrawalAmounts(w); err == nil {
+		item.Amount, item.Fee, item.NetworkFee, item.ReceiveAmount = amount.String(), fee.String(), networkFee.String(), receive.String()
 	} else {
 		// 資料庫的 NUMERIC 皆可解析；萬一無法解析時保留原值、不回傳到帳數量。
 		logx.Errorf("[crypto-withdraw] id=%d unparsable amount %q fee %q networkFee %q", w.ID, w.Amount, w.Fee, w.NetworkFee)
