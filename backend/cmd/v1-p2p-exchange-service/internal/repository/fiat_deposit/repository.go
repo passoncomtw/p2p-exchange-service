@@ -11,7 +11,8 @@ import (
 
 // fiatDepositColumns 查詢共用欄位；amount 以 ::text 取出避免浮點誤差。
 const fiatDepositColumns = `id, user_id, currency, amount::text, ecpay_order_no, merchant_trade_no, status, payment_type, paid_at,
-	exchange_rate, rate_record_id, rate_source, locked_usdt, credited_usdt, paid_amount, expires_at, notified_at, created_at, updated_at`
+	exchange_rate, rate_record_id, rate_source, locked_usdt, credited_usdt, paid_amount, expires_at, notified_at, created_at, updated_at,
+	payment_method, bank_code, virtual_account, payment_expire_at, page_opened_at`
 
 // ExpiredDeposit 已逾付款期限的 pending 充值訂單。PastGrace 為逾期已超過寬限時間（以資料庫時間判斷）。
 type ExpiredDeposit struct {
@@ -234,7 +235,8 @@ func (r *fiatDepositRepository) ListForAdmin(ctx context.Context, status string,
 		`SELECT t.* FROM (
 		   SELECT d.id, d.user_id, d.currency, d.amount::text AS amount, d.ecpay_order_no, d.merchant_trade_no, d.status, d.payment_type, d.paid_at,
 		     d.exchange_rate, d.rate_record_id, d.rate_source, d.locked_usdt, d.credited_usdt, d.paid_amount, d.expires_at, d.notified_at,
-		     d.created_at, d.updated_at, u.username, `+adminDisplayStatusSQL+` AS display_status
+		     d.created_at, d.updated_at, d.payment_method, d.bank_code, d.virtual_account, d.payment_expire_at, d.page_opened_at,
+		     u.username, `+adminDisplayStatusSQL+` AS display_status
 		   `+adminListFrom+`
 		 ) t
 		 WHERE ($1 = '' OR t.display_status = $1)
