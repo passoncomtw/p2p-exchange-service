@@ -60,3 +60,14 @@ type AppListFiatDepositsResponse struct {
 	List  []FiatDepositItem `json:"list"`
 	Total int64             `json:"total" example:"1"`
 }
+
+// RefreshFiatDepositPaymentURLRequest 重取充值付款頁連結。
+type RefreshFiatDepositPaymentURLRequest struct {
+	ID int64 `path:"id" swaggerignore:"true"`
+}
+
+// FiatDepositPaymentURLResponse 新的一次性付款頁連結（5 分鐘內有效、只能開啟一次）。
+type FiatDepositPaymentURLResponse struct {
+	ID         int64  `json:"id" example:"1"`
+	PaymentURL string `json:"paymentUrl" example:"https://api.example.com/pay/ecpay/deposit/0123456789abcdefghijklmnopqrstuvwxyzABCDEFG"`
+}

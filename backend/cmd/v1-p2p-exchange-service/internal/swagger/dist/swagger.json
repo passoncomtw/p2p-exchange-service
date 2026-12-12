@@ -1952,6 +1952,95 @@
                 }
             }
         },
+        "/app/wallets/fiat/deposits/{id}/payment-url": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "只限本人、待付款、未逾付款期限且付款頁從未開啟過的充值訂單：產生新的一次性付款頁連結（5 分鐘內有效、只能開啟一次）。\n綠界對同一交易號只接受一次付款表單，付款頁開啟過後一律回 409，需等訂單逾期後重新建立。實名檢查同建立充值。\n每位使用者 10 分鐘內最多 5 次（自第一次起算），超過回 429。不改變訂單與錢包；同一訂單可能同時有多個有效連結，但只有第一個被開啟者會送出表單。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "app-fiat-deposit"
+                ],
+                "summary": "重取充值付款頁連結",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "example": 1,
+                        "description": "充值訂單 ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Body"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/app_interface.FiatDepositPaymentURLResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "id 格式錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "403": {
+                        "description": "未通過實名認證（body code 40303）",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "404": {
+                        "description": "充值訂單不存在",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "409": {
+                        "description": "付款頁已開啟過、訂單已逾期或已結案",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "429": {
+                        "description": "重取次數過多",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "500": {
+                        "description": "內部錯誤",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    },
+                    "503": {
+                        "description": "ECPay 未啟用或付款頁暫時無法使用",
+                        "schema": {
+                            "$ref": "#/definitions/response.ErrorBody"
+                        }
+                    }
+                }
+            }
+        },
         "/app/wallets/{currency}/ledgers": {
             "get": {
                 "security": [
@@ -8852,6 +8941,19 @@
                     "description": "ATM 虛擬帳號",
                     "type": "string",
                     "example": "9103522175887271"
+                }
+            }
+        },
+        "app_interface.FiatDepositPaymentURLResponse": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "paymentUrl": {
+                    "type": "string",
+                    "example": "https://api.example.com/pay/ecpay/deposit/0123456789abcdefghijklmnopqrstuvwxyzABCDEFG"
                 }
             }
         },

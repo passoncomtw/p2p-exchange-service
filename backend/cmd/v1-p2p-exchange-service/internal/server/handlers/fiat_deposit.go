@@ -117,3 +117,42 @@ func (h *FiatDepositHandler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(resp))
 }
+
+// RefreshPaymentURL 重取充值付款頁連結。
+//
+//	@Summary		重取充值付款頁連結
+//	@Description	只限本人、待付款、未逾付款期限且付款頁從未開啟過的充值訂單：產生新的一次性付款頁連結（5 分鐘內有效、只能開啟一次）。
+//	@Description	綠界對同一交易號只接受一次付款表單，付款頁開啟過後一律回 409，需等訂單逾期後重新建立。實名檢查同建立充值。
+//	@Description	每位使用者 10 分鐘內最多 5 次（自第一次起算），超過回 429。不改變訂單與錢包；同一訂單可能同時有多個有效連結，但只有第一個被開啟者會送出表單。
+//	@Tags			app-fiat-deposit
+//	@Security		ApiKeyAuth
+//	@Produce		json
+//	@Param			id	path		int	true	"充值訂單 ID"	Example(1)
+//	@Success		200	{object}	response.Body{data=app_interface.FiatDepositPaymentURLResponse}
+//	@Failure		400	{object}	response.ErrorBody	"id 格式錯誤"
+//	@Failure		403	{object}	response.ErrorBody	"未通過實名認證（body code 40303）"
+//	@Failure		404	{object}	response.ErrorBody	"充值訂單不存在"
+//	@Failure		409	{object}	response.ErrorBody	"付款頁已開啟過、訂單已逾期或已結案"
+//	@Failure		429	{object}	response.ErrorBody	"重取次數過多"
+//	@Failure		503	{object}	response.ErrorBody	"ECPay 未啟用或付款頁暫時無法使用"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Router			/app/wallets/fiat/deposits/{id}/payment-url [post]
+func (h *FiatDepositHandler) RefreshPaymentURL(w http.ResponseWriter, r *http.Request) {
+	// 實名檢查與建立充值相同（403，body code 40303）。
+	if !requireKYC(w, r, h.kyc) {
+		return
+	}
+	var req app_interface.RefreshFiatDepositPaymentURLRequest
+	if err := httpx.Parse(r, &req); err != nil {
+		httpx.WriteJsonCtx(r.Context(), w, http.StatusBadRequest, response.Fail(http.StatusBadRequest, "充值訂單 ID 格式錯誤"))
+		return
+	}
+	// 對象一律限定為 JWT 中的使用者本人。
+	resp, err := h.svc.RefreshPaymentURL(r.Context(), ctxUID(r), req.ID)
+	if err != nil {
+		code := appErrCode(err)
+		httpx.WriteJsonCtx(r.Context(), w, code, response.Fail(code, err.Error()))
+		return
+	}
+	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(resp))
+}

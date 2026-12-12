@@ -64,6 +64,9 @@ type FiatDepositRepository interface {
 	// 條件不含 expires_at：已過原付款期限但逾期程序尚未處理的訂單仍可延長。與 ExpireInTx 的互斥由同一列的列鎖保證：
 	// 先提交者成立，後執行者在 READ COMMITTED 下對新版本重新評估條件（status 或 expires_at 已不符）而影響 0 列。
 	RecordATMInfo(ctx context.Context, id int64, bankCode, virtualAccount string, paymentExpireAt time.Time) (int64, error)
+	// MarkPageOpened 付款頁開啟時以條件式 UPDATE 記錄 page_opened_at；只在 pending 且從未開啟過時成立，
+	// 回傳異動筆數：0 代表付款頁已開啟過（或訂單已非 pending），不得再送出付款表單（同一交易號綠界只接受一次）。
+	MarkPageOpened(ctx context.Context, id int64) (int64, error)
 	// MarkNotified 記錄收到付款未成功通知的時間；只更新 pending，不結案。
 	MarkNotified(ctx context.Context, id int64) error
 	// ListForAdmin 後台信用卡充值列表：依對外狀態篩選（status 為空代表全部），建立時間新到舊排序，含使用者帳號與對外狀態。
@@ -207,6 +210,12 @@ func (r *fiatDepositRepository) RecordATMInfo(ctx context.Context, id int64, ban
 		 WHERE id = $1 AND status = 'pending' AND payment_method = 'atm' AND virtual_account IS NULL`,
 		id, bankCode, virtualAccount, paymentExpireAt,
 	))
+}
+
+func (r *fiatDepositRepository) MarkPageOpened(ctx context.Context, id int64) (int64, error) {
+	return affected(r.db.ExecCtx(ctx,
+		`UPDATE fiat_deposits SET page_opened_at = NOW(), updated_at = NOW()
+		 WHERE id = $1 AND status = 'pending' AND page_opened_at IS NULL`, id))
 }
 
 func (r *fiatDepositRepository) MarkNotified(ctx context.Context, id int64) error {

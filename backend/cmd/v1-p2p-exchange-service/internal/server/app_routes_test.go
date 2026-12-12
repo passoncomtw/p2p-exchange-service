@@ -26,6 +26,7 @@ var expectedAppRoutes = []string{
 	"POST /app/wallets/fiat/deposit",
 	"GET /app/wallets/fiat/deposits",
 	"GET /app/wallets/fiat/deposits/:id",
+	"POST /app/wallets/fiat/deposits/:id/payment-url",
 	"GET /app/wallets/crypto/deposit-info",
 	"GET /app/wallets/crypto/deposits",
 	"GET /app/wallets/crypto/withdraw-info",

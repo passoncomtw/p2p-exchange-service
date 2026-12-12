@@ -67,6 +67,11 @@ const (
 	pageTokenTTL = 5 * time.Minute
 	// pageTokenKeyPrefix Redis 鍵前綴（與訂單付款頁的 order_payment:page: 分開），其後接代碼的 SHA-256（hex），值為 fiat_deposits.id。
 	pageTokenKeyPrefix = "fiat_deposit:page:"
+	// refreshLimit、refreshWindow 每位使用者重取付款頁連結的次數上限（固定時間窗，自第一次重取起算）。
+	refreshLimit  = 5
+	refreshWindow = 10 * time.Minute
+	// refreshKeyPrefix 重取連結計數的 Redis 鍵前綴，其後接使用者 ID。
+	refreshKeyPrefix = "fiat_deposit:refresh:"
 	// pendingUniqueIndex 每位使用者最多一筆 pending 的唯一索引。
 	pendingUniqueIndex = "uq_fiat_deposits_one_pending"
 
@@ -88,6 +93,8 @@ var (
 	errPageUnavailable = apierrors.New(503, "付款頁暫時無法使用")
 	errInvalidID       = apierrors.New(400, "充值訂單 ID 格式錯誤")
 	errDepositNotFound = apierrors.New(404, "充值訂單不存在")
+	errRefreshConflict = apierrors.New(409, "付款頁已開啟過或充值訂單已結束，無法重取付款連結")
+	errRefreshTooMany  = apierrors.New(429, "重取付款連結過於頻繁，請稍後再試")
 )
 
 // FiatDepositService App 端充值（信用卡或 ATM 虛擬帳號）。
@@ -100,8 +107,13 @@ type FiatDepositService interface {
 	ListDeposits(ctx context.Context, uid int64, limit, offset int64) (*app_interface.AppListFiatDepositsResponse, error)
 	// GetDeposit 回傳使用者本人的單筆充值訂單；不存在與不屬於本人一律回相同的 404，id 不是正整數回 400。
 	GetDeposit(ctx context.Context, uid, id int64) (*app_interface.FiatDepositItem, error)
-	// RedeemDepositPage 以付款頁連結代碼取出綠界付款表單（依訂單付款方式為信用卡或 ATM）；代碼取出即失效。
-	// 代碼無效、已使用、已過期，或充值訂單非 pending、已逾付款期限時回 orderpayment_service.ErrPaymentPageNotFound。
+	// RefreshPaymentURL 為本人 pending、未逾付款期限且付款頁從未開啟過的充值訂單產生新的一次性付款頁連結（5 分鐘內有效）。
+	// 不存在或非本人 404；已開啟過、已逾期或已結案 409；每位使用者 10 分鐘內最多 5 次，超過 429；Redis 無法使用 503。
+	// 不改訂單與錢包；舊連結不作廢，但付款頁只能被開啟一次（見 RedeemDepositPage）。
+	RefreshPaymentURL(ctx context.Context, uid, id int64) (*app_interface.FiatDepositPaymentURLResponse, error)
+	// RedeemDepositPage 以付款頁連結代碼取出綠界付款表單（依訂單付款方式為信用卡或 ATM）；代碼取出即失效，
+	// 且同一訂單的付款頁只能開啟一次（page_opened_at），之後其他仍有效的代碼也不再送出表單。
+	// 代碼無效、已使用、已過期，或充值訂單非 pending、已逾付款期限、付款頁已開啟過時回 orderpayment_service.ErrPaymentPageNotFound。
 	RedeemDepositPage(ctx context.Context, token string) (*orderpayment_service.PaymentPage, error)
 }
 
@@ -303,11 +315,66 @@ func (s *fiatDepositService) RedeemDepositPage(ctx context.Context, token string
 		!s.now().Before(*d.ExpiresAt) || !amount.IsPositive() || !amount.IsInteger() || !knownMethod {
 		return nil, orderpayment_service.ErrPaymentPageNotFound
 	}
+	// 同一交易號綠界只接受一次表單：以條件式更新記錄開啟時間，已開啟過（影響 0 列）不再送出表單。
+	opened, err := s.repo.MarkPageOpened(ctx, d.ID)
+	if err != nil {
+		return nil, err
+	}
+	if opened == 0 {
+		return nil, orderpayment_service.ErrPaymentPageNotFound
+	}
 	return &orderpayment_service.PaymentPage{
 		Action: s.cfg.ECPay.BaseURL + "/Cashier/AioCheckOut/V5",
 		Fields: s.checkoutFields(d, amount.IntPart(), choosePayment),
 		Amount: amount.IntPart(),
 		Method: d.PaymentMethod,
+	}, nil
+}
+
+func (s *fiatDepositService) RefreshPaymentURL(ctx context.Context, uid, id int64) (*app_interface.FiatDepositPaymentURLResponse, error) {
+	if uid <= 0 {
+		return nil, apierrors.ErrUnauthorized
+	}
+	if !s.cfg.ECPay.OrderPaymentEnabled() {
+		return nil, errDepositDisabled
+	}
+	if id <= 0 {
+		return nil, errInvalidID
+	}
+	if s.rdb == nil {
+		return nil, errPageUnavailable
+	}
+	count, err := s.rdb.IncrFixedWindow(ctx, refreshKeyPrefix+strconv.FormatInt(uid, 10), refreshWindow)
+	if err != nil {
+		logx.WithContext(ctx).Errorf("[fiat-deposit] refresh rate limit uid=%d: %v", uid, err)
+		return nil, errPageUnavailable
+	}
+	if count > refreshLimit {
+		return nil, errRefreshTooMany
+	}
+	d, err := s.repo.FindByIDForUser(ctx, id, uid)
+	if err != nil {
+		if errors.Is(err, sqlx.ErrNotFound) {
+			return nil, errDepositNotFound
+		}
+		logx.WithContext(ctx).Errorf("[fiat-deposit] refresh find id=%d uid=%d: %v", id, uid, err)
+		return nil, apierrors.ErrInternal
+	}
+	if d.Status != entity.FiatDepositStatusPending || d.ExpiresAt == nil || !s.now().Before(*d.ExpiresAt) || d.PageOpenedAt != nil {
+		return nil, errRefreshConflict
+	}
+	token, err := newPageToken()
+	if err != nil {
+		logx.WithContext(ctx).Errorf("[fiat-deposit] page token: %v", err)
+		return nil, errPageUnavailable
+	}
+	if err := s.rdb.Set(ctx, pageTokenKey(token), strconv.FormatInt(d.ID, 10), pageTokenTTL); err != nil {
+		logx.WithContext(ctx).Errorf("[fiat-deposit] save page token: %v", err)
+		return nil, errPageUnavailable
+	}
+	return &app_interface.FiatDepositPaymentURLResponse{
+		ID:         d.ID,
+		PaymentURL: s.cfg.ECPay.PublicURL(DepositPagePathPrefix + token),
 	}, nil
 }
 
