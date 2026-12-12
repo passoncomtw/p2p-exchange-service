@@ -17,12 +17,12 @@ func TestMerchantWithdrawInfoAndFeeGuard(t *testing.T) {
 	h.expectStatus(t, "info without token", http.StatusUnauthorized, http.MethodGet, "/merchant/wallets/crypto/withdraw-info", "", nil)
 	var info app_interface.CryptoWithdrawInfoResponse
 	h.mustDo(t, http.MethodGet, "/merchant/wallets/crypto/withdraw-info", m.token, nil, &info)
-	if info.Currency != "USDT" || info.Network != "TRC20" || info.Fee != "1" || info.MinAmount != "10" {
+	if info.Currency != "USDT" || info.Network != "TRC20" || info.Fee != "1" || info.NetworkFee != "0" || info.MinAmount != "10" {
 		t.Fatalf("withdraw info = %+v", info)
 	}
 
 	body := func(amount, expectedFee string) map[string]any {
-		return map[string]any{"toAddress": bizTronAddress, "amount": amount, "expectedFee": expectedFee, "totpCode": h.freshCode(t, m)}
+		return map[string]any{"toAddress": bizTronAddress, "amount": amount, "expectedFee": expectedFee, "expectedNetworkFee": "0", "totpCode": h.freshCode(t, m)}
 	}
 	count := func() int64 {
 		return h.count(t, `SELECT COUNT(*) FROM crypto_withdrawals WHERE user_id = $1`, m.appUserID)
@@ -32,6 +32,9 @@ func TestMerchantWithdrawInfoAndFeeGuard(t *testing.T) {
 	h.expectStatus(t, "below minimum", http.StatusBadRequest, http.MethodPost, withdrawPath, m.token, body("9.999999", "1"))
 	h.expectStatus(t, "over available", http.StatusBadRequest, http.MethodPost, withdrawPath, m.token, body("100.000001", "1"))
 	h.expectStatus(t, "stale fee", http.StatusConflict, http.MethodPost, withdrawPath, m.token, body("20", "2"))
+	missingNetworkFee := body("20", "1")
+	delete(missingNetworkFee, "expectedNetworkFee")
+	h.expectStatus(t, "missing network fee", http.StatusBadRequest, http.MethodPost, withdrawPath, m.token, missingNetworkFee)
 	if count() != 0 {
 		t.Fatal("rejected requests created a withdrawal")
 	}
@@ -55,7 +58,7 @@ func TestMerchantCryptoRecordsAreOwnOnly(t *testing.T) {
 		VALUES ($1, 5, $2, 'Tfrom', 'confirmed', 'Tdeposit')`, a.appUserID, depositTx)
 	var withdrawn app_interface.CryptoWithdrawalItem
 	h.mustDo(t, http.MethodPost, "/merchant/wallets/crypto/withdraw", a.token,
-		map[string]any{"toAddress": bizTronAddress, "amount": "10", "expectedFee": "1", "totpCode": h.freshCode(t, a)}, &withdrawn)
+		map[string]any{"toAddress": bizTronAddress, "amount": "10", "expectedFee": "1", "expectedNetworkFee": "0", "totpCode": h.freshCode(t, a)}, &withdrawn)
 
 	var deposits app_interface.AppListCryptoDepositsResponse
 	h.mustDo(t, http.MethodGet, "/merchant/wallets/crypto/deposits", a.token, nil, &deposits)

@@ -38,20 +38,21 @@ const (
 // balanceKindByType 每種流水類型的 amount 與 balance_after 針對哪個餘額（對照 wallet repository 寫入帳本的方式）：
 // 扣自鎖定額度或增加鎖定額度的類型為 locked；其餘（含 freeze、unfreeze 對可用額度的變動）為 available。
 var balanceKindByType = map[string]string{
-	"deposit":          balanceAvailable,
-	"freeze":           balanceAvailable,
-	"unfreeze":         balanceAvailable,
-	"transfer_in":      balanceAvailable,
-	"crypto_deposit":   balanceAvailable,
-	"fiat_deposit":     balanceAvailable,
-	"fiat_dep_credit":  balanceAvailable,
-	"transfer_out":     balanceLocked,
-	"withdraw":         balanceLocked,
-	"fee_deduct":       balanceLocked,
-	"crypto_withdraw":  balanceLocked,
-	"fiat_withdraw":    balanceLocked,
-	"fiat_dep_lock":    balanceLocked,
-	"fiat_dep_release": balanceLocked,
+	"deposit":            balanceAvailable,
+	"freeze":             balanceAvailable,
+	"unfreeze":           balanceAvailable,
+	"transfer_in":        balanceAvailable,
+	"crypto_deposit":     balanceAvailable,
+	"fiat_deposit":       balanceAvailable,
+	"fiat_dep_credit":    balanceAvailable,
+	"transfer_out":       balanceLocked,
+	"withdraw":           balanceLocked,
+	"fee_deduct":         balanceLocked,
+	"network_fee_deduct": balanceLocked,
+	"crypto_withdraw":    balanceLocked,
+	"fiat_withdraw":      balanceLocked,
+	"fiat_dep_lock":      balanceLocked,
+	"fiat_dep_release":   balanceLocked,
 }
 
 // listingRefPattern 掛單鎖定流水的 ref："L" 加掛單 ID。
@@ -158,7 +159,7 @@ func refKindOf(ledgerType string, ref *string) string {
 		return refKindFiatDeposit
 	case "crypto_deposit":
 		return refKindCryptoDeposit
-	case "crypto_withdraw", "fee_deduct":
+	case "crypto_withdraw", "fee_deduct", "network_fee_deduct":
 		return refKindWithdrawal
 	}
 	switch {

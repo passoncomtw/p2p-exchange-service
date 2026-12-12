@@ -99,11 +99,14 @@ type IDPathRequest struct {
 // CryptoWithdrawRequest 商家 USDT 提領（下發）申請；須附二次驗證碼。
 type CryptoWithdrawRequest struct {
 	ToAddress string `json:"toAddress" example:"TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf"` // Tron Base58Check 地址
-	// Amount 自可用額度扣除的總額（含平台手續費）：十進位正數字串，最多 6 位小數，最低 10 USDT，且須大於手續費。
+	// Amount 自可用額度鎖定的總額（含平台手續費與網路費）：十進位正數字串，最多 6 位小數，最低 10 USDT，
+	// 且須大於手續費加網路費。鏈上送出 Amount - 手續費 - 網路費。
 	Amount string `json:"amount" example:"10"`
 	// ExpectedFee 畫面顯示的平台手續費；有帶且與目前設定不同時回 409，不建立提幣。
 	ExpectedFee string `json:"expectedFee,optional" example:"1"`
-	TOTPCode    string `json:"totpCode,optional" example:"123456"` // 6 位數二次驗證碼；未帶時回 400
+	// ExpectedNetworkFee 畫面顯示的鏈上網路費（必填）；空白或無效回 400，與目前設定不同時回 409，不建立提幣。
+	ExpectedNetworkFee string `json:"expectedNetworkFee" example:"0.5"`
+	TOTPCode           string `json:"totpCode,optional" example:"123456"` // 6 位數二次驗證碼；未帶時回 400
 }
 
 // ChangePaymentMethodRequest 更換本人唯一啟用中的收款帳戶；須附二次驗證碼。type 由伺服器固定為 bank_transfer。
@@ -125,7 +128,7 @@ type ChangePaymentMethodResponse struct {
 
 // ListLedgersRequest 商家 USDT 帳本流水查詢。
 type ListLedgersRequest struct {
-	// Category 流水分類：deposit 充值、lock 掛單與訂單的鎖定與解除、release 放行轉出、withdraw 提幣（含提幣的鎖定與解除、手續費）；未帶為全部。
+	// Category 流水分類：deposit 充值、lock 掛單與訂單的鎖定與解除、release 放行轉出、withdraw 提幣（含提幣的鎖定與解除、手續費、網路費）；未帶為全部。
 	Category string `form:"category,optional" example:"deposit" enums:"deposit,lock,release,withdraw"`
 	// Ref 關聯單號搜尋：前綴比對（輸入完整單號即精確），區分大小寫，至多 30 字元；未帶為不搜尋。
 	Ref    string `form:"ref,optional" example:"P2P20261209"`

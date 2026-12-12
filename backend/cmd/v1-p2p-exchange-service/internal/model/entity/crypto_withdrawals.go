@@ -29,17 +29,20 @@ const (
 
 // CryptoWithdrawal 對應 crypto_withdrawals 表（鏈上 USDT 提幣記錄）。
 //
-// Amount 為使用者申請、自可用額度鎖定的總額；Fee 為建立時的平台手續費；鏈上送出 Amount - Fee。
+// Amount 為使用者申請、自可用額度鎖定的總額；Fee 為建立時的平台手續費；NetworkFee 為建立時的鏈上網路費；
+// 鏈上送出 Amount - Fee - NetworkFee。改版前的既有列 NetworkFee 為 0。
 type CryptoWithdrawal struct {
-	ID        int64   `db:"id"`
-	OrderNo   string  `db:"order_no"`
-	UserID    int64   `db:"user_id"`
-	Currency  string  `db:"currency"`
-	Amount    string  `db:"amount"`
-	Fee       string  `db:"fee"`
-	ToAddress string  `db:"to_address"`
-	TxHash    *string `db:"tx_hash"`
-	Status    string  `db:"status"`
+	ID       int64  `db:"id"`
+	OrderNo  string `db:"order_no"`
+	UserID   int64  `db:"user_id"`
+	Currency string `db:"currency"`
+	Amount   string `db:"amount"`
+	Fee      string `db:"fee"`
+	// NetworkFee 建立時取自系統設定的鏈上網路費（USDT），從 Amount 內扣。
+	NetworkFee string  `db:"network_fee"`
+	ToAddress  string  `db:"to_address"`
+	TxHash     *string `db:"tx_hash"`
+	Status     string  `db:"status"`
 	// ApprovalMode auto / manual / legacy；待審核與駁回為 nil。
 	ApprovalMode *string    `db:"approval_mode"`
 	ReviewedBy   *int64     `db:"reviewed_by"`

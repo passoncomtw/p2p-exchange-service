@@ -1560,7 +1560,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "amount 為自可用額度扣除的總額（含平台手續費），最多 6 位小數、最低 10 USDT，且須大於手續費；鏈上送出 amount - 手續費。\n建立時在同一交易內鎖定 amount 並建立提幣；可用額度不足時兩者皆不成立。\namount 不超過自動通過門檻時直接進入出金（processing），否則待後台審核（reviewing）；同一使用者待審核上限 3 筆。\nexpectedFee 有帶且與目前手續費不同時回 409。",
+                "description": "amount 為自可用額度鎖定的總額（含平台手續費與網路費），最多 6 位小數、最低 10 USDT，且須大於手續費加網路費；\n鏈上送出 amount - 手續費 - 網路費；駁回、出金失敗或逾時全額退回。\n建立時在同一交易內鎖定 amount 並建立提幣；可用額度不足時兩者皆不成立。\namount 不超過自動通過門檻時直接進入出金（processing），否則待後台審核（reviewing）；同一使用者待審核上限 3 筆。\nexpectedFee 有帶且與目前手續費不同時回 409；expectedNetworkFee 必填，未帶、空白或無效回 400，與目前網路費不同時回 409。",
                 "consumes": [
                     "application/json"
                 ],
@@ -1614,7 +1614,7 @@
                         }
                     },
                     "409": {
-                        "description": "手續費已變更",
+                        "description": "手續費或網路費已變更",
                         "schema": {
                             "$ref": "#/definitions/response.ErrorBody"
                         }
@@ -1635,7 +1635,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "回傳目前的平台手續費與單筆最低數量；預估到帳 = 輸入數量 - 手續費（鏈上網路費由平台負擔）。",
+                "description": "回傳目前的平台手續費、鏈上網路費與單筆最低數量；預估到帳 = 輸入數量 - 手續費 - 網路費。\n送出時以 expectedFee、expectedNetworkFee 帶入此處的費用，已變更時回 409。",
                 "produces": [
                     "application/json"
                 ],
@@ -3705,7 +3705,8 @@
                             "fiat_withdraw",
                             "fiat_dep_lock",
                             "fiat_dep_credit",
-                            "fiat_dep_release"
+                            "fiat_dep_release",
+                            "network_fee_deduct"
                         ],
                         "type": "string",
                         "example": "fiat_dep_lock",
@@ -7197,7 +7198,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "依時間新到舊分頁（limit 預設 20、上限 100），回傳 total。\ncategory 篩選分類：deposit 充值（含信用卡充值）、lock 掛單與訂單的鎖定與解除、release 放行轉出、withdraw 提幣（含提幣的鎖定與解除、手續費）；\nref 為關聯單號前綴搜尋（輸入完整單號即精確），至多 30 字元。",
+                "description": "依時間新到舊分頁（limit 預設 20、上限 100），回傳 total。\ncategory 篩選分類：deposit 充值（含信用卡充值）、lock 掛單與訂單的鎖定與解除、release 放行轉出、withdraw 提幣（含提幣的鎖定與解除、手續費、網路費）；\nref 為關聯單號前綴搜尋（輸入完整單號即精確），至多 30 字元。",
                 "produces": [
                     "application/json"
                 ],
@@ -7215,7 +7216,7 @@
                         ],
                         "type": "string",
                         "example": "deposit",
-                        "description": "Category 流水分類：deposit 充值、lock 掛單與訂單的鎖定與解除、release 放行轉出、withdraw 提幣（含提幣的鎖定與解除、手續費）；未帶為全部。",
+                        "description": "Category 流水分類：deposit 充值、lock 掛單與訂單的鎖定與解除、release 放行轉出、withdraw 提幣（含提幣的鎖定與解除、手續費、網路費）；未帶為全部。",
                         "name": "category",
                         "in": "query"
                     },
@@ -7443,7 +7444,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "須附二次驗證碼（totpCode）。驗證通過後凍結對應餘額並建立申請，最低 10 USDT。\n未帶驗證碼、驗證碼錯誤或已使用過皆回 400，不建立申請也不凍結；與登入共用失敗計數，連續 5 次鎖定 15 分鐘（429）。",
+                "description": "須附二次驗證碼（totpCode）。驗證通過後凍結對應餘額並建立申請，最低 10 USDT；鏈上送出 amount - 手續費 - 網路費。\nexpectedNetworkFee 必填，未帶、空白或無效回 400，與目前網路費不同時回 409（expectedFee 選填，不同時回 409）。\n未帶驗證碼、驗證碼錯誤或已使用過皆回 400，不建立申請也不凍結；與登入共用失敗計數，連續 5 次鎖定 15 分鐘（429）。",
                 "consumes": [
                     "application/json"
                 ],
@@ -7530,7 +7531,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "回傳目前的平台手續費與單筆最低數量；預估到帳 = 輸入數量 - 手續費（鏈上網路費由平台負擔）。送出時以 expectedFee 帶入此處的手續費，已變更時回 409。",
+                "description": "回傳目前的平台手續費、鏈上網路費與單筆最低數量；預估到帳 = 輸入數量 - 手續費 - 網路費。\n送出時以 expectedFee、expectedNetworkFee 帶入此處的費用，已變更時回 409。",
                 "produces": [
                     "application/json"
                 ],
@@ -8572,7 +8573,7 @@
                     "example": "P2P20261121123456"
                 },
                 "type": {
-                    "description": "deposit / withdraw / freeze / unfreeze / transfer_in / transfer_out / fee_deduct / crypto_deposit / crypto_withdraw / fiat_deposit / fiat_withdraw / fiat_dep_lock（信用卡充值建立：鎖定增加）/ fiat_dep_credit（充值入帳：可用增加）/ fiat_dep_release（充值鎖定移除）",
+                    "description": "deposit / withdraw / freeze / unfreeze / transfer_in / transfer_out / fee_deduct / crypto_deposit / crypto_withdraw / fiat_deposit / fiat_withdraw / fiat_dep_lock（信用卡充值建立：鎖定增加）/ fiat_dep_credit（充值入帳：可用增加）/ fiat_dep_release（充值鎖定移除）/ network_fee_deduct（提幣完成：自鎖定扣除網路費）",
                     "type": "string",
                     "enum": [
                         "deposit",
@@ -8588,7 +8589,8 @@
                         "fiat_withdraw",
                         "fiat_dep_lock",
                         "fiat_dep_credit",
-                        "fiat_dep_release"
+                        "fiat_dep_release",
+                        "network_fee_deduct"
                     ],
                     "example": "deposit"
                 }
@@ -8734,13 +8736,18 @@
                     "example": "1"
                 },
                 "minAmount": {
-                    "description": "單筆最低數量（含手續費）",
+                    "description": "單筆最低數量（含手續費與網路費）",
                     "type": "string",
                     "example": "10"
                 },
                 "network": {
                     "type": "string",
                     "example": "TRC20"
+                },
+                "networkFee": {
+                    "description": "鏈上網路費（USDT），建立時保存在單上；送出時以 expectedNetworkFee 帶入",
+                    "type": "string",
+                    "example": "0.5"
                 }
             }
         },
@@ -8748,7 +8755,7 @@
             "type": "object",
             "properties": {
                 "amount": {
-                    "description": "Amount 自可用額度扣除的總額（含平台手續費）：十進位正數字串，最多 6 位小數，最低 10 USDT，且須大於手續費。",
+                    "description": "Amount 自可用額度鎖定的總額（含平台手續費與網路費）：十進位正數字串，最多 6 位小數，最低 10 USDT，\n且須大於手續費加網路費。鏈上送出 Amount - 手續費 - 網路費。",
                     "type": "string",
                     "example": "10"
                 },
@@ -8756,6 +8763,11 @@
                     "description": "ExpectedFee 畫面顯示的平台手續費；有帶且與目前設定不同時回 409，不建立提幣。",
                     "type": "string",
                     "example": "1"
+                },
+                "expectedNetworkFee": {
+                    "description": "ExpectedNetworkFee 畫面顯示的鏈上網路費（必填）；空白或無效回 400，與目前設定不同時回 409，不建立提幣。",
+                    "type": "string",
+                    "example": "0.5"
                 },
                 "toAddress": {
                     "description": "Tron Base58Check 地址",
@@ -8788,13 +8800,17 @@
                     "type": "integer",
                     "example": 1
                 },
+                "networkFee": {
+                    "type": "string",
+                    "example": "0.5"
+                },
                 "orderNo": {
                     "type": "string",
                     "example": "CW20261209012345678901"
                 },
                 "receiveAmount": {
                     "type": "string",
-                    "example": "9"
+                    "example": "8.5"
                 },
                 "rejectReason": {
                     "description": "駁回原因；未駁回時為 null",
@@ -9601,7 +9617,7 @@
                     "example": "P2P20261121123456"
                 },
                 "type": {
-                    "description": "deposit / withdraw / freeze / unfreeze / transfer_in / transfer_out / fee_deduct / crypto_deposit / crypto_withdraw / fiat_deposit / fiat_withdraw / fiat_dep_lock（信用卡充值建立：鎖定增加）/ fiat_dep_credit（充值入帳：可用增加）/ fiat_dep_release（充值鎖定移除）",
+                    "description": "deposit / withdraw / freeze / unfreeze / transfer_in / transfer_out / fee_deduct / crypto_deposit / crypto_withdraw / fiat_deposit / fiat_withdraw / fiat_dep_lock（信用卡充值建立：鎖定增加）/ fiat_dep_credit（充值入帳：可用增加）/ fiat_dep_release（充值鎖定移除）/ network_fee_deduct（提幣完成：自鎖定扣除網路費）",
                     "type": "string",
                     "enum": [
                         "deposit",
@@ -9617,7 +9633,8 @@
                         "fiat_withdraw",
                         "fiat_dep_lock",
                         "fiat_dep_credit",
-                        "fiat_dep_release"
+                        "fiat_dep_release",
+                        "network_fee_deduct"
                     ],
                     "example": "deposit"
                 }
@@ -10544,13 +10561,17 @@
                     "type": "integer",
                     "example": 1
                 },
+                "networkFee": {
+                    "type": "string",
+                    "example": "0.5"
+                },
                 "orderNo": {
                     "type": "string",
                     "example": "CW20261209012345678901"
                 },
                 "receiveAmount": {
                     "type": "string",
-                    "example": "149"
+                    "example": "148.5"
                 },
                 "rejectReason": {
                     "description": "駁回原因；未駁回時為 null",
@@ -11073,7 +11094,7 @@
                     "example": "P20261209123456"
                 },
                 "refKind": {
-                    "description": "RefKind 關聯單號的種類，由流水類型與單號格式判斷：\nfiat_deposit 信用卡充值訂單（fiat_dep_lock、fiat_dep_credit、fiat_dep_release，ref 為 merchant_trade_no）；\ncrypto_deposit 鏈上充值訂單（\"CD\" 開頭，或 crypto_deposit 類型）；\nwithdrawal 提幣訂單（\"CW\" 開頭，或 crypto_withdraw、fee_deduct 類型）；\norder 交易訂單（\"P2P\" 開頭）；listing 掛單（\"L\" 加掛單 ID）；\nnone 無關聯單號；unknown 有單號但格式不在上列規則內。",
+                    "description": "RefKind 關聯單號的種類，由流水類型與單號格式判斷：\nfiat_deposit 信用卡充值訂單（fiat_dep_lock、fiat_dep_credit、fiat_dep_release，ref 為 merchant_trade_no）；\ncrypto_deposit 鏈上充值訂單（\"CD\" 開頭，或 crypto_deposit 類型）；\nwithdrawal 提幣訂單（\"CW\" 開頭，或 crypto_withdraw、fee_deduct、network_fee_deduct 類型）；\norder 交易訂單（\"P2P\" 開頭）；listing 掛單（\"L\" 加掛單 ID）；\nnone 無關聯單號；unknown 有單號但格式不在上列規則內。",
                     "type": "string",
                     "enum": [
                         "fiat_deposit",
@@ -11728,6 +11749,10 @@
                 "withdrawFee": {
                     "type": "string",
                     "example": "1"
+                },
+                "withdrawNetworkFee": {
+                    "type": "string",
+                    "example": "0.5"
                 }
             }
         },
@@ -11866,6 +11891,11 @@
                     "description": "提幣平台手續費（USDT），\u003e= 0",
                     "type": "string",
                     "example": "1"
+                },
+                "withdrawNetworkFee": {
+                    "description": "提幣鏈上網路費（USDT），\u003e= 0；與手續費合計須小於最低提幣數量",
+                    "type": "string",
+                    "example": "0.5"
                 }
             }
         },
@@ -11977,7 +12007,7 @@
             "type": "object",
             "properties": {
                 "amount": {
-                    "description": "Amount 自可用額度扣除的總額（含平台手續費）：十進位正數字串，最多 6 位小數，最低 10 USDT，且須大於手續費。",
+                    "description": "Amount 自可用額度鎖定的總額（含平台手續費與網路費）：十進位正數字串，最多 6 位小數，最低 10 USDT，\n且須大於手續費加網路費。鏈上送出 Amount - 手續費 - 網路費。",
                     "type": "string",
                     "example": "10"
                 },
@@ -11985,6 +12015,11 @@
                     "description": "ExpectedFee 畫面顯示的平台手續費；有帶且與目前設定不同時回 409，不建立提幣。",
                     "type": "string",
                     "example": "1"
+                },
+                "expectedNetworkFee": {
+                    "description": "ExpectedNetworkFee 畫面顯示的鏈上網路費（必填）；空白或無效回 400，與目前設定不同時回 409，不建立提幣。",
+                    "type": "string",
+                    "example": "0.5"
                 },
                 "toAddress": {
                     "description": "Tron Base58Check 地址",

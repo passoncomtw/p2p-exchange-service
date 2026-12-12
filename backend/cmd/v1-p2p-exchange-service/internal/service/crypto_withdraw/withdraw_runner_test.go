@@ -137,19 +137,20 @@ type fakeWalletRepo struct {
 	deductCalls   int
 	unfreezeCalls int
 
-	deductReceive  decimal.Decimal
-	deductFee      decimal.Decimal
-	deductRef      string
-	deductTxHash   string
-	unfreezeAmount decimal.Decimal
-	unfreezeRef    string
+	deductReceive    decimal.Decimal
+	deductFee        decimal.Decimal
+	deductNetworkFee decimal.Decimal
+	deductRef        string
+	deductTxHash     string
+	unfreezeAmount   decimal.Decimal
+	unfreezeRef      string
 }
 
-func (r *fakeWalletRepo) DeductFrozenForWithdrawalInTx(_ context.Context, _ sqlx.Session, _ int64, _ string, receive, fee decimal.Decimal, ref, txHash string) error {
+func (r *fakeWalletRepo) DeductFrozenForWithdrawalInTx(_ context.Context, _ sqlx.Session, _ int64, _ string, receive, fee, networkFee decimal.Decimal, ref, txHash string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.deductCalls++
-	r.deductReceive, r.deductFee, r.deductRef, r.deductTxHash = receive, fee, ref, txHash
+	r.deductReceive, r.deductFee, r.deductNetworkFee, r.deductRef, r.deductTxHash = receive, fee, networkFee, ref, txHash
 	return nil
 }
 
@@ -209,11 +210,11 @@ func newHarness(t *testing.T, status string) *harness {
 
 const testOrderNo = "CW20261209000000000007"
 
-// newWithdrawal 已通過的提幣：鎖定 25、手續費 1，鏈上應送出 24。
+// newWithdrawal 已通過的提幣：鎖定 25、手續費 1、網路費 0，鏈上應送出 24。
 func newWithdrawal() *entity.CryptoWithdrawal {
 	return &entity.CryptoWithdrawal{
 		ID: 7, OrderNo: testOrderNo, UserID: 1001, Currency: usdtCurrency,
-		Amount: "25.000000000000000000", Fee: "1.000000000000000000",
+		Amount: "25.000000000000000000", Fee: "1.000000000000000000", NetworkFee: "0.000000000000000000",
 		ToAddress: recipientAddr, Status: "approved",
 	}
 }
@@ -287,8 +288,43 @@ func TestProcessWithdrawalHappyPath(t *testing.T) {
 		t.Fatalf("status=%s deduct=%d unfreeze=%d", h.repo.status, h.wallet.deductCalls, h.wallet.unfreezeCalls)
 	}
 	if !h.wallet.deductReceive.Equal(decimal.NewFromInt(24)) || !h.wallet.deductFee.Equal(decimal.NewFromInt(1)) ||
-		h.wallet.deductRef != testOrderNo || h.wallet.deductTxHash != broadcastTxID {
+		!h.wallet.deductNetworkFee.IsZero() || h.wallet.deductRef != testOrderNo || h.wallet.deductTxHash != broadcastTxID {
 		t.Fatalf("deduct receive=%s fee=%s ref=%s txHash=%s", h.wallet.deductReceive, h.wallet.deductFee, h.wallet.deductRef, h.wallet.deductTxHash)
+	}
+}
+
+// TestProcessWithdrawalWithNetworkFee 網路費 0.5：鏈上送出 amount - fee - networkFee = 23.5；
+// 完成時扣除拆成送出數量、手續費與網路費三部分，合計等於鎖定的 25。
+func TestProcessWithdrawalWithNetworkFee(t *testing.T) {
+	h := newHarness(t, "approved")
+	var sent *big.Int
+	h.node.SetTrigger(func(req trontest.TriggerRequest) trontest.Reply {
+		sent = req.Amount
+		spec := trontest.LegitSpec(req, time.Now())
+		return trontest.TriggerReply(spec, spec)
+	})
+	withNetworkFee := func() *entity.CryptoWithdrawal {
+		w := h.repo.snapshot()
+		w.NetworkFee = "0.5"
+		return w
+	}
+
+	w := newWithdrawal()
+	w.NetworkFee = "0.5"
+	h.runner.processWithdrawal(context.Background(), h.client, w)
+	if sent == nil || sent.Cmp(mustSun(t, "23.5")) != 0 {
+		t.Fatalf("sent amount = %v, want 23.5 USDT (amount - fee - networkFee)", sent)
+	}
+
+	txHash := *h.repo.txHash
+	h.node.SetTxInfo(txHash, trontest.JSON(trontest.SuccessInfoJSON(txHash)))
+	h.runner.settleSending(context.Background(), h.client, withNetworkFee())
+	if h.repo.status != "confirmed" || h.wallet.deductCalls != 1 {
+		t.Fatalf("status=%s deduct=%d", h.repo.status, h.wallet.deductCalls)
+	}
+	if !h.wallet.deductReceive.Equal(decimal.RequireFromString("23.5")) || !h.wallet.deductFee.Equal(decimal.NewFromInt(1)) ||
+		!h.wallet.deductNetworkFee.Equal(decimal.RequireFromString("0.5")) {
+		t.Fatalf("deduct receive=%s fee=%s networkFee=%s", h.wallet.deductReceive, h.wallet.deductFee, h.wallet.deductNetworkFee)
 	}
 }
 

@@ -309,7 +309,7 @@ func TestBackendLedgers(t *testing.T) {
 		return wallets.FreezeInTx(ctx, s, merchantUser, "USDT", "40", withdrawalNo)
 	})
 	tx(func(s sqlx.Session) error {
-		return wallets.DeductFrozenForWithdrawalInTx(ctx, s, merchantUser, "USDT", usdt("39"), usdt("1"), withdrawalNo, "txhash1")
+		return wallets.DeductFrozenForWithdrawalInTx(ctx, s, merchantUser, "USDT", usdt("38.5"), usdt("1"), usdt("0.5"), withdrawalNo, "txhash1")
 	})
 	h.exec(t, `INSERT INTO wallet_ledgers (wallet_id, type, amount, balance_after, ref_order_no)
 		SELECT id, 'transfer_in', 1, 1, 'ZZ-UNKNOWN-REF' FROM wallets WHERE user_id = $1 AND currency = 'USDT'`, other)
@@ -412,7 +412,14 @@ func TestBackendLedgers(t *testing.T) {
 		requireSameDecimal(t, "release amount", release.List[1].Amount, "-100")
 		requireSameDecimal(t, "release balanceAfter", release.List[1].BalanceAfter, "0")
 
-		for _, ledgerType := range []string{"deposit", "freeze", "unfreeze", "transfer_in", "transfer_out", "crypto_withdraw", "fee_deduct", "crypto_deposit"} {
+		networkFee := h.ledgers(t, url.Values{"type": {"network_fee_deduct"}})
+		if networkFee.Total != 1 || networkFee.List[0].BalanceKind != "locked" || networkFee.List[0].RefKind != "withdrawal" {
+			t.Fatalf("network fee = %+v", networkFee)
+		}
+		requireSameDecimal(t, "network fee amount", networkFee.List[0].Amount, "-0.5")
+		requireSameDecimal(t, "network fee balanceAfter", networkFee.List[0].BalanceAfter, "200") // 另有掛單 L7 鎖定 200
+
+		for _, ledgerType := range []string{"deposit", "freeze", "unfreeze", "transfer_in", "transfer_out", "crypto_withdraw", "fee_deduct", "network_fee_deduct", "crypto_deposit"} {
 			body := h.ledgers(t, url.Values{"type": {ledgerType}, "limit": {"100"}})
 			if want := h.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE type = $1`, ledgerType); body.Total != want || int64(len(body.List)) != want {
 				t.Fatalf("type=%s total=%d len=%d, want %d", ledgerType, body.Total, len(body.List), want)
@@ -439,9 +446,9 @@ func TestBackendLedgers(t *testing.T) {
 				}
 			}
 		}
-		// 提幣訂單：鎖定、出金（crypto_withdraw）與手續費（fee_deduct）皆指向同一個提幣單。
-		if body := h.ledgers(t, url.Values{"ref": {withdrawalNo}}); body.Total != 3 {
-			t.Fatalf("withdrawal ledgers = %d, want 3 (freeze, crypto_withdraw, fee_deduct)", body.Total)
+		// 提幣訂單：鎖定、出金（crypto_withdraw）、手續費（fee_deduct）與網路費（network_fee_deduct）皆指向同一個提幣單。
+		if body := h.ledgers(t, url.Values{"ref": {withdrawalNo}}); body.Total != 4 {
+			t.Fatalf("withdrawal ledgers = %d, want 4 (freeze, crypto_withdraw, fee_deduct, network_fee_deduct)", body.Total)
 		}
 		// 訂單：鎖定、轉出（賣方）、轉入（買方）。
 		if body := h.ledgers(t, url.Values{"ref": {orderNo}}); body.Total != 3 {
@@ -491,8 +498,8 @@ func TestBackendLedgers(t *testing.T) {
 			}
 			sum += got
 		}
-		if len(all.Counts) != 14 || sum != all.Total {
-			t.Fatalf("counts has %d types and sums to %d, want 14 types summing to total %d", len(all.Counts), sum, all.Total)
+		if len(all.Counts) != 15 || sum != all.Total {
+			t.Fatalf("counts has %d types and sums to %d, want 15 types summing to total %d", len(all.Counts), sum, all.Total)
 		}
 		// 沒有資料的類型也要回 0，畫面才能顯示每個選項的筆數。
 		if n, ok := all.Counts["fiat_withdraw"]; !ok || n != 0 {

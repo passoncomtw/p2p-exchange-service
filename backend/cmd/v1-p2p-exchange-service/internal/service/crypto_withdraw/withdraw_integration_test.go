@@ -186,7 +186,7 @@ func (h *dbHarness) newUser(t *testing.T, available string) int64 {
 // create 以服務建立提幣並回傳 DB 記錄。
 func (h *dbHarness) create(t *testing.T, uid int64, amount string) *entity.CryptoWithdrawal {
 	t.Helper()
-	item, err := h.svc.RequestWithdraw(context.Background(), uid, recipientAddr, amount, "")
+	item, err := h.svc.RequestWithdraw(context.Background(), uid, recipientAddr, amount, "", "0")
 	if err != nil {
 		t.Fatalf("RequestWithdraw %s: %v", amount, err)
 	}
@@ -197,7 +197,7 @@ func (h *dbHarness) find(t *testing.T, id int64) *entity.CryptoWithdrawal {
 	t.Helper()
 	var w entity.CryptoWithdrawal
 	if err := h.conn.QueryRowCtx(context.Background(), &w,
-		`SELECT id, order_no, user_id, currency, amount::text, fee::text, to_address, tx_hash, status, approval_mode, reviewed_by,
+		`SELECT id, order_no, user_id, currency, amount::text, fee::text, network_fee::text, to_address, tx_hash, status, approval_mode, reviewed_by,
 		        reviewed_at, reject_reason, tx_expiration, broadcast_at, confirmed_at, created_at, updated_at
 		 FROM crypto_withdrawals WHERE id = $1`, id); err != nil {
 		t.Fatal(err)

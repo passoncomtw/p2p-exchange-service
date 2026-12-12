@@ -37,6 +37,7 @@ func permissiveRequest() backend_interface.UpdateSystemSettingsRequest {
 		MaxActiveOrders:              100,
 		MaxDailyCancellations:        100,
 		WithdrawFee:                  amt("1"),
+		WithdrawNetworkFee:           amt("0"),
 		WithdrawAutoApproveThreshold: amt("100"),
 		CardDepositMinFiat:           amt("100"),
 		CardDepositMaxFiat:           amt("50000"),
@@ -306,7 +307,7 @@ func TestWithdrawAndTakeListingDoNotDeadlock(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			_, withdrawErr = withdrawSvc.RequestWithdraw(ctx, taker.id, validTronAddress, "10", "")
+			_, withdrawErr = withdrawSvc.RequestWithdraw(ctx, taker.id, validTronAddress, "10", "", "0")
 		}()
 		close(start)
 		wg.Wait()

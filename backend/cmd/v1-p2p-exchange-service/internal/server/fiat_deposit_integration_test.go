@@ -853,7 +853,7 @@ func TestFiatDepositLockedNotSpendable(t *testing.T) {
 	if _, err := h.listings.Create(ctx, u.id, listingInput("1000.5"), guard); err == nil {
 		t.Fatal("listing must not use locked deposit amount")
 	}
-	if _, err := withdraws.RequestWithdraw(ctx, u.id, bizTronAddress, "1000.5", ""); err == nil {
+	if _, err := withdraws.RequestWithdraw(ctx, u.id, bizTronAddress, "1000.5", "", "0"); err == nil {
 		t.Fatal("withdraw must not use locked deposit amount")
 	}
 	h.assertUSDT(t, "after rejected spend", u, "1000", depositLocked)
@@ -861,7 +861,7 @@ func TestFiatDepositLockedNotSpendable(t *testing.T) {
 	if _, err := h.listings.Create(ctx, u.id, listingInput("500"), guard); err != nil {
 		t.Fatalf("listing within available: %v", err)
 	}
-	if _, err := withdraws.RequestWithdraw(ctx, u.id, bizTronAddress, "100", ""); err != nil {
+	if _, err := withdraws.RequestWithdraw(ctx, u.id, bizTronAddress, "100", "", "0"); err != nil {
 		t.Fatalf("withdraw within available: %v", err)
 	}
 	h.assertUSDT(t, "listing and withdraw", u, "400", "631.25")

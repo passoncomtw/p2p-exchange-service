@@ -209,7 +209,7 @@ func (e *e2eEnv) extraWant(t *testing.T, label string, status int, method, path,
 
 // assertConserved 整個暫存資料庫的 USDT 資金守恆：
 //   - 每個錢包：可用 = 加項流水合計；鎖定 = 鎖定類流水合計（freeze 與 unfreeze 的符號相反）；
-//   - 全站：可用 + 鎖定 + 已扣除（提幣與手續費離開平台的合計）= 入帳類流水合計（充值、信用卡入帳與鎖定、手動入金），
+//   - 全站：可用 + 鎖定 + 已扣除（提幣、手續費與網路費離開平台的合計）= 入帳類流水合計（充值、信用卡入帳與鎖定、手動入金），
 //     且 transfer_in 與 transfer_out 互相抵銷；
 //   - 已扣除的合計 = 已確認提幣的申請額合計。
 func (e *e2eEnv) assertConserved(t *testing.T, label string) {
@@ -219,7 +219,8 @@ func (e *e2eEnv) assertConserved(t *testing.T, label string) {
 			AND l.type IN ('deposit', 'crypto_deposit', 'fiat_dep_credit', 'freeze', 'unfreeze', 'transfer_in')), 0)
 		OR w.frozen_balance <> COALESCE((SELECT SUM(CASE WHEN l.type IN ('freeze', 'unfreeze') THEN -l.amount ELSE l.amount END)
 			FROM wallet_ledgers l WHERE l.wallet_id = w.id
-			AND l.type IN ('freeze', 'unfreeze', 'fiat_dep_lock', 'fiat_dep_release', 'transfer_out', 'crypto_withdraw', 'fee_deduct', 'withdraw')), 0)
+			AND l.type IN ('freeze', 'unfreeze', 'fiat_dep_lock', 'fiat_dep_release', 'transfer_out', 'crypto_withdraw', 'fee_deduct',
+				'network_fee_deduct', 'withdraw')), 0)
 		OR w.available_balance < 0 OR w.frozen_balance < 0)`); n != 0 {
 		t.Fatalf("%s: %d USDT wallets do not match their ledgers", label, n)
 	}
@@ -227,7 +228,7 @@ func (e *e2eEnv) assertConserved(t *testing.T, label string) {
 	inflow := e.amount(t, `SELECT SUM(l.amount)::text FROM wallet_ledgers l JOIN wallets w ON w.id = l.wallet_id
 		WHERE w.currency = 'USDT' AND l.type IN ('deposit', 'crypto_deposit', 'fiat_dep_credit', 'fiat_dep_lock', 'fiat_dep_release')`)
 	deducted := e.amount(t, `SELECT (-SUM(l.amount))::text FROM wallet_ledgers l JOIN wallets w ON w.id = l.wallet_id
-		WHERE w.currency = 'USDT' AND l.type IN ('crypto_withdraw', 'fee_deduct', 'withdraw')`)
+		WHERE w.currency = 'USDT' AND l.type IN ('crypto_withdraw', 'fee_deduct', 'network_fee_deduct', 'withdraw')`)
 	transfers := e.amount(t, `SELECT SUM(l.amount)::text FROM wallet_ledgers l JOIN wallets w ON w.id = l.wallet_id
 		WHERE w.currency = 'USDT' AND l.type IN ('transfer_in', 'transfer_out')`)
 	if !transfers.IsZero() {
@@ -804,15 +805,15 @@ func TestE2EJourney(t *testing.T) {
 		e.assertConserved(t, "chain deposit credited")
 	})
 
-	step("11 提幣：審核通過與駁回、廣播、鏈上確認、帳本可追溯", func(t *testing.T) {
-		e.exec(t, `UPDATE system_settings SET withdraw_fee = 1, withdraw_auto_approve_threshold = 100 WHERE id = 1`)
+	step("11 提幣：審核通過與駁回、廣播、鏈上確認、失敗與逾時、帳本可追溯（手續費 1、網路費 0.5）", func(t *testing.T) {
+		e.exec(t, `UPDATE system_settings SET withdraw_fee = 1, withdraw_network_fee = 0.5, withdraw_auto_approve_threshold = 100 WHERE id = 1`)
 		e.extraWant(t, "unverified withdraw", http.StatusForbidden, http.MethodPost, "/app/wallets/crypto/withdraw", rejected.token, withdrawBody("120"))
 
 		availBefore, _ := e.usdt(t, buyer.kycUser)
 		create := func(amount string) int64 {
 			t.Helper()
 			e.extraWant(t, "withdraw "+amount, http.StatusOK, http.MethodPost, "/app/wallets/crypto/withdraw", buyer.token,
-				fmt.Sprintf(`{"toAddress":%q,"amount":%q}`, e2eRecipient, amount))
+				fmt.Sprintf(`{"toAddress":%q,"amount":%q,"expectedNetworkFee":"0.5"}`, e2eRecipient, amount))
 			return int64(e.count(t, `SELECT id FROM crypto_withdrawals WHERE user_id = $1 AND amount = $2`, buyer.id, amount))
 		}
 		withdrawApprovedID = create("120")
@@ -873,11 +874,15 @@ func TestE2EJourney(t *testing.T) {
 		if err := e.conn.QueryRowCtx(ctx, &orderNo, `SELECT order_no FROM crypto_withdrawals WHERE id = $1`, withdrawApprovedID); err != nil {
 			t.Fatal(err)
 		}
-		if n := e.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE ref_order_no = $1 AND tx_hash = $2 AND type IN ('crypto_withdraw', 'fee_deduct')`, orderNo, txHash); n != 2 {
-			t.Fatalf("ledgers carrying the chain tx hash = %d, want 2 (transfer and fee)", n)
+		if n := e.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE ref_order_no = $1 AND tx_hash = $2
+			AND type IN ('crypto_withdraw', 'fee_deduct', 'network_fee_deduct')`, orderNo, txHash); n != 3 {
+			t.Fatalf("ledgers carrying the chain tx hash = %d, want 3 (transfer, fee and network fee)", n)
 		}
-		if n := e.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE ref_order_no = $1 AND type = 'crypto_withdraw' AND amount = -119`, orderNo); n != 1 {
-			t.Fatal("chain transfer ledger must be amount - fee")
+		if n := e.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE ref_order_no = $1 AND type = 'crypto_withdraw' AND amount = -118.5`, orderNo); n != 1 {
+			t.Fatal("chain transfer ledger must be amount - fee - network fee")
+		}
+		if n := e.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE ref_order_no = $1 AND type = 'network_fee_deduct' AND amount = -0.5`, orderNo); n != 1 {
+			t.Fatal("network fee ledger must be -0.5")
 		}
 		if n := e.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE ref_order_no = $1 AND type = 'unfreeze'`, orderNo); n != 0 {
 			t.Fatalf("confirmed withdrawal unfroze %d times", n)
@@ -890,8 +895,54 @@ func TestE2EJourney(t *testing.T) {
 		if ledgers.status != http.StatusOK || !strings.Contains(ledgers.raw, orderNo) {
 			t.Fatalf("backend ledgers = %d %s", ledgers.status, ledgers.raw)
 		}
+		networkFeeLedgers := e2eServe(t, e.extra, http.MethodGet, "/backend/ledgers?type=network_fee_deduct&ref="+orderNo, finance, "")
+		if networkFeeLedgers.status != http.StatusOK || !strings.Contains(networkFeeLedgers.raw, orderNo) ||
+			!strings.Contains(networkFeeLedgers.raw, `"balanceKind":"locked"`) {
+			t.Fatalf("backend network fee ledgers = %d %s", networkFeeLedgers.status, networkFeeLedgers.raw)
+		}
 		e.assertFrozenAccounted(t, buyer.kycUser, merchantAsUser)
 		e.assertConserved(t, "withdrawal confirmed")
+
+		// 失敗與逾時：鏈上 REVERT 與交易過期未上鏈都全額退回，不寫手續費與網路費流水。
+		availBeforeRefunds, _ := e.usdt(t, buyer.kycUser)
+		failedID, expiredID := create("15"), create("12")
+		e.assertConserved(t, "withdrawals to fail and expire created")
+		ctxRefund, cancelRefund := context.WithCancel(ctx)
+		refundDone := make(chan struct{})
+		go func() { defer close(refundDone); runner.Run(ctxRefund) }()
+		defer func() { cancelRefund(); <-refundDone }()
+		sentHash := func(id int64) string {
+			var row struct {
+				Status string  `db:"status"`
+				TxHash *string `db:"tx_hash"`
+			}
+			if err := e.conn.QueryRowCtx(ctx, &row, `SELECT status, tx_hash FROM crypto_withdrawals WHERE id = $1`, id); err != nil {
+				t.Fatal(err)
+			}
+			if row.Status != entity.CryptoWithdrawStatusSending || row.TxHash == nil {
+				return ""
+			}
+			return *row.TxHash
+		}
+		waitFor(t, "refund withdrawals broadcast", func() bool { return sentHash(failedID) != "" && sentHash(expiredID) != "" })
+		e.assertConserved(t, "refund withdrawals broadcast")
+		failedHash := sentHash(failedID)
+		e.node.SetTxInfo(failedHash, trontest.JSON(trontest.FailedInfoJSON(failedHash, "REVERT")))
+		waitFor(t, "withdrawal failed", func() bool { return e.withdrawalStatus(t, failedID) == entity.CryptoWithdrawStatusFailed })
+		e.assertConserved(t, "withdrawal failed on chain")
+		e.exec(t, `UPDATE crypto_withdrawals SET tx_expiration = NOW() - INTERVAL '10 minutes' WHERE id = $1`, expiredID)
+		e.node.SetSolidHead(trontest.JSON(trontest.SolidHeadJSON(500, time.Now())))
+		waitFor(t, "withdrawal expired", func() bool { return e.withdrawalStatus(t, expiredID) == entity.CryptoWithdrawStatusFailed })
+		cancelRefund()
+		<-refundDone
+
+		e.assertUSDTWallet(t, "after refunds", buyer.id, availBeforeRefunds.String(), "0")
+		if n := e.count(t, `SELECT COUNT(*) FROM wallet_ledgers l JOIN crypto_withdrawals c ON c.order_no = l.ref_order_no
+			WHERE c.id IN ($1, $2) AND l.type IN ('crypto_withdraw', 'fee_deduct', 'network_fee_deduct')`, failedID, expiredID); n != 0 {
+			t.Fatalf("refunded withdrawals wrote %d deduction ledgers", n)
+		}
+		e.assertFrozenAccounted(t, buyer.kycUser, merchantAsUser)
+		e.assertConserved(t, "withdrawal expired")
 	})
 
 	step("12 即時推播：訂單狀態變更送達 /ws/app、/ws/backend 與 /ws/merchant", func(t *testing.T) {

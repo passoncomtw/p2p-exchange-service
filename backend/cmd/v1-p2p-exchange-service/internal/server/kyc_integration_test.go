@@ -409,7 +409,7 @@ func restricted(listingID int64) []struct{ method, path, body string } {
 		{http.MethodGet, "/app/wallets/crypto/deposit-info", ""},
 		{http.MethodPost, "/app/wallets/fiat/deposit", `{"amount":"1000"}`},
 		{http.MethodPost, "/app/wallets/fiat/withdraw", `{"amount":"100","bankCode":"004","bankAccount":"123456789012","accountName":"測試"}`},
-		{http.MethodPost, "/app/wallets/crypto/withdraw", `{"toAddress":"` + bizTronAddress + `","amount":"10"}`},
+		{http.MethodPost, "/app/wallets/crypto/withdraw", `{"toAddress":"` + bizTronAddress + `","amount":"10","expectedNetworkFee":"0"}`},
 	}
 }
 
