@@ -30,8 +30,8 @@ func (s *stubSettingService) Update(_ context.Context, operatorID int64, req bac
 }
 
 const fullSettingsBody = `{"paymentTimeLimitMinutes":20,"releaseTimeoutMinutes":15,"orderMinFiat":"500","orderMaxFiat":"500000",
-	"maxActiveOrders":1,"maxDailyCancellations":3,"withdrawFee":"1","withdrawAutoApproveThreshold":"100",
-	"cardDepositMinFiat":"100","cardDepositMaxFiat":"50000","rateSource":"binance_fiat_price"`
+	"maxActiveOrders":1,"maxDailyCancellations":3,"withdrawFee":"1","withdrawNetworkFee":"0.5",
+	"withdrawAutoApproveThreshold":"100","cardDepositMinFiat":"100","cardDepositMaxFiat":"50000","rateSource":"binance_fiat_price"`
 
 func putSettings(h *BackendHandler, body string, admin *middleware.CurrentAdmin) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPut, "/backend/settings", strings.NewReader(body))
@@ -67,7 +67,8 @@ func TestUpdateSystemSettingsOperatorFromAuthContextOnly(t *testing.T) {
 func TestUpdateSystemSettingsRequiresEveryField(t *testing.T) {
 	fields := []string{
 		`"paymentTimeLimitMinutes":20,`, `"releaseTimeoutMinutes":15,`, `"orderMinFiat":"500",`, `"orderMaxFiat":"500000",`,
-		`"maxActiveOrders":1,`, `"maxDailyCancellations":3,`, `"withdrawFee":"1",`, `"withdrawAutoApproveThreshold":"100",`,
+		`"maxActiveOrders":1,`, `"maxDailyCancellations":3,`, `"withdrawFee":"1",`, `"withdrawNetworkFee":"0.5",`,
+		`"withdrawAutoApproveThreshold":"100",`,
 		`"cardDepositMinFiat":"100",`, `"cardDepositMaxFiat":"50000",`,
 	}
 	admin := middleware.CurrentAdmin{User: &entity.BackendUser{ID: 7, Role: "super"}}

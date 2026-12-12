@@ -24,8 +24,13 @@ import (
 	pkgws "p2p-exchange/pkg/ws"
 )
 
-// minUSDTWithdraw 單筆最低提幣數量（USDT，含平台手續費）。
+// minUSDTWithdraw 單筆最低提幣數量（USDT，含平台手續費與網路費）。
 var minUSDTWithdraw = decimal.NewFromInt(10)
+
+// MinWithdrawAmount 回傳單筆最低提幣數量；系統設定的平台手續費加網路費須小於此值，兩處共用同一來源。
+func MinWithdrawAmount() decimal.Decimal {
+	return minUSDTWithdraw
+}
 
 const (
 	// 預設分頁筆數與上限（超出上限一律退回預設值）。
