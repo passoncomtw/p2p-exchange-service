@@ -251,6 +251,34 @@ func TestFiatDepositPaymentInfo(t *testing.T) {
 	}
 }
 
+// TestFiatDepositPaymentInfoKeepsLongerDeadline 驗章正確、ExpireDate 為過去日期的取號通知：照常寫入取號結果與繳費期限，
+// 但付款期限 expires_at 只延長不縮短，維持建單時較晚的 30 分鐘期限；狀態與錢包不變。
+func TestFiatDepositPaymentInfoKeepsLongerDeadline(t *testing.T) {
+	h := newPayHarness(t)
+	u := h.depositUser(t)
+	d := h.createDepositWith(t, u, "1000", "atm")
+	original := h.atmInfo(t, d.MerchantTradeNo).expiresAt
+
+	// 兩天前：繳費期限加 60 分鐘必早於現在，也就早於原本的期限。
+	pastDate := time.Now().In(taipeiTZ).AddDate(0, 0, -2).Format("2006/01/02")
+	if body := h.postPaymentInfo(t, atmInfoNotify(d.MerchantTradeNo, 1000, pastDate)); body != "1|OK" {
+		t.Fatalf("past expire date info = %q", body)
+	}
+	day, err := time.ParseInLocation("2006/01/02", pastDate, taipeiTZ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := h.count(t, `SELECT COUNT(*) FROM fiat_deposits WHERE merchant_trade_no = $1 AND status = 'pending'
+		AND bank_code = $2 AND virtual_account = $3 AND payment_expire_at = $4`,
+		d.MerchantTradeNo, depositBankCode, depositVirtualAccount, day.Add(24*time.Hour-time.Second)); n != 1 {
+		t.Fatalf("past expire date info not recorded: %+v", h.atmInfo(t, d.MerchantTradeNo))
+	}
+	if got := h.atmInfo(t, d.MerchantTradeNo); got.expiresAt != original {
+		t.Fatalf("expires_at shortened: %s -> %s", original, got.expiresAt)
+	}
+	h.assertUSDT(t, "past expire date", u, "1000", depositLocked)
+}
+
 // TestFiatDepositATMExpiry 逾期掃描：未取號的 ATM 訂單在原 30 分鐘期限後逾期並解除鎖定；已取號者在延長後的期限內不被逾期；
 // 取號通知的 ExpireDate 為空字串或非日期時不寫入、付款期限維持原本的 30 分鐘（不為 NULL），期限過後照常逾期。
 func TestFiatDepositATMExpiry(t *testing.T) {

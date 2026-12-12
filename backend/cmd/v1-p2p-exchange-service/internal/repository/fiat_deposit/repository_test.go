@@ -190,3 +190,21 @@ func TestRecordATMInfoNeverLogsParameters(t *testing.T) {
 		})
 	}
 }
+
+// TestRecordATMInfoOnlyExtendsDeadline 付款期限的寫入式只延長不縮短：取原 expires_at 與「繳費期限加 60 分鐘、上限現在加 3 天」的較大者。
+// 實際資料庫上的行為（過去的繳費期限不縮短 expires_at）由整合測試 TestFiatDepositPaymentInfoKeepsLongerDeadline 驗證。
+func TestRecordATMInfoOnlyExtendsDeadline(t *testing.T) {
+	connector, _, repo := newRecordingRepo(t, 1, nil)
+	if _, err := repo.RecordATMInfo(context.Background(), 42, testBankCode, testVirtualAccount, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	execs := connector.recorded()
+	if len(execs) != 1 {
+		t.Fatalf("exec count = %d, want 1", len(execs))
+	}
+	query := strings.Join(strings.Fields(execs[0].query), " ")
+	want := "expires_at = GREATEST(expires_at, LEAST($4::timestamptz + interval '60 minutes', NOW() + interval '3 days')),"
+	if !strings.Contains(query, want) {
+		t.Fatalf("query missing %q:\n%s", want, query)
+	}
+}
