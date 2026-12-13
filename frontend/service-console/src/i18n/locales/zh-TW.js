@@ -48,7 +48,7 @@ export default {
     orders: { title: '訂單管理', subtitle: '查詢賣幣與買幣訂單，處理放行逾時。' },
     paymentAnomalies: { title: '付款異常', subtitle: '綠界付款與訂單或充值不一致的紀錄，人工確認後標記已處理。' },
     listings: { title: '掛單管理', subtitle: '監控各商家掛單的額度使用，必要時強制下架。' },
-    wallet: { title: '充值與下發列表', subtitle: '使用者與商家的 USDT 充值紀錄，以及下發申請的審核。' },
+    wallet: { title: '充值與下發列表', subtitle: '使用者與商家的充值紀錄、下發與法幣提領審核，以及平台錢包餘額。' },
     merchants: { title: '商家管理', subtitle: '商家帳號開通、狀態與詳情。' },
     merchantNew: { title: '開通商家', subtitle: '建立商家帳號並產生一次性初始密碼。' },
     members: { title: '使用者管理', subtitle: '使用者帳號與下單權限。' },
@@ -271,7 +271,7 @@ export default {
 
   wallet: {
     tabsLabel: '錢包分類',
-    tab: { deposit: '充值列表', withdraw: '下發列表', fiatWithdraw: '法幣提領' },
+    tab: { deposit: '充值列表', withdraw: '下發列表', fiatWithdraw: '法幣提領', platform: '平台錢包' },
     column: {
       withdrawalNo: '下發單號',
       applicant: '申請方',
@@ -311,6 +311,22 @@ export default {
     reject: '駁回',
     approved: '已通過下發 {{orderNo}}',
     rejected: '已駁回下發 {{orderNo}}',
+    platform: {
+      tron: 'Tron 熱錢包',
+      ecpay: '綠界金流',
+      status: '狀態',
+      enabled: '已啟用',
+      disabled: '未啟用',
+      network: '網路',
+      onChainBalance: '鏈上 USDT 餘額',
+      virtualBalance: '平台虛擬餘額總和',
+      hotWallet: '熱錢包地址',
+      contract: 'USDT 合約地址',
+      confirmations: '確認區塊數',
+      merchantId: '特店編號',
+      baseUrl: 'API 網址',
+      balanceHint: '虛擬餘額總和為所有使用者與商家的 USDT 餘額合計；任一來源查詢失敗時該欄顯示 0，請重新整理再核對。',
+    },
     fiat: {
       statusTabsLabel: '法幣提領狀態',
       status: { pending: '待審核', approved: '已核可', rejected: '已駁回', all: '全部' },

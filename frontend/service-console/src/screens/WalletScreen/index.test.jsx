@@ -6,6 +6,7 @@ import { AxiosError } from 'axios'
 import 'src/i18n'
 import { cryptoWithdrawalsApi } from 'src/apis/cryptoWithdrawals'
 import { fiatWithdrawalsApi } from 'src/apis/fiatWithdrawals'
+import { platformApi } from 'src/apis/platform'
 import { settingsApi } from 'src/apis/settings'
 import notificationReducer from 'console-web/slices/notificationSlice'
 import WalletScreen from '.'
@@ -16,6 +17,9 @@ vi.mock('src/apis/deposits', () => ({
 vi.mock('src/apis/settings', () => ({ settingsApi: { get: vi.fn(async () => ({ withdrawAutoApproveThreshold: '100' })) } }))
 vi.mock('src/apis/cryptoWithdrawals', () => ({
   cryptoWithdrawalsApi: { list: vi.fn(), approve: vi.fn(), reject: vi.fn() },
+}))
+vi.mock('src/apis/platform', () => ({
+  platformApi: { walletInfo: vi.fn() },
 }))
 vi.mock('src/apis/fiatWithdrawals', () => ({
   fiatWithdrawalsApi: { list: vi.fn(async () => ({ list: [], total: 0 })), approve: vi.fn(), reject: vi.fn() },
@@ -62,7 +66,7 @@ describe('營運下發列表', () => {
     renderScreen({ total: 45 })
     await screen.findByText(PENDING.orderNo)
     expect(cryptoWithdrawalsApi.list).toHaveBeenCalledWith({ tab: 'all', limit: 20, offset: 0 })
-    await waitFor(() => expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['充值列表5', '下發列表45', '法幣提領2']))
+    await waitFor(() => expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['充值列表5', '下發列表45', '法幣提領2', '平台錢包']))
     expect(cryptoWithdrawalsApi.list).toHaveBeenCalledWith({ tab: 'pending_review', limit: 1, offset: 0 })
     expect(fiatWithdrawalsApi.list).toHaveBeenCalledWith({ status: 'pending', limit: 1, offset: 0 })
 
@@ -241,5 +245,27 @@ describe('營運法幣提領審核', () => {
     renderFiat({ rows: [{ ...FIAT, status: 'rejected', rejectReason: '戶名不符' }] })
     expect(await screen.findByText('戶名不符')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '核可' })).not.toBeInTheDocument()
+  })
+})
+
+describe('營運平台錢包', () => {
+  afterEach(() => vi.clearAllMocks())
+
+  it('顯示熱錢包鏈上餘額、虛擬餘額總和與綠界設定', async () => {
+    cryptoWithdrawalsApi.list.mockResolvedValue({ list: [], total: 0 })
+    platformApi.walletInfo.mockResolvedValue({
+      tron: {
+        enabled: true, network: 'nile', hotWalletAddress: 'TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf', usdtContractAddress: 'TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj',
+        confirmationBlocks: 6, onChainBalance: '5000.000000', platformVirtualBalance: '4800.000000000000000000',
+      },
+      ecpay: { enabled: false, merchantId: '2000132', baseUrl: 'https://payment-stage.ecpay.com.tw' },
+    })
+    const store = configureStore({ reducer: { auth: () => ({ role: 'finance' }), notification: notificationReducer } })
+    render(<Provider store={store}><MemoryRouter initialEntries={['/wallet?tab=platform']}><WalletScreen /></MemoryRouter></Provider>)
+    expect(await screen.findByText('5,000.00')).toBeInTheDocument()
+    expect(screen.getByText('4,800.00')).toBeInTheDocument()
+    expect(screen.getByText('TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf')).toBeInTheDocument()
+    expect(screen.getByText('2000132')).toBeInTheDocument()
+    expect(screen.getByText('未啟用')).toBeInTheDocument()
   })
 })

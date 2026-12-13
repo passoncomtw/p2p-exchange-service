@@ -20,6 +20,7 @@ import { PageStack } from 'console-web/components/PageStack'
 import { Pager } from 'src/components/Pager'
 import { DepositPanel } from './DepositPanel'
 import { FiatWithdrawalPanel } from './FiatWithdrawalPanel'
+import { PlatformWalletPanel } from './PlatformWalletPanel'
 import { RejectWithdrawalDialog } from './RejectWithdrawalDialog'
 import { WithdrawalTable } from './WithdrawalTable'
 import { PAGE_SIZE, WALLET_TABS } from './review'
@@ -98,7 +99,7 @@ const WalletScreen = () => {
         label={t('wallet.tabsLabel')}
         value={tab}
         onChange={setTab}
-        options={WALLET_TABS.map((value) => ({ value, label: t(`wallet.tab.${value}`), count: counts[value] ?? EMPTY }))}
+        options={WALLET_TABS.map((value) => ({ value, label: t(`wallet.tab.${value}`), count: value === 'platform' ? undefined : counts[value] ?? EMPTY }))}
       />
       {tab === 'withdraw' && (
         <>
@@ -116,6 +117,7 @@ const WalletScreen = () => {
         </>
       )}
       {tab === 'deposit' && <DepositPanel />}
+      {tab === 'platform' && <PlatformWalletPanel />}
       {tab === 'fiatWithdraw' && <FiatWithdrawalPanel canOperate={canOperate} onChanged={pendingFiatCount.reload} />}
       {rejecting && (
         <RejectWithdrawalDialog
