@@ -31,11 +31,22 @@ docker compose up -d
 cd backend && DATABASE_URL="<DSN>" go run ./cmd/migrate
 ```
 
-啟動後端。必要環境變數為 `DATABASE_DSN`、`REDIS_ADDR`、`APP_JWT_ACCESS_SECRET`、`BACKEND_JWT_ACCESS_SECRET`。商戶登入、實名、Tron、綠界等功能缺少對應變數時回 503，清單見 [`docs/RUNBOOK-v1.md`](docs/RUNBOOK-v1.md)。
+**已知問題**：`026_fund_collection.sql` 與 `026_payment_anomaly_resolve.sql` 號碼衝突，migration runner 只套用按字母順序排在後面的 `026_payment_anomaly_resolve.sql`。若資料庫缺少 `system_settings` 的三個 collection 欄位，請手動執行：
+
+```sql
+ALTER TABLE system_settings
+  ADD COLUMN IF NOT EXISTS collection_min_usdt NUMERIC(20,8) NOT NULL DEFAULT 100,
+  ADD COLUMN IF NOT EXISTS collection_gas_refill_trx NUMERIC(20,8) NOT NULL DEFAULT 10,
+  ADD COLUMN IF NOT EXISTS collection_max_retries INTEGER NOT NULL DEFAULT 3;
+```
+
+啟動後端。推薦使用 VS Code task（已設定）或直接執行 `.vscode/start-backend.sh`：
 
 ```bash
-cd backend/cmd/v1-p2p-exchange-service && go run main.go -f internal/constants/config.yaml
+bash .vscode/start-backend.sh
 ```
+
+此腳本依序載入 `~/Projects/basic-services/.env`（PostgreSQL、Redis 帳密）與 `backend/cmd/v1-p2p-exchange-service/.env`（ECPay 金鑰、Tron 設定等），再帶入商家、KYC、NATS 等必要環境變數後執行 `go run .`。商戶登入、實名、Tron、綠界等功能缺少對應變數時回 503，清單見 [`docs/RUNBOOK-v1.md`](docs/RUNBOOK-v1.md)。
 
 啟動兩個後台與 App：
 
@@ -189,6 +200,31 @@ matched ──[買方付款]──> paid ──[賣方確認收款]──> relea
 |------|------|------|
 | App | `testdemo001`、`testdemo002`、`testdemo003` | `a12345678` |
 | 後台 | `admin001` | `a12345678`，首次登入須修改密碼 |
+| 商家 | `merchant001` | `a12345678` |
+| 買方（KYC 已過） | `buyer001` | `a12345678` |
+
+---
+
+## 本機功能開關
+
+`.vscode/start-backend.sh` 預設開啟以下功能，開發時不需額外設定。需要調整時直接修改腳本或覆寫對應環境變數。
+
+| 功能 | 環境變數 | start-backend.sh 預設值 |
+|------|---------|------------------------|
+| 商家登入與 TOTP | `MERCHANT_JWT_ACCESS_SECRET`、`MERCHANT_TOTP_ENCRYPTION_KEY` | 本機固定值（已設定） |
+| 實名制（KYC） | `KYC_ENCRYPTION_KEY` | 本機固定值（已設定） |
+| 綠界模擬付款 | `ECPAY_ALLOW_SIMULATED_PAID` | `true` |
+| 綠界公開基底 URL | `ECPAY_PUBLIC_BASE_URL` | `http://localhost:8888` |
+
+以下功能預設關閉，須在 `backend/cmd/v1-p2p-exchange-service/.env` 中設定：
+
+| 功能 | 環境變數 | 說明 |
+|------|---------|------|
+| 綠界金流（新建訂單走綠界） | `ECPAY_HASH_KEY`、`ECPAY_HASH_IV` | 未設定時充值 API 回 503 |
+| Tron 充值地址查詢與建立訂單 | `TRON_GRID_URL`、`TRON_HOT_WALLET_ADDRESS`、`TRON_HOT_WALLET_PRIVATE_KEY` | 未設定時 crypto/deposit-info API 回 503；Nile 測試網不需要 API key |
+| Tron 充值地址派生 | `TRON_DEPOSIT_XPUB` | 未設定時不自動分配充值地址 |
+
+Tron Nile 測試網端點：`https://nile.trongrid.io`，測試 USDT 合約：`TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj`。
 
 ---
 
@@ -382,6 +418,11 @@ nats context add "NGS-Default-CLI" --server "tls://connect.ngs.global" --creds "
 
 - 未收到付款通知時，確認 `ReturnURL`（由 `ECPAY_PUBLIC_BASE_URL` 組成）可由外部經 80 或 443 port 連入，且處理成功回傳 `1|OK`。
 - 測試站信用卡不支援海外卡；分期或特殊卡別需使用對應的測試卡號或測試商店。
+- **本機測試限制**：`ECPAY_PUBLIC_BASE_URL` 預設為 `http://localhost:8888`，綠界的 Akamai WAF 拒絕 `ReturnURL` 包含 `localhost` 的 form POST（返回 "Access Denied"）。本機完整測試充值流程需先用 ngrok 建立外部 tunnel，並將 `ECPAY_PUBLIC_BASE_URL`、`ECPAY_RETURN_URL`、`ECPAY_CLIENT_BACK_URL` 改為 ngrok 的外部 URL，再重啟後端：
+  ```bash
+  ngrok http 8888
+  # 取得 https://abc123.ngrok.io 後在 .env 設定
+  ```
 
 ### 本專案的回呼路由
 
