@@ -45,7 +45,10 @@ export default function CryptoWithdrawScreen() {
   if (!isKycApproved(kyc.status)) return <KycScreen note="完成實名檢查後才能提幣" />;
 
   const negate = (value: string) => `-${value}`;
-  const receive = amount !== '' && AMOUNT_RE.test(amount) ? sum([amount, negate(info.fee)]) : null;
+  const receive =
+    amount !== '' && AMOUNT_RE.test(amount)
+      ? sum([amount, negate(info.fee), negate(info.networkFee)])
+      : null;
 
   const error = (() => {
     if (address !== '' && !TRON_ADDRESS_RE.test(address)) {
@@ -55,7 +58,7 @@ export default function CryptoWithdrawScreen() {
     if (/^\d+\.\d{7,}$/.test(amount)) return '最多只能輸入 6 位小數';
     if (!AMOUNT_RE.test(amount) || !isPositive(amount)) return '請輸入有效數量';
     if (compare(amount, info.minAmount) < 0) return `最低提幣數量為 ${formatUsdt(info.minAmount)} USDT（含手續費）`;
-    if (!isPositive(sum([amount, negate(info.fee)]))) return '數量須大於手續費';
+    if (!isPositive(sum([amount, negate(info.fee), negate(info.networkFee)]))) return '數量須大於手續費與網路費';
     if (compare(amount, available) > 0) return '超過可用餘額';
     return '';
   })();
@@ -64,7 +67,7 @@ export default function CryptoWithdrawScreen() {
   const withdraw = async () => {
     setSubmitting(true);
     try {
-      await walletApi.cryptoWithdraw({ toAddress: address, amount, expectedFee: info.fee });
+      await walletApi.cryptoWithdraw({ toAddress: address, amount, expectedFee: info.fee, expectedNetworkFee: info.networkFee });
       dispatch(pushNotification({ type: 'success', message: '提幣申請已送出' }));
       dispatch(fetchWalletsRequest());
       navigation.goBack();
@@ -86,7 +89,7 @@ export default function CryptoWithdrawScreen() {
   const confirmWithdraw = () => {
     Alert.alert(
       '確認提幣',
-      `扣除 ${amount} USDT（含手續費 ${formatUsdt(info.fee)}）\n預估到帳 ${formatUsdt(receive ?? '0')} USDT\n至 ${address}`,
+      `扣除 ${amount} USDT（平台手續費 ${formatUsdt(info.fee)}，鏈上網路費 ${formatUsdt(info.networkFee)}）\n預估到帳 ${formatUsdt(receive ?? '0')} USDT\n至 ${address}`,
       [
         { text: '返回', style: 'cancel' },
         { text: '確認', onPress: withdraw },
@@ -139,7 +142,7 @@ export default function CryptoWithdrawScreen() {
         </View>
         <View style={styles.fees}>
           <Row label="平台手續費" value={`${formatUsdt(info.fee)} USDT`} size={fontSize.md} />
-          <Row label="鏈上網路費" value="平台負擔" size={fontSize.md} />
+          <Row label="鏈上網路費" value={`${formatUsdt(info.networkFee)} USDT`} size={fontSize.md} />
           <Row
             label="預估到帳"
             value={receive !== null && isPositive(receive) ? `${formatUsdt(receive)} USDT` : '—'}
