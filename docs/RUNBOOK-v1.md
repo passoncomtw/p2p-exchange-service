@@ -205,6 +205,7 @@ curl -s -X POST $B/backend/members/<memberId>/deposit -H "$J" -H "Authorization:
 | 綠界 | `ECPay.BaseURL` 預設 `https://payment-stage.ecpay.com.tw`，`MerchantID` 預設為綠界公開測試商店代號 | `BaseURL` 主機名稱含 `payment-stage` 即為測試站；若改成 `payment.ecpay.com.tw` 即為正式站 |
 | 模擬付款 | `ECPAY_ALLOW_SIMULATED_PAID` 預設關閉；服務 `Mode=pro` 時一律不接受 | 保持未設定或 `false` |
 | 服務模式 | `config.yaml` 的 `Mode` 預設 `dev` | 部署時確認實際值 |
+| Demo 啟動檢查 | `Demo` 預設開啟（`DEMO_MODE`） | 開啟時若 `Tron.Network` 不是 `nile`、使用主網 USDT 合約、Tron 啟用且 `TRON_GRID_URL` 為已知主網節點（`api.trongrid.io`、`api.tronstack.io`），或綠界 `BaseURL` 不是 `payment-stage.ecpay.com.tw`，後端啟動失敗；服務能正常啟動即代表上述設定皆為測試環境（自架節點無法由網址判斷，仍須人工確認） |
 
 注意：`k8s/backend/deployment.yaml` 的 Tron 與綠界值皆來自 Secret `p2p-backend-secret`，檔案內看不出實際網址；部署後須由維運人員在叢集上確認 `tron-grid-url` 為測試節點、`ecpay-return-url` 指向本環境，不要把值貼進文件或 issue。
 
@@ -227,6 +228,7 @@ curl -s -X POST $B/backend/members/<memberId>/deposit -H "$J" -H "Authorization:
 | `ECPAY_RETURN_URL`、`ECPAY_CLIENT_BACK_URL` | 綠界付款通知與返回頁 | 須為本環境可由綠界連入的網址 |
 | `ECPAY_PUBLIC_BASE_URL` | 本 API 對外 https 基底網址 | 未設定時新建購買訂單不走綠界付款、充值回 503；充值 ATM 的取號通知網址（PaymentInfoURL）一律由此組成 `<基底網址>/webhook/ecpay/deposit-payment-info`，須可由綠界從外部連入 |
 | `ECPAY_ALLOW_SIMULATED_PAID` | 是否接受綠界後台模擬付款 | 保持關閉；僅在需要於測試站模擬付款時，由維運人員短暫開啟並於驗證後關閉 |
+| `DEMO_MODE` | Demo 啟動檢查 | 選填，預設 `true`；Demo 環境不得設為 `false` |
 
 現況落差：`k8s/backend/deployment.yaml` 未宣告 `MERCHANT_*`、`KYC_ENCRYPTION_KEY`、`TRON_DEPOSIT_XPUB`、`ECPAY_PUBLIC_BASE_URL`、`ECPAY_ALLOW_SIMULATED_PAID`，映像為 `ghcr.io/OWNER/...` 佔位值。部署前須補齊。
 
@@ -354,3 +356,4 @@ Demo 轉正式前必須完成，且完成前不得收取真實款項：
 4. 金流與鏈：綠界改用正式商店與正式站、Tron 改用主網節點與正式熱錢包（金鑰重新產生並輪替，不得沿用測試值）。
 5. 營運參數：手續費、門檻、限額由示意值改為正式值。
 6. 移除或更換：`admin001` 等種子帳號與預設密碼；移除 Demo 標示。
+7. 以上完成後才設定 `DEMO_MODE=false` 關閉 Demo 啟動檢查。
