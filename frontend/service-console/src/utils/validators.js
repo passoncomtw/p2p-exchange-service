@@ -25,6 +25,7 @@ export const SETTINGS_RULES = {
   maxActiveOrders: { kind: 'integer', min: 1, max: 100 },
   maxDailyCancellations: { kind: 'integer', min: 1, max: 100 },
   withdrawFee: { kind: 'amount', min: 0, max: 100000000 },
+  withdrawNetworkFee: { kind: 'amount', min: 0, max: 100000000 },
   withdrawAutoApproveThreshold: { kind: 'amount', min: 0, max: 100000000 },
   cardDepositMinFiat: { kind: 'amount', min: 1, max: 100000000 },
   cardDepositMaxFiat: { kind: 'amount', min: 1, max: 100000000, atLeast: 'cardDepositMinFiat' },

@@ -18,7 +18,7 @@ vi.mock('src/apis/cryptoWithdrawals', () => ({
 }))
 
 const PENDING = {
-  id: 7, orderNo: 'CW0007', userId: 12, username: '0912345678', amount: '150', fee: '1', receiveAmount: '149',
+  id: 7, orderNo: 'CW0007', userId: 12, username: '0912345678', amount: '150', fee: '1', networkFee: '0.5', receiveAmount: '148.5',
   toAddress: 'TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf', status: 'pending_review', approvalMode: null,
   reviewerName: null, reviewedAt: null, rejectReason: null, txHash: null, createdAt: '2026-12-09T03:00:00Z', confirmedAt: null,
 }
@@ -73,12 +73,13 @@ describe('營運下發列表', () => {
     expect(await screen.findByText(PENDING.orderNo)).toBeInTheDocument()
   })
 
-  it('欄位依設計稿，不含手續費與預估到帳；超級管理員的說明帶入自動通過門檻', async () => {
+  it('欄位含手續費、鏈上網路費與實際送出數量；超級管理員的說明帶入自動通過門檻', async () => {
     renderScreen({ role: 'super' })
     const row = (await screen.findByText(PENDING.orderNo)).closest('tr')
     expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent))
-      .toEqual(['下發單號', '申請方', '地址（TRC20）', '數量 USDT', '申請時間', '狀態', '操作'])
+      .toEqual(['下發單號', '申請方', '地址（TRC20）', '數量 USDT', '手續費', '網路費', '實際送出', '申請時間', '狀態', '操作'])
     expect([...row.cells][1]).toHaveTextContent(PENDING.username)
+    expect([...row.cells].slice(3, 7).map((cell) => cell.textContent)).toEqual(['150.00', '1.00', '0.50', '148.50'])
     expect(await screen.findByText(/100 USDT 以下自動通過/)).toHaveTextContent('下發時扣平台手續費與鏈上網路費；駁回則全額退回可用。')
   })
 
@@ -105,7 +106,7 @@ describe('營運下發列表', () => {
   ])('狀態 %o 顯示「%s」，不附審核方式與駁回原因', async (state, label) => {
     renderScreen({ rows: [{ ...PENDING, ...state }] })
     const row = (await screen.findByText(PENDING.orderNo)).closest('tr')
-    expect([...row.cells][5].textContent).toBe(label)
+    expect([...row.cells][8].textContent).toBe(label)
   })
 
   it.each(['super', 'finance'])('%s 對待審核單顯示通過與駁回，其他狀態不顯示', async (role) => {
