@@ -470,6 +470,60 @@ func encodeTRC20TransferParam(toAddr string, amount *big.Int) (string, error) {
 	return hex.EncodeToString(param), nil
 }
 
+// GetTRXBalance 查詢地址的 TRX 餘額（sun，1 TRX = 1,000,000 sun）。地址不存在時回傳 0。
+func (c *Client) GetTRXBalance(ctx context.Context, address string) (int64, error) {
+	var result struct {
+		Data []struct {
+			Balance int64 `json:"balance"`
+		} `json:"data"`
+	}
+	if err := c.getJSON(ctx, "/v1/accounts/"+url.PathEscape(address), &result); err != nil {
+		return 0, err
+	}
+	if len(result.Data) == 0 {
+		return 0, nil
+	}
+	return result.Data[0].Balance, nil
+}
+
+// TriggerTRXTransfer 請節點建立 TRX 轉帳的未簽章交易（TransferContract）。
+// amount 單位為 sun（1 TRX = 1,000,000 sun）。
+// 回傳內容未經驗證；呼叫端簽章前須確認金額與收款方。
+func (c *Client) TriggerTRXTransfer(ctx context.Context, from, to string, amountSun int64) (*UnsignedTx, error) {
+	fromBytes, err := ParseAddress(from)
+	if err != nil {
+		return nil, fmt.Errorf("invalid from address: %w", err)
+	}
+	toBytes, err := ParseAddress(to)
+	if err != nil {
+		return nil, fmt.Errorf("invalid to address: %w", err)
+	}
+	body := map[string]any{
+		"owner_address": hex.EncodeToString(fromBytes),
+		"to_address":    hex.EncodeToString(toBytes),
+		"amount":        amountSun,
+		"visible":       false,
+	}
+	var resp struct {
+		Result struct {
+			Result  bool   `json:"result"`
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"result"`
+		Transaction json.RawMessage `json:"transaction"`
+	}
+	if err := c.postJSON(ctx, "/wallet/createtransaction", body, &resp); err != nil {
+		return nil, err
+	}
+	if !resp.Result.Result {
+		return nil, fmt.Errorf("createtransaction rejected: code=%s message=%s", resp.Result.Code, decodeNodeMessage(resp.Result.Message))
+	}
+	if len(resp.Transaction) == 0 || string(resp.Transaction) == "null" {
+		return nil, errors.New("createtransaction: no transaction in response")
+	}
+	return &UnsignedTx{JSON: resp.Transaction}, nil
+}
+
 // abiTransferArgs 產生 transfer(address,uint256) 的 64 位元組參數：12 位元組補零 + 20 位元組地址、32 位元組金額。
 func abiTransferArgs(to []byte, amount *big.Int) ([]byte, error) {
 	to20, ok := evmAddress(to)
