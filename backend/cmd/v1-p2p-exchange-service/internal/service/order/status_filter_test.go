@@ -15,14 +15,14 @@ func TestParseStatusFilter(t *testing.T) {
 		"matched,paid,releasing,completed,cancelled,timeout": {"matched", "paid", "releasing", "completed", "cancelled", "timeout"},
 	}
 	for raw, want := range valid {
-		got, err := parseStatusFilter(raw)
+		got, err := ParseStatusFilter(raw)
 		if err != nil || !slices.Equal(got, want) {
-			t.Errorf("parseStatusFilter(%q) = %v, %v; want %v", raw, got, err, want)
+			t.Errorf("ParseStatusFilter(%q) = %v, %v; want %v", raw, got, err, want)
 		}
 	}
 	for _, raw := range []string{"refunded", "matched,refunded", "matched,", ",", "MATCHED", "matched' OR '1'='1", "matched;paid"} {
-		if _, err := parseStatusFilter(raw); errCode(t, err) != 400 {
-			t.Errorf("parseStatusFilter(%q) error = %v, want 400", raw, err)
+		if _, err := ParseStatusFilter(raw); errCode(t, err) != 400 {
+			t.Errorf("ParseStatusFilter(%q) error = %v, want 400", raw, err)
 		}
 	}
 }

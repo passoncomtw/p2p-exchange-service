@@ -27,6 +27,9 @@ export const WithdrawalTable = ({ rows, loading, error, canOperate, busyId, thre
       render: (w) => <Box component="span" title={w.toAddress} sx={{ fontFamily: fontFamily.mono }}><SecondaryText>{shorten(w.toAddress)}</SecondaryText></Box>,
     },
     { key: 'amount', label: t('wallet.column.amount'), align: 'right', mono: true, render: (w) => <StrongText>{formatUsdt(w.amount)}</StrongText> },
+    { key: 'fee', label: t('wallet.column.fee'), align: 'right', mono: true, render: (w) => <SecondaryText>{formatUsdt(w.fee)}</SecondaryText> },
+    { key: 'networkFee', label: t('wallet.column.networkFee'), align: 'right', mono: true, render: (w) => <SecondaryText>{formatUsdt(w.networkFee)}</SecondaryText> },
+    { key: 'receiveAmount', label: t('wallet.column.receiveAmount'), align: 'right', mono: true, render: (w) => formatUsdt(w.receiveAmount) },
     { key: 'createdAt', label: t('wallet.column.requestedAt'), mono: true, render: (w) => <MutedText>{formatDateTime(w.createdAt)}</MutedText> },
     {
       key: 'status',
@@ -51,7 +54,7 @@ export const WithdrawalTable = ({ rows, loading, error, canOperate, busyId, thre
 
   return (
     <>
-      <DataTable columns={columns} rows={rows} loading={loading} error={error} emptyText={t('wallet.withdrawalEmpty')} minWidth={920} />
+      <DataTable columns={columns} rows={rows} loading={loading} error={error} emptyText={t('wallet.withdrawalEmpty')} minWidth={1180} />
       <Typography sx={{ fontSize: 13, color: tokens.textMuted, lineHeight: 1.6 }}>{t('wallet.withdrawalHint', { threshold })}</Typography>
     </>
   )

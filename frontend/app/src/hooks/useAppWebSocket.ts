@@ -1,11 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
 import { useAppSelector } from '../navigation/store/hooks';
+import { WS_BASE_URL } from '@/constants/apiConfig';
 import { emitRealtimeEvent } from './realtimeEvents';
-
-const WS_BASE_URL = (process.env.EXPO_PUBLIC_API_BASE_URL || 'https://p2p-exchange-api.passon.tw')
-  .replace(/^https/, 'wss')
-  .replace(/^http/, 'ws');
 
 const RECONNECT_DELAY_MS = 3000;
 const MAX_RECONNECT_ATTEMPTS = 5;

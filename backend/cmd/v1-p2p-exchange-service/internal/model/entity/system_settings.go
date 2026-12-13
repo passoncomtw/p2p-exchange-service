@@ -22,6 +22,9 @@ type SystemSettings struct {
 	CardDepositMinFiat           decimal.Decimal `db:"card_deposit_min_fiat" json:"cardDepositMinFiat"`
 	CardDepositMaxFiat           decimal.Decimal `db:"card_deposit_max_fiat" json:"cardDepositMaxFiat"`
 	RateSource                   string          `db:"rate_source" json:"rateSource"`
+	CollectionMinUsdt            decimal.Decimal `db:"collection_min_usdt" json:"collectionMinUsdt"`
+	CollectionGasRefillTrx       decimal.Decimal `db:"collection_gas_refill_trx" json:"collectionGasRefillTrx"`
+	CollectionMaxRetries         int64           `db:"collection_max_retries" json:"collectionMaxRetries"`
 	UpdatedBy                    *int64          `db:"updated_by" json:"-"`
 	UpdatedAt                    time.Time       `db:"updated_at" json:"-"`
 }

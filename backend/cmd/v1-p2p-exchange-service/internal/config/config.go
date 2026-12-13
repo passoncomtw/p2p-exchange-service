@@ -79,6 +79,8 @@ func (c ECPayConf) PublicURL(path string) string {
 
 type Config struct {
 	rest.RestConf
+	// Demo 版本旗標，預設開啟：鏈上與金流只允許測試環境（見 validateDemoTargets）。轉正式上線時才設 DEMO_MODE=false。
+	Demo bool `json:",default=true,env=DEMO_MODE"`
 	// App JWT 設定（AccessSecret 敏感，透過環境變數注入，與 legacy 共用同一組密鑰）
 	App struct {
 		AccessSecret string `json:",env=APP_JWT_ACCESS_SECRET"`
@@ -149,7 +151,10 @@ func (c Config) Validate() error {
 	case c.Redis.Addr == "":
 		return fmt.Errorf("config: Redis.Addr is empty — set REDIS_ADDR")
 	}
-	return c.validateTronGridURL()
+	if err := c.validateTronGridURL(); err != nil {
+		return err
+	}
+	return c.validateDemoTargets()
 }
 
 // validateTronGridURL Tron 功能啟用時，TronGridURL 須為含 host、不含帳密的 http(s) 網址；

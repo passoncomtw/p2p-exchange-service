@@ -1,5 +1,5 @@
 export const ORDER_STATUS_TONE = {
-  matched: 'warning',
+  matched: 'info',
   paid: 'info',
   releasing: 'info',
   overdue: 'alert',
@@ -28,6 +28,9 @@ export const WITHDRAWAL_STATUS_TONE = {
   failed: 'danger',
   rejected: 'neutral',
 }
+
+// 後台法幣提領審核狀態
+export const FIAT_WITHDRAWAL_STATUS_TONE = { pending: 'warning', approved: 'success', rejected: 'neutral' }
 
 // 信用卡充值對外狀態（後端推導）
 export const FIAT_DEPOSIT_STATUS_TONE = {

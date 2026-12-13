@@ -17,13 +17,9 @@ import { formatTime, ledgerTypeKey, toLedgerRow } from 'src/utils/records'
 
 const PAGE_SIZE = 20
 const CATEGORIES = ['all', 'deposit', 'lock', 'release', 'receive', 'withdraw']
-// 後端沒有買幣掛單，沒有「放行入帳」這個分類
-const UNSUPPORTED = 'receive'
 const REF_MAX_LENGTH = 30
 
-const fetchLedgers = (category, params) => (category === UNSUPPORTED
-  ? Promise.resolve({ list: [], total: 0 })
-  : walletApi.ledgers({ category: category === 'all' ? '' : category, ...params }))
+const fetchLedgers = (category, params) => walletApi.ledgers({ category: category === 'all' ? '' : category, ...params })
 
 const fetchCounts = async () => Object.fromEntries(await Promise.all(
   CATEGORIES.map(async (category) => [category, (await fetchLedgers(category, { limit: 1, offset: 0 })).total]),

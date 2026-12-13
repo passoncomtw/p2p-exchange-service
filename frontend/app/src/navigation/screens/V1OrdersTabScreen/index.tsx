@@ -3,7 +3,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { p2pOrdersApi } from '@/apis/p2pOrdersApi';
 import { Button, Card, Chip, Heading, Hint, Loading, Num, Screen, Segmented } from '@/components/kit';
-import { ACTIVE_ORDER_STATUSES, ORDER_STATUS_META, flowText, sideLabel } from '@/constants/orderStatus';
+import { ACTIVE_ORDER_STATUSES, ORDER_STATUS_META, displayMerchantName, flowText, sideLabel } from '@/constants/orderStatus';
 import { useFocusData } from '@/hooks/useFocusData';
 import { useRealtimeReload } from '@/hooks/useRealtimeReload';
 import { ORDER_EVENTS } from '@/constants/realtime';
@@ -80,7 +80,7 @@ export default function V1OrdersTabScreen() {
               </View>
               <View style={styles.between}>
                 <Hint>
-                  {order.merchantName || `商家 #${order.sellerId}`} · NT${' '}
+                  {displayMerchantName(order)} · NT${' '}
                   <Text style={textStyles.num}>{formatTwd(order.totalAmount)}</Text>
                 </Hint>
                 <Num style={styles.time}>{formatShortTime(order.createdAt)}</Num>

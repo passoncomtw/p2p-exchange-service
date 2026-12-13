@@ -2,9 +2,9 @@ import { useTranslation } from 'react-i18next'
 import { StatusChip } from 'src/components/Chips'
 import { ORDER_STATUS } from 'src/constants/status'
 import { EMPTY, formatFiat, formatUsdt, parseAmount } from 'src/utils/money'
-import { orderStatus } from 'src/utils/records'
+import { canRelease, orderStatus } from 'src/utils/records'
 
-export const canRelease = (order) => order.status === 'paid'
+export { canRelease }
 
 export const formatTwdAmount = (text) => (parseAmount(text) === null ? EMPTY : `NT$ ${formatFiat(text)}`)
 

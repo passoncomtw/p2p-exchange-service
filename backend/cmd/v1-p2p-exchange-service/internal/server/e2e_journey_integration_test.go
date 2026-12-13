@@ -160,7 +160,7 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 		handle(r.method, r.path, appJWT(r.h))
 	}
 	authz := middleware.NewBackendAuthz(backend_auth_service.New(ph.cfg, backenduserrepo.New(conn), nil))
-	for _, r := range wrapBackendRoutes(backendRoutes(nil, nil, nil, nil, nil, nil, backendWithdraw, backendDeposit, backendLedger, nil), authz) {
+	for _, r := range wrapBackendRoutes(backendRoutes(nil, nil, nil, nil, nil, nil, backendWithdraw, backendDeposit, backendLedger, nil, nil), authz) {
 		if !strings.HasPrefix(r.Path, "/backend/crypto-withdrawals") && !strings.HasSuffix(r.Path, "-deposits") && r.Path != "/backend/ledgers" {
 			continue
 		}
@@ -599,7 +599,7 @@ func TestE2EJourney(t *testing.T) {
 		}
 		got := e.orderAmounts(t, parties, fullOrder)
 		requireField(t, "paidAmount", got.PaidAmount, "")
-		requireField(t, "releasableAmount", got.ReleasableAmount, "")
+		requireField(t, "releasableAmount", got.ReleasableAmount, "10")
 		e.assertConserved(t, "full order pending release")
 
 		e.merchantConfirm(t, merchant, fullOrder, http.StatusOK)

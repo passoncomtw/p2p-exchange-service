@@ -322,3 +322,95 @@ nats context add "NGS-Default-CLI" --server "tls://connect.ngs.global" --creds "
 | WebSocket 連線管理 | `pkg/ws/` |
 | WebSocket 事件路由 | `cmd/v1-p2p-exchange-service/internal/service/notification/ws_event_consumer.go` |
 | 付款逾時 | `cmd/v1-p2p-exchange-service/internal/service/order/` |
+
+---
+
+## 綠界（ECPay）金流整合
+
+新台幣付款與充值使用綠界「全方位金流」（AioCheckOut V5）：後端組出帶 `CheckMacValue` 的付款表單，App 以瀏覽器開啟付款頁導向綠界，付款與 ATM 取號結果由綠界伺服器回呼後端。
+
+### 官方文件
+
+全方位金流 API 技術文件（本專案使用）：
+
+| 主題 | 文件 |
+|------|------|
+| 測試介接資訊（測試商店代號、HashKey、HashIV、測試後台） | [測試介接資訊](https://developers.ecpay.com.tw/2856/) |
+| 介接注意事項 | [介接注意事項](https://developers.ecpay.com.tw/2858/) |
+| 建立交易 | [產生訂單](https://developers.ecpay.com.tw/2862/)、[全方位金流付款](https://developers.ecpay.com.tw/2864/)、[ATM 虛擬帳號](https://developers.ecpay.com.tw/2872/)、[信用卡一次付清](https://developers.ecpay.com.tw/2866/) |
+| 伺服器回呼 | [付款結果通知](https://developers.ecpay.com.tw/2878/)、[ATM/CVS/BARCODE 取號結果通知](https://developers.ecpay.com.tw/2881/) |
+| 查詢 | [查詢訂單](https://developers.ecpay.com.tw/2890/)、[查詢 ATM/CVS/BARCODE 取號結果](https://developers.ecpay.com.tw/5615/) |
+| 簽章 | [檢查碼機制說明](https://developers.ecpay.com.tw/2902/)、[URLEncode 轉換表](https://developers.ecpay.com.tw/2904/) |
+| 代碼表 | [交易訊息代碼一覽表](https://developers.ecpay.com.tw/5740/)、[回覆付款方式一覽表](https://developers.ecpay.com.tw/5686/)、[銀行代碼表](https://developers.ecpay.com.tw/44089/) |
+| 其他 | [自行檢測表](https://developers.ecpay.com.tw/5735/)、[常見技術 FAQ](https://developers.ecpay.com.tw/61944/) |
+
+「站內付 2.0」是另一套嵌入式付款 API（[測試介接資訊](https://developers.ecpay.com.tw/8981/)），本專案目前未使用，兩者的參數與測試商店代號不同，查閱時請確認文件所屬產品。
+
+### 介接端點
+
+| 用途 | 綠界端點 |
+|------|----------|
+| 建立交易（測試） | `https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5` |
+| 建立交易（正式） | `https://payment.ecpay.com.tw/Cashier/AioCheckOut/V5` |
+| 查詢訂單 | `<BaseURL>/Cashier/QueryTradeInfo/V5` |
+| 廠商後台 | 測試 `https://vendor-stage.ecpay.com.tw/`，正式 `https://vendor.ecpay.com.tw/`（正式金鑰在「系統設定 → 系統介接設定」） |
+
+`ECPay.BaseURL` 預設為測試站，切換正式站時改為 `https://payment.ecpay.com.tw` 並換成正式的 `MerchantID`、HashKey、HashIV。
+
+### 測試環境帳號與信用卡
+
+以下為綠界公開的測試資料，只能用於測試站。
+
+| 項目 | 值 |
+|------|----|
+| 測試廠商後台 | `https://vendor-stage.ecpay.com.tw/`（帳號 `stagetest3` / 密碼 `test1234`） |
+| MerchantID（一般特店，模擬 3D 驗證） | `3002607` |
+| HashKey | `pwFHCqoQZGmho4w6` |
+| HashIV | `EkRm7iFT261dpevs` |
+
+`config.yaml` 的 `ECPay.MerchantID` 預設為 `2000132`（模擬無 3D 驗證），改用 `3002607` 時須一併把 `ECPAY_HASH_KEY`、`ECPAY_HASH_IV` 換成上表的值；各測試商店的金鑰對照見 [`backend/README.md`](backend/README.md#ecpay-測試環境)。
+
+| 信用卡欄位 | 填寫方式 |
+|------------|----------|
+| 卡號 | `4311-9522-2222-2222`（或 `4311-9511-1111-1111`） |
+| 安全碼（CVV） | `222` |
+| 有效月/年 | 須晚於目前年月，例如 `12/2030`；早於目前年月會判定刷卡失敗 |
+| 3D 驗證簡訊（OTP） | 固定填 `1234`，不會發送真實簡訊 |
+| 持卡人姓名與手機 | 姓名至少 2 個字元，手機只填數字 |
+
+排錯提醒：
+
+- 未收到付款通知時，確認 `ReturnURL`（由 `ECPAY_PUBLIC_BASE_URL` 組成）可由外部經 80 或 443 port 連入，且處理成功回傳 `1|OK`。
+- 測試站信用卡不支援海外卡；分期或特殊卡別需使用對應的測試卡號或測試商店。
+
+### 本專案的回呼路由
+
+綠界伺服器直接呼叫，不帶 JWT，以 `CheckMacValue` 驗證來源；處理成功回 `1|OK`，否則綠界依其規則重送。
+
+| 路由 | 用途 |
+|------|------|
+| `POST /webhook/ecpay/notify` | 充值付款結果通知 |
+| `POST /webhook/ecpay/deposit-payment-info` | 充值 ATM 取號結果通知 |
+| `POST /webhook/ecpay/order-notify` | 訂單付款結果通知 |
+| `POST /webhook/ecpay/order-payment-info` | 訂單 ATM 取號結果通知 |
+| `GET /pay/ecpay/<token>` | App 開啟的付款頁，以一次性代碼送出綠界付款表單 |
+
+### 設定
+
+| 設定 | 說明 |
+|------|------|
+| `ECPay.MerchantID`、`ECPay.BaseURL` | `config.yaml` 預設為綠界公開測試商店與測試站 |
+| `ECPAY_HASH_KEY`、`ECPAY_HASH_IV` | 金鑰，須與 `MerchantID` 對應；未設定時充值 API 回 503 |
+| `ECPAY_RETURN_URL`、`ECPAY_CLIENT_BACK_URL` | 付款通知與付款完成返回頁 |
+| `ECPAY_PUBLIC_BASE_URL` | 本 API 對外 https 基底網址，回呼網址由此組成，須可由綠界從外部連入；未設定時新建購買訂單不走綠界 |
+| `ECPAY_ALLOW_SIMULATED_PAID` | 是否接受綠界後台模擬付款通知，預設關閉，`Mode=pro` 時一律不接受 |
+
+金鑰只放環境變數或 Secret，不寫入程式碼與文件。部署檢查與測試站驗收見 [`docs/RUNBOOK-v1.md`](docs/RUNBOOK-v1.md)。
+
+### Go 模組路徑
+
+| 元件 | 路徑（`backend/` 下） |
+|------|------|
+| 檢查碼、付款表單、查詢訂單 client | `pkg/ecpay/` |
+| 回呼處理 | `cmd/v1-p2p-exchange-service/internal/service/ecpay_webhook/` |
+| 回呼與付款頁路由 | `cmd/v1-p2p-exchange-service/internal/server/ecpay_webhook_route.go`、`payment_page_route.go` |

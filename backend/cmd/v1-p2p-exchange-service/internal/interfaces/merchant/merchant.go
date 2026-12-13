@@ -78,9 +78,9 @@ type ListListingsRequest struct {
 	Offset int64  `form:"offset,optional,default=0" default:"0" example:"0"`
 }
 
-// ListOrdersRequest 本人（賣方）訂單列表查詢；status 為空時不過濾。
+// ListOrdersRequest 本人掛單的訂單列表查詢；status 多個以逗號分隔（matched、paid、releasing、completed、cancelled、timeout），空值不過濾。
 type ListOrdersRequest struct {
-	Status string `form:"status,optional" enums:"matched,paid,releasing,completed,cancelled,timeout" example:"paid"`
+	Status string `form:"status,optional" example:"matched,paid"`
 	Limit  int64  `form:"limit,optional,default=20" default:"20" example:"20"`
 	Offset int64  `form:"offset,optional,default=0" default:"0" example:"0"`
 }
@@ -129,7 +129,7 @@ type ChangePaymentMethodResponse struct {
 // ListLedgersRequest 商家 USDT 帳本流水查詢。
 type ListLedgersRequest struct {
 	// Category 流水分類：deposit 充值、lock 掛單與訂單的鎖定與解除、release 放行轉出、withdraw 提幣（含提幣的鎖定與解除、手續費、網路費）；未帶為全部。
-	Category string `form:"category,optional" example:"deposit" enums:"deposit,lock,release,withdraw"`
+	Category string `form:"category,optional" example:"deposit" enums:"deposit,lock,release,receive,withdraw"`
 	// Ref 關聯單號搜尋：前綴比對（輸入完整單號即精確），區分大小寫，至多 30 字元；未帶為不搜尋。
 	Ref    string `form:"ref,optional" example:"P2P20261209"`
 	Limit  int64  `form:"limit,optional,default=20" default:"20" example:"20"`

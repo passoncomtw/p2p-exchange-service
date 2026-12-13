@@ -40,8 +40,8 @@ const KycScreen = () => {
   const columns = [
     { key: 'userId', label: 'UID', mono: true, render: (k) => <SmallText>{k.userId}</SmallText> },
     { key: 'phone', label: t('kyc.column.phone'), mono: true, render: (k) => k.phone || EMPTY },
-    // 列表端點沒有姓名；逐筆查詳情會解密個資並寫入查看紀錄，故不查
-    { key: 'name', label: t('kyc.column.name'), render: () => EMPTY },
+    // 列表端點只回遮蔽姓名；不逐筆查詳情，避免解密個資並寫入查看紀錄
+    { key: 'name', label: t('kyc.column.name'), render: (k) => k.maskedName || EMPTY },
     { key: 'submittedAt', label: t('kyc.column.submittedAt'), mono: true, render: (k) => <MutedText>{formatDateTime(k.submittedAt)}</MutedText> },
     {
       key: 'status',

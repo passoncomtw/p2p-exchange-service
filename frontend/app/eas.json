@@ -16,6 +16,9 @@
       "ios": {
         "simulator": false,
         "credentialsSource": "local"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://p2p-exchange-api.passon.tw"
       }
     },
     "production": {
@@ -27,6 +30,9 @@
       "android": {
         "buildType": "app-bundle",
         "credentialsSource": "remote"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://p2p-exchange-api.passon.tw"
       }
     },
     "production-apk": {
@@ -34,6 +40,9 @@
       "android": {
         "buildType": "apk",
         "credentialsSource": "remote"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://p2p-exchange-api.passon.tw"
       }
     }
   },
@@ -52,4 +61,3 @@
   },
   "$schema": "https://json.schemastore.org/eas.json"
 }
-

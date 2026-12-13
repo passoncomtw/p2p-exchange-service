@@ -20,7 +20,7 @@ const (
 )
 
 var (
-	errLedgerCategoryInvalid = apierrors.New(400, "category 須為 deposit、lock、release 或 withdraw")
+	errLedgerCategoryInvalid = apierrors.New(400, "category 須為 deposit、lock、release、receive 或 withdraw")
 	errLedgerRefTooLong      = apierrors.New(400, "ref 長度不可超過 30 字元")
 )
 

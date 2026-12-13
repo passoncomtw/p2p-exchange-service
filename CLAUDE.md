@@ -33,7 +33,7 @@ App、營運後台與商戶後台使用各自的 JWT 密鑰（`App.AccessSecret`
 |------|------|
 | Backend | Go 1.27、go-zero v1.10.1、uber-fx（依賴注入）、gorilla/websocket |
 | 資料 | PostgreSQL（pgx v5，Neon）、Redis（go-redis v9）、NATS JetStream |
-| 外部整合 | ECPay（法幣入金 webhook）、Tron（鏈上掃描、熱錢包出金） |
+| 外部整合 | ECPay（法幣入金 webhook）、Tron（鏈上掃描、熱錢包出金；tron-go-sdk 管端點與地址驗證） |
 | App | React Native 0.85、Expo SDK 56、React 19、TypeScript 6、Redux + Redux-Saga |
 | Web（兩個後台） | React 19、MUI 9、Vite、JSX、Redux Toolkit + Saga、i18next、Vitest |
 | 共用 | App：`frontend/app/src/shared`（驗證、i18n）；兩個後台：`frontend/pkg/console-web`；Node >= 22 |
@@ -98,6 +98,17 @@ cd frontend/app && yarn test       # shared 的驗證測試
 - 資料表異動只新增 `backend/migrations/` 的編號 SQL，不修改已套用的檔案。
 - 設定範本在 `internal/constants/config.yaml`，機敏欄位由環境變數注入，不寫入程式碼。
 - 錢包餘額變動須維持原子性並使用 Redis 分散式鎖，修改前先讀 `openspec/specs/core/wallet/` 與 `wallet/freeze/`。
+
+## Tron 模組
+
+- `backend/pkg/tron`：TronGrid HTTP 用戶端、地址編碼、BIP32 充值地址派生、交易收據解析、簽章，以及簽章前驗證（`VerifyUnsignedTRC20Transfer`、`VerifyUnsignedTRXTransfer`）。既有的充值掃描、提幣 runner、平台錢包查詢直接使用此層。
+- `backend/pkg/tron/chain`：處理 Tron 事務的模組，提供端點設定、`ValidateAddress`、`TRXBalance`、`USDTBalance`、`TransferTRX`、`TransferUSDT`、`TransactionStatus`。新功能（例如資金歸集）優先使用此模組。
+- tron-go-sdk（`github.com/mehdi124/tron-go-sdk`，無正式 release，以 pseudo-version 鎖定 commit）只用於端點設定（`sdk.NewConfigWithCustomEndpoint`、`sdk.DefaultConfig`）與地址驗證（`wallet.ValidateAddress`）。不要改用它的轉帳或合約呼叫 API：請求型別在 SDK 的 `internal/` 套件，外部無法帶入動態地址與金額，且會直接簽署節點回傳的交易、不吃 context、沒有逾時。
+- 轉帳一律走「節點建立未簽章交易 -> 驗證轉出方、收款方、金額、expiration -> 簽章 -> 廣播」；廣播錯誤不代表未上鏈，以回傳的 txID 查 `TransactionStatus`，不可直接重送。
+- 端點：Nile 測試網 `https://nile.trongrid.io`（預設）或 `https://api.nileex.io`；主網 `https://api.trongrid.io`（必須有 API key）。`chain.New` 會拒絕 Nile 設定連主網節點、主網連 Nile 節點、Nile 搭配主網 USDT 合約。
+- Nile USDT 合約 `TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj`，主網 USDT 合約 `TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t`。
+- 環境變數：`TRON_GRID_URL`（節點網址）、`TRON_GRID_API_KEY`（TronGrid API key，Nile 可留空）、`TRON_HOT_WALLET_ADDRESS`、`TRON_HOT_WALLET_PRIVATE_KEY`、`TRON_DEPOSIT_XPUB`；對應 `config.TronConf`。
+- 單元測試以 `pkg/tron/trontest` 的假節點 mock 所有網路呼叫，不連外部服務。
 
 ## 前端慣例
 

@@ -11,6 +11,7 @@ const ChangePasswordScreen = Loadable(lazy(() => import('src/screens/ChangePassw
 const DashboardScreen = Loadable(lazy(() => import('src/screens/DashboardScreen')))
 const MemberListScreen = Loadable(lazy(() => import('src/screens/MemberListScreen')))
 const OrderListScreen = Loadable(lazy(() => import('src/screens/OrderListScreen')))
+const PaymentAnomalyScreen = Loadable(lazy(() => import('src/screens/PaymentAnomalyScreen')))
 const ListingListScreen = Loadable(lazy(() => import('src/screens/ListingListScreen')))
 const WalletScreen = Loadable(lazy(() => import('src/screens/WalletScreen')))
 const MerchantListScreen = Loadable(lazy(() => import('src/screens/MerchantListScreen')))
@@ -19,12 +20,16 @@ const KycScreen = Loadable(lazy(() => import('src/screens/KycScreen')))
 const LedgerScreen = Loadable(lazy(() => import('src/screens/LedgerScreen')))
 const AdminListScreen = Loadable(lazy(() => import('src/screens/AdminListScreen')))
 const SettingsScreen = Loadable(lazy(() => import('src/screens/SettingsScreen')))
+const AuditLogScreen = Loadable(lazy(() => import('src/screens/AuditLogScreen')))
 const MeScreen = Loadable(lazy(() => import('src/screens/MeScreen')))
+const PlatformWalletScreen = Loadable(lazy(() => import('src/screens/PlatformWalletScreen')))
+const FundCollectionScreen = Loadable(lazy(() => import('src/screens/FundCollectionScreen')))
 
 const SCREENS = {
   '/': DashboardScreen,
   '/members': MemberListScreen,
   '/orders': OrderListScreen,
+  '/payment-anomalies': PaymentAnomalyScreen,
   '/listings': ListingListScreen,
   '/wallet': WalletScreen,
   '/merchants': MerchantListScreen,
@@ -33,7 +38,10 @@ const SCREENS = {
   '/ledger': LedgerScreen,
   '/admins': AdminListScreen,
   '/settings': SettingsScreen,
+  '/audit-logs': AuditLogScreen,
   '/me': MeScreen,
+  '/platform-wallet': PlatformWalletScreen,
+  '/fund-collection': FundCollectionScreen,
 }
 
 // 每個頁面的權限模組取自 PAGES，與側邊欄共用同一份對應

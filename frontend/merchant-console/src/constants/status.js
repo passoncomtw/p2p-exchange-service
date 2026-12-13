@@ -1,6 +1,7 @@
 export const ORDER_STATUS = {
   matched: { tone: 'warning' },
   paid: { tone: 'info' },
+  pending: { tone: 'info' },
   overdue: { tone: 'overdue' },
   releasing: { tone: 'info' },
   completed: { tone: 'success' },

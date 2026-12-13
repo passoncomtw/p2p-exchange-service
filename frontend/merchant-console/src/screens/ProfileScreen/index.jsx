@@ -4,19 +4,22 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { Alert, Box } from '@mui/material'
 import { useRequest } from 'console-web/hooks/useRequest'
-import { PrimaryButton, SecondaryButton, TextButton } from 'src/components/Buttons'
+import { PrimaryButton, rowButtonSx, SecondaryButton, TextButton } from 'src/components/Buttons'
 import { StatusChip } from 'src/components/Chips'
 import { CurrencySelect } from 'src/components/CurrencySelect'
 import { cardSx, DataTable } from 'src/components/DataTable'
 import { FilterTabs } from 'src/components/FilterTabs'
 import { Row } from 'src/components/Row'
 import { StatCard } from 'src/components/StatCard'
+import { paymentMethodsApi } from 'src/apis/paymentMethods'
 import { walletApi } from 'src/apis/wallet'
 import { DEPOSIT_STATUS_TONE, IN_PROGRESS_WITHDRAWALS, WITHDRAWAL_STATUS_TONE } from 'src/constants/status'
 import { tokens } from 'src/theme/tokens'
 import { EMPTY, formatUnits, sumUnits, toUnits } from 'src/utils/money'
 import { formatTime } from 'src/utils/records'
+import { ChangePaymentMethodDialog } from './ChangePaymentMethodDialog'
 import { DepositDialog } from './DepositDialog'
+import { PaymentMethodDialog } from './PaymentMethodDialog'
 import { WithdrawDialog } from './WithdrawDialog'
 
 const RECORD_STATUS_TONE = { deposit: DEPOSIT_STATUS_TONE, withdraw: WITHDRAWAL_STATUS_TONE }
@@ -72,6 +75,45 @@ const MerchantInfo = () => {
   )
 }
 
+// 賣幣掛單須有一個啟用中的收款帳戶（列表只回啟用中的）；已有時以「更換」取代，更換須輸入二次驗證碼
+const PaymentMethods = () => {
+  const { t } = useTranslation()
+  const methods = useRequest(useCallback(() => paymentMethodsApi.list(), []))
+  const [adding, setAdding] = useState(false)
+  const [changing, setChanging] = useState(null)
+  const canAdd = methods.data?.length === 0
+  const closeAdd = () => { setAdding(false); methods.reload() }
+  const changed = () => { setChanging(null); methods.reload() }
+  const columns = [
+    { key: 'bankName', label: t('profile.paymentMethod.bankName') },
+    { key: 'accountName', label: t('profile.paymentMethod.accountName') },
+    { key: 'accountNumber', label: t('profile.paymentMethod.accountNumber'), mono: true },
+    {
+      key: 'actions',
+      label: t('common.action'),
+      align: 'right',
+      render: (row) => <TextButton sx={rowButtonSx} onClick={() => setChanging(row)}>{t('profile.paymentMethod.change')}</TextButton>,
+    },
+  ]
+  return (
+    <Section>
+      <Row>
+        <Box component="h2" sx={headingSx}>{t('profile.paymentMethod.title')}</Box>
+        {canAdd && <SecondaryButton sx={{ px: '22px' }} onClick={() => setAdding(true)}>{t('profile.paymentMethod.add')}</SecondaryButton>}
+      </Row>
+      <DataTable
+        columns={columns}
+        rows={methods.data}
+        loading={methods.loading && !methods.data}
+        error={methods.error}
+        emptyText={t('profile.paymentMethod.empty')}
+      />
+      {adding && <PaymentMethodDialog onClose={closeAdd} onDone={closeAdd} />}
+      {changing && <ChangePaymentMethodDialog current={changing} onClose={() => setChanging(null)} onDone={changed} />}
+    </Section>
+  )
+}
+
 const ProfileScreen = () => {
   const { t } = useTranslation()
   const wallet = useRequest(useCallback(fetchWallet, []))
@@ -98,7 +140,7 @@ const ProfileScreen = () => {
         </Box>
       ),
     },
-    { key: 'fee', label: t('profile.record.fee'), sx: { fontSize: 13, color: tokens.textSecondary }, render: (r) => (r.kind === 'withdraw' ? t('profile.record.feeValue', { fee: formatUnits(toUnits(r.fee)) }) : EMPTY) },
+    { key: 'fee', label: t('profile.record.fee'), sx: { fontSize: 13, color: tokens.textSecondary }, render: (r) => (r.kind === 'withdraw' ? t('profile.record.feeValue', { fee: formatUnits(toUnits(r.fee)), networkFee: formatUnits(toUnits(r.networkFee)) }) : EMPTY) },
     { key: 'reference', label: t('profile.record.reference'), mono: true, sx: { fontSize: 13, color: tokens.textSecondary }, render: (r) => <span title={r.reference}>{r.reference ? r.reference.split('／').map(shorten).join('／') : EMPTY}</span> },
     { key: 'createdAt', label: t('profile.record.time'), mono: true, sx: { fontSize: 13, color: tokens.textMuted }, render: (r) => formatTime(r.createdAt) },
     {
@@ -116,6 +158,7 @@ const ProfileScreen = () => {
   return (
     <Box component="section" sx={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       <MerchantInfo />
+      <PaymentMethods />
       <Section>
         <Row>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: '12px' }}>

@@ -63,10 +63,17 @@ describe('商戶流水列表', () => {
     expect(within(rows[3]).getByText('信用卡充值移除鎖定')).toBeInTheDocument()
   })
 
-  it('分頁籤帶筆數，放行入帳沒有後端分類時為 0', async () => {
+  it('分頁籤帶筆數，放行入帳查詢後端 receive 分類', async () => {
+    walletApi.ledgers.mockImplementation((params) => Promise.resolve({ list: [ENTRY], total: params?.category === 'receive' ? 2 : 1 }))
     render(<LedgerScreen />)
     expect(await screen.findByRole('tab', { name: /全部\s*1/ })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: /放行入帳\s*0/ })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /放行入帳\s*2/ })).toBeInTheDocument()
+  })
+
+  it('鏈上網路費顯示為鎖定扣除', async () => {
+    walletApi.ledgers.mockResolvedValue({ list: [{ ...ENTRY, type: 'network_fee_deduct', amount: '-0.5', refOrderNo: 'CW20261013-007' }], total: 1 })
+    render(<LedgerScreen />)
+    expect(await screen.findByText('鏈上網路費')).toBeInTheDocument()
   })
 
   it('出金的鎖定顯示為出金申請', async () => {

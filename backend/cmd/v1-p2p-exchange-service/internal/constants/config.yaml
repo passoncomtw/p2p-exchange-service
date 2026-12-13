@@ -3,6 +3,10 @@ Mode: dev
 Host: 0.0.0.0
 Port: 8888
 
+# Demo 版本（預設開啟）：Tron 須為 nile 網路且不得連主網節點、不得用主網 USDT 合約，綠界須為 payment-stage 測試站，
+# 否則啟動失敗。轉正式上線且完成法遵確認後，才以環境變數 DEMO_MODE=false 關閉。
+Demo: true
+
 # 敏感欄位透過環境變數注入：APP_JWT_ACCESS_SECRET
 App:
   AccessSecret: ""

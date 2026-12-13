@@ -46,12 +46,15 @@ export default function V1ListingDetailScreen() {
   }
 
   const { listing, orders, cancelledToday, kyc, settings, available } = data;
-  const min = minOrderTwd(listing.minOrderFiat);
-  const listingMax = maxOrderTwd(listing.remainingAmount, listing.price, listing.maxOrderFiat);
+  // 後端下單同時檢查掛單與平台單筆限額，取兩者較嚴者
+  const minFiat = compare(listing.minOrderFiat, settings.orderMinFiat) >= 0 ? listing.minOrderFiat : settings.orderMinFiat;
+  const maxFiat = compare(listing.maxOrderFiat, settings.orderMaxFiat) <= 0 ? listing.maxOrderFiat : settings.orderMaxFiat;
+  const min = minOrderTwd(minFiat);
+  const listingMax = maxOrderTwd(listing.remainingAmount, listing.price, maxFiat);
   // 出售另受可用 USDT 限制
   const walletMax =
     userSells && compare(available, listing.remainingAmount) < 0
-      ? maxOrderTwd(available, listing.price, listing.maxOrderFiat)
+      ? maxOrderTwd(available, listing.price, maxFiat)
       : listingMax;
   const max = Math.min(listingMax, walletMax);
   const twd = amount.replace(/,/g, '');

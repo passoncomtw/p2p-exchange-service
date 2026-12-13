@@ -2,11 +2,10 @@ import * as React from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { listingsApi } from '@/apis/listingsApi';
 import { p2pOrdersApi } from '@/apis/p2pOrdersApi';
 import { CheckIcon, CloseIcon } from '@/components/icons';
 import { Button, Card, Hint, Loading, Num, Row, Screen } from '@/components/kit';
-import { ACTIVE_ORDER_STATUSES, ORDER_STATUS_META, flowText, sideLabel } from '@/constants/orderStatus';
+import { ACTIVE_ORDER_STATUSES, ORDER_STATUS_META, displayMerchantName, flowText, sideLabel } from '@/constants/orderStatus';
 import { useCountdown } from '@/hooks/useCountdown';
 import { useFocusData } from '@/hooks/useFocusData';
 import { useRealtimeReload } from '@/hooks/useRealtimeReload';
@@ -25,20 +24,14 @@ interface OrderView {
 }
 
 export default function V1OrderDetailScreen() {
-  const params = useRoute<any>().params;
-  return params?.sample ? <SampleOrder {...params.sample} /> : <LiveOrder orderId={params?.id} />;
-}
-
-function LiveOrder({ orderId }: { orderId: number }) {
+  const orderId: number = useRoute<any>().params?.id;
   const dispatch = useAppDispatch();
   const userId = useAppSelector((s) => s.auth.user?.id);
   const [acting, setActing] = React.useState(false);
 
   const loader = React.useCallback(async () => {
     const order = await p2pOrdersApi.getById(orderId);
-    const merchantNames = await listingsApi.merchantNames([order.listingId]);
-    const merchantName = merchantNames.get(order.listingId) ?? `商家 #${order.sellerId}`;
-    return { order, merchantName };
+    return { order, merchantName: displayMerchantName(order) };
   }, [orderId]);
   const { data, loading, reload } = useFocusData(loader);
   useRealtimeReload(reload, ORDER_EVENTS);
@@ -61,28 +54,29 @@ function LiveOrder({ orderId }: { orderId: number }) {
     }
   };
 
+  const confirm = async () => {
+    setActing(true);
+    try {
+      await p2pOrdersApi.confirm(data.order.id);
+      dispatch(pushNotification({ type: 'success', message: '已確認放行' }));
+    } catch (e: any) {
+      const message = e?.response?.data?.message || '操作失敗，請稍後再試';
+      dispatch(pushNotification({ type: 'error', message }));
+    } finally {
+      await reload();
+      setActing(false);
+    }
+  };
+
   return (
     <OrderStage
       {...data}
       userSells={data.order.sellerId === userId}
       acting={acting}
       onCancel={cancel}
+      onConfirm={confirm}
       reload={reload}
       refreshing={loading}
-    />
-  );
-}
-
-/** 尚無後端的出售訂單示意：取消只改變畫面狀態 */
-function SampleOrder({ order, merchantName }: { order: Order; merchantName: string }) {
-  const [status, setStatus] = React.useState<Order['status']>(order.status);
-  return (
-    <OrderStage
-      order={{ ...order, status }}
-      merchantName={merchantName}
-      userSells
-      acting={false}
-      onCancel={() => setStatus('cancelled')}
     />
   );
 }
@@ -90,6 +84,7 @@ function SampleOrder({ order, merchantName }: { order: Order; merchantName: stri
 interface StageProps extends OrderView {
   acting: boolean;
   onCancel: () => void;
+  onConfirm: () => void;
   reload?: () => void;
   refreshing?: boolean;
 }
@@ -102,7 +97,7 @@ function OrderStage(props: StageProps) {
   );
 }
 
-function WaitingRelease({ order, merchantName, userSells, acting, onCancel, reload, refreshing }: StageProps) {
+function WaitingRelease({ order, merchantName, userSells, acting, onCancel, onConfirm, reload, refreshing }: StageProps) {
   const navigation = useNavigation<any>();
 
   const confirmCancel = () => {
@@ -112,17 +107,26 @@ function WaitingRelease({ order, merchantName, userSells, acting, onCancel, relo
     ]);
   };
 
+  const confirmRelease = () => {
+    Alert.alert('', '確定要放行這筆訂單？請確認已收到款項。', [
+      { text: '返回', style: 'cancel' },
+      { text: '確認放行', onPress: onConfirm },
+    ]);
+  };
+
+  const footer = userSells && order.status === 'paid' ? (
+    <Button label="確認放行" disabled={acting} onPress={confirmRelease} />
+  ) : order.status === 'matched' ? (
+    <Button label="取消訂單" variant="outline" disabled={acting} onPress={confirmCancel} />
+  ) : undefined;
+
   return (
     <Screen
       title="等待商家放行"
       onBack={() => navigation.popTo('Tabs', { screen: 'Orders' })}
       refreshing={refreshing}
       onRefresh={reload}
-      footer={
-        order.status === 'matched' ? (
-          <Button label="取消訂單" variant="outline" disabled={acting} onPress={confirmCancel} />
-        ) : undefined
-      }
+      footer={footer}
     >
       <Card style={styles.summary}>
         <Hint>{sideLabel(userSells)}</Hint>

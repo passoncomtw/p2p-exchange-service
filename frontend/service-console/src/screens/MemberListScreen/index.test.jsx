@@ -7,7 +7,7 @@ import { membersApi } from 'src/apis/members'
 import notificationReducer from 'console-web/slices/notificationSlice'
 import MemberListScreen from '.'
 
-vi.mock('src/apis/members', () => ({ membersApi: { list: vi.fn(), suspendOrdering: vi.fn(), resumeOrdering: vi.fn() } }))
+vi.mock('src/apis/members', () => ({ membersApi: { list: vi.fn(), suspendOrdering: vi.fn(), resumeOrdering: vi.fn(), deposit: vi.fn() } }))
 
 const MEMBER = {
   id: 12, username: '091****678', email: '', phone: '091****678', completedOrderCount: 7, cancelledTodayCount: 2,
@@ -23,6 +23,7 @@ const SUSPENDED = {
 const renderScreen = (role = 'cs') => {
   const store = configureStore({ reducer: { auth: () => ({ role }), notification: notificationReducer } })
   render(<Provider store={store}><MemoryRouter><MemberListScreen /></MemoryRouter></Provider>)
+  return store
 }
 
 const rowOf = (uid) => within(screen.getAllByRole('row').find((row) => row.cells[0]?.textContent === String(uid)))
@@ -31,8 +32,8 @@ describe('營運使用者管理', () => {
   beforeEach(() => membersApi.list.mockResolvedValue({ list: [MEMBER, LEGACY, SUSPENDED], total: 3 }))
   afterEach(() => vi.clearAllMocks())
 
-  it('欄位依設計稿，不提供搜尋與手動入金', async () => {
-    renderScreen('super')
+  it('欄位依設計稿，不提供搜尋；客服沒有手動入金', async () => {
+    renderScreen('cs')
     await screen.findByText('091****678')
     expect(membersApi.list).toHaveBeenLastCalledWith({ limit: 20, offset: 0 })
     expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent))
@@ -86,5 +87,25 @@ describe('營運使用者管理', () => {
     await screen.findByText('091****678')
     expect(screen.queryByRole('button', { name: '暫停下單' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '恢復下單' })).not.toBeInTheDocument()
+  })
+
+  it('超級管理員手動入金：金額須為正數，送出幣別與金額後提示', async () => {
+    membersApi.deposit.mockResolvedValue({ currency: 'TWD', available_balance: '1500', frozen_balance: '0' })
+    const store = renderScreen('super')
+    await screen.findByText('091****678')
+    fireEvent.click(rowOf(12).getByRole('button', { name: '手動入金' }))
+    const dialog = within(await screen.findByRole('dialog', { name: '手動入金' }))
+    const confirm = dialog.getByRole('button', { name: '確認入金' })
+    expect(confirm).toBeDisabled()
+    fireEvent.change(dialog.getByLabelText('金額'), { target: { value: '0' } })
+    expect(confirm).toBeDisabled()
+    fireEvent.change(dialog.getByLabelText('金額'), { target: { value: '-5' } })
+    expect(confirm).toBeDisabled()
+    fireEvent.click(dialog.getByRole('tab', { name: 'TWD' }))
+    fireEvent.change(dialog.getByLabelText('金額'), { target: { value: ' 500 ' } })
+    fireEvent.click(confirm)
+    await waitFor(() => expect(membersApi.deposit).toHaveBeenCalledWith(12, { currency: 'TWD', amount: '500' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(JSON.stringify(store.getState().notification)).toContain('已為使用者 #12 入金 500 TWD')
   })
 })
