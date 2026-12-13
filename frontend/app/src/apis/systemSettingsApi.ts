@@ -4,6 +4,10 @@ import type { ApiResponse } from '@/interfaces/store';
 export interface SystemSettings {
   paymentTimeLimitMinutes: number;
   releaseTimeoutMinutes: number;
+  /** 平台單筆下單下限（新台幣元，decimal 字串） */
+  orderMinFiat: string;
+  /** 平台單筆下單上限（新台幣元，decimal 字串） */
+  orderMaxFiat: string;
   maxDailyCancellations: number;
   maxActiveOrders: number;
   cardDepositMinFiat: number;
