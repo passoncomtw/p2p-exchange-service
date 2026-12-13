@@ -103,4 +103,8 @@ export const walletApi = {
     return response.data.data;
   },
 
+  cancelFiatDeposit: async (id: number): Promise<void> => {
+    await httpClientWithAuth.deleteWithToken(`/app/wallets/fiat/deposits/${id}`);
+  },
+
 };

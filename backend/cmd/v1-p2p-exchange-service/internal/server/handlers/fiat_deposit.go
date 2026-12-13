@@ -156,3 +156,32 @@ func (h *FiatDepositHandler) RefreshPaymentURL(w http.ResponseWriter, r *http.Re
 	}
 	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(resp))
 }
+
+// CancelDeposit 取消待付款的充值訂單。
+//
+//	@Summary		取消充值訂單
+//	@Description	只限本人、待付款且付款頁從未開啟過的充值訂單：取消並釋放鎖定的 USDT。
+//	@Tags			app-fiat-deposit
+//	@Security		ApiKeyAuth
+//	@Produce		json
+//	@Param			id	path		int	true	"充值訂單 ID"	Example(1)
+//	@Success		200	{object}	response.Body
+//	@Failure		400	{object}	response.ErrorBody	"id 格式錯誤"
+//	@Failure		401	{object}	response.ErrorBody	"未登入"
+//	@Failure		404	{object}	response.ErrorBody	"充值訂單不存在"
+//	@Failure		409	{object}	response.ErrorBody	"付款頁已開啟或訂單已非待付款狀態"
+//	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
+//	@Router			/app/wallets/fiat/deposits/{id} [delete]
+func (h *FiatDepositHandler) CancelDeposit(w http.ResponseWriter, r *http.Request) {
+	var req app_interface.GetFiatDepositRequest
+	if err := httpx.Parse(r, &req); err != nil {
+		httpx.WriteJsonCtx(r.Context(), w, http.StatusBadRequest, response.Fail(http.StatusBadRequest, "充值訂單 ID 格式錯誤"))
+		return
+	}
+	if err := h.svc.CancelDeposit(r.Context(), ctxUID(r), req.ID); err != nil {
+		code := appErrCode(err)
+		httpx.WriteJsonCtx(r.Context(), w, code, response.Fail(code, err.Error()))
+		return
+	}
+	httpx.WriteJsonCtx(r.Context(), w, http.StatusOK, response.Success(nil))
+}

@@ -1,6 +1,7 @@
 import * as React from 'react';
-import { Clipboard, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Clipboard, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { useDispatch } from 'react-redux';
 import * as WebBrowser from 'expo-web-browser';
 import { walletApi } from '@/apis/walletApi';
 import { CopyIcon } from '@/components/icons';
@@ -9,6 +10,7 @@ import { FIAT_DEPOSIT_STATUS } from '@/constants/fiatDeposit';
 import { WALLET_EVENTS } from '@/constants/realtime';
 import { useFocusData } from '@/hooks/useFocusData';
 import { useRealtimeReload } from '@/hooks/useRealtimeReload';
+import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import { colors, fonts, fontSize, spacing, textStyles } from '@/theme';
 import { formatOptionalTwd, formatOptionalUsdt, formatTwd } from '@/utils/decimal';
 
@@ -36,10 +38,43 @@ export default function FiatDepositScreen({ route }: any) {
   );
 }
 
+function useCancelDeposit(deposit: DepositProps['deposit'], onBack: () => void, onRefresh?: () => void) {
+  const [cancelling, setCancelling] = React.useState(false);
+  const dispatch = useDispatch();
+
+  const cancel = () => {
+    Alert.alert('確認取消', '取消後鎖定的 USDT 將解除，此操作無法復原。', [
+      { text: '繼續等待', style: 'cancel' },
+      {
+        text: '取消訂單',
+        style: 'destructive',
+        onPress: async () => {
+          setCancelling(true);
+          try {
+            await walletApi.cancelFiatDeposit(deposit.id);
+            dispatch(pushNotification({ type: 'success', message: '充值訂單已取消' }));
+            onRefresh?.();
+            onBack();
+          } catch (e: any) {
+            const msg = e?.response?.data?.message ?? e?.message ?? '取消失敗，請稍後再試';
+            dispatch(pushNotification({ type: 'error', message: msg }));
+          } finally {
+            setCancelling(false);
+          }
+        },
+      },
+    ]);
+  };
+
+  return { cancel, cancelling };
+}
+
 function CardDeposit({ deposit, onBack, refreshing, onRefresh }: DepositProps) {
   const [used, setUsed] = React.useState(false);
   const [paymentUrl, setPaymentUrl] = React.useState<string | null>(null);
   const [refreshing2, setRefreshing2] = React.useState(false);
+  const dispatch = useDispatch();
+  const { cancel, cancelling } = useCancelDeposit(deposit, onBack, onRefresh);
 
   const pending = deposit.status === 'pending';
 
@@ -48,8 +83,9 @@ function CardDeposit({ deposit, onBack, refreshing, onRefresh }: DepositProps) {
     try {
       const result = await walletApi.refreshFiatDepositPaymentURL(deposit.id);
       setPaymentUrl(result.paymentUrl);
-    } catch {
-      // 保持原狀，使用者可重試
+    } catch (e: any) {
+      const msg = e?.response?.data?.message ?? e?.message ?? '取得付款連結失敗，請稍後再試';
+      dispatch(pushNotification({ type: 'error', message: msg }));
     } finally {
       setRefreshing2(false);
     }
@@ -76,6 +112,9 @@ function CardDeposit({ deposit, onBack, refreshing, onRefresh }: DepositProps) {
           {pending && !paymentUrl ? (
             <Button label="取得付款連結" variant="outline" onPress={fetchPaymentUrl} loading={refreshing2} />
           ) : null}
+          {pending ? (
+            <Button label="取消訂單" variant="outline" onPress={cancel} loading={cancelling} />
+          ) : null}
           <Button label="返回錢包" variant="outline" onPress={onBack} />
         </>
       }
@@ -85,6 +124,7 @@ function CardDeposit({ deposit, onBack, refreshing, onRefresh }: DepositProps) {
 
 function AtmDeposit({ deposit, onBack, refreshing, onRefresh }: DepositProps) {
   const [copied, setCopied] = React.useState('');
+  const { cancel, cancelling } = useCancelDeposit(deposit, onBack, onRefresh);
   const pending = deposit.status === 'pending';
 
   const rows = pending
@@ -104,7 +144,14 @@ function AtmDeposit({ deposit, onBack, refreshing, onRefresh }: DepositProps) {
       onBack={onBack}
       refreshing={refreshing}
       onRefresh={onRefresh}
-      footer={<Button label="返回錢包" variant="outline" onPress={onBack} />}
+      footer={
+        <>
+          {pending ? (
+            <Button label="取消訂單" variant="outline" onPress={cancel} loading={cancelling} />
+          ) : null}
+          <Button label="返回錢包" variant="outline" onPress={onBack} />
+        </>
+      }
     >
       {pending ? (
         <>

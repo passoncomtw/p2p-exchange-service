@@ -100,7 +100,7 @@ export interface FiatDepositResponse {
   paymentUrl: string;
 }
 
-export type FiatDepositStatus = 'pending' | 'paid' | 'failed' | 'expired';
+export type FiatDepositStatus = 'pending' | 'paid' | 'failed' | 'expired' | 'cancelled';
 
 /** 改版前的舊訂單沒有匯率與 USDT 欄位（null）；ATM 訂單有 bankCode/virtualAccount/paymentExpireAt */
 export interface FiatDepositItem {

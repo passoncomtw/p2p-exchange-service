@@ -12,4 +12,5 @@ export const FIAT_DEPOSIT_STATUS: Record<FiatDepositItem['status'], { label: str
   paid: { label: '充值成功', tone: 'success', note: '已收到付款成功通知，依實付金額換算的 USDT 已由鎖定轉為可用。' },
   failed: UNFINISHED,
   expired: UNFINISHED,
+  cancelled: UNFINISHED,
 };

@@ -8,10 +8,11 @@ import (
 
 // 充值訂單狀態（fiat_deposits.status）。
 const (
-	FiatDepositStatusPending = "pending" // 待付款，鎖定 LockedUSDT
-	FiatDepositStatusPaid    = "paid"    // 已入帳
-	FiatDepositStatusFailed  = "failed"  // 未完成：付款方式不符、實付換算為 0，或改版前未完成的舊單
-	FiatDepositStatusExpired = "expired" // 未完成：逾期且綠界確認未付款
+	FiatDepositStatusPending   = "pending"   // 待付款，鎖定 LockedUSDT
+	FiatDepositStatusPaid      = "paid"      // 已入帳
+	FiatDepositStatusFailed    = "failed"    // 未完成：付款方式不符、實付換算為 0，或改版前未完成的舊單
+	FiatDepositStatusExpired   = "expired"   // 未完成：逾期且綠界確認未付款
+	FiatDepositStatusCancelled = "cancelled" // 使用者主動取消，鎖定已釋放
 )
 
 // 充值訂單付款方式（fiat_deposits.payment_method）。

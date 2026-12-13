@@ -115,6 +115,9 @@ type FiatDepositService interface {
 	// 且同一訂單的付款頁只能開啟一次（page_opened_at），之後其他仍有效的代碼也不再送出表單。
 	// 代碼無效、已使用、已過期，或充值訂單非 pending、已逾付款期限、付款頁已開啟過時回 orderpayment_service.ErrPaymentPageNotFound。
 	RedeemDepositPage(ctx context.Context, token string) (*orderpayment_service.PaymentPage, error)
+	// CancelDeposit 取消本人 pending 且付款頁尚未開啟過的充值訂單，同一交易內釋放鎖定的 USDT（fiat_dep_release）。
+	// 不存在或非本人 404；已開啟付款頁、非 pending 狀態 409。
+	CancelDeposit(ctx context.Context, uid, id int64) error
 }
 
 // Params 由 fx 注入。
@@ -455,6 +458,57 @@ func (s *fiatDepositService) GetDeposit(ctx context.Context, uid, id int64) (*ap
 	}
 	item := toDepositItem(d)
 	return &item, nil
+}
+
+var errCancelConflict = apierrors.New(409, "付款頁已開啟或訂單已非待付款狀態，無法取消")
+
+func (s *fiatDepositService) CancelDeposit(ctx context.Context, uid, id int64) error {
+	if uid <= 0 {
+		return apierrors.ErrUnauthorized
+	}
+	if id <= 0 {
+		return errInvalidID
+	}
+	d, err := s.repo.FindByIDForUser(ctx, id, uid)
+	if err != nil {
+		if errors.Is(err, sqlx.ErrNotFound) {
+			return errDepositNotFound
+		}
+		logx.WithContext(ctx).Errorf("[fiat-deposit] cancel find id=%d uid=%d: %v", id, uid, err)
+		return apierrors.ErrInternal
+	}
+	if d.Status != entity.FiatDepositStatusPending || d.PageOpenedAt != nil {
+		return errCancelConflict
+	}
+
+	locked := d.LockedUSDT
+	txErr := s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
+		if locked.Valid && locked.Decimal.IsPositive() {
+			if err := s.wallets.LockInTx(ctx, session, uid, CreditCurrency); err != nil {
+				return err
+			}
+		}
+		n, err := s.repo.CancelInTx(ctx, session, id, uid)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return errCancelConflict
+		}
+		if locked.Valid && locked.Decimal.IsPositive() {
+			return s.wallets.LockReleaseInTx(ctx, session, uid, CreditCurrency, locked.Decimal, LedgerTypeRelease, d.MerchantTradeNo)
+		}
+		return nil
+	})
+	if txErr != nil {
+		var appErr *apierrors.AppError
+		if errors.As(txErr, &appErr) {
+			return txErr
+		}
+		logx.WithContext(ctx).Errorf("[fiat-deposit] cancel id=%d uid=%d: %v", id, uid, txErr)
+		return apierrors.ErrInternal
+	}
+	return nil
 }
 
 // toDepositItem App 的充值訂單回應（只用於本人的訂單）。
