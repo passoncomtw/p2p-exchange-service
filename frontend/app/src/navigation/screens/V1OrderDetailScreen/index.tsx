@@ -2,11 +2,10 @@ import * as React from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { listingsApi } from '@/apis/listingsApi';
 import { p2pOrdersApi } from '@/apis/p2pOrdersApi';
 import { CheckIcon, CloseIcon } from '@/components/icons';
 import { Button, Card, Hint, Loading, Num, Row, Screen } from '@/components/kit';
-import { ACTIVE_ORDER_STATUSES, ORDER_STATUS_META, flowText, sideLabel } from '@/constants/orderStatus';
+import { ACTIVE_ORDER_STATUSES, ORDER_STATUS_META, displayMerchantName, flowText, sideLabel } from '@/constants/orderStatus';
 import { useCountdown } from '@/hooks/useCountdown';
 import { useFocusData } from '@/hooks/useFocusData';
 import { useRealtimeReload } from '@/hooks/useRealtimeReload';
@@ -25,20 +24,14 @@ interface OrderView {
 }
 
 export default function V1OrderDetailScreen() {
-  const params = useRoute<any>().params;
-  return params?.sample ? <SampleOrder {...params.sample} /> : <LiveOrder orderId={params?.id} />;
-}
-
-function LiveOrder({ orderId }: { orderId: number }) {
+  const orderId: number = useRoute<any>().params?.id;
   const dispatch = useAppDispatch();
   const userId = useAppSelector((s) => s.auth.user?.id);
   const [acting, setActing] = React.useState(false);
 
   const loader = React.useCallback(async () => {
     const order = await p2pOrdersApi.getById(orderId);
-    const merchantNames = await listingsApi.merchantNames([order.listingId]);
-    const merchantName = merchantNames.get(order.listingId) ?? `商家 #${order.sellerId}`;
-    return { order, merchantName };
+    return { order, merchantName: displayMerchantName(order) };
   }, [orderId]);
   const { data, loading, reload } = useFocusData(loader);
   useRealtimeReload(reload, ORDER_EVENTS);
@@ -69,20 +62,6 @@ function LiveOrder({ orderId }: { orderId: number }) {
       onCancel={cancel}
       reload={reload}
       refreshing={loading}
-    />
-  );
-}
-
-/** 尚無後端的出售訂單示意：取消只改變畫面狀態 */
-function SampleOrder({ order, merchantName }: { order: Order; merchantName: string }) {
-  const [status, setStatus] = React.useState<Order['status']>(order.status);
-  return (
-    <OrderStage
-      order={{ ...order, status }}
-      merchantName={merchantName}
-      userSells
-      acting={false}
-      onCancel={() => setStatus('cancelled')}
     />
   );
 }
