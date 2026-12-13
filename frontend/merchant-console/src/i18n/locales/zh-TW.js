@@ -18,6 +18,42 @@ export default {
     profileFailed: '無法取得商家資料，請重新登入',
   },
 
+  setup: {
+    eyebrow: '首次設定・{{email}}',
+    password: {
+      title: '修改初始密碼',
+      description: '為了帳號安全，請先將營運提供的初始密碼改為只有您知道的新密碼。',
+      current: '目前密碼（初始密碼）',
+      next: '新密碼',
+      confirm: '再次輸入新密碼',
+      rule: '新密碼至少 8 個字元，且不可與目前密碼相同。',
+      submit: '修改密碼',
+      error: {
+        currentRequired: '請輸入目前密碼',
+        tooShort: '新密碼至少 8 個字元',
+        tooLong: '新密碼過長，請縮短',
+        unchanged: '新密碼不可與目前密碼相同',
+        mismatch: '兩次輸入的新密碼不一致',
+      },
+    },
+    totp: {
+      title: '綁定二次驗證',
+      description: '使用驗證器 App（例如 Google Authenticator）新增帳戶：手動輸入下方金鑰，或將 otpauth 連結匯入，再輸入 App 顯示的 6 位數驗證碼完成綁定。',
+      generate: '產生金鑰',
+      regenerate: '重新產生金鑰',
+      secret: '金鑰',
+      uri: 'otpauth 連結',
+      secretNote: '金鑰只顯示在此頁，請勿截圖或傳給他人；離開此頁後需重新產生。',
+      code: '6 位數驗證碼',
+      codeInvalid: '請輸入 6 位數驗證碼',
+      confirm: '完成綁定',
+    },
+    waiting: {
+      title: '帳號尚未啟用',
+      description: '設定已完成但帳號尚未啟用，請重新登入；若仍無法使用請聯繫平台客服。',
+    },
+  },
+
   sidebar: {
     tagline: '商家管理後台',
     navLabel: '商家選單',
