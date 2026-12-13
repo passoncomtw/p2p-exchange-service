@@ -1,0 +1,38 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "node-terminal",
+      "request": "launch",
+      "name": "後端",
+      "command": "bash ${workspaceFolder}/.vscode/start-backend.sh"
+    },
+    {
+      "type": "node-terminal",
+      "request": "launch",
+      "name": "前端 App",
+      "command": "yarn start",
+      "cwd": "${workspaceFolder}/frontend/app"
+    },
+    {
+      "type": "node-terminal",
+      "request": "launch",
+      "name": "營運後台",
+      "command": "yarn dev",
+      "cwd": "${workspaceFolder}/frontend/service-console"
+    },
+    {
+      "type": "node-terminal",
+      "request": "launch",
+      "name": "商家後台",
+      "command": "yarn dev",
+      "cwd": "${workspaceFolder}/frontend/merchant-console"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "全部服務",
+      "configurations": ["後端", "前端 App", "營運後台", "商家後台"]
+    }
+  ]
+}
