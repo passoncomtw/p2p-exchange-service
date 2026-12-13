@@ -8,13 +8,14 @@ import { AuthCard, AuthError, AuthField, AuthNote, AuthSubmit } from 'console-we
 
 const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 const CODE_LENGTH = 6
+// 驗證碼可留空（尚未綁定二次驗證的帳號）；後端要求時會回 40111 並提示輸入
 // 設計稿輸入框為 46px 加上下框線
 const inputSx = { height: 48, fontSize: 16, '& input': { px: '12px' } }
 
 const findFormError = ({ email, password, code }) => {
   if (!EMAIL_PATTERN.test(email)) return 'emailRequired'
   if (!password) return 'passwordRequired'
-  if (code.length !== CODE_LENGTH) return 'codeRequired'
+  if (code && code.length !== CODE_LENGTH) return 'codeInvalid'
   return ''
 }
 
@@ -22,7 +23,7 @@ const LoginScreen = () => {
   const dispatch = useDispatch()
   const { t } = useTranslation()
   const isAuthenticated = useSelector(selectIsAuthenticated)
-  const { submitting } = useSelector((state) => state.auth)
+  const { submitting, totpRequired } = useSelector((state) => state.auth)
   const [form, setForm] = useState({ email: '', password: '', code: '' })
   const [error, setError] = useState('')
 
@@ -64,9 +65,10 @@ const LoginScreen = () => {
         placeholder={t('login.otpPlaceholder')}
         inputMode="numeric"
         autoComplete="one-time-code"
+        autoFocus={totpRequired}
         {...bind('code')}
       />
-      <AuthError>{error && t(`login.${error}`)}</AuthError>
+      <AuthError>{error ? t(`login.${error}`) : totpRequired && t('login.otpRequired')}</AuthError>
       <AuthSubmit disabled={submitting}>{t('login.submit')}</AuthSubmit>
       <AuthNote>{t('login.note')}</AuthNote>
     </AuthCard>
