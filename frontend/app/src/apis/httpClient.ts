@@ -1,10 +1,6 @@
 import axios, { AxiosInstance, AxiosResponse } from 'axios';
 import logger from '@pkg/logger';
-
-// 使用 Expo 環境變數，從 .env 讀取 BASE_URL
-// Expo 需要使用 EXPO_PUBLIC_ 前綴才能在 JavaScript 中使用
-const baseURL =
-  process.env.EXPO_PUBLIC_API_BASE_URL || 'https://p2p-exchange-api.passon.tw';
+import { API_BASE_URL } from '@/constants/apiConfig';
 
 // 儲存導航引用（需要在 App 初始化時設定）
 let navigationRef: any = null;
@@ -28,7 +24,7 @@ export function setStoreRef(store: any) {
 
 // HTTP 客戶端配置
 const httpClient: AxiosInstance = axios.create({
-  baseURL,
+  baseURL: API_BASE_URL,
   timeout: 10000,
   headers: {
     'Content-Type': 'application/json',
