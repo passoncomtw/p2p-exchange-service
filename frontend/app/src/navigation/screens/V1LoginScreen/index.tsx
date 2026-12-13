@@ -6,8 +6,6 @@ import { Button, ErrorText, Field, Screen } from '@/components/kit';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { loginRequest } from '@/navigation/store/actions/authActions';
 import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
-import { normalizePhone } from '@/shared/validation/phone';
-
 export default function V1LoginScreen() {
   const navigation = useNavigation<any>();
   const dispatch = useAppDispatch();
@@ -18,10 +16,9 @@ export default function V1LoginScreen() {
   const [error, setError] = React.useState('');
 
   const handleLogin = () => {
-    if (!account.trim()) return setError('請輸入 09 開頭的 10 碼手機號碼');
+    if (!account.trim()) return setError('請輸入帳號');
     if (!password) return setError('請輸入密碼');
-    // 手機格式送正規化號碼（後端比對手機號碼），其他既有帳號名原樣送出（後端比對帳號名）
-    dispatch(loginRequest({ account: normalizePhone(account) ?? account.trim(), password }));
+    dispatch(loginRequest({ account: account.trim(), password }));
   };
 
   return (
@@ -34,22 +31,20 @@ export default function V1LoginScreen() {
           <Text style={styles.logoText}>T⇄U</Text>
         </View>
         <Text style={styles.title} accessibilityRole="header">登入</Text>
-        <Text style={textStyles.subtitle}>用手機號碼登入，買賣 USDT</Text>
+        <Text style={textStyles.subtitle}>用帳號登入，買賣 USDT</Text>
       </View>
       <View style={styles.form}>
-        {/* 保留預設鍵盤：非手機格式的既有帳號仍需能輸入 */}
         <Field
-          label="手機號碼"
-          prefix="+886"
-          mono
+          label="帳號"
           boxStyle={styles.inputBox}
           value={account}
           onChangeText={(v) => {
             setAccount(v);
             setError('');
           }}
-          placeholder="0912345678"
+          placeholder="請輸入帳號"
           textContentType="username"
+          autoCapitalize="none"
         />
         <Field
           label="密碼"
