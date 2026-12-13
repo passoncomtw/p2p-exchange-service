@@ -9,40 +9,15 @@ import { FIAT_DEPOSIT_STATUS } from '@/constants/fiatDeposit';
 import { WALLET_EVENTS } from '@/constants/realtime';
 import { useFocusData } from '@/hooks/useFocusData';
 import { useRealtimeReload } from '@/hooks/useRealtimeReload';
-import type { FiatDepositItem } from '@/interfaces/wallet';
 import { colors, fonts, fontSize, spacing, textStyles } from '@/theme';
 import { formatOptionalTwd, formatOptionalUsdt, formatTwd } from '@/utils/decimal';
 
-// 後端沒有單筆查詢，取最近的充值紀錄後以 id 比對
-const LOOKUP_LIMIT = 100;
-
-/** 帳戶匯款後端尚未提供，虛擬帳號欄位沿用設計稿的佔位文字 */
-const sampleAccountRows = (amount: string) => [
-  { label: '銀行代碼', value: '[銀行代碼]' },
-  { label: '虛擬帳號', value: '[16 碼虛擬帳號]' },
-  { label: '繳費金額', value: `NT$ ${formatTwd(amount)}` },
-  { label: '繳費期限', value: '[繳費期限]' },
-];
-
 export default function FiatDepositScreen({ route }: any) {
-  const { sample } = route.params;
-  return sample ? <SampleBankDeposit {...sample} /> : <CardDeposit {...route.params} />;
-}
-
-function useBackToWallet() {
+  const { id } = route.params;
   const navigation = useNavigation<any>();
-  return () => navigation.popTo('Tabs', { screen: 'Wallet' });
-}
+  const back = () => navigation.popTo('Tabs', { screen: 'Wallet' });
 
-function CardDeposit({ id, paymentUrl }: { id: number; paymentUrl?: string }) {
-  const back = useBackToWallet();
-  // 付款頁連結只能開啟一次
-  const [used, setUsed] = React.useState(false);
-
-  const loader = React.useCallback(
-    async () => (await walletApi.listFiatDeposits(LOOKUP_LIMIT)).list.find((d) => d.id === id) ?? null,
-    [id],
-  );
+  const loader = React.useCallback(() => walletApi.getFiatDeposit(id), [id]);
   const { data: deposit, loading, reload } = useFocusData(loader);
   useRealtimeReload(reload, WALLET_EVENTS);
 
@@ -54,95 +29,135 @@ function CardDeposit({ id, paymentUrl }: { id: number; paymentUrl?: string }) {
     );
   }
 
-  const pending = deposit.status === 'pending';
-  const canPay = pending && !!paymentUrl && !used;
+  return deposit.paymentMethod === 'atm' ? (
+    <AtmDeposit deposit={deposit} onBack={back} refreshing={loading} onRefresh={reload} />
+  ) : (
+    <CardDeposit deposit={deposit} onBack={back} refreshing={loading} onRefresh={reload} />
+  );
+}
 
-  // 付款結果以綠界通知為準，不依瀏覽器結果判定；關閉付款頁後重新讀取
+function CardDeposit({ deposit, onBack, refreshing, onRefresh }: DepositProps) {
+  const [used, setUsed] = React.useState(false);
+  const [paymentUrl, setPaymentUrl] = React.useState<string | null>(null);
+  const [refreshing2, setRefreshing2] = React.useState(false);
+
+  const pending = deposit.status === 'pending';
+
+  const fetchPaymentUrl = async () => {
+    setRefreshing2(true);
+    try {
+      const result = await walletApi.refreshFiatDepositPaymentURL(deposit.id);
+      setPaymentUrl(result.paymentUrl);
+    } catch {
+      // 保持原狀，使用者可重試
+    } finally {
+      setRefreshing2(false);
+    }
+  };
+
   const pay = async () => {
+    if (!paymentUrl) return;
     setUsed(true);
-    await WebBrowser.openBrowserAsync(paymentUrl!);
-    reload();
+    await WebBrowser.openBrowserAsync(paymentUrl);
+    onRefresh?.();
+    setPaymentUrl(null);
   };
 
   return (
     <DepositView
       deposit={deposit}
       payLabel="信用卡（綠界）"
-      onPay={canPay ? pay : undefined}
-      onBack={back}
-      refreshing={loading}
-      onRefresh={reload}
-    >
-      {pending && !canPay ? <Hint>付款頁連結只能開啟一次；若尚未完成付款，請於訂單逾期後重新建立。</Hint> : null}
-    </DepositView>
+      onBack={onBack}
+      refreshing={refreshing}
+      onRefresh={onRefresh}
+      footer={
+        <>
+          {pending && paymentUrl && !used ? <Button label="前往綠界付款" onPress={pay} /> : null}
+          {pending && !paymentUrl ? (
+            <Button label="取得付款連結" variant="outline" onPress={fetchPaymentUrl} loading={refreshing2} />
+          ) : null}
+          <Button label="返回錢包" variant="outline" onPress={onBack} />
+        </>
+      }
+    />
   );
 }
 
-function SampleBankDeposit({ amount, usdt, rate }: { amount: string; usdt: string; rate: string }) {
-  const back = useBackToWallet();
+function AtmDeposit({ deposit, onBack, refreshing, onRefresh }: DepositProps) {
   const [copied, setCopied] = React.useState('');
-  const deposit = {
-    amount,
-    status: 'pending',
-    lockedUsdt: usdt,
-    creditedUsdt: null,
-    paidAmount: null,
-    exchangeRate: rate,
-    merchantTradeNo: '示意訂單',
-  } as FiatDepositItem;
+  const pending = deposit.status === 'pending';
+
+  const rows = pending
+    ? [
+        { label: '銀行代碼', value: deposit.bankCode ?? '—' },
+        { label: '虛擬帳號', value: deposit.virtualAccount ?? '—' },
+        { label: '繳費金額', value: `NT$ ${formatTwd(deposit.amount)}` },
+        { label: '繳費期限', value: deposit.paymentExpireAt ?? '—' },
+      ]
+    : [];
 
   return (
     <DepositView
       deposit={deposit}
-      payLabel="帳戶匯款（綠界 ATM 虛擬帳號）"
-      note="虛擬帳號已產生，請完成轉帳；入帳前金額維持鎖定。"
-      onBack={back}
+      payLabel="ATM 虛擬帳號（綠界）"
+      note={pending ? '虛擬帳號已產生，請完成轉帳；入帳前金額維持鎖定。' : undefined}
+      onBack={onBack}
+      refreshing={refreshing}
+      onRefresh={onRefresh}
+      footer={<Button label="返回錢包" variant="outline" onPress={onBack} />}
     >
-      <Card style={styles.account}>
-        <Text style={styles.accountTitle}>綠界 ATM 虛擬帳號</Text>
-        {sampleAccountRows(amount).map(({ label, value }) => (
-          <View key={label} style={styles.accountRow}>
-            <View style={styles.accountText}>
-              <Text style={textStyles.caption}>{label}</Text>
-              <Num style={styles.accountValue}>{value}</Num>
-            </View>
-            <TouchableOpacity
-              style={styles.copy}
-              onPress={() => {
-                Clipboard.setString(value);
-                setCopied(label);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={`複製${label}`}
-            >
-              <CopyIcon size={18} color={colors.primary} />
-              <Text style={styles.copyText}>{copied === label ? '已複製' : '複製'}</Text>
-            </TouchableOpacity>
-          </View>
-        ))}
-      </Card>
-      <Hint style={styles.accountNote}>虛擬帳號僅限本筆充值訂單，轉帳金額須與訂單金額完全一致。</Hint>
+      {pending ? (
+        <>
+          <Card style={styles.account}>
+            <Text style={styles.accountTitle}>綠界 ATM 虛擬帳號</Text>
+            {rows.map(({ label, value }) => (
+              <View key={label} style={styles.accountRow}>
+                <View style={styles.accountText}>
+                  <Text style={textStyles.caption}>{label}</Text>
+                  <Num style={styles.accountValue}>{value}</Num>
+                </View>
+                <TouchableOpacity
+                  style={styles.copy}
+                  onPress={() => {
+                    Clipboard.setString(value);
+                    setCopied(label);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`複製${label}`}
+                >
+                  <CopyIcon size={18} color={colors.primary} />
+                  <Text style={styles.copyText}>{copied === label ? '已複製' : '複製'}</Text>
+                </TouchableOpacity>
+              </View>
+            ))}
+          </Card>
+          <Hint style={styles.accountNote}>虛擬帳號僅限本筆充值訂單，轉帳金額須與訂單金額完全一致。</Hint>
+        </>
+      ) : null}
     </DepositView>
   );
 }
+
+type DepositProps = {
+  deposit: Awaited<ReturnType<typeof walletApi.getFiatDeposit>>;
+  onBack: () => void;
+  refreshing?: boolean;
+  onRefresh?: () => void;
+};
 
 function DepositView({
   deposit,
   payLabel,
   note,
-  onPay,
   onBack,
   refreshing,
   onRefresh,
+  footer,
   children,
-}: {
-  deposit: FiatDepositItem;
+}: DepositProps & {
   payLabel: string;
   note?: string;
-  onPay?: () => void;
-  onBack: () => void;
-  refreshing?: boolean;
-  onRefresh?: () => void;
+  footer?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   const status = FIAT_DEPOSIT_STATUS[deposit.status];
@@ -154,12 +169,7 @@ function DepositView({
       onBack={onBack}
       refreshing={refreshing}
       onRefresh={onRefresh}
-      footer={
-        <>
-          {onPay ? <Button label="前往綠界付款" onPress={onPay} /> : null}
-          <Button label="返回錢包" variant="outline" onPress={onBack} />
-        </>
-      }
+      footer={footer ?? <Button label="返回錢包" variant="outline" onPress={onBack} />}
     >
       <Card style={styles.summary}>
         <Chip tone={status.tone} label={status.label} />

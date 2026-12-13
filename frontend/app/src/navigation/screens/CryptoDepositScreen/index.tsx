@@ -4,6 +4,7 @@ import { useNavigation } from '@react-navigation/native';
 import QRCode from 'react-native-qrcode-svg';
 import { exchangeRateApi } from '@/apis/exchangeRateApi';
 import { kycApi } from '@/apis/kycApi';
+import { systemSettingsApi } from '@/apis/systemSettingsApi';
 import { walletApi } from '@/apis/walletApi';
 import CurrencySelect from '@/components/CurrencySelect';
 import { Bullets, Button, Card, ErrorText, Field, Hint, Loading, Num, Row, Screen, Segmented } from '@/components/kit';
@@ -16,9 +17,6 @@ import type { CryptoDepositInfo } from '@/interfaces/wallet';
 import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
 import { formatUsdt, twdToUsdt } from '@/utils/decimal';
 import { formatShortTime } from '@/utils/format';
-
-const TOPUP_MIN = 100;
-const TOPUP_MAX = 50000;
 
 type Tab = 'chain' | 'card' | 'bank';
 
@@ -39,6 +37,9 @@ export default function CryptoDepositScreen() {
   const [submitting, setSubmitting] = React.useState(false);
   const passed = isKycApproved(kyc?.status);
 
+  const settingsLoader = React.useCallback(() => systemSettingsApi.get(), []);
+  const { data: settings } = useFocusData(settingsLoader);
+
   // 匯率取自後端；讀取失敗或不可用時不能建立充值訂單，不影響鏈上充值
   const rateLoader = React.useCallback(() => exchangeRateApi.get(), []);
   const { data: exchangeRate, loading: rateLoading } = useFocusData(rateLoader);
@@ -56,11 +57,15 @@ export default function CryptoDepositScreen() {
   if (!passed) return <KycScreen note="完成實名檢查後才能充值" />;
 
   const rate = exchangeRate?.available && exchangeRate.rate ? exchangeRate.rate : null;
+  const topupMin = settings?.cardDepositMinFiat ?? 100;
+  const topupMax = settings?.cardDepositMaxFiat ?? 50000;
   const error = (() => {
     if (amount === '') return '';
     if (!/^\d+$/.test(amount)) return '請輸入整數金額';
     const value = Number(amount);
-    return value < TOPUP_MIN || value > TOPUP_MAX ? '金額須介於 NT$ 100 – 50,000' : '';
+    return value < topupMin || value > topupMax
+      ? `金額須介於 NT$ ${topupMin.toLocaleString()} – ${topupMax.toLocaleString()}`
+      : '';
   })();
   const valid = amount !== '' && !error && rate !== null;
   const rateStatus = () => {
@@ -71,19 +76,14 @@ export default function CryptoDepositScreen() {
   const usdt = valid ? twdToUsdt(amount, rate) : '0';
 
   const createDeposit = async () => {
-    // 帳戶匯款後端尚未提供：只開啟示意訂單畫面，不建立訂單
-    if (tab === 'bank') {
-      dispatch(pushNotification({ type: 'info', message: '帳戶匯款尚未開放，以下為示意畫面，沒有建立訂單' }));
-      navigation.navigate('FiatDeposit', { sample: { amount, usdt, rate } });
-      setAmount('');
-      return;
-    }
     setSubmitting(true);
     try {
-      const deposit = await walletApi.fiatDeposit({ amount });
+      const method = tab === 'bank' ? 'atm' : 'credit';
+      const deposit = await walletApi.fiatDeposit({ amount, method });
       setAmount('');
-      dispatch(pushNotification({ type: 'success', message: '充值訂單已建立，請於 30 分鐘內完成付款' }));
-      navigation.navigate('FiatDeposit', { id: deposit.id, paymentUrl: deposit.paymentUrl });
+      const msg = method === 'atm' ? '充值訂單已建立，請依畫面指示匯款' : '充值訂單已建立，請於 30 分鐘內完成付款';
+      dispatch(pushNotification({ type: 'success', message: msg }));
+      navigation.navigate('FiatDeposit', { id: deposit.id });
     } catch (e: any) {
       const status = e?.response?.status;
       const message = e?.response?.data?.message || '建立充值訂單失敗，請稍後再試';
@@ -128,7 +128,7 @@ export default function CryptoDepositScreen() {
                 value={amount}
                 onChangeText={(v) => setAmount(v.trim())}
                 keyboardType="number-pad"
-                placeholder="100 – 50,000"
+                placeholder={`${topupMin.toLocaleString()} – ${topupMax.toLocaleString()}`}
                 invalid={!!error}
                 mono
                 boxStyle={styles.amountBox}
@@ -160,7 +160,7 @@ export default function CryptoDepositScreen() {
             </View>
             <Row
               label="付款方式"
-              value={tab === 'bank' ? '帳戶匯款（綠界 ATM 虛擬帳號）' : '信用卡（綠界）'}
+              value={tab === 'bank' ? 'ATM 虛擬帳號（綠界）' : '信用卡（綠界）'}
               size={fontSize.md}
             />
           </Card>
