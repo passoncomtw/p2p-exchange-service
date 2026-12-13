@@ -365,7 +365,7 @@ func buildOrder(uid int64, listing *entity.Listing, fiatAmount decimal.Decimal, 
 }
 
 func (s *orderService) List(ctx context.Context, uid int64, req app_interface.ListOrdersRequest) (*app_interface.ListOrdersResponse, error) {
-	statuses, err := parseStatusFilter(req.Status)
+	statuses, err := ParseStatusFilter(req.Status)
 	if err != nil {
 		return nil, err
 	}
@@ -389,8 +389,8 @@ var orderStatuses = []string{"matched", "paid", "releasing", "completed", "cance
 
 var errInvalidStatusFilter = apierrors.New(400, "status 只接受 matched、paid、releasing、completed、cancelled、timeout，多個以逗號分隔")
 
-// parseStatusFilter 解析逗號分隔的 status：空值不篩選；每一項去除前後空白後須在 orderStatuses 內，任一不符回 400。
-func parseStatusFilter(raw string) ([]string, error) {
+// ParseStatusFilter 解析逗號分隔的 status（App 與商戶訂單列表共用）：空值不篩選；每一項去除前後空白後須在 orderStatuses 內，任一不符回 400。
+func ParseStatusFilter(raw string) ([]string, error) {
 	if raw == "" {
 		return nil, nil
 	}
@@ -745,7 +745,7 @@ func ToOrderItem(o *entity.Order) app_interface.OrderItem {
 		v := o.PaidAmount.Decimal
 		item.PaidAmount = &v
 	}
-	if o.Status == "paid" {
+	if o.AwaitingRelease() {
 		v := orderallocation.ReleasableAmount(o)
 		item.ReleasableAmount = &v
 	}

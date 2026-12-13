@@ -11,6 +11,7 @@ import { ordersApi } from 'src/apis/orders'
 import { useRequest } from 'console-web/hooks/useRequest'
 import { useOrderPush } from 'src/hooks/useOrderPush'
 import { tokens } from 'src/theme/tokens'
+import { pendingReleaseCount } from 'src/utils/records'
 
 const PAGE_GUTTER = 'clamp(16px, 3vw, 40px)'
 
@@ -116,7 +117,7 @@ const MainLayout = () => {
     reload()
   }, [pathname, reload])
 
-  const pendingRelease = summary.data?.statusCounts.paid ?? 0
+  const pendingRelease = pendingReleaseCount(summary.data?.statusCounts)
 
   return (
     <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'stretch', minHeight: '100vh' }}>

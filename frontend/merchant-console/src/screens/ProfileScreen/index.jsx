@@ -98,7 +98,7 @@ const ProfileScreen = () => {
         </Box>
       ),
     },
-    { key: 'fee', label: t('profile.record.fee'), sx: { fontSize: 13, color: tokens.textSecondary }, render: (r) => (r.kind === 'withdraw' ? t('profile.record.feeValue', { fee: formatUnits(toUnits(r.fee)) }) : EMPTY) },
+    { key: 'fee', label: t('profile.record.fee'), sx: { fontSize: 13, color: tokens.textSecondary }, render: (r) => (r.kind === 'withdraw' ? t('profile.record.feeValue', { fee: formatUnits(toUnits(r.fee)), networkFee: formatUnits(toUnits(r.networkFee)) }) : EMPTY) },
     { key: 'reference', label: t('profile.record.reference'), mono: true, sx: { fontSize: 13, color: tokens.textSecondary }, render: (r) => <span title={r.reference}>{r.reference ? r.reference.split('／').map(shorten).join('／') : EMPTY}</span> },
     { key: 'createdAt', label: t('profile.record.time'), mono: true, sx: { fontSize: 13, color: tokens.textMuted }, render: (r) => formatTime(r.createdAt) },
     {

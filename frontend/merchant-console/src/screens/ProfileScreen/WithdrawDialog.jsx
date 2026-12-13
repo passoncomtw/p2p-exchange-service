@@ -17,14 +17,14 @@ const ADDRESS_PATTERN = /^T[1-9A-HJ-NP-Za-km-z]{33}$/
 const CHAIN_DECIMALS = 6
 const HTTP_CONFLICT = 409
 
-// 回傳 [i18n key, 參數]，無錯誤時回傳 null
-const withdrawError = (address, amount, available, fee, min) => {
+// 回傳 [i18n key, 參數]，無錯誤時回傳 null；fees 為平台手續費加鏈上網路費
+const withdrawError = (address, amount, available, fees, min) => {
   if (address && !ADDRESS_PATTERN.test(address)) return ['address']
   if (!amount) return null
   const units = parseAmount(amount)
   if (units === null || units <= 0n) return ['amount']
   if ((amount.split('.')[1]?.length ?? 0) > CHAIN_DECIMALS) return ['decimals', { count: CHAIN_DECIMALS }]
-  if (units < min || units <= fee) return ['minimum', { min: formatUnits(min) }]
+  if (units < min || units <= fees) return ['minimum', { min: formatUnits(min) }]
   if (units > available) return ['overAvailable']
   return null
 }
@@ -38,18 +38,20 @@ export const WithdrawDialog = ({ available, onClose, onDone }) => {
   const info = useRequest(useCallback(() => walletApi.withdrawInfo(), []))
 
   const fee = info.data ? toUnits(info.data.fee) : null
+  const networkFee = info.data ? toUnits(info.data.networkFee) : null
   const min = info.data ? toUnits(info.data.minAmount) : null
-  const error = fee === null ? null : withdrawError(address, amount, available, fee, min)
+  const error = fee === null ? null : withdrawError(address, amount, available, fee + networkFee, min)
   const valid = Boolean(fee !== null && address && amount && !error)
+  const units = valid ? toUnits(amount) : null
 
-  // 手續費已變更（409）時重新取費，使用者看到新費用後再送出；
+  // 手續費或網路費已變更（409）時重新取費，使用者看到新費用後再送出；
   // 其他拒絕保留表單；成功或無法確認結果時關閉並重新整理紀錄，避免重複送出
   const withdraw = async () => {
     let feeChanged = false
     setFeeNotice(false)
     const result = await submit(async () => {
       try {
-        await walletApi.withdraw({ toAddress: address, amount, expectedFee: info.data.fee })
+        await walletApi.withdraw({ toAddress: address, amount, expectedFee: info.data.fee, expectedNetworkFee: info.data.networkFee })
       } catch (e) {
         feeChanged = e.response?.status === HTTP_CONFLICT
         throw e
@@ -82,8 +84,14 @@ export const WithdrawDialog = ({ available, onClose, onDone }) => {
       </Box>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: tokens.textSecondary }}>
         <span>{t('profile.withdraw.available')} <Box component="span" sx={monoSx}>{formatUnits(available)}</Box>{t('profile.withdraw.lockedNote')}</span>
-        {fee !== null && <span>{t('profile.withdraw.feeNote', { fee: formatUnits(fee) })}</span>}
+        {fee !== null && <span>{t('profile.withdraw.feeNote', { fee: formatUnits(fee), networkFee: formatUnits(networkFee) })}</span>}
       </Box>
+      {units !== null && (
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
+          <span>{t('profile.withdraw.receive')}</span>
+          <Box component="span" sx={{ ...monoSx, fontWeight: 600 }}>{formatUnits(units - fee - networkFee)} USDT</Box>
+        </Box>
+      )}
       {error && <Box component="p" role="alert" sx={{ m: 0, fontSize: 13, color: tokens.danger }}>{t(`profile.withdraw.error.${error[0]}`, error[1])}</Box>}
       {feeNotice && <Alert severity="warning">{t('profile.withdraw.feeChanged')}</Alert>}
       {info.error && <Alert severity="error">{t('profile.withdraw.infoFailed')}</Alert>}

@@ -29,7 +29,7 @@ describe('商戶訂單詳情即時更新', () => {
     const { rerender } = render(detail(0))
     await screen.findByText(/自掛單保留 10\.00 USDT/)
 
-    ordersApi.get.mockResolvedValue({ ...ORDER, status: 'paid' })
+    ordersApi.get.mockResolvedValue({ ...ORDER, releaseDeadline: '2026-12-09T02:15:00Z', releasableAmount: '10' })
     rerender(detail(1))
 
     expect(await screen.findByRole('button', { name: '放行' })).toBeInTheDocument()

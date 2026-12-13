@@ -9,16 +9,17 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 )
 
-// 商家流水的分類；一筆流水只屬於一個分類，沒有對應分類的類型（例如 transfer_in）只在不篩選時出現。
+// 商家流水的分類；一筆流水只屬於一個分類，沒有對應分類的類型只在不篩選時出現。
 const (
 	LedgerCategoryDeposit  = "deposit"  // 充值：鏈上充值、信用卡充值（建立鎖定、入帳、移除鎖定）、手動入金
 	LedgerCategoryLock     = "lock"     // 掛單與訂單的鎖定與解除（不含提幣的鎖定）
 	LedgerCategoryRelease  = "release"  // 放行轉出
+	LedgerCategoryReceive  = "receive"  // 放行入帳（買幣掛單的訂單完成時轉入）
 	LedgerCategoryWithdraw = "withdraw" // 提幣：提幣的鎖定與解除、出金、手續費、網路費
 )
 
 // LedgerCategories 依顯示順序列出商家流水可用的分類。
-var LedgerCategories = []string{LedgerCategoryDeposit, LedgerCategoryLock, LedgerCategoryRelease, LedgerCategoryWithdraw}
+var LedgerCategories = []string{LedgerCategoryDeposit, LedgerCategoryLock, LedgerCategoryRelease, LedgerCategoryReceive, LedgerCategoryWithdraw}
 
 // ErrUnknownLedgerCategory 流水分類不在 LedgerCategories 內。
 var ErrUnknownLedgerCategory = errors.New("unknown ledger category")
@@ -31,6 +32,7 @@ var ledgerCategoryConditions = map[string]string{
 	LedgerCategoryDeposit: `l.type IN ('deposit', 'crypto_deposit', 'fiat_deposit', 'fiat_dep_lock', 'fiat_dep_credit', 'fiat_dep_release')`,
 	LedgerCategoryLock:    `(l.type IN ('freeze', 'unfreeze') AND COALESCE(l.ref_order_no, '') NOT LIKE '` + withdrawalRefPrefix + `%')`,
 	LedgerCategoryRelease: `l.type = 'transfer_out'`,
+	LedgerCategoryReceive: `l.type = 'transfer_in'`,
 	LedgerCategoryWithdraw: `(l.type IN ('withdraw', 'crypto_withdraw', 'fiat_withdraw', 'fee_deduct', 'network_fee_deduct')
 		OR (l.type IN ('freeze', 'unfreeze') AND COALESCE(l.ref_order_no, '') LIKE '` + withdrawalRefPrefix + `%'))`,
 }

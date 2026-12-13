@@ -599,7 +599,7 @@ func TestE2EJourney(t *testing.T) {
 		}
 		got := e.orderAmounts(t, parties, fullOrder)
 		requireField(t, "paidAmount", got.PaidAmount, "")
-		requireField(t, "releasableAmount", got.ReleasableAmount, "")
+		requireField(t, "releasableAmount", got.ReleasableAmount, "10")
 		e.assertConserved(t, "full order pending release")
 
 		e.merchantConfirm(t, merchant, fullOrder, http.StatusOK)
