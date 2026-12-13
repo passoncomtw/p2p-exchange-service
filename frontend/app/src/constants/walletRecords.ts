@@ -19,6 +19,7 @@ const LEDGER_TITLE: Record<string, string> = {
   freeze: '轉入鎖定',
   unfreeze: '解除鎖定',
   fee_deduct: '手續費',
+  network_fee_deduct: '鏈上網路費',
   withdraw: '提幣扣款',
 };
 
@@ -64,13 +65,10 @@ export function buildFundRecords(
   withdrawals: CryptoWithdrawalItem[],
   topups: FiatDepositItem[],
   deposits: CryptoDepositItem[],
-  /** 訂單編號對應的商家名稱 */
-  orderMerchants: Map<string, string>,
 ): FundRecord[] {
   const withdrawalOrderNos = new Set(withdrawals.map((w) => w.orderNo));
   const ledgerTitle = (l: WalletLedgerItem) => {
-    const merchant = l.refOrderNo ? orderMerchants.get(l.refOrderNo) : undefined;
-    if (merchant) return isPositive(l.amount) ? `向 ${merchant} 購買` : `出售給 ${merchant}`;
+    if (l.merchantName) return isPositive(l.amount) ? `向 ${l.merchantName} 購買` : `出售給 ${l.merchantName}`;
     return LEDGER_TITLE[l.type] ?? l.type;
   };
   return [
@@ -108,7 +106,7 @@ export function buildFundRecords(
       .filter((t) => (t.creditedUsdt ?? t.lockedUsdt) !== null)
       .map((t) => ({
         key: `topup-${t.id}`,
-        title: '充值（信用卡）',
+        title: t.paymentMethod === 'atm' ? '充值（ATM 轉帳）' : '充值（信用卡）',
         time: t.createdAt,
         amount: signed(t.creditedUsdt ?? t.lockedUsdt ?? '0'),
         kind: 'in' as const,

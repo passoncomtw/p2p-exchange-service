@@ -1,20 +1,17 @@
 import * as React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { listingsApi } from '@/apis/listingsApi';
-import { p2pOrdersApi } from '@/apis/p2pOrdersApi';
 import { walletApi } from '@/apis/walletApi';
 import CurrencySelect from '@/components/CurrencySelect';
 import { Button, Chip, Hint, Num, Screen } from '@/components/kit';
-import { buildFundRecords, sumOpenTopupLocks, sumWithdrawing } from '@/constants/walletRecords';
+import { buildFundRecords } from '@/constants/walletRecords';
 import { useFocusData } from '@/hooks/useFocusData';
 import { useRealtimeReload } from '@/hooks/useRealtimeReload';
 import { BALANCE_EVENTS } from '@/constants/realtime';
-import { ACTIVE_ORDER_STATUSES } from '@/constants/orderStatus';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { fetchLedgersRequest, fetchWalletsRequest } from '@/navigation/store/actions/walletActions';
 import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
-import { formatUsdt, sum } from '@/utils/decimal';
+import { formatUsdt } from '@/utils/decimal';
 import { formatShortTime } from '@/utils/format';
 
 const PAGE_SIZE = 30;
@@ -24,37 +21,23 @@ export default function WalletScreen() {
   const navigation = useNavigation<any>();
   const { wallets, walletsLoading, ledgers, ledgersTotal } = useAppSelector((s) => s.wallet);
   const wallet = wallets.find((w) => w.currency === 'USDT');
-  const userId = useAppSelector((s) => s.auth.user?.id);
   const [limit, setLimit] = React.useState(PAGE_SIZE);
 
   const loader = React.useCallback(async () => {
     dispatch(fetchWalletsRequest());
     dispatch(fetchLedgersRequest({ currency: 'USDT', limit }));
-    const [withdrawals, topups, deposits, orders] = await Promise.all([
+    const [withdrawals, topups, deposits] = await Promise.all([
       walletApi.listCryptoWithdrawals(limit, 0),
       walletApi.listFiatDeposits(limit, 0),
       walletApi.listCryptoDeposits(limit, 0),
-      p2pOrdersApi.list({ limit }),
     ]);
-    const names = await listingsApi.merchantNames(orders.map((o) => o.listingId));
-    const orderMerchants = new Map(
-      orders.flatMap((o) => (names.has(o.listingId) ? [[o.orderNo, names.get(o.listingId)!] as const] : [])),
-    );
-    // 進行中的出售訂單所鎖定的 USDT
-    const orderLocked = sum(
-      orders
-        .filter((o) => o.sellerId === userId && ACTIVE_ORDER_STATUSES.includes(o.status))
-        .map((o) => o.cryptoAmount),
-    );
     return {
       withdrawals: withdrawals.list,
       topups: topups.list,
       deposits: deposits.list,
-      orderMerchants,
-      orderLocked,
       hasMore: [withdrawals.total, topups.total, deposits.total].some((total) => total > limit),
     };
-  }, [dispatch, limit, userId]);
+  }, [dispatch, limit]);
   const { data, reload } = useFocusData(loader);
   useRealtimeReload(reload, BALANCE_EVENTS);
 
@@ -62,9 +45,7 @@ export default function WalletScreen() {
   const topups = data?.topups ?? [];
   const deposits = data?.deposits ?? [];
   const openTopups = topups.filter((t) => t.status === 'pending');
-  const withdrawing = sumWithdrawing(withdrawals);
-  const topupLocked = sumOpenTopupLocks(topups);
-  const records = buildFundRecords(ledgers, withdrawals, topups, deposits, data?.orderMerchants ?? new Map());
+  const records = buildFundRecords(ledgers, withdrawals, topups, deposits);
   const hasMore = ledgersTotal > limit || Boolean(data?.hasMore);
 
   return (
@@ -82,15 +63,15 @@ export default function WalletScreen() {
           </View>
           <View style={[styles.between, styles.sub]}>
             <Text style={styles.subText}>提幣審核中</Text>
-            <Num style={styles.subValue}>{data ? formatUsdt(withdrawing) : '—'}</Num>
+            <Num style={styles.subValue}>{wallet ? formatUsdt(wallet.withdrawLocked) : '—'}</Num>
           </View>
           <View style={[styles.between, styles.sub]}>
             <Text style={styles.subText}>出售訂單鎖定</Text>
-            <Num style={styles.subValue}>{data ? formatUsdt(data.orderLocked) : '—'}</Num>
+            <Num style={styles.subValue}>{wallet ? formatUsdt(wallet.orderLocked) : '—'}</Num>
           </View>
           <View style={[styles.between, styles.sub]}>
             <Text style={styles.subText}>充值待入帳</Text>
-            <Num style={styles.subValue}>{data ? formatUsdt(topupLocked) : '—'}</Num>
+            <Num style={styles.subValue}>{wallet ? formatUsdt(wallet.depositLocked) : '—'}</Num>
           </View>
         </View>
         <View style={styles.actions}>
