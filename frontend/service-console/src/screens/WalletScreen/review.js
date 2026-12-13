@@ -1,7 +1,7 @@
 import { isValidRejectReason } from 'src/screens/KycScreen/review'
 import { WITHDRAWAL_STATUS_TONE } from 'src/constants/status'
 
-export const WALLET_TABS = ['deposit', 'withdraw']
+export const WALLET_TABS = ['deposit', 'withdraw', 'fiatWithdraw']
 export const PAGE_SIZE = 20
 export const REJECT_REASON_MAX_LENGTH = 100
 

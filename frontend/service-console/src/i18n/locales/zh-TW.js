@@ -205,7 +205,7 @@ export default {
 
   wallet: {
     tabsLabel: '錢包分類',
-    tab: { deposit: '充值列表', withdraw: '下發列表' },
+    tab: { deposit: '充值列表', withdraw: '下發列表', fiatWithdraw: '法幣提領' },
     column: {
       withdrawalNo: '下發單號',
       applicant: '申請方',
@@ -245,6 +245,23 @@ export default {
     reject: '駁回',
     approved: '已通過下發 {{orderNo}}',
     rejected: '已駁回下發 {{orderNo}}',
+    fiat: {
+      statusTabsLabel: '法幣提領狀態',
+      status: { pending: '待審核', approved: '已核可', rejected: '已駁回', all: '全部' },
+      column: { id: '申請編號', userId: '使用者 UID', amount: '金額 TWD', bank: '銀行代碼與帳號', accountName: '戶名', rejectReason: '駁回原因' },
+      empty: '目前沒有法幣提領申請',
+      approve: '核可',
+      approved: '已核可法幣提領 #{{id}}',
+      rejected: '已駁回法幣提領 #{{id}}',
+      approveDialog: {
+        title: '核可法幣提領 #{{id}}',
+        body: '核可後自使用者鎖定餘額扣除 {{amount}} TWD，無法撤銷。請確認已依 {{bank}}（戶名 {{name}}）完成線下匯款。',
+      },
+      rejectDialog: {
+        title: '駁回法幣提領 #{{id}}',
+        body: '鎖定的金額會全額退回使用者可用餘額；駁回原因會顯示給使用者。',
+      },
+    },
     withdrawalHint: '申請下發時，金額已從可用轉為鎖定（下發中）。{{threshold}} USDT 以下自動通過；超過門檻在此人工審核。下發時扣平台手續費與鏈上網路費；駁回則全額退回可用。',
   },
 

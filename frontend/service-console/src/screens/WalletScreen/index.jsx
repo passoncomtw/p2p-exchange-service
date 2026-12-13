@@ -4,6 +4,7 @@ import { useDispatch, useSelector } from 'react-redux'
 import { useSearchParams } from 'react-router'
 import { cryptoWithdrawalsApi } from 'src/apis/cryptoWithdrawals'
 import { depositsApi } from 'src/apis/deposits'
+import { fiatWithdrawalsApi } from 'src/apis/fiatWithdrawals'
 import { settingsApi } from 'src/apis/settings'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
 import { useRequest } from 'console-web/hooks/useRequest'
@@ -18,6 +19,7 @@ import { FilterTabs } from 'src/components/FilterTabs'
 import { PageStack } from 'console-web/components/PageStack'
 import { Pager } from 'src/components/Pager'
 import { DepositPanel } from './DepositPanel'
+import { FiatWithdrawalPanel } from './FiatWithdrawalPanel'
 import { RejectWithdrawalDialog } from './RejectWithdrawalDialog'
 import { WithdrawalTable } from './WithdrawalTable'
 import { PAGE_SIZE, WALLET_TABS } from './review'
@@ -29,6 +31,7 @@ const fetchDepositCount = async () => {
   return totals[0] + totals[1]
 }
 const fetchPendingCount = () => countOf(cryptoWithdrawalsApi.list, { tab: 'pending_review' })
+const fetchPendingFiatCount = () => countOf(fiatWithdrawalsApi.list, { status: 'pending' })
 
 const WalletScreen = () => {
   const { t } = useTranslation()
@@ -51,6 +54,7 @@ const WalletScreen = () => {
   const total = withdrawals.data?.total ?? 0
   const depositCount = useRequest(fetchDepositCount)
   const pendingCount = useRequest(fetchPendingCount)
+  const pendingFiatCount = useRequest(fetchPendingFiatCount)
   const reload = useCallback(() => {
     withdrawals.reload()
     pendingCount.reload()
@@ -64,7 +68,7 @@ const WalletScreen = () => {
     [canViewSettings],
   )
   const { data: threshold } = useRequest(fetchThreshold)
-  const counts = { deposit: depositCount.data, withdraw: pendingCount.data }
+  const counts = { deposit: depositCount.data, withdraw: pendingCount.data, fiatWithdraw: pendingFiatCount.data }
 
   const notify = (type, message) => dispatch(pushNotification({ type, message }))
 
@@ -112,6 +116,7 @@ const WalletScreen = () => {
         </>
       )}
       {tab === 'deposit' && <DepositPanel />}
+      {tab === 'fiatWithdraw' && <FiatWithdrawalPanel canOperate={canOperate} onChanged={pendingFiatCount.reload} />}
       {rejecting && (
         <RejectWithdrawalDialog
           title={t('wallet.rejectDialog.title', { orderNo: rejecting.orderNo })}
