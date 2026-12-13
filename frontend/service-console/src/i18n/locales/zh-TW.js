@@ -250,10 +250,12 @@ export default {
 
   merchant: {
     create: '開通商家',
-    submit: '開通並寄送初始密碼',
+    submit: '開通並產生臨時密碼',
     tabsLabel: '商家狀態',
     created: '已開通商家 {{name}}',
-    createHint: '送出後系統會產生初始密碼寄到登入 Email，商家首次登入須修改密碼並綁定二次驗證，完成後狀態轉為「正常」。',
+    createHint: '送出後畫面會顯示一次性臨時密碼，請交給商家；商家首次登入須修改密碼並綁定二次驗證，完成後狀態轉為「正常」。',
+    account: '帳號安全',
+    accountHint: '重設後商家既有登入立即失效、狀態回到待啟用，需重新完成首次設定。重設密碼保留已綁定的二次驗證。',
     banHint: '停權後該商家所有掛單自動下架，進行中訂單照常完成。',
     records: '充值與下發紀錄',
     noRecords: '尚無紀錄',
@@ -281,10 +283,17 @@ export default {
     action: {
       suspend: '停權',
       resume: '解除停權',
+      resetPassword: '重設密碼',
+      resetTotp: '重設二次驗證',
+    },
+    confirm: {
+      resetPassword: '將為 {{name}} 產生新的臨時密碼，原密碼與登入狀態立即失效。',
+      resetTotp: '將清除 {{name}} 的二次驗證綁定，商家須重新綁定，登入狀態立即失效。',
     },
     notice: {
       suspended: '已停權 {{name}}',
       resumed: '已解除停權 {{name}}',
+      totpReset: '已重設 {{name}} 的二次驗證',
     },
     form: {
       name: '商戶名稱',

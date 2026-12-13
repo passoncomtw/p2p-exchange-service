@@ -9,6 +9,7 @@ import { CHAIN_DEPOSIT_STATUS_TONE, CHAIN_WITHDRAWAL_STATUS_TONE, MERCHANT_STATU
 import { formatDate, formatDateTime, formatUsdt } from 'src/utils/format'
 import { tokens, fontFamily } from 'src/theme/tokens'
 import { canToggleStatus, toggleActionOf, useMerchantStatusToggle } from './useMerchantStatusToggle'
+import { MerchantAccountActions } from './MerchantAccountActions'
 
 const RECORD_KIND = {
   deposit: { tone: CHAIN_DEPOSIT_STATUS_TONE, sign: '+' },
@@ -68,10 +69,11 @@ export const MerchantDrawer = ({ merchantId, onClose, onChanged }) => {
   const { t } = useTranslation()
   const fetchDetail = useCallback(() => merchantsApi.detail(merchantId), [merchantId])
   const detail = useRequest(fetchDetail)
-  const toggle = useMerchantStatusToggle(() => {
+  const refresh = () => {
     detail.reload()
     onChanged()
-  })
+  }
+  const toggle = useMerchantStatusToggle(refresh)
 
   const merchant = detail.data
 
@@ -93,6 +95,11 @@ export const MerchantDrawer = ({ merchantId, onClose, onChanged }) => {
         <Box component="section">
           <Typography component="h3" sx={{ fontSize: 15, fontWeight: 500, mb: '10px' }}>{t('merchant.records')}</Typography>
           <Records detail={merchant} />
+        </Box>
+        <Box component="section">
+          <Typography component="h3" sx={{ fontSize: 15, fontWeight: 500, mb: '10px' }}>{t('merchant.account')}</Typography>
+          <MerchantAccountActions merchant={merchant} onDone={refresh} />
+          <Typography sx={{ mt: '8px', fontSize: 12, lineHeight: 1.6, color: tokens.textMuted }}>{t('merchant.accountHint')}</Typography>
         </Box>
         {canToggleStatus(merchant) && (
           <Box sx={{ display: 'flex', pt: '16px', borderTop: `1px solid ${tokens.bgSubtle}` }}>
