@@ -22,6 +22,7 @@ export default {
     menu: {
       dashboard: '總覽',
       orders: '訂單管理',
+      paymentAnomalies: '付款異常',
       listings: '掛單管理',
       wallet: '充值與下發列表',
       merchants: '商家管理',
@@ -44,6 +45,7 @@ export default {
   pages: {
     dashboard: { title: '總覽', subtitle: '今日交易概況與需要介入的訂單。' },
     orders: { title: '訂單管理', subtitle: '查詢賣幣與買幣訂單，處理放行逾時。' },
+    paymentAnomalies: { title: '付款異常', subtitle: '綠界付款與訂單或充值不一致的紀錄，人工確認後標記已處理。' },
     listings: { title: '掛單管理', subtitle: '監控各商家掛單的額度使用，必要時強制下架。' },
     wallet: { title: '充值與下發列表', subtitle: '使用者與商家的 USDT 充值紀錄，以及下發申請的審核。' },
     merchants: { title: '商家管理', subtitle: '商家帳號開通、狀態與詳情。' },
@@ -54,6 +56,41 @@ export default {
     admins: { title: '管理員帳號', subtitle: '營運人員帳號與角色權限。' },
     settings: { title: '系統設定', subtitle: '交易規則與風控參數。' },
     me: { title: '我的', subtitle: '帳號資料、修改密碼與登入紀錄。' },
+  },
+
+  anomaly: {
+    statusTabsLabel: '處理狀態',
+    typeTabsLabel: '異常類型',
+    allTypes: '全部類型',
+    status: { pending: '待處理', resolved: '已處理' },
+    type: {
+      late_payment: '逾期或無效付款',
+      amount_mismatch: '金額不符',
+      wrong_payment_type: '付款方式不符',
+      callback_missing: '未收到付款通知',
+    },
+    source: { order: '訂單 #{{id}}', deposit: '充值' },
+    column: {
+      createdAt: '發生時間',
+      type: '類型',
+      source: '來源',
+      merchantTradeNo: '特店交易編號',
+      gatewayTradeNo: '綠界交易編號',
+      amount: '付款金額 TWD',
+      status: '狀態',
+      resolution: '處理紀錄',
+    },
+    resolution: '{{name}}・{{time}}：{{note}}',
+    empty: '目前沒有付款異常',
+    resolve: '標記已處理',
+    resolved: '已將 {{tradeNo}} 標記為已處理',
+    resolveDialog: {
+      title: '處理付款異常 {{tradeNo}}',
+      body: '只記錄處理人、時間與說明，不會移動款項或變更訂單、錢包；退款等處理需另行完成。標記後無法改回待處理。',
+      note: '處理說明',
+      noteHint: '1 至 {{max}} 字',
+      confirm: '確認已處理',
+    },
   },
 
   common: {
