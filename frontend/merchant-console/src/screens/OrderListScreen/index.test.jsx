@@ -115,6 +115,23 @@ describe('商戶訂單放行', () => {
     expect(dialog.getByText('我確認放行 9.96 USDT 給此訂單使用者')).toBeInTheDocument()
   })
 
+  it('建立即待放行的買幣訂單（matched）可放行，放行數量取自後端', async () => {
+    const order = { ...ORDER, listingType: 'buy', status: 'matched', paidAmount: null, releasableAmount: '10', releaseDeadline: '2026-12-09T02:15:00Z' }
+    await renderScreen(order)
+    expect(within(screen.getByRole('table')).getByText('待放行')).toBeInTheDocument()
+    const dialog = await openReleaseDialog()
+
+    expect(dialog.getByText('10.00 USDT')).toBeInTheDocument()
+    expect(dialog.getByText('使用者鎖定 → 商戶可用')).toBeInTheDocument()
+    expect(dialog.getByText('我確認放行此訂單，收下使用者的 10.00 USDT')).toBeInTheDocument()
+  })
+
+  it('後端未提供放行數量的訂單（部署前遺留的 matched）不顯示放行按鈕', async () => {
+    await renderScreen({ ...ORDER, status: 'matched', paidAmount: null, releasableAmount: null })
+    expect(screen.getByText('待買家付款')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: RELEASE })).not.toBeInTheDocument()
+  })
+
   it('後端標記逾時者顯示「待放行・已逾時」', async () => {
     await renderScreen({ ...ORDER, releaseOverdue: true })
     expect(screen.getByText('待放行・已逾時')).toBeInTheDocument()
@@ -142,22 +159,22 @@ describe('商戶訂單分頁', () => {
     renderWith({ matched: 3, paid: 45, completed: 7, cancelled: 2 })
     await screen.findByText(ORDER.orderNo)
 
-    expect(screen.getByRole('tab', { name: /待放行\s*45/ })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /待放行\s*48/ })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /已取消\s*2/ })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /全部\s*57/ })).toBeInTheDocument()
-    expect(lastQuery()).toEqual({ status: 'paid', limit: 20, offset: 0 })
+    expect(lastQuery()).toEqual({ status: 'matched,paid', limit: 20, offset: 0 })
 
     fireEvent.click(screen.getByRole('tab', { name: /全部/ }))
     await waitFor(() => expect(lastQuery()).toEqual({ status: undefined, limit: 20, offset: 0 }))
   })
 
   it('換頁查詢下一段，切換分頁回到第一頁', async () => {
-    renderWith({ paid: 45 })
+    renderWith({ matched: 40, paid: 5 })
     await screen.findByText(ORDER.orderNo)
     expect(screen.getByRole('navigation', { name: '訂單分頁' })).toHaveTextContent('第 1–20 筆，共 45 筆')
 
     fireEvent.click(screen.getByRole('button', { name: '下一頁' }))
-    await waitFor(() => expect(lastQuery()).toEqual({ status: 'paid', limit: 20, offset: 20 }))
+    await waitFor(() => expect(lastQuery()).toEqual({ status: 'matched,paid', limit: 20, offset: 20 }))
     fireEvent.click(screen.getByRole('tab', { name: /已完成/ }))
     await waitFor(() => expect(lastQuery()).toEqual({ status: 'completed', limit: 20, offset: 0 }))
   })

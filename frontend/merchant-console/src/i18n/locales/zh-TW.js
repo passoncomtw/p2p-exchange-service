@@ -64,10 +64,11 @@ export default {
   order: {
     tabsLabel: '訂單狀態',
     pagination: '訂單分頁',
-    tab: { paid: '待放行', done: '已完成', cancelled: '已取消', all: '全部' },
+    tab: { pending: '待放行', done: '已完成', cancelled: '已取消', all: '全部' },
     status: {
       matched: '待買家付款',
       paid: '待放行',
+      pending: '待放行',
       overdue: '待放行・已逾時',
       releasing: '放行中',
       completed: '已完成',

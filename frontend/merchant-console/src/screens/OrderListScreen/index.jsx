@@ -13,19 +13,21 @@ import { ordersApi } from 'src/apis/orders'
 import { useRefreshOnChange } from 'src/hooks/useRefreshOnChange'
 import { tokens } from 'src/theme/tokens'
 import { formatFiat, formatUsdt } from 'src/utils/money'
-import { formatListingId, formatTime, maskUid } from 'src/utils/records'
+import { formatListingId, formatTime, maskUid, PENDING_RELEASE_STATUSES, pendingReleaseCount } from 'src/utils/records'
 import { OrderDetail } from './OrderDetail'
 import { canRelease, flowKey, Status } from './orderFields'
 import { ReleaseDialog } from './ReleaseDialog'
 
-const TABS = ['paid', 'done', 'cancelled', 'all']
-// 分頁對應的訂單狀態；放行逾時是 paid 訂單的標記，all 不過濾
-const TAB_STATUS = { paid: 'paid', done: 'completed', cancelled: 'cancelled' }
+const TABS = ['pending', 'done', 'cancelled', 'all']
+// 分頁對應的訂單狀態（逗號分隔）；放行逾時是待放行訂單的標記，all 不過濾
+const TAB_STATUS = { pending: PENDING_RELEASE_STATUSES.join(','), done: 'completed', cancelled: 'cancelled' }
 const PAGE_SIZE = 20
 
-const countOf = (statusCounts, tab) => (tab === 'all'
-  ? Object.values(statusCounts).reduce((total, count) => total + count, 0)
-  : statusCounts[TAB_STATUS[tab]])
+const countOf = (statusCounts, tab) => {
+  if (tab === 'all') return Object.values(statusCounts).reduce((total, count) => total + count, 0)
+  if (tab === 'pending') return pendingReleaseCount(statusCounts)
+  return statusCounts[TAB_STATUS[tab]]
+}
 
 const mutedMono = { fontSize: 13, color: tokens.textMuted }
 const actionSx = { whiteSpace: 'nowrap', minHeight: 40, borderRadius: '8px', fontSize: 14 }
@@ -33,7 +35,7 @@ const actionSx = { whiteSpace: 'nowrap', minHeight: 40, borderRadius: '8px', fon
 const OrderListScreen = () => {
   const { t } = useTranslation()
   const { summary, orderVersion } = useOutletContext()
-  const [tab, setTab] = useState('paid')
+  const [tab, setTab] = useState('pending')
   const [page, setPage] = useState(0)
   const [detail, setDetail] = useState(null)
   const [releasing, setReleasing] = useState(null)

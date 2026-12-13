@@ -7,8 +7,21 @@ export const formatTime = (iso) => {
   }).replace(',', '')
 }
 
+// 待放行由後端判定：可放行的訂單才有 releasableAmount（建立時已有放行期限的 matched，或賣幣掛單的 paid 舊資料）
+export const canRelease = (order) => order.releasableAmount != null
+
+// 待放行訂單的狀態：v1.0.0 起建立即待放行（matched），paid 為舊資料
+export const PENDING_RELEASE_STATUSES = ['matched', 'paid']
+
+export const pendingReleaseCount = (statusCounts) => (statusCounts
+  ? PENDING_RELEASE_STATUSES.reduce((total, status) => total + (statusCounts[status] ?? 0), 0)
+  : 0)
+
 // 放行逾時由後端判定，不是訂單狀態，僅供顯示與分頁
-export const orderStatus = (order) => (order.releaseOverdue ? 'overdue' : order.status)
+export const orderStatus = (order) => {
+  if (order.releaseOverdue) return 'overdue'
+  return canRelease(order) ? 'pending' : order.status
+}
 
 export const formatListingId = (id) => `AD-${id}`
 

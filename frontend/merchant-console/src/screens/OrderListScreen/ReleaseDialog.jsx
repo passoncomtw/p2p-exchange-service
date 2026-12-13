@@ -18,7 +18,7 @@ export const ReleaseDialog = ({ order: row, onClose, onDone }) => {
   const { busy, submit } = useSubmit()
   const { data, error } = useRequest(useCallback(() => ordersApi.get(row.id), [row.id]))
   const order = data ?? {}
-  const ready = Boolean(data) && canRelease(data) && data.releasableAmount != null
+  const ready = Boolean(data) && canRelease(data)
   const type = row.listingType
 
   const release = async () => {
