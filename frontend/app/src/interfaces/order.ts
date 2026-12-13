@@ -37,6 +37,8 @@ export interface Order {
   /** paid 訂單已超過放行期限（仍可放行） */
   releaseOverdue: boolean;
   createdAt: string;
+  /** 掛單擁有者商家名稱；擁有者非商家時為空字串 */
+  merchantName: string;
 }
 
 export interface ListOrdersParams {
@@ -48,6 +50,8 @@ export interface ListOrdersParams {
 
 export interface ListOrdersResponse {
   list: Order[];
+  /** 本人今日計入每日取消上限的次數（不受 role/status/分頁影響） */
+  cancelledToday: number;
 }
 
 export interface CreateOrderParams {
