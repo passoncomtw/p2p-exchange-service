@@ -12,7 +12,7 @@ vi.mock('src/apis/wallet', () => ({
 }))
 
 const ADDRESS = 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7'
-const INFO = { currency: 'USDT', network: 'TRC20', fee: '1', minAmount: '10' }
+const INFO = { currency: 'USDT', network: 'TRC20', fee: '1', networkFee: '0.5', minAmount: '10' }
 
 const renderDialog = (props = {}) => {
   const onDone = vi.fn()
@@ -37,9 +37,11 @@ describe('商戶出金視窗', () => {
   beforeEach(() => walletApi.withdrawInfo.mockResolvedValue(INFO))
   afterEach(() => vi.resetAllMocks())
 
-  it('顯示手續費，填寫完整後可送出', async () => {
+  it('顯示手續費與網路費，填寫完整後顯示預估到帳並可送出', async () => {
     renderDialog()
     await fill('20.5')
+    expect(screen.getByText(/鏈上網路費 0\.50/)).toBeInTheDocument()
+    expect(screen.getByText('19.00 USDT')).toBeInTheDocument()
     expect(submitButton()).toBeEnabled()
   })
 
@@ -59,24 +61,24 @@ describe('商戶出金視窗', () => {
     expect(submitButton()).toBeDisabled()
   })
 
-  it('送出時帶 expectedFee', async () => {
+  it('送出時帶 expectedFee 與 expectedNetworkFee', async () => {
     walletApi.withdraw.mockResolvedValue({ id: 1 })
     const { onDone } = renderDialog()
     await fill('20')
     fireEvent.click(submitButton())
     await waitFor(() => expect(onDone).toHaveBeenCalled())
-    expect(walletApi.withdraw).toHaveBeenCalledWith({ toAddress: ADDRESS, amount: '20', expectedFee: '1' })
+    expect(walletApi.withdraw).toHaveBeenCalledWith({ toAddress: ADDRESS, amount: '20', expectedFee: '1', expectedNetworkFee: '0.5' })
   })
 
   it('手續費已變更（409）時重新取費，不關閉視窗', async () => {
     walletApi.withdraw.mockRejectedValue({ response: { status: 409, data: { message: '手續費已變更' } } })
     const { onDone } = renderDialog()
     await fill('20')
-    walletApi.withdrawInfo.mockResolvedValue({ ...INFO, fee: '2' })
+    walletApi.withdrawInfo.mockResolvedValue({ ...INFO, fee: '2', networkFee: '1' })
     fireEvent.click(submitButton())
 
     expect(await screen.findByText(/扣平台費 2.00/)).toBeInTheDocument()
-    expect(screen.getByText(/手續費已調整/)).toBeInTheDocument()
+    expect(screen.getByText(/手續費或網路費已調整/)).toBeInTheDocument()
     expect(walletApi.withdrawInfo).toHaveBeenCalledTimes(2)
     expect(onDone).not.toHaveBeenCalled()
   })
@@ -84,7 +86,7 @@ describe('商戶出金視窗', () => {
   it('取不到手續費時不能送出', async () => {
     walletApi.withdrawInfo.mockRejectedValue(new Error('network'))
     renderDialog()
-    expect(await screen.findByText('無法取得手續費資訊，暫時不能出金。')).toBeInTheDocument()
+    expect(await screen.findByText('無法取得費用資訊，暫時不能出金。')).toBeInTheDocument()
     expect(submitButton()).toBeDisabled()
   })
 })

@@ -53,6 +53,7 @@ const LEDGER_MOVES = {
   crypto_withdraw: LOCKED,
   fiat_withdraw: LOCKED,
   fee_deduct: LOCKED,
+  network_fee_deduct: LOCKED,
 }
 
 // 後端流水沒有 id，列的 key 以本頁序號代替
