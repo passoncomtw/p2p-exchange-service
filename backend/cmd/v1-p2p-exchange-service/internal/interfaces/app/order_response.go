@@ -33,7 +33,7 @@ type OrderItem struct {
 	PaidAmount *decimal.Decimal `json:"paidAmount" swaggertype:"string" extensions:"x-nullable" example:"299"`
 	// ReleasedAmount 已放行給買方的數量，只有 completed 訂單有值，其餘為 null。
 	ReleasedAmount *decimal.Decimal `json:"releasedAmount" swaggertype:"string" extensions:"x-nullable" example:"9.966666666666666666"`
-	// ReleasableAmount 預計放行數量（依實付金額換算、不超過 cryptoAmount），只有 paid 訂單有值，其餘為 null。
+	// ReleasableAmount 預計放行數量（依實付金額換算、不超過 cryptoAmount；沒有實付金額時為 cryptoAmount），只有待放行訂單有值，其餘為 null。
 	ReleasableAmount *decimal.Decimal `json:"releasableAmount" swaggertype:"string" extensions:"x-nullable" example:"9.966666666666666666"`
 	PaidAt           *string          `json:"paidAt,omitempty" example:"2026-11-21T04:35:00Z"`
 	ConfirmedAt      *string          `json:"confirmedAt,omitempty" example:"2026-11-21T04:40:00Z"`

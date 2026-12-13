@@ -24,7 +24,7 @@ import (
 )
 
 type MerchantOrderService interface {
-	// List 本人為掛單擁有者的訂單（新到舊）；status 為空時不過濾。
+	// List 本人為掛單擁有者的訂單（新到舊）；status 為逗號分隔的狀態，空值不過濾、不在白名單內回 400。
 	List(ctx context.Context, ownerID int64, status string, limit, offset int64) (*merchant_interface.ListOrdersResponse, error)
 	// Summary 本人為掛單擁有者的全部訂單彙總：各狀態筆數與各掛單的成交、保留數量。
 	Summary(ctx context.Context, ownerID int64) (*merchant_interface.OrderSummaryResponse, error)
@@ -75,9 +75,9 @@ func (s *merchantOrderService) List(ctx context.Context, ownerID int64, status s
 	if ownerID <= 0 {
 		return nil, apierrors.ErrUnauthorized
 	}
-	var statuses []string
-	if status != "" {
-		statuses = []string{status}
+	statuses, err := order_service.ParseStatusFilter(status)
+	if err != nil {
+		return nil, err
 	}
 	rows, err := s.orderRepo.List(ctx, ownerID, ownerRole, statuses, limit, offset)
 	if err != nil {

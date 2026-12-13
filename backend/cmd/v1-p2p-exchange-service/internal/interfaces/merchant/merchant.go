@@ -78,9 +78,9 @@ type ListListingsRequest struct {
 	Offset int64  `form:"offset,optional,default=0" default:"0" example:"0"`
 }
 
-// ListOrdersRequest 本人（賣方）訂單列表查詢；status 為空時不過濾。
+// ListOrdersRequest 本人掛單的訂單列表查詢；status 多個以逗號分隔（matched、paid、releasing、completed、cancelled、timeout），空值不過濾。
 type ListOrdersRequest struct {
-	Status string `form:"status,optional" enums:"matched,paid,releasing,completed,cancelled,timeout" example:"paid"`
+	Status string `form:"status,optional" example:"matched,paid"`
 	Limit  int64  `form:"limit,optional,default=20" default:"20" example:"20"`
 	Offset int64  `form:"offset,optional,default=0" default:"0" example:"0"`
 }
