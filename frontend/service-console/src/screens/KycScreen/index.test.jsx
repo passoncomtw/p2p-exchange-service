@@ -52,13 +52,15 @@ describe('營運實名審核', () => {
     expect(kycApi.list).toHaveBeenCalledTimes(1)
   })
 
-  it('欄位依設計稿，不顯示審核人；姓名顯示 — 且不為列表查詢詳情', async () => {
+  it('欄位依設計稿，不顯示審核人；姓名取列表的遮蔽姓名，缺少時顯示 —，且不為列表查詢詳情', async () => {
+    kycApi.list.mockResolvedValue({ list: [{ ...ITEM, maskedName: '王*明' }, { ...ITEM, userId: 22, maskedName: '' }], total: 2 })
     renderScreen()
     await screen.findByText('21')
     expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent))
       .toEqual(['UID', '手機號碼', '姓名', '送出時間', '狀態', '操作'])
     expect(screen.queryByText(/cs001/)).not.toBeInTheDocument()
-    expect(screen.getByText('21').closest('tr').cells[2]).toHaveTextContent('—')
+    expect(screen.getByText('21').closest('tr').cells[2]).toHaveTextContent('王*明')
+    expect(screen.getByText('22').closest('tr').cells[2]).toHaveTextContent('—')
     expect(screen.queryByRole('note')).not.toBeInTheDocument()
     expect(kycApi.detail).not.toHaveBeenCalled()
   })
