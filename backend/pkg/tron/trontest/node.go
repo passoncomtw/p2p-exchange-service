@@ -58,18 +58,28 @@ type Node struct {
 	txs       map[string]Reply
 	solidHead Reply
 	trigger   func(TriggerRequest) Reply
-	broadcast func(map[string]json.RawMessage) Reply
-	calls     []string
-	listMins  []int64
+	createTx  func(TRXTransferRequest) Reply
+	accounts  map[string]Reply
+	// trc20Accounts /v1/accounts/{address} 的回應，依 Base58 地址設定。
+	trc20Accounts map[string]Reply
+	broadcast     func(map[string]json.RawMessage) Reply
+	calls         []string
+	listMins      []int64
 }
 
 // NewNode 啟動假節點；呼叫端負責 Close。
 // 預設：清單為空、交易未固化、固化區塊為目前時間、trigger 回合法交易、broadcast 回成功。
 func NewNode() *Node {
 	n := &Node{
-		addrPages: map[string][][]tron.TRC20Transfer{},
-		infos:     map[string]Reply{},
-		txs:       map[string]Reply{},
+		addrPages:     map[string][][]tron.TRC20Transfer{},
+		infos:         map[string]Reply{},
+		txs:           map[string]Reply{},
+		accounts:      map[string]Reply{},
+		trc20Accounts: map[string]Reply{},
+		createTx: func(req TRXTransferRequest) Reply {
+			spec := LegitTRXSpec(req, time.Now())
+			return TRXCreateReply(spec, spec)
+		},
 		solidHead: JSON(SolidHeadJSON(100, time.Now())),
 		trigger: func(req TriggerRequest) Reply {
 			spec := LegitSpec(req, time.Now())
@@ -176,6 +186,10 @@ const (
 	PathTrigger   = "/wallet/triggersmartcontract"
 	PathBroadcast = "/wallet/broadcasttransaction"
 	PathList      = "trc20-list"
+	PathAccount   = "/wallet/getaccount"
+	PathCreateTx  = "/wallet/createtransaction"
+	// PathTRC20Account /v1/accounts/{address}（帳戶的 TRC-20 餘額）。
+	PathTRC20Account = "trc20-account"
 )
 
 func (n *Node) serve(w http.ResponseWriter, r *http.Request) {
@@ -185,6 +199,9 @@ func (n *Node) serve(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(path, "/v1/accounts/") && strings.HasSuffix(path, "/transactions/trc20") {
 		listAddress = strings.TrimSuffix(strings.TrimPrefix(path, "/v1/accounts/"), "/transactions/trc20")
 		path = PathList
+	} else if strings.HasPrefix(path, "/v1/accounts/") {
+		listAddress = strings.TrimPrefix(path, "/v1/accounts/")
+		path = PathTRC20Account
 	}
 
 	n.mu.Lock()
@@ -201,6 +218,15 @@ func (n *Node) serve(w http.ResponseWriter, r *http.Request) {
 		reply = n.solidHead
 	case PathTrigger:
 		reply = n.triggerLocked(body)
+	case PathCreateTx:
+		reply = n.createTxLocked(body)
+	case PathAccount:
+		reply = n.accountLocked(body)
+	case PathTRC20Account:
+		reply = JSON(`{"success":true,"data":[]}`)
+		if r, ok := n.trc20Accounts[listAddress]; ok {
+			reply = r
+		}
 	case PathBroadcast:
 		var m map[string]json.RawMessage
 		if err := json.Unmarshal(body, &m); err != nil {
