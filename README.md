@@ -357,6 +357,32 @@ nats context add "NGS-Default-CLI" --server "tls://connect.ngs.global" --creds "
 
 `ECPay.BaseURL` 預設為測試站，切換正式站時改為 `https://payment.ecpay.com.tw` 並換成正式的 `MerchantID`、HashKey、HashIV。
 
+### 測試環境帳號與信用卡
+
+以下為綠界公開的測試資料，只能用於測試站。
+
+| 項目 | 值 |
+|------|----|
+| 測試廠商後台 | `https://vendor-stage.ecpay.com.tw/`（帳號 `stagetest3` / 密碼 `test1234`） |
+| MerchantID（一般特店，模擬 3D 驗證） | `3002607` |
+| HashKey | `pwFHCqoQZGmho4w6` |
+| HashIV | `EkRm7iFT261dpevs` |
+
+`config.yaml` 的 `ECPay.MerchantID` 預設為 `2000132`（模擬無 3D 驗證），改用 `3002607` 時須一併把 `ECPAY_HASH_KEY`、`ECPAY_HASH_IV` 換成上表的值；各測試商店的金鑰對照見 [`backend/README.md`](backend/README.md#ecpay-測試環境)。
+
+| 信用卡欄位 | 填寫方式 |
+|------------|----------|
+| 卡號 | `4311-9522-2222-2222`（或 `4311-9511-1111-1111`） |
+| 安全碼（CVV） | `222` |
+| 有效月/年 | 須晚於目前年月，例如 `12/2030`；早於目前年月會判定刷卡失敗 |
+| 3D 驗證簡訊（OTP） | 固定填 `1234`，不會發送真實簡訊 |
+| 持卡人姓名與手機 | 姓名至少 2 個字元，手機只填數字 |
+
+排錯提醒：
+
+- 未收到付款通知時，確認 `ReturnURL`（由 `ECPAY_PUBLIC_BASE_URL` 組成）可由外部經 80 或 443 port 連入，且處理成功回傳 `1|OK`。
+- 測試站信用卡不支援海外卡；分期或特殊卡別需使用對應的測試卡號或測試商店。
+
 ### 本專案的回呼路由
 
 綠界伺服器直接呼叫，不帶 JWT，以 `CheckMacValue` 驗證來源；處理成功回 `1|OK`，否則綠界依其規則重送。
