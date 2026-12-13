@@ -13,6 +13,8 @@ export const NAV_ITEMS = [
   { id: 'admins', path: '/admins', module: 'admins' },
   { id: 'settings', path: '/settings', module: 'settings' },
   { id: 'auditLogs', path: '/audit-logs', module: 'audit' },
+  { id: 'platformWallet', path: '/platform-wallet', module: 'wallet' },
+  { id: 'fundCollection', path: '/fund-collection', module: 'fund_collection' },
 ]
 
 // 不在側邊欄、但需要頁面標題的路由
