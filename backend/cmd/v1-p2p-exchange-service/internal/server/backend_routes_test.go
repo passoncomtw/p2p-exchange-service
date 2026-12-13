@@ -76,6 +76,10 @@ var expectedAccess = map[string]map[perm.Role]bool{
 	"GET /backend/kyc/:id/photos/:side": {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
 	"POST /backend/kyc/:id/approve":     {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
 	"POST /backend/kyc/:id/reject":      {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
+	// 資金歸集（issue #70）：僅超級管理員。
+	"POST /backend/fund-collection/trigger": {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
+	"GET /backend/fund-collection":          {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
+	"GET /backend/fund-collection/:id":      {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
 }
 
 // selfRoutes 須改密碼的帳號仍可呼叫的路由。
@@ -157,7 +161,7 @@ func buildRoutes(t *testing.T, users *fakeBackendUsers) map[string]http.Handler 
 	cfg.Backend.AccessSecret = testBackendSecret
 	authz := middleware.NewBackendAuthz(backend_auth_service.New(cfg, users, nil))
 
-	routes := backendRoutes(nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	routes := backendRoutes(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	for i := range routes {
 		routes[i].Handler = reachedHandler
 	}
@@ -192,7 +196,7 @@ func methodOf(key string) string {
 
 // TestEveryBackendRouteDeclaresPermission 已註冊的 /backend/* 路由與期望表完全一致，且每條都有權限宣告。
 func TestEveryBackendRouteDeclaresPermission(t *testing.T) {
-	routes := backendRoutes(nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	routes := backendRoutes(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	seen := make(map[string]bool)
 	for _, r := range routes {
 		key := r.Method + " " + r.Path

@@ -189,7 +189,7 @@ func newPayHarnessWith(t *testing.T, publisher mq.Publisher) *payHarness {
 	})
 	backendHandler := handlers.NewBackendHandler(nil, nil, nil, k.svc, backendOrders, backenddashboard_service.New(dashboardrepo.New(conn)))
 	for _, r := range wrapBackendRoutes(backendRoutes(backendHandler, nil, nil, nil, anomalyHandler,
-		handlers.NewBackendOrderHandler(backendOrders), nil, nil, nil), authz) {
+		handlers.NewBackendOrderHandler(backendOrders), nil, nil, nil, nil), authz) {
 		if r.Path != "/backend/payment-anomalies" && r.Path != "/backend/dashboard" && !strings.HasPrefix(r.Path, "/backend/orders") {
 			continue
 		}

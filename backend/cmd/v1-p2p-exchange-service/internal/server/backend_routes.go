@@ -20,7 +20,7 @@ type backendRoute struct {
 }
 
 // backendRoutes 列出全部受保護的後台路由（/backend/auth/login 為公開路由，不在此列）。
-func backendRoutes(b *handlers.BackendHandler, a *handlers.BackendAccountHandler, m *handlers.BackendMerchantHandler, k *handlers.BackendKYCHandler, pa *handlers.BackendPaymentAnomalyHandler, o *handlers.BackendOrderHandler, cw *handlers.BackendCryptoWithdrawHandler, dp *handlers.BackendDepositHandler, lg *handlers.BackendLedgerHandler) []backendRoute {
+func backendRoutes(b *handlers.BackendHandler, a *handlers.BackendAccountHandler, m *handlers.BackendMerchantHandler, k *handlers.BackendKYCHandler, pa *handlers.BackendPaymentAnomalyHandler, o *handlers.BackendOrderHandler, cw *handlers.BackendCryptoWithdrawHandler, dp *handlers.BackendDepositHandler, lg *handlers.BackendLedgerHandler, fc *handlers.BackendFundCollectionHandler) []backendRoute {
 	return []backendRoute{
 		{http.MethodGet, "/backend/dashboard", perm.Require(perm.ModuleDashboard, perm.LevelView), b.Dashboard},
 		{http.MethodGet, "/backend/listings", perm.Require(perm.ModuleListings, perm.LevelView), b.ListListings},
@@ -69,6 +69,10 @@ func backendRoutes(b *handlers.BackendHandler, a *handlers.BackendAccountHandler
 		{http.MethodGet, "/backend/kyc/:id/photos/:side", perm.Require(perm.ModuleKYC, perm.LevelFull), k.GetKYCPhoto},
 		{http.MethodPost, "/backend/kyc/:id/approve", perm.Require(perm.ModuleKYC, perm.LevelFull), k.ApproveKYC},
 		{http.MethodPost, "/backend/kyc/:id/reject", perm.Require(perm.ModuleKYC, perm.LevelFull), k.RejectKYC},
+		// 資金歸集（issue #70）：僅超級管理員。
+		{http.MethodPost, "/backend/fund-collection/trigger", perm.Require(perm.ModuleFundCollection, perm.LevelFull), fc.Trigger},
+		{http.MethodGet, "/backend/fund-collection", perm.Require(perm.ModuleFundCollection, perm.LevelFull), fc.List},
+		{http.MethodGet, "/backend/fund-collection/:id", perm.Require(perm.ModuleFundCollection, perm.LevelFull), fc.Get},
 	}
 }
 

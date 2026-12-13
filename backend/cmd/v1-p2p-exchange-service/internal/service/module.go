@@ -8,6 +8,7 @@ import (
 	backenddashboard_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_dashboard"
 	backenddeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_deposit"
 	backendledger_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_ledger"
+	backendfundcollection_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_fund_collection"
 	backend_order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_order"
 	cryptodeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_deposit"
 	cryptowithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_withdraw"
@@ -41,6 +42,7 @@ var Module = fx.Module("service",
 	fx.Provide(backenddeposit_service.New),
 	fx.Provide(backenddashboard_service.New),
 	fx.Provide(backendledger_service.New),
+	fx.Provide(backendfundcollection_service.New),
 	fx.Provide(backend_account_service.New),
 	fx.Provide(merchant_auth_service.New),
 	fx.Provide(merchant_admin_service.New),

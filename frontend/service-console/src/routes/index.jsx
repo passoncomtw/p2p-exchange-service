@@ -21,6 +21,7 @@ const AdminListScreen = Loadable(lazy(() => import('src/screens/AdminListScreen'
 const SettingsScreen = Loadable(lazy(() => import('src/screens/SettingsScreen')))
 const MeScreen = Loadable(lazy(() => import('src/screens/MeScreen')))
 const PlatformWalletScreen = Loadable(lazy(() => import('src/screens/PlatformWalletScreen')))
+const FundCollectionScreen = Loadable(lazy(() => import('src/screens/FundCollectionScreen')))
 
 const SCREENS = {
   '/': DashboardScreen,
@@ -36,6 +37,7 @@ const SCREENS = {
   '/settings': SettingsScreen,
   '/me': MeScreen,
   '/platform-wallet': PlatformWalletScreen,
+  '/fund-collection': FundCollectionScreen,
 }
 
 // 每個頁面的權限模組取自 PAGES，與側邊欄共用同一份對應

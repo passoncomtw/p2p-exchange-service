@@ -18,6 +18,7 @@ import (
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
 	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
 	paymentanomalyrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_anomaly"
+	fundcollectionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/fund_collection"
 	paymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_method"
 	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
 	userrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/user"
@@ -48,4 +49,5 @@ var Module = fx.Module("repository",
 	fx.Provide(orderpaymentrepo.New),
 	fx.Provide(paymentanomalyrepo.New),
 	fx.Provide(dashboardrepo.New),
+	fx.Provide(fundcollectionrepo.New),
 )
