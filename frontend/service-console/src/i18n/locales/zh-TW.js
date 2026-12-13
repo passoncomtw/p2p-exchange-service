@@ -31,6 +31,7 @@ export default {
       ledger: '帳務流水',
       admins: '管理員帳號',
       settings: '系統設定',
+      auditLogs: '稽核紀錄',
     },
   },
 
@@ -55,6 +56,7 @@ export default {
     ledger: { title: '帳務流水', subtitle: '平台所有錢包的可用與鎖定變動。' },
     admins: { title: '管理員帳號', subtitle: '營運人員帳號與角色權限。' },
     settings: { title: '系統設定', subtitle: '交易規則與風控參數。' },
+    auditLogs: { title: '稽核紀錄', subtitle: '訂單狀態、後台登入、掛單與商家操作、實名審核與查看、下單暫停的紀錄。' },
     me: { title: '我的', subtitle: '帳號資料、修改密碼與登入紀錄。' },
   },
 
@@ -91,6 +93,33 @@ export default {
       noteHint: '1 至 {{max}} 字',
       confirm: '確認已處理',
     },
+  },
+
+  audit: {
+    sourceTabsLabel: '紀錄來源',
+    source: {
+      order_status_logs: '訂單狀態',
+      backend_login_logs: '後台登入',
+      listing_operation_logs: '掛單操作',
+      merchant_operation_logs: '商家操作',
+      user_kyc_review_logs: '實名審核',
+      user_kyc_access_logs: '實名查看',
+      user_order_suspension_logs: '下單暫停',
+    },
+    column: { time: '時間', target: '對象', action: '動作', detail: '說明', operator: '操作人' },
+    target: { order: '訂單 #{{id}}', listing: '掛單 #{{id}}', merchant: '商家 #{{id}}', user: '使用者 #{{id}}' },
+    operatorType: { buyer: '買方', seller: '賣方', admin: '營運', system: '系統' },
+    login: {
+      success: '登入成功',
+      failed: '登入失敗：{{reason}}',
+      reason: { unknown_user: '帳號不存在', bad_password: '密碼錯誤', disabled: '帳號已停用', throttled: '嘗試過於頻繁' },
+    },
+    listingAction: { force_cancel: '強制下架' },
+    merchantAction: { create: '開通', suspend: '停權', resume: '解除停權', reset_password: '重設密碼', reset_totp: '重設二次驗證' },
+    kycAction: { approve: '通過', reject: '駁回' },
+    kycResource: { detail: '查看實名資料', photo_front: '查看身分證正面', photo_back: '查看身分證背面' },
+    suspensionAction: { suspend: '暫停下單', resume: '恢復下單' },
+    empty: '沒有紀錄',
   },
 
   common: {

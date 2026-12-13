@@ -20,6 +20,7 @@ const KycScreen = Loadable(lazy(() => import('src/screens/KycScreen')))
 const LedgerScreen = Loadable(lazy(() => import('src/screens/LedgerScreen')))
 const AdminListScreen = Loadable(lazy(() => import('src/screens/AdminListScreen')))
 const SettingsScreen = Loadable(lazy(() => import('src/screens/SettingsScreen')))
+const AuditLogScreen = Loadable(lazy(() => import('src/screens/AuditLogScreen')))
 const MeScreen = Loadable(lazy(() => import('src/screens/MeScreen')))
 
 const SCREENS = {
@@ -35,6 +36,7 @@ const SCREENS = {
   '/ledger': LedgerScreen,
   '/admins': AdminListScreen,
   '/settings': SettingsScreen,
+  '/audit-logs': AuditLogScreen,
   '/me': MeScreen,
 }
 

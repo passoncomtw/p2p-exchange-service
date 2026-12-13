@@ -48,7 +48,7 @@ describe('依角色控管選單與路由', () => {
   beforeAll(() => Promise.all([import('src/screens/DashboardScreen'), import('src/screens/MeScreen')]), 30000)
 
   it.each([
-    ['super', ['總覽', '訂單管理', '付款異常', '掛單管理', '充值與下發列表', '商家管理', '使用者管理', '實名審核', '帳務流水', '管理員帳號', '系統設定']],
+    ['super', ['總覽', '訂單管理', '付款異常', '掛單管理', '充值與下發列表', '商家管理', '使用者管理', '實名審核', '帳務流水', '管理員帳號', '系統設定', '稽核紀錄']],
     ['cs', ['總覽', '訂單管理', '付款異常', '使用者管理', '實名審核']],
     ['finance', ['總覽', '充值與下發列表', '帳務流水']],
   ])('%s 的側邊欄只列出可檢視的頁面', async (role, expected) => {
@@ -69,6 +69,8 @@ describe('依角色控管選單與路由', () => {
     ['cs', '/admins'],
     ['cs', '/wallet'],
     ['cs', '/ledger'],
+    ['cs', '/audit-logs'],
+    ['finance', '/audit-logs'],
     ['finance', '/orders'],
     ['finance', '/payment-anomalies'],
     ['finance', '/members'],
@@ -79,7 +81,7 @@ describe('依角色控管選單與路由', () => {
     expect(await screen.findByText(NO_PERMISSION)).toBeInTheDocument()
   })
 
-  it.each(['/platform-wallet', '/audit-logs'])('已移除的 %s 導回總覽', async (path) => {
+  it.each(['/platform-wallet'])('已移除的 %s 導回總覽', async (path) => {
     renderAt(path, { role: 'super' })
     expect(await screen.findByRole('heading', { level: 1, name: '總覽' })).toBeInTheDocument()
   })
