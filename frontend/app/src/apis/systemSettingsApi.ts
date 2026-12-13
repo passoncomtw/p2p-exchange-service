@@ -3,6 +3,14 @@ import type { ApiResponse } from '@/interfaces/store';
 
 export interface SystemSettings {
   paymentTimeLimitMinutes: number;
+  releaseTimeoutMinutes: number;
+  maxDailyCancellations: number;
+  maxActiveOrders: number;
+  cardDepositMinFiat: number;
+  cardDepositMaxFiat: number;
+  withdrawFee: string;
+  withdrawNetworkFee: string;
+  minWithdrawAmount: string;
 }
 
 export const systemSettingsApi = {

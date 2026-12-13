@@ -7,23 +7,27 @@ import type {
   CreateOrderParams,
 } from '@/interfaces/order';
 
-const listByRole = async (params: ListOrdersParams): Promise<Order[]> => {
+const listByRole = async (params: ListOrdersParams): Promise<ListOrdersResponse> => {
   const response = await httpClientWithAuth.getWithToken<ApiResponse<ListOrdersResponse>>(
     '/app/orders',
     { params }
   );
-  return response.data.data.list;
+  return response.data.data;
 };
 
 export const p2pOrdersApi = {
   // 後端不帶 role 的查詢會失敗，未指定時分別查詢買賣兩方後合併
-  list: async (params?: ListOrdersParams): Promise<Order[]> => {
+  // cancelledToday 不受 role 影響，取 buyer 查詢的值
+  list: async (params?: ListOrdersParams): Promise<ListOrdersResponse> => {
     if (params?.role) return listByRole(params);
     const [bought, sold] = await Promise.all([
       listByRole({ ...params, role: 'buyer' }),
       listByRole({ ...params, role: 'seller' }),
     ]);
-    return [...bought, ...sold].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return {
+      list: [...bought.list, ...sold.list].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      cancelledToday: bought.cancelledToday,
+    };
   },
 
   getById: async (id: number): Promise<Order> => {
