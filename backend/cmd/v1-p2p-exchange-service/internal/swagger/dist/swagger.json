@@ -6513,16 +6513,8 @@
                         "in": "query"
                     },
                     {
-                        "enum": [
-                            "matched",
-                            "paid",
-                            "releasing",
-                            "completed",
-                            "cancelled",
-                            "timeout"
-                        ],
                         "type": "string",
-                        "example": "paid",
+                        "example": "matched,paid",
                         "name": "status",
                         "in": "query"
                     }
@@ -7198,7 +7190,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "依時間新到舊分頁（limit 預設 20、上限 100），回傳 total。\ncategory 篩選分類：deposit 充值（含信用卡充值）、lock 掛單與訂單的鎖定與解除、release 放行轉出、withdraw 提幣（含提幣的鎖定與解除、手續費、網路費）；\nref 為關聯單號前綴搜尋（輸入完整單號即精確），至多 30 字元。",
+                "description": "依時間新到舊分頁（limit 預設 20、上限 100），回傳 total。\ncategory 篩選分類：deposit 充值（含信用卡充值）、lock 掛單與訂單的鎖定與解除、release 放行轉出、receive 放行入帳、withdraw 提幣（含提幣的鎖定與解除、手續費、網路費）；\nref 為關聯單號前綴搜尋（輸入完整單號即精確），至多 30 字元。",
                 "produces": [
                     "application/json"
                 ],
@@ -7212,6 +7204,7 @@
                             "deposit",
                             "lock",
                             "release",
+                            "receive",
                             "withdraw"
                         ],
                         "type": "string",
@@ -8462,7 +8455,7 @@
                     "example": 32.5
                 },
                 "releasableAmount": {
-                    "description": "ReleasableAmount 預計放行數量（依實付金額換算、不超過 cryptoAmount），只有 paid 訂單有值，其餘為 null。",
+                    "description": "ReleasableAmount 預計放行數量（依實付金額換算、不超過 cryptoAmount；沒有實付金額時為 cryptoAmount），只有待放行訂單有值，其餘為 null。",
                     "type": "string",
                     "x-nullable": true,
                     "example": "9.966666666666666666"
@@ -10064,7 +10057,7 @@
                     "example": 32.5
                 },
                 "releasableAmount": {
-                    "description": "ReleasableAmount 預計放行數量（依實付金額換算、不超過 cryptoAmount），只有 paid 訂單有值，其餘為 null。",
+                    "description": "ReleasableAmount 預計放行數量（依實付金額換算、不超過 cryptoAmount；沒有實付金額時為 cryptoAmount），只有待放行訂單有值，其餘為 null。",
                     "type": "string",
                     "x-nullable": true,
                     "example": "9.966666666666666666"
@@ -10250,7 +10243,7 @@
                     "example": 32.5
                 },
                 "releasableAmount": {
-                    "description": "ReleasableAmount 預計放行數量（依實付金額換算、不超過 cryptoAmount），只有 paid 訂單有值，其餘為 null。",
+                    "description": "ReleasableAmount 預計放行數量（依實付金額換算、不超過 cryptoAmount；沒有實付金額時為 cryptoAmount），只有待放行訂單有值，其餘為 null。",
                     "type": "string",
                     "x-nullable": true,
                     "example": "9.966666666666666666"
@@ -12254,7 +12247,7 @@
                     "x-nullable": true
                 },
                 "releasableAmount": {
-                    "description": "ReleasableAmount 預計放行數量（依實付金額換算、不超過 cryptoAmount），只有 paid 訂單有值，其餘為 null。",
+                    "description": "ReleasableAmount 預計放行數量（依實付金額換算、不超過 cryptoAmount；沒有實付金額時為 cryptoAmount），只有待放行訂單有值，其餘為 null。",
                     "type": "string",
                     "x-nullable": true,
                     "example": "9.966666666666666666"
@@ -12424,7 +12417,7 @@
                     "example": 32.5
                 },
                 "releasableAmount": {
-                    "description": "ReleasableAmount 預計放行數量（依實付金額換算、不超過 cryptoAmount），只有 paid 訂單有值，其餘為 null。",
+                    "description": "ReleasableAmount 預計放行數量（依實付金額換算、不超過 cryptoAmount；沒有實付金額時為 cryptoAmount），只有待放行訂單有值，其餘為 null。",
                     "type": "string",
                     "x-nullable": true,
                     "example": "9.966666666666666666"

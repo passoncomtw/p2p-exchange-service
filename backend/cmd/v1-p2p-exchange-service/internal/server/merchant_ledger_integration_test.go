@@ -59,6 +59,8 @@ func TestMerchantLedgerFilters(t *testing.T) {
 			return h.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE wallet_id = $1 AND type IN ('freeze','unfreeze') AND ref_order_no NOT LIKE 'CW%'`, walletID)
 		case "release":
 			return h.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE wallet_id = $1 AND type = 'transfer_out'`, walletID)
+		case "receive":
+			return h.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE wallet_id = $1 AND type = 'transfer_in'`, walletID)
 		default:
 			return h.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE wallet_id = $1 AND (type IN ('withdraw','crypto_withdraw','fiat_withdraw','fee_deduct','network_fee_deduct') OR (type IN ('freeze','unfreeze') AND ref_order_no LIKE 'CW%'))`, walletID)
 		}
@@ -80,6 +82,7 @@ func TestMerchantLedgerFilters(t *testing.T) {
 			"deposit":  {"deposit", "fiat_dep_lock", "fiat_dep_credit", "fiat_dep_release"},
 			"lock":     {"freeze"},
 			"release":  {"transfer_out"},
+			"receive":  {"transfer_in"},
 			"withdraw": {"freeze", "crypto_withdraw", "fee_deduct", "network_fee_deduct"},
 		}
 		for category, types := range wantKinds {
