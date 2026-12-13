@@ -54,12 +54,27 @@ export default function V1OrderDetailScreen() {
     }
   };
 
+  const confirm = async () => {
+    setActing(true);
+    try {
+      await p2pOrdersApi.confirm(data.order.id);
+      dispatch(pushNotification({ type: 'success', message: '已確認放行' }));
+    } catch (e: any) {
+      const message = e?.response?.data?.message || '操作失敗，請稍後再試';
+      dispatch(pushNotification({ type: 'error', message }));
+    } finally {
+      await reload();
+      setActing(false);
+    }
+  };
+
   return (
     <OrderStage
       {...data}
       userSells={data.order.sellerId === userId}
       acting={acting}
       onCancel={cancel}
+      onConfirm={confirm}
       reload={reload}
       refreshing={loading}
     />
@@ -69,6 +84,7 @@ export default function V1OrderDetailScreen() {
 interface StageProps extends OrderView {
   acting: boolean;
   onCancel: () => void;
+  onConfirm: () => void;
   reload?: () => void;
   refreshing?: boolean;
 }
@@ -81,7 +97,7 @@ function OrderStage(props: StageProps) {
   );
 }
 
-function WaitingRelease({ order, merchantName, userSells, acting, onCancel, reload, refreshing }: StageProps) {
+function WaitingRelease({ order, merchantName, userSells, acting, onCancel, onConfirm, reload, refreshing }: StageProps) {
   const navigation = useNavigation<any>();
 
   const confirmCancel = () => {
@@ -91,17 +107,26 @@ function WaitingRelease({ order, merchantName, userSells, acting, onCancel, relo
     ]);
   };
 
+  const confirmRelease = () => {
+    Alert.alert('', '確定要放行這筆訂單？請確認已收到款項。', [
+      { text: '返回', style: 'cancel' },
+      { text: '確認放行', onPress: onConfirm },
+    ]);
+  };
+
+  const footer = userSells && order.status === 'paid' ? (
+    <Button label="確認放行" disabled={acting} onPress={confirmRelease} />
+  ) : order.status === 'matched' ? (
+    <Button label="取消訂單" variant="outline" disabled={acting} onPress={confirmCancel} />
+  ) : undefined;
+
   return (
     <Screen
       title="等待商家放行"
       onBack={() => navigation.popTo('Tabs', { screen: 'Orders' })}
       refreshing={refreshing}
       onRefresh={reload}
-      footer={
-        order.status === 'matched' ? (
-          <Button label="取消訂單" variant="outline" disabled={acting} onPress={confirmCancel} />
-        ) : undefined
-      }
+      footer={footer}
     >
       <Card style={styles.summary}>
         <Hint>{sideLabel(userSells)}</Hint>
