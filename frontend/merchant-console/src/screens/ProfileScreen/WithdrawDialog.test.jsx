@@ -31,6 +31,7 @@ const fill = async (amount, fee = '1.00') => {
   await screen.findByText(new RegExp(`扣平台費 ${fee}`))
   fireEvent.change(screen.getByLabelText('出金地址（TRC20）'), { target: { value: ADDRESS } })
   fireEvent.change(amountInput(), { target: { value: amount } })
+  fireEvent.change(screen.getByLabelText('二次驗證碼'), { target: { value: '123456' } })
 }
 
 describe('商戶出金視窗', () => {
@@ -61,13 +62,20 @@ describe('商戶出金視窗', () => {
     expect(submitButton()).toBeDisabled()
   })
 
-  it('送出時帶 expectedFee 與 expectedNetworkFee', async () => {
+  it('未輸入 6 位數驗證碼時不能送出', async () => {
+    renderDialog()
+    await fill('20')
+    fireEvent.change(screen.getByLabelText('二次驗證碼'), { target: { value: '12345' } })
+    expect(submitButton()).toBeDisabled()
+  })
+
+  it('送出時帶 expectedFee、expectedNetworkFee 與驗證碼', async () => {
     walletApi.withdraw.mockResolvedValue({ id: 1 })
     const { onDone } = renderDialog()
     await fill('20')
     fireEvent.click(submitButton())
     await waitFor(() => expect(onDone).toHaveBeenCalled())
-    expect(walletApi.withdraw).toHaveBeenCalledWith({ toAddress: ADDRESS, amount: '20', expectedFee: '1', expectedNetworkFee: '0.5' })
+    expect(walletApi.withdraw).toHaveBeenCalledWith({ toAddress: ADDRESS, amount: '20', expectedFee: '1', expectedNetworkFee: '0.5', totpCode: '123456' })
   })
 
   it('手續費已變更（409）時重新取費，不關閉視窗', async () => {
@@ -79,6 +87,7 @@ describe('商戶出金視窗', () => {
 
     expect(await screen.findByText(/扣平台費 2.00/)).toBeInTheDocument()
     expect(screen.getByText(/手續費或網路費已調整/)).toBeInTheDocument()
+    expect(screen.getByLabelText('二次驗證碼')).toHaveValue('')
     expect(walletApi.withdrawInfo).toHaveBeenCalledTimes(2)
     expect(onDone).not.toHaveBeenCalled()
   })

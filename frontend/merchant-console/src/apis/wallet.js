@@ -21,6 +21,7 @@ export const walletApi = {
   // 目前的平台手續費、鏈上網路費與單筆最低數量；預估到帳 = 數量 - 手續費 - 網路費
   withdrawInfo: () => server.get('/merchant/wallets/crypto/withdraw-info').then(unwrap),
   // 金額為十進位字串；expectedFee、expectedNetworkFee 為畫面顯示的費用，與目前設定不同時後端回 409 且不建立提幣
-  withdraw: ({ toAddress, amount, expectedFee, expectedNetworkFee }) =>
-    server.post('/merchant/wallets/crypto/withdraw', { toAddress, amount, expectedFee, expectedNetworkFee }).then(unwrap),
+  // totpCode 為 6 位數二次驗證碼，缺漏或錯誤時後端回 400
+  withdraw: ({ toAddress, amount, expectedFee, expectedNetworkFee, totpCode }) =>
+    server.post('/merchant/wallets/crypto/withdraw', { toAddress, amount, expectedFee, expectedNetworkFee, totpCode }).then(unwrap),
 }

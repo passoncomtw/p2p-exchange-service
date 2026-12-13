@@ -11,6 +11,7 @@ import { SUBMIT_RESULT, useSubmit } from 'src/hooks/useSubmit'
 import { tokens } from 'src/theme/tokens'
 import { monoSx } from 'src/theme/sx'
 import { formatUnits, parseAmount, toUnits, truncateUnits } from 'src/utils/money'
+import { isTotpCode } from 'src/utils/totp'
 
 const ADDRESS_PATTERN = /^T[1-9A-HJ-NP-Za-km-z]{33}$/
 // TRC20 USDT 鏈上位數；超過的零頭一律拒絕
@@ -33,6 +34,7 @@ export const WithdrawDialog = ({ available, onClose, onDone }) => {
   const { t } = useTranslation()
   const [address, setAddress] = useState('')
   const [amount, setAmount] = useState('')
+  const [totpCode, setTotpCode] = useState('')
   const [feeNotice, setFeeNotice] = useState(false)
   const { busy, submit } = useSubmit()
   const info = useRequest(useCallback(() => walletApi.withdrawInfo(), []))
@@ -43,21 +45,23 @@ export const WithdrawDialog = ({ available, onClose, onDone }) => {
   const error = fee === null ? null : withdrawError(address, amount, available, fee + networkFee, min)
   const valid = Boolean(fee !== null && address && amount && !error)
   const units = valid ? toUnits(amount) : null
+  const canSubmit = valid && isTotpCode(totpCode)
 
   // 手續費或網路費已變更（409）時重新取費，使用者看到新費用後再送出；
-  // 其他拒絕保留表單；成功或無法確認結果時關閉並重新整理紀錄，避免重複送出
+  // 其他拒絕（例如驗證碼錯誤）保留表單；驗證碼一律清空，因為已送出的驗證碼不能重複使用；成功或無法確認結果時關閉並重新整理紀錄，避免重複送出
   const withdraw = async () => {
     let feeChanged = false
     setFeeNotice(false)
     const result = await submit(async () => {
       try {
-        await walletApi.withdraw({ toAddress: address, amount, expectedFee: info.data.fee, expectedNetworkFee: info.data.networkFee })
+        await walletApi.withdraw({ toAddress: address, amount, expectedFee: info.data.fee, expectedNetworkFee: info.data.networkFee, totpCode })
       } catch (e) {
         feeChanged = e.response?.status === HTTP_CONFLICT
         throw e
       }
     }, t('profile.withdraw.done'))
     if (result === SUBMIT_RESULT.rejected) {
+      setTotpCode('')
       if (feeChanged) {
         setFeeNotice(true)
         info.reload()
@@ -92,12 +96,22 @@ export const WithdrawDialog = ({ available, onClose, onDone }) => {
           <Box component="span" sx={{ ...monoSx, fontWeight: 600 }}>{formatUnits(units - fee - networkFee)} USDT</Box>
         </Box>
       )}
+      <Box component="label" htmlFor="mw-totp" sx={labelSx}>{t('profile.withdraw.totpLabel')}</Box>
+      <TextInput
+        id="mw-totp"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        maxLength={6}
+        placeholder={t('profile.withdraw.totpPlaceholder')}
+        value={totpCode}
+        onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
+      />
       {error && <Box component="p" role="alert" sx={{ m: 0, fontSize: 13, color: tokens.danger }}>{t(`profile.withdraw.error.${error[0]}`, error[1])}</Box>}
       {feeNotice && <Alert severity="warning">{t('profile.withdraw.feeChanged')}</Alert>}
       {info.error && <Alert severity="error">{t('profile.withdraw.infoFailed')}</Alert>}
       <ModalActions>
         <SecondaryButton disabled={busy} onClick={onClose}>{t('common.cancel')}</SecondaryButton>
-        <PrimaryButton disabled={!valid || busy} onClick={withdraw}>{t('profile.withdraw.submit')}</PrimaryButton>
+        <PrimaryButton disabled={!canSubmit || busy} onClick={withdraw}>{t('profile.withdraw.submit')}</PrimaryButton>
       </ModalActions>
     </Modal>
   )
