@@ -1,5 +1,5 @@
 export const ORDER_STATUS_TONE = {
-  matched: 'warning',
+  matched: 'info',
   paid: 'info',
   releasing: 'info',
   overdue: 'alert',

@@ -107,16 +107,16 @@ export default {
       status: '狀態',
       createdAt: '建立時間',
     },
-    // 分頁對應後端 tab；待付款與逾時取消只在「全部」顯示
+    // 待放行含 matched 與舊的 paid（皆不含放行逾時）；逾時取消只在「全部」顯示
     tab: {
-      paid: '待放行',
+      pending: '待放行',
       overdue: '放行逾時',
       completed: '已完成',
       cancelled: '已取消',
     },
     status: {
-      matched: '待付款',
-      paid: '待放行',
+      matched: '待放行',
+      paid: '已付款・待放行',
       releasing: '放行中',
       overdue: '待放行・已逾時',
       completed: '已完成',
