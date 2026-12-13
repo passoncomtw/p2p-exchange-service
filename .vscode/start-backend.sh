@@ -11,4 +11,6 @@ DATABASE_DSN="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@localhost:5432/p2
   NATS_URL="nats://localhost:4222" \
   NATS_USER="${NATS_USER}" \
   NATS_PASSWORD="${NATS_PASSWORD}" \
+  MERCHANT_JWT_ACCESS_SECRET="dev-merchant-secret-key-local-only-32chars" \
+  MERCHANT_TOTP_ENCRYPTION_KEY="V7f1S8OJBws7cc51eTTX4RrJuXGFgm0KVQL79sCLRsI=" \
   go run .
