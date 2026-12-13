@@ -25,7 +25,9 @@ type SystemSettingRepository interface {
 const (
 	settingsColumns = `payment_time_limit_minutes, release_timeout_minutes, order_min_fiat, order_max_fiat,
 		max_active_orders, max_daily_cancellations, withdraw_fee, withdraw_network_fee, withdraw_auto_approve_threshold,
-		card_deposit_min_fiat, card_deposit_max_fiat, rate_source, updated_by, updated_at`
+		card_deposit_min_fiat, card_deposit_max_fiat, rate_source,
+		collection_min_usdt, collection_gas_refill_trx, collection_max_retries,
+		updated_by, updated_at`
 
 	getQuery          = `SELECT ` + settingsColumns + ` FROM system_settings WHERE id = 1`
 	getForUpdateQuery = getQuery + ` FOR UPDATE`
@@ -34,7 +36,8 @@ const (
 		payment_time_limit_minutes = $1, release_timeout_minutes = $2, order_min_fiat = $3, order_max_fiat = $4,
 		max_active_orders = $5, max_daily_cancellations = $6, withdraw_fee = $7, withdraw_network_fee = $8,
 		withdraw_auto_approve_threshold = $9, card_deposit_min_fiat = $10, card_deposit_max_fiat = $11, rate_source = $12,
-		updated_by = $13, updated_at = NOW()
+		collection_min_usdt = $13, collection_gas_refill_trx = $14, collection_max_retries = $15,
+		updated_by = $16, updated_at = NOW()
 		WHERE id = 1`
 
 	appendChangeQuery = `INSERT INTO system_setting_changes (operator_id, old_values, new_values) VALUES ($1, $2::jsonb, $3::jsonb)`
@@ -76,7 +79,9 @@ func (r *systemSettingRepository) UpdateInTx(ctx context.Context, session sqlx.S
 	result, err := session.ExecCtx(ctx, updateQuery,
 		s.PaymentTimeLimitMinutes, s.ReleaseTimeoutMinutes, s.OrderMinFiat, s.OrderMaxFiat,
 		s.MaxActiveOrders, s.MaxDailyCancellations, s.WithdrawFee, s.WithdrawNetworkFee, s.WithdrawAutoApproveThreshold,
-		s.CardDepositMinFiat, s.CardDepositMaxFiat, s.RateSource, operatorID,
+		s.CardDepositMinFiat, s.CardDepositMaxFiat, s.RateSource,
+		s.CollectionMinUsdt, s.CollectionGasRefillTrx, s.CollectionMaxRetries,
+		operatorID,
 	)
 	if err != nil {
 		return err
