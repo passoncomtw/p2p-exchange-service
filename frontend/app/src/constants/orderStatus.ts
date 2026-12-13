@@ -20,3 +20,6 @@ export const sideLabel = (userSells: boolean) => (userSells ? '出售' : '購買
 
 export const flowText = (userSells: boolean) =>
   userSells ? '你的鎖定額度 → 商家可用' : '商家鎖定額度 → 你的可用';
+
+/** 後端回傳掛單擁有者的商戶名稱；擁有者不是商家時為空字串，不顯示內部編號 */
+export const displayMerchantName = (order: Pick<Order, 'merchantName'>) => order.merchantName || '商家';
