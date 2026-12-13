@@ -16,5 +16,8 @@ export const canOperate = (role, module) => levelOf(role, module) === LEVEL.full
 // 強制下架為後端獨立權限（listing_force_cancel），只給超級管理員，權限對照表不列
 export const canForceCancelListing = (role) => role === 'super'
 
+// 手動入金為後端獨立權限（manual_deposit），只給超級管理員
+export const canManualDeposit = (role) => role === 'super'
+
 // 強制取消訂單給超級管理員與客服（後端獨立權限 order_force_cancel）
 export const canForceCancelOrder = (role) => role === 'super' || role === 'cs'

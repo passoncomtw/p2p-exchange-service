@@ -408,6 +408,16 @@ export default {
   },
 
   member: {
+    deposit: {
+      action: '手動入金',
+      title: '手動入金',
+      body: '將直接增加使用者 #{{id}} 的可用餘額，並記入帳務流水，無法撤銷。',
+      currency: '幣別',
+      amount: '金額',
+      amountInvalid: '請輸入大於 0 的數字，小數最多 6 位',
+      confirm: '確認入金',
+      done: '已為使用者 #{{id}} 入金 {{amount}} {{currency}}',
+    },
     suspend: '暫停下單',
     resume: '恢復下單',
     reason: '暫停原因',
