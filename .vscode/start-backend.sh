@@ -3,7 +3,7 @@ set -a
 source "$HOME/Projects/basic-services/.env"
 set +a
 
-cd "$(dirname "$0")/../backend"
+cd "$(dirname "$0")/../backend/cmd/v1-p2p-exchange-service"
 
 DATABASE_DSN="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@localhost:5432/p2p_exchange?sslmode=disable" \
   REDIS_ADDR="localhost:6379" \
@@ -11,4 +11,4 @@ DATABASE_DSN="postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@localhost:5432/p2
   NATS_URL="nats://localhost:4222" \
   NATS_USER="${NATS_USER}" \
   NATS_PASSWORD="${NATS_PASSWORD}" \
-  go run ./cmd/v1-p2p-exchange-service/main.go
+  go run .
