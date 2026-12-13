@@ -2,7 +2,7 @@ import server from './index'
 
 const unwrap = (response) => response.data.data
 
-// 僅超級管理員可用。開通回應含一次性臨時密碼，畫面不讀取也不保存（依設計稿改由寄信通知）。
+// 僅超級管理員可用。開通與重設密碼的回應含一次性臨時密碼，只在對話框顯示一次，不保存。
 export const merchantsApi = {
   // params：{ status, limit, offset }；回 { list, total }
   list: (params) => server.get('/backend/merchants', { params }).then(unwrap),
@@ -12,4 +12,7 @@ export const merchantsApi = {
     server.post('/backend/merchants', { name, legalEntity, taxId, contactName, contactPhone, loginEmail }).then(unwrap),
   suspend: (id) => server.post(`/backend/merchants/${id}/suspend`),
   resume: (id) => server.post(`/backend/merchants/${id}/resume`),
+  // 回 { id, loginEmail, status, temporaryPassword }
+  resetPassword: (id) => server.post(`/backend/merchants/${id}/reset-password`).then(unwrap),
+  resetTotp: (id) => server.post(`/backend/merchants/${id}/reset-totp`),
 }

@@ -87,19 +87,23 @@ describe('開通商家與商家詳情', () => {
     '/merchants/new',
   )
 
-  it('依設計稿說明初始密碼寄到登入 Email', () => {
+  it('說明送出後會顯示一次性臨時密碼', () => {
     renderNewScreen()
-    expect(screen.getByText(/初始密碼寄到登入 Email/)).toBeInTheDocument()
+    expect(screen.getByText(/送出後畫面會顯示一次性臨時密碼/)).toBeInTheDocument()
     expect(screen.queryByRole('note')).not.toBeInTheDocument()
   })
 
-  it('開通仍呼叫 merchants.create，成功後回到列表，不顯示也不保存臨時密碼', async () => {
+  it('開通呼叫 merchants.create，臨時密碼只在對話框顯示一次、不保存，關閉後回到列表', async () => {
     merchantsApi.create.mockResolvedValue({ id: 3, loginEmail: 'owner@example.com', status: 'pending', temporaryPassword: TEMPORARY_PASSWORD })
     renderNewScreen()
 
     fillForm(VALID_FORM)
-    fireEvent.click(screen.getByRole('button', { name: '開通並寄送初始密碼' }))
+    fireEvent.click(screen.getByRole('button', { name: '開通並產生臨時密碼' }))
 
+    const dialog = await screen.findByRole('dialog', { name: '臨時密碼' })
+    expect(dialog).toHaveTextContent(TEMPORARY_PASSWORD)
+    expect(dialog).toHaveTextContent('owner@example.com')
+    fireEvent.click(screen.getByRole('button', { name: '我已記下' }))
     expect(await screen.findByText('merchant-list')).toBeInTheDocument()
     expect(merchantsApi.create).toHaveBeenCalledWith({
       name: '範例商行',
@@ -117,7 +121,7 @@ describe('開通商家與商家詳情', () => {
     renderNewScreen()
 
     fillForm({ ...VALID_FORM, '統一編號（選填）': '1234' })
-    fireEvent.click(screen.getByRole('button', { name: '開通並寄送初始密碼' }))
+    fireEvent.click(screen.getByRole('button', { name: '開通並產生臨時密碼' }))
 
     expect(await screen.findByText('統一編號須為 8 碼數字')).toBeInTheDocument()
     expect(merchantsApi.create).not.toHaveBeenCalled()
@@ -127,7 +131,7 @@ describe('開通商家與商家詳情', () => {
     renderNewScreen()
 
     fillForm({ ...VALID_FORM, 聯絡電話: '02-1234-5678' })
-    fireEvent.click(screen.getByRole('button', { name: '開通並寄送初始密碼' }))
+    fireEvent.click(screen.getByRole('button', { name: '開通並產生臨時密碼' }))
 
     expect(screen.getByRole('alert')).toHaveTextContent('聯絡電話須為 09 開頭 10 碼')
     expect(merchantsApi.create).not.toHaveBeenCalled()
@@ -138,7 +142,7 @@ describe('開通商家與商家詳情', () => {
     renderNewScreen()
 
     fillForm({ ...VALID_FORM, '統一編號（選填）': '' })
-    fireEvent.click(screen.getByRole('button', { name: '開通並寄送初始密碼' }))
+    fireEvent.click(screen.getByRole('button', { name: '開通並產生臨時密碼' }))
 
     await waitFor(() => expect(merchantsApi.create).toHaveBeenCalledWith(expect.objectContaining({ taxId: '' })))
   })
@@ -150,13 +154,13 @@ describe('開通商家與商家詳情', () => {
     renderNewScreen()
 
     fillForm(VALID_FORM)
-    fireEvent.click(screen.getByRole('button', { name: '開通並寄送初始密碼' }))
+    fireEvent.click(screen.getByRole('button', { name: '開通並產生臨時密碼' }))
 
     expect(await screen.findByText('商戶名稱已存在')).toBeInTheDocument()
     expect(screen.queryByText('merchant-list')).not.toBeInTheDocument()
   })
 
-  it('詳情依設計稿顯示基本資料與三項統計，不提供重設密碼與重設二次驗證', async () => {
+  it('詳情顯示基本資料、三項統計與帳號重設按鈕', async () => {
     merchantsApi.detail.mockResolvedValue(DETAIL)
     renderWithStore(<MerchantDrawer merchantId={3} onClose={() => {}} onChanged={() => {}} />)
 
@@ -164,8 +168,8 @@ describe('開通商家與商家詳情', () => {
     expect(screen.getByText('上架中掛單').nextSibling).toHaveTextContent('2')
     expect(screen.getByText('掛單鎖定 USDT').nextSibling).toHaveTextContent('500.00')
     expect(screen.getByText('進行中訂單').nextSibling).toHaveTextContent('3')
-    expect(screen.queryByRole('button', { name: '重設密碼' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '重設二次驗證' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重設密碼' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重設二次驗證' })).toBeInTheDocument()
   })
 
   it('詳情按停權直接呼叫 merchants.suspend，不跳確認', async () => {

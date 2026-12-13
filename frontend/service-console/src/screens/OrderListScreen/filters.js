@@ -1,11 +1,14 @@
 export const ALL = 'all'
-// 依設計稿的狀態分頁；待付款與逾時取消的訂單只在「全部」出現
-export const TABS = [ALL, 'paid', 'overdue', 'completed', 'cancelled']
+// 下單即待放行（matched）；paid 為改版前已標記付款、仍可放行的舊訂單。逾時取消只在「全部」出現
+const PENDING_RELEASE_STATUSES = ['matched', 'paid']
+export const TABS = [ALL, 'pending', 'overdue', 'completed', 'cancelled']
 export const SIDES = [ALL, 'sell', 'buy']
 
 export const inTab = (order, tab) => {
   if (tab === ALL) return true
-  return tab === 'overdue' ? order.releaseOverdue : order.status === tab
+  if (tab === 'overdue') return order.releaseOverdue
+  if (tab === 'pending') return PENDING_RELEASE_STATUSES.includes(order.status) && !order.releaseOverdue
+  return order.status === tab
 }
 
 export const inSide = (order, side) => side === ALL || order.side === side

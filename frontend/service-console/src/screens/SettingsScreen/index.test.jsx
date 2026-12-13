@@ -17,6 +17,7 @@ const SETTINGS = {
   maxActiveOrders: 1,
   maxDailyCancellations: 3,
   withdrawFee: '1',
+  withdrawNetworkFee: '0.5',
   withdrawAutoApproveThreshold: '100',
   cardDepositMinFiat: '300',
   cardDepositMaxFiat: '30000',
@@ -56,7 +57,7 @@ describe('營運系統設定', () => {
     await screen.findByLabelText('放行逾時告警（分鐘）')
     expect([...document.querySelectorAll('label')].map((label) => label.textContent)).toEqual([
       '放行逾時告警（分鐘）', '平台單筆最低（TWD）', '平台單筆最高（TWD）', '使用者同時進行中訂單上限', '每日取消達幾次暫停下單',
-      '下發平台手續費（另加鏈上實際網路費）', '小額下發自動通過門檻（USDT）', '信用卡／匯款充值單筆下限（TWD）', '信用卡／匯款充值單筆上限（TWD）',
+      '下發平台手續費（USDT）', '下發鏈上網路費（USDT）', '小額下發自動通過門檻（USDT）', '信用卡／匯款充值單筆下限（TWD）', '信用卡／匯款充值單筆上限（TWD）',
     ])
     expect(screen.queryByText(/只套用於之後建立的訂單|最後修改|鏈上網路費由平台負擔/)).not.toBeInTheDocument()
   })
@@ -80,6 +81,7 @@ describe('營運系統設定', () => {
       maxActiveOrders: 1,
       maxDailyCancellations: 3,
       withdrawFee: '1',
+      withdrawNetworkFee: '0.5',
       withdrawAutoApproveThreshold: '100',
       cardDepositMinFiat: '300',
       cardDepositMaxFiat: '30000',

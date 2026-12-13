@@ -3,6 +3,7 @@
 export const NAV_ITEMS = [
   { id: 'dashboard', path: '/', module: 'dashboard' },
   { id: 'orders', path: '/orders', module: 'orders', badge: 'overdueReleaseCount' },
+  { id: 'paymentAnomalies', path: '/payment-anomalies', module: 'orders', badge: 'pendingAnomalyCount' },
   { id: 'listings', path: '/listings', module: 'listings' },
   { id: 'wallet', path: '/wallet', module: 'wallet', badge: 'pendingWithdrawalCount' },
   { id: 'merchants', path: '/merchants', module: 'merchants' },
@@ -11,6 +12,7 @@ export const NAV_ITEMS = [
   { id: 'ledger', path: '/ledger', module: 'ledger' },
   { id: 'admins', path: '/admins', module: 'admins' },
   { id: 'settings', path: '/settings', module: 'settings' },
+  { id: 'auditLogs', path: '/audit-logs', module: 'audit' },
 ]
 
 // 不在側邊欄、但需要頁面標題的路由

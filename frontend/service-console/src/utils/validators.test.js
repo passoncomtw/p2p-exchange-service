@@ -26,6 +26,7 @@ describe('validateSettings', () => {
     maxActiveOrders: '1',
     maxDailyCancellations: '3',
     withdrawFee: '1',
+    withdrawNetworkFee: '0.5',
     withdrawAutoApproveThreshold: '100',
     cardDepositMinFiat: '100',
     cardDepositMaxFiat: '50000',
@@ -37,7 +38,7 @@ describe('validateSettings', () => {
     expect(validateSettings({ ...valid, paymentTimeLimitMinutes: '5' })).toEqual({})
     expect(validateSettings({ ...valid, paymentTimeLimitMinutes: '60' })).toEqual({})
     expect(validateSettings({ ...valid, orderMinFiat: '1', orderMaxFiat: '1' })).toEqual({})
-    expect(validateSettings({ ...valid, withdrawFee: '0', withdrawAutoApproveThreshold: '0.0001' })).toEqual({})
+    expect(validateSettings({ ...valid, withdrawFee: '0', withdrawNetworkFee: '0', withdrawAutoApproveThreshold: '0.0001' })).toEqual({})
   })
 
   it('付款時限只接受 5 至 60 的整數', () => {

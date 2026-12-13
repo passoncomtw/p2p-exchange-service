@@ -10,6 +10,7 @@ import { Field } from 'src/components/Field'
 import { FormGrid } from 'src/components/FormGrid'
 import { PageStack } from 'console-web/components/PageStack'
 import { SectionCard } from 'console-web/components/SectionCard'
+import { TemporaryPasswordDialog } from 'src/components/TemporaryPasswordDialog'
 import { isContactPhone, isEmail, isTaxId, MERCHANT_FIELD_MAX_LENGTH } from 'src/utils/validators'
 import { tokens, radius } from 'src/theme/tokens'
 
@@ -39,6 +40,7 @@ const MerchantNewScreen = () => {
   const [form, setForm] = useState(EMPTY_FORM)
   const [error, setError] = useState(null)
   const [submitting, setSubmitting] = useState(false)
+  const [issued, setIssued] = useState(null)
 
   const change = (field) => (event) => {
     setForm({ ...form, [field]: event.target.value })
@@ -56,10 +58,10 @@ const MerchantNewScreen = () => {
     }
     setSubmitting(true)
     try {
-      // 依設計稿初始密碼改由系統寄到登入 Email；回應中的臨時密碼不讀取、不顯示也不保存
-      await merchantsApi.create(values)
+      // 後端沒有寄信功能，臨時密碼只在對話框顯示一次，關閉後回到列表
+      const created = await merchantsApi.create(values)
       dispatch(pushNotification({ type: 'success', message: t('merchant.created', { name: values.name }) }))
-      navigate('/merchants')
+      setIssued(created)
     } catch (requestError) {
       if (!isHandledGlobally(requestError)) setError(apiErrorMessage(requestError, t('common.loadFailed')))
     } finally {
@@ -92,6 +94,9 @@ const MerchantNewScreen = () => {
           </Box>
         </Box>
       </SectionCard>
+      {issued && (
+        <TemporaryPasswordDialog username={issued.loginEmail} temporaryPassword={issued.temporaryPassword} onClose={() => navigate('/merchants')} />
+      )}
     </PageStack>
   )
 }
