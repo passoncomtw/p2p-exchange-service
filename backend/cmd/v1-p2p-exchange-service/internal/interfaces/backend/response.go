@@ -17,7 +17,7 @@ type DashboardResponse struct {
 	Username        string `json:"username" example:"admin001"`
 	Role            string `json:"role" example:"super" enums:"super,cs,finance"`
 	PendingKYCCount int64  `json:"pendingKycCount" example:"3"`
-	// OverdueReleaseCount 放行逾時（已付款且超過放行期限）的訂單數。
+	// OverdueReleaseCount 放行逾時（待放行且超過放行期限）的訂單數。
 	OverdueReleaseCount int64 `json:"overdueReleaseCount" example:"2"`
 	// TodayTradeAmount 台北時間今日完成（completed_at 落在今日）訂單的新台幣成交額（orders.fiat_amount 加總）；字串避免浮點誤差。
 	TodayTradeAmount string `json:"todayTradeAmount" example:"97550"`
@@ -25,10 +25,12 @@ type DashboardResponse struct {
 	TodayTradeCount int64 `json:"todayTradeCount" example:"2"`
 	// ActiveOrderCount 進行中訂單數（matched、paid、releasing；含放行逾時的 paid）。
 	ActiveOrderCount int64 `json:"activeOrderCount" example:"4"`
-	// PendingAnomalyCount 待處理的付款異常數；payment_anomalies 尚無處理狀態，等於異常總筆數。
+	// PendingAnomalyCount 待處理（尚未標記為已處理，status = pending）的付款異常筆數。
 	PendingAnomalyCount int64 `json:"pendingAnomalyCount" example:"1"`
 	// PendingWithdrawalCount 待審核下發（USDT 提幣，status = pending_review）筆數。
 	PendingWithdrawalCount int64 `json:"pendingWithdrawalCount" example:"3"`
+	// PendingFiatWithdrawalCount 待審核法幣提領（status = pending）筆數。
+	PendingFiatWithdrawalCount int64 `json:"pendingFiatWithdrawalCount" example:"1"`
 }
 
 // BackendOrderItem 營運訂單列表的一筆：共用訂單欄位加上最近一次催辦時間。
@@ -201,7 +203,7 @@ type BackendListFiatWithdrawalsResponse struct {
 	Total int64                `json:"total" example:"1"`
 }
 
-// BackendListingItem 營運掛單列表的單筆：掛單欄位加上擁有者名稱（商家為商戶名稱，否則為使用者帳號）、
+// BackendListingItem 營運掛單列表的單筆：掛單欄位加上擁有者名稱（商家為商戶名稱，否則為使用者帳號；帳號為手機號碼時遮蔽中間四碼）、
 // 擁有者的商家 ID（非商家為 0）、matched 與 paid 訂單保留的數量、completed 訂單的成交數量
 // 與進行中訂單（matched、paid、releasing）筆數。
 type BackendListingItem struct {

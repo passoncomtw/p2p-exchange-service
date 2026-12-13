@@ -1,17 +1,13 @@
 import { useEffect, useRef } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
-import { useAppDispatch, useAppSelector } from '../navigation/store/hooks';
-import { fetchOrderListRequest } from '../navigation/store/actions/ordersActions';
-
-const WS_BASE_URL = (process.env.EXPO_PUBLIC_API_BASE_URL || 'https://p2p-exchange-api.passon.tw')
-  .replace(/^https/, 'wss')
-  .replace(/^http/, 'ws');
+import { useAppSelector } from '../navigation/store/hooks';
+import { WS_BASE_URL } from '@/constants/apiConfig';
+import { emitRealtimeEvent } from './realtimeEvents';
 
 const RECONNECT_DELAY_MS = 3000;
 const MAX_RECONNECT_ATTEMPTS = 5;
 
 export function useAppWebSocket(): void {
-  const dispatch = useAppDispatch();
   const token = useAppSelector((state) => state.auth.accessToken);
   const isAuthenticated = useAppSelector((state) => state.auth.isAuthenticated);
 
@@ -42,8 +38,8 @@ export function useAppWebSocket(): void {
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data as string) as { type: string };
-          if (msg?.type === 'order.status.changed') {
-            dispatch(fetchOrderListRequest({ limit: 100 }));
+          if (msg?.type === 'order.status.changed' || msg?.type === 'wallet.balance.changed') {
+            emitRealtimeEvent(msg.type);
           }
         } catch {
           // ignore malformed frames
@@ -78,5 +74,5 @@ export function useAppWebSocket(): void {
       wsRef.current?.close();
       appStateSub.remove();
     };
-  }, [isAuthenticated, token, dispatch]);
+  }, [isAuthenticated, token]);
 }

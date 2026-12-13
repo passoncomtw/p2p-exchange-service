@@ -11,7 +11,8 @@ import (
 
 // fiatDepositColumns 查詢共用欄位；amount 以 ::text 取出避免浮點誤差。
 const fiatDepositColumns = `id, user_id, currency, amount::text, ecpay_order_no, merchant_trade_no, status, payment_type, paid_at,
-	exchange_rate, rate_record_id, rate_source, locked_usdt, credited_usdt, paid_amount, expires_at, notified_at, created_at, updated_at`
+	exchange_rate, rate_record_id, rate_source, locked_usdt, credited_usdt, paid_amount, expires_at, notified_at, created_at, updated_at,
+	payment_method, bank_code, virtual_account, payment_expire_at, page_opened_at`
 
 // ExpiredDeposit 已逾付款期限的 pending 充值訂單。PastGrace 為逾期已超過寬限時間（以資料庫時間判斷）。
 type ExpiredDeposit struct {
@@ -28,12 +29,12 @@ type SettlePayment struct {
 	PaidAt         time.Time       // 只在轉為 paid 時寫入
 }
 
-// FiatDepositRepository 存取 fiat_deposits 表（綠界信用卡充值訂單）。
+// FiatDepositRepository 存取 fiat_deposits 表（綠界充值訂單，信用卡或 ATM）。
 //
 // 狀態轉換一律為條件式 UPDATE（WHERE status = 'pending'），回傳異動筆數：0 代表已被其他流程結案，
 // 呼叫端必須在同一交易內重讀並不再異動錢包。
 type FiatDepositRepository interface {
-	// CreateInTx 新增一筆 pending 充值訂單，expires_at 為資料庫時間加 ttlMinutes 分鐘；回填 ID、CreatedAt 與 ExpiresAt。
+	// CreateInTx 新增一筆 pending 充值訂單（含付款方式），expires_at 為資料庫時間加 ttlMinutes 分鐘；回填 ID、CreatedAt 與 ExpiresAt。
 	// 同一使用者已有 pending 時違反唯一索引 uq_fiat_deposits_one_pending。
 	CreateInTx(ctx context.Context, session sqlx.Session, d *entity.FiatDeposit, ttlMinutes int) error
 	// HasPendingInTx 回傳使用者是否已有 pending 充值訂單。
@@ -42,6 +43,8 @@ type FiatDepositRepository interface {
 	FindByID(ctx context.Context, id int64) (*entity.FiatDeposit, error)
 	// FindByIDInTx 在交易內依主鍵重讀（不加鎖）。
 	FindByIDInTx(ctx context.Context, session sqlx.Session, id int64) (*entity.FiatDeposit, error)
+	// FindByIDForUser 以單一查詢依主鍵與使用者查詢；不存在或不屬於該使用者一律回傳 sqlx.ErrNotFound。
+	FindByIDForUser(ctx context.Context, id, userID int64) (*entity.FiatDeposit, error)
 	// FindByMerchantTradeNo 依平台產生的交易號查詢；查無資料時回傳 sqlx.ErrNotFound。
 	FindByMerchantTradeNo(ctx context.Context, tradeNo string) (*entity.FiatDeposit, error)
 	// ListByUserID 分頁查詢使用者的充值訂單，依建立時間新到舊排序。
@@ -54,6 +57,16 @@ type FiatDepositRepository interface {
 	MarkFailedInTx(ctx context.Context, session sqlx.Session, id int64, p SettlePayment) (int64, error)
 	// ExpireInTx pending → expired，只在 expires_at 已到（資料庫時間）時成立。
 	ExpireInTx(ctx context.Context, session sqlx.Session, id int64) (int64, error)
+	// RecordATMInfo 以單一條件式 UPDATE 寫入 ATM 取號結果（銀行代碼、虛擬帳號、繳費期限），並把付款期限 expires_at
+	// 延長為繳費期限加 atmExpiryGrace（上限為資料庫時間加 atmExpiryCap）；只延長不縮短：計算值早於原 expires_at 時維持原值
+	// （PostgreSQL 的 GREATEST 忽略 NULL，寫入值不會是 NULL）。只在 pending、ATM 且尚未取號時成立，不改狀態、不碰錢包。回傳異動筆數：0 代表已取號過或訂單已非 pending（已付款、未完成或已逾期）。
+	//
+	// 條件不含 expires_at：已過原付款期限但逾期程序尚未處理的訂單仍可延長。與 ExpireInTx 的互斥由同一列的列鎖保證：
+	// 先提交者成立，後執行者在 READ COMMITTED 下對新版本重新評估條件（status 或 expires_at 已不符）而影響 0 列。
+	RecordATMInfo(ctx context.Context, id int64, bankCode, virtualAccount string, paymentExpireAt time.Time) (int64, error)
+	// MarkPageOpened 付款頁開啟時以條件式 UPDATE 記錄 page_opened_at；只在 pending 且從未開啟過時成立，
+	// 回傳異動筆數：0 代表付款頁已開啟過（或訂單已非 pending），不得再送出付款表單（同一交易號綠界只接受一次）。
+	MarkPageOpened(ctx context.Context, id int64) (int64, error)
 	// MarkNotified 記錄收到付款未成功通知的時間；只更新 pending，不結案。
 	MarkNotified(ctx context.Context, id int64) error
 	// ListForAdmin 後台信用卡充值列表：依對外狀態篩選（status 為空代表全部），建立時間新到舊排序，含使用者帳號與對外狀態。
@@ -80,11 +93,11 @@ func (r *fiatDepositRepository) CreateInTx(ctx context.Context, session sqlx.Ses
 	}
 	err := session.QueryRowCtx(ctx, &row,
 		`INSERT INTO fiat_deposits (user_id, currency, amount, merchant_trade_no, status,
-		   exchange_rate, rate_record_id, rate_source, locked_usdt, expires_at)
-		 VALUES ($1, $2, $3, $4, 'pending', $5, $6, $7, $8, NOW() + make_interval(mins => $9))
+		   exchange_rate, rate_record_id, rate_source, locked_usdt, expires_at, payment_method)
+		 VALUES ($1, $2, $3, $4, 'pending', $5, $6, $7, $8, NOW() + make_interval(mins => $9), $10)
 		 RETURNING id, created_at, expires_at`,
 		d.UserID, d.Currency, d.Amount, d.MerchantTradeNo,
-		d.ExchangeRate, d.RateRecordID, d.RateSource, d.LockedUSDT, ttlMinutes,
+		d.ExchangeRate, d.RateRecordID, d.RateSource, d.LockedUSDT, ttlMinutes, d.PaymentMethod,
 	)
 	if err != nil {
 		return err
@@ -108,6 +121,18 @@ func (r *fiatDepositRepository) FindByID(ctx context.Context, id int64) (*entity
 func (r *fiatDepositRepository) FindByIDInTx(ctx context.Context, session sqlx.Session, id int64) (*entity.FiatDeposit, error) {
 	var d entity.FiatDeposit
 	if err := session.QueryRowCtx(ctx, &d, `SELECT `+fiatDepositColumns+` FROM fiat_deposits WHERE id = $1`, id); err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
+
+func (r *fiatDepositRepository) FindByIDForUser(ctx context.Context, id, userID int64) (*entity.FiatDeposit, error) {
+	var d entity.FiatDeposit
+	err := r.db.QueryRowCtx(ctx, &d,
+		`SELECT `+fiatDepositColumns+` FROM fiat_deposits WHERE id = $1 AND user_id = $2`,
+		id, userID,
+	)
+	if err != nil {
 		return nil, err
 	}
 	return &d, nil
@@ -169,6 +194,34 @@ func (r *fiatDepositRepository) ExpireInTx(ctx context.Context, session sqlx.Ses
 		 WHERE id = $1 AND status = 'pending' AND expires_at <= NOW()`,
 		id,
 	))
+}
+
+// ATM 取號後的付款期限：繳費期限之後再保留 atmExpiryGrace 等待付款通知，最長不超過取號當下加 atmExpiryCap，且不早於原付款期限。
+const (
+	atmExpiryGrace = "60 minutes"
+	atmExpiryCap   = "3 days"
+)
+
+// RecordATMInfo 走 database/sql 的原始連線（RawDB，與 go-zero 共用同一個連線池）而不經 go-zero sqlx：
+// go-zero 會把 SQL 連同參數值寫進語句、慢查詢與錯誤日誌，參數含銀行代碼與虛擬帳號。
+func (r *fiatDepositRepository) RecordATMInfo(ctx context.Context, id int64, bankCode, virtualAccount string, paymentExpireAt time.Time) (int64, error) {
+	db, err := r.db.RawDB()
+	if err != nil {
+		return 0, err
+	}
+	return affected(db.ExecContext(ctx,
+		`UPDATE fiat_deposits SET bank_code = $2, virtual_account = $3, payment_expire_at = $4,
+		   expires_at = GREATEST(expires_at, LEAST($4::timestamptz + interval '`+atmExpiryGrace+`', NOW() + interval '`+atmExpiryCap+`')),
+		   updated_at = NOW()
+		 WHERE id = $1 AND status = 'pending' AND payment_method = 'atm' AND virtual_account IS NULL`,
+		id, bankCode, virtualAccount, paymentExpireAt,
+	))
+}
+
+func (r *fiatDepositRepository) MarkPageOpened(ctx context.Context, id int64) (int64, error) {
+	return affected(r.db.ExecCtx(ctx,
+		`UPDATE fiat_deposits SET page_opened_at = NOW(), updated_at = NOW()
+		 WHERE id = $1 AND status = 'pending' AND page_opened_at IS NULL`, id))
 }
 
 func (r *fiatDepositRepository) MarkNotified(ctx context.Context, id int64) error {
@@ -234,7 +287,8 @@ func (r *fiatDepositRepository) ListForAdmin(ctx context.Context, status string,
 		`SELECT t.* FROM (
 		   SELECT d.id, d.user_id, d.currency, d.amount::text AS amount, d.ecpay_order_no, d.merchant_trade_no, d.status, d.payment_type, d.paid_at,
 		     d.exchange_rate, d.rate_record_id, d.rate_source, d.locked_usdt, d.credited_usdt, d.paid_amount, d.expires_at, d.notified_at,
-		     d.created_at, d.updated_at, u.username, `+adminDisplayStatusSQL+` AS display_status
+		     d.created_at, d.updated_at, d.payment_method, d.bank_code, d.virtual_account, d.payment_expire_at, d.page_opened_at,
+		     u.username, `+adminDisplayStatusSQL+` AS display_status
 		   `+adminListFrom+`
 		 ) t
 		 WHERE ($1 = '' OR t.display_status = $1)

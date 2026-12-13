@@ -60,11 +60,6 @@ func NewBackendAuthz(authSvc backend_auth_service.BackendAuthService) *BackendAu
 	return &BackendAuthz{validator: authSvc}
 }
 
-// NewBackendAuthzWithValidator 供測試注入替身。
-func NewBackendAuthzWithValidator(v SessionValidator) *BackendAuthz {
-	return &BackendAuthz{validator: v}
-}
-
 // Require 以權限要求包裝 handler。
 func (a *BackendAuthz) Require(req backend_permission.Requirement, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

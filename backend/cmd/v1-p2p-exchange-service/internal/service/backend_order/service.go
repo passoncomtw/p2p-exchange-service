@@ -39,12 +39,11 @@ const (
 )
 
 var (
-	errInvalidTab        = apierrors.New(http.StatusBadRequest, "tab must be one of matched, paid, overdue, completed, cancelled, timeout")
-	errInvalidPage       = apierrors.New(http.StatusBadRequest, "limit must be 1-100 and offset must not be negative")
-	errReasonInvalid     = apierrors.New(http.StatusBadRequest, "請填寫取消原因（1 至 100 字）")
-	errNotRemindable     = apierrors.New(http.StatusConflict, "訂單尚未放行逾時，或 5 分鐘內已催辦過")
-	errNotCancellable    = apierrors.New(http.StatusConflict, "只有待付款的訂單可以強制取消")
-	errPaymentInProgress = apierrors.New(http.StatusConflict, "訂單有進行中的付款，將依付款期限處理")
+	errInvalidTab     = apierrors.New(http.StatusBadRequest, "tab must be one of matched, paid, overdue, completed, cancelled, timeout")
+	errInvalidPage    = apierrors.New(http.StatusBadRequest, "limit must be 1-100 and offset must not be negative")
+	errReasonInvalid  = apierrors.New(http.StatusBadRequest, "請填寫取消原因（1 至 100 字）")
+	errNotRemindable  = apierrors.New(http.StatusConflict, "訂單尚未放行逾時，或 5 分鐘內已催辦過")
+	errNotCancellable = apierrors.New(http.StatusConflict, "只有待付款的訂單可以強制取消")
 )
 
 type BackendOrderService interface {
@@ -52,7 +51,7 @@ type BackendOrderService interface {
 	List(ctx context.Context, req backend_interface.BackendListOrdersRequest) (*backend_interface.BackendListOrdersResponse, error)
 	// Get 訂單詳情、付款方式、綠界交易編號、處理紀錄與催辦紀錄；不存在回 404。
 	Get(ctx context.Context, orderID int64) (*backend_interface.BackendOrderDetailResponse, error)
-	// Remind 催辦放行逾時的訂單：單一條件式 UPDATE（paid、已逾期、未催辦或上次催辦超過冷卻時間）與催辦紀錄同一交易寫入。
+	// Remind 催辦放行逾時的訂單：單一條件式 UPDATE（matched 或 paid、已逾期、未催辦或上次催辦超過冷卻時間）與催辦紀錄同一交易寫入。
 	// 不存在回 404，不符條件回 409。
 	Remind(ctx context.Context, operatorID, orderID int64) error
 	// ForceCancel 強制取消待付款（matched）訂單並釋放佔用的額度；存在待付款的綠界付款嘗試時回 409。
@@ -258,7 +257,7 @@ func (s *backendOrderService) ForceCancel(ctx context.Context, operatorID, order
 
 	fromStatus := "matched"
 	var locked *entity.Order
-	// 鎖序：訂單列（FOR UPDATE）→ 付款嘗試列 → 掛單列 → 錢包列，與建立付款嘗試、綠界付款確認、取消、逾時一致。
+	// 鎖序：訂單列（FOR UPDATE）→ 付款嘗試列 → 掛單列 → 錢包列，與建立付款嘗試、綠界付款通知、取消一致。
 	// 建立付款嘗試同樣先鎖訂單列並確認 matched，因此強制取消與建立付款嘗試互斥。
 	err = s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		var err error
@@ -269,10 +268,8 @@ func (s *backendOrderService) ForceCancel(ctx context.Context, operatorID, order
 		if locked.Status != fromStatus {
 			return errNotCancellable
 		}
-		// 存在待付款的付款嘗試時，買方可能已在綠界付款，訂單交由付款逾時處理。
-		if _, err := s.paymentRepo.FindPendingByOrderForUpdateInTx(ctx, session, locked.ID); err == nil {
-			return errPaymentInProgress
-		} else if !errors.Is(err, sqlx.ErrNotFound) {
+		// 待付款的付款嘗試在同一交易作廢；之後送達的付款通知只記異常，不影響訂單。
+		if _, err := s.paymentRepo.VoidPendingInTx(ctx, session, locked.ID, 0); err != nil {
 			return err
 		}
 		// 不寫入 cancelled_by_user_id：強制取消不計入任何使用者的每日取消次數。

@@ -25,18 +25,6 @@ export interface MarketListingItem extends ListingItem {
   completedOrders: number;
 }
 
-export interface CreateListingParams {
-  type: 'buy' | 'sell';
-  cryptoCurrency?: string;
-  fiatCurrency?: string;
-  totalAmount: string | number;
-  price: string | number;
-  minOrderFiat: string | number;
-  maxOrderFiat: string | number;
-  paymentTimeLimit?: number;
-  paymentMethodId?: number | null;
-}
-
 export interface ListListingsParams {
   type?: 'buy' | 'sell';
   status?: string;

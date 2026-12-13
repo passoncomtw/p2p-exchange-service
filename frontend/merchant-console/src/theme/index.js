@@ -19,6 +19,8 @@ const theme = createTheme({
   typography: {
     fontFamily: fontFamily.sans,
     button: { textTransform: 'none', fontWeight: 600 },
+    // 行高與字距沿用瀏覽器預設，與設計稿一致
+    body1: { lineHeight: 'normal', letterSpacing: 'normal' },
   },
   components: {
     MuiCssBaseline: {

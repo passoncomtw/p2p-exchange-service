@@ -1,6 +1,6 @@
-// 實名檢查：查詢狀態與送審。Demo 只使用內建測試圖片，不提供相簿或相機選圖。
+// 實名檢查：查詢狀態與送審。照片可拍攝、自相簿選取，Demo 另提供內建測試圖片。
 import * as React from 'react';
-import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, StyleSheet, Text, TouchableOpacity } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { kycApi } from '@/apis/kycApi';
 import { Button, Card, Chip, ErrorText, Field, Hint, Loading, Screen } from '@/components/kit';
@@ -8,13 +8,15 @@ import { KYC_META, isValidIdNumber } from '@/constants/kyc';
 import { KYC_TEST_BACK_IMAGE, KYC_TEST_FRONT_IMAGE, KYC_TEST_IMAGE_MIME } from '@/constants/kycTestImages';
 import { useFocusData } from '@/hooks/useFocusData';
 import { useAppDispatch } from '@/navigation/store/hooks';
+import { pickKycPhoto, type KycPhoto, type KycPhotoSource } from '@/utils/kycPhoto';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import type { KycStatusResponse } from '@/interfaces/kyc';
 import { colors, fontSize, radius, spacing, textStyles } from '@/theme';
 
 const NAME_MAX_LENGTH = 50;
 
-const testImageUri = (base64: string) => `data:${KYC_TEST_IMAGE_MIME};base64,${base64}`;
+const TEST_FRONT: KycPhoto = { base64: KYC_TEST_FRONT_IMAGE, mimeType: KYC_TEST_IMAGE_MIME };
+const TEST_BACK: KycPhoto = { base64: KYC_TEST_BACK_IMAGE, mimeType: KYC_TEST_IMAGE_MIME };
 
 export default function KycScreen({ note: gateNote }: { note?: string }) {
   const dispatch = useAppDispatch();
@@ -27,8 +29,8 @@ export default function KycScreen({ note: gateNote }: { note?: string }) {
 
   const [name, setName] = React.useState('');
   const [idNumber, setIdNumber] = React.useState('');
-  const [front, setFront] = React.useState(false);
-  const [back, setBack] = React.useState(false);
+  const [front, setFront] = React.useState<KycPhoto | null>(null);
+  const [back, setBack] = React.useState<KycPhoto | null>(null);
   const [error, setError] = React.useState('');
   const [submitting, setSubmitting] = React.useState(false);
 
@@ -42,26 +44,26 @@ export default function KycScreen({ note: gateNote }: { note?: string }) {
   const editable = kyc.status === 'none' || kyc.status === 'rejected';
   const trimmedName = name.trim();
   const nameValid = trimmedName !== '' && Array.from(trimmedName).length <= NAME_MAX_LENGTH;
-  const complete = nameValid && isValidIdNumber(idNumber) && front && back;
+  const complete = nameValid && isValidIdNumber(idNumber) && front !== null && back !== null;
 
   const submit = async () => {
     if (!nameValid) return setError(`請輸入姓名（1 至 ${NAME_MAX_LENGTH} 字）`);
     if (!isValidIdNumber(idNumber)) return setError('身分證字號格式不正確');
-    if (!front || !back) return setError('請選擇身分證正反面測試圖片');
+    if (!front || !back) return setError('請提供身分證正反面照片');
     setError('');
     setSubmitting(true);
     try {
       const result = await kycApi.submit({
         name: trimmedName,
         idNumber,
-        frontPhoto: KYC_TEST_FRONT_IMAGE,
-        backPhoto: KYC_TEST_BACK_IMAGE,
+        frontPhoto: front.base64,
+        backPhoto: back.base64,
       });
       setSubmitted(result);
       setName('');
       setIdNumber('');
-      setFront(false);
-      setBack(false);
+      setFront(null);
+      setBack(null);
       dispatch(pushNotification({ type: 'success', message: '實名資料已送出，等待審核' }));
     } catch (e: any) {
       const message = e?.response?.data?.message || '送出失敗，請稍後再試';
@@ -71,7 +73,9 @@ export default function KycScreen({ note: gateNote }: { note?: string }) {
     }
   };
 
-  const footer = editable ? (
+  let footer: React.ReactNode;
+  if (editable) {
+    footer = (
     <Button
       label={kyc.status === 'rejected' ? '重新送出' : '送出審核'}
       onPress={submit}
@@ -79,32 +83,48 @@ export default function KycScreen({ note: gateNote }: { note?: string }) {
       loading={submitting}
       textStyle={styles.submitText}
     />
-  ) : (
-    <Button
-      label="回到市場"
-      onPress={() => navigation.popTo('Tabs', { screen: 'Trade' })}
-      textStyle={styles.submitText}
-    />
-  );
+    );
+  } else if (kyc.status === 'approved') {
+    footer = (
+      <Button
+        label="回到掛單"
+        onPress={() => navigation.popTo('Tabs', { screen: 'Trade' })}
+        textStyle={styles.submitText}
+      />
+    );
+  }
 
-  const photo = (selected: boolean, label: string, base64: string, select: () => void) => (
+  const choose = async (source: KycPhotoSource, select: (photo: KycPhoto) => void) => {
+    setError('');
+    try {
+      const picked = await pickKycPhoto(source);
+      if (picked) select(picked);
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
+
+  // 畫面只有一個按鈕，照片來源以選單挑選
+  const photoField = (value: KycPhoto | null, label: string, sample: KycPhoto, select: (photo: KycPhoto) => void) => (
     <TouchableOpacity
       style={styles.photo}
-      onPress={() => {
-        select();
-        setError('');
-      }}
       accessibilityRole="button"
-      accessibilityLabel={selected ? `${label}已選擇測試圖片` : `使用${label}測試圖片`}
+      onPress={() =>
+        Alert.alert(`${label}照片`, 'Demo 版本請使用測試圖片', [
+          {
+            text: '測試圖片',
+            onPress: () => {
+              select(sample);
+              setError('');
+            },
+          },
+          { text: '拍照', onPress: () => choose('camera', select) },
+          { text: '相簿', onPress: () => choose('library', select) },
+          { text: '取消', style: 'cancel' },
+        ])
+      }
     >
-      {selected ? (
-        <View style={styles.photoSelected}>
-          <Image source={{ uri: testImageUri(base64) }} style={styles.photoImage} resizeMode="contain" />
-          <Text style={textStyles.caption}>{`${label}：測試圖片`}</Text>
-        </View>
-      ) : (
-        <Text style={textStyles.body}>{`使用${label}測試圖片`}</Text>
-      )}
+      <Text style={textStyles.body}>{value ? `${label}已選擇` : `選擇${label}照片`}</Text>
     </TouchableOpacity>
   );
 
@@ -121,25 +141,27 @@ export default function KycScreen({ note: gateNote }: { note?: string }) {
           {kyc.status === 'rejected' && kyc.rejectReason ? `駁回原因：${kyc.rejectReason}。` : ''}
           {meta.text}
         </Text>
-        {kyc.maskedIdNumber ? <Text style={textStyles.caption}>{`身分證字號：${kyc.maskedIdNumber}`}</Text> : null}
       </Card>
       {editable ? (
         <>
           <Text style={[styles.banner, styles.demoBanner]}>
-            Demo 版本：只使用測試資料，不要輸入或上傳真實證件與個人資料。
+            Demo 版本：請使用測試資料，不要上傳真實證件。
           </Text>
           <Card style={styles.form}>
+            <Text style={textStyles.label}>姓名</Text>
             <Field
-              label="姓名"
+              accessibilityLabel="姓名"
               value={name}
               onChangeText={(v) => {
                 setName(v);
                 setError('');
               }}
               placeholder="測試姓名"
+              boxStyle={styles.inputBox}
             />
+            <Text style={textStyles.label}>身分證字號</Text>
             <Field
-              label="身分證字號"
+              accessibilityLabel="身分證字號"
               value={idNumber}
               onChangeText={(v) => {
                 setIdNumber(v.trim().toUpperCase().slice(0, 10));
@@ -147,13 +169,13 @@ export default function KycScreen({ note: gateNote }: { note?: string }) {
               }}
               placeholder="例如 A123456789（測試值）"
               autoCapitalize="characters"
-              mono
+              boxStyle={styles.inputBox}
             />
           </Card>
           <Card style={styles.form}>
-            <Text style={textStyles.label}>身分證照片（Demo 使用內建測試圖片）</Text>
-            {photo(front, '正面', KYC_TEST_FRONT_IMAGE, () => setFront(true))}
-            {photo(back, '反面', KYC_TEST_BACK_IMAGE, () => setBack(true))}
+            <Text style={textStyles.label}>身分證照片（測試圖片）</Text>
+            {photoField(front, '正面', TEST_FRONT, setFront)}
+            {photoField(back, '反面', TEST_BACK, setBack)}
           </Card>
           <ErrorText>{error}</ErrorText>
         </>
@@ -177,17 +199,16 @@ const styles = StyleSheet.create({
   status: { paddingVertical: spacing.xl, gap: 6 },
   statusText: { ...textStyles.small, lineHeight: 21, color: colors.textStrong },
   form: { paddingVertical: spacing.xl },
+  // 設計稿為內容高 50 加上下邊框
+  inputBox: { height: 52 },
   photo: {
     minHeight: 46,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: spacing.sm,
     borderRadius: radius.md,
     borderWidth: 1.5,
     borderStyle: 'dashed',
     borderColor: colors.borderDashed,
     backgroundColor: colors.bgSubtle,
   },
-  photoSelected: { alignItems: 'center', gap: spacing.xs },
-  photoImage: { width: 164, height: 52 },
 });

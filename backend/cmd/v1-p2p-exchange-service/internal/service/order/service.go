@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
@@ -18,7 +20,6 @@ import (
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
 	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
-	paymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_method"
 	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	kyc_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/kyc"
@@ -26,7 +27,9 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/ordersuspension"
 	apierrors "p2p-exchange/internal/errors"
 	"p2p-exchange/internal/money"
+	"p2p-exchange/pkg/appevent"
 	"p2p-exchange/pkg/mq"
+	"p2p-exchange/pkg/notification"
 	pkgws "p2p-exchange/pkg/ws"
 
 	"github.com/shopspring/decimal"
@@ -46,7 +49,7 @@ const supportedFiatCurrency = "TWD"
 
 var errFiatCurrencyNotSupported = apierrors.New(400, "listing fiat currency is not supported")
 
-// errListingNotTradable 掛單不符合可成交條件（非 sell、非 active，或擁有者不是 active 商家）。
+// errListingNotTradable 掛單不符合可成交條件（類型不是 sell 或 buy、非 active，或擁有者不是 active 商家）。
 var errListingNotTradable = apierrors.New(400, "listing is not available")
 
 // errInvalidFiatAmount 下單金額以新台幣元計，只接受正整數。
@@ -55,18 +58,14 @@ var errInvalidFiatAmount = apierrors.New(400, "fiatAmount must be a positive who
 // errFiatAmountTooSmall 下單金額依單價換算後的加密貨幣數量為 0。
 var errFiatAmountTooSmall = apierrors.New(400, "fiatAmount is too small for the listing price")
 
-// errECPayOrderManualPay 綠界付款的訂單只能由綠界付款確認轉為已付款，不可手動標記。
-var errECPayOrderManualPay = apierrors.New(400, "this order must be paid through ECPay")
-
-// errECPayOrderSellerCancel 綠界付款的訂單在待付款時只有買方可取消。
+// errECPayOrderSellerCancel 綠界付款管道的訂單，掛單擁有者不可取消（只有吃單者可取消）。
 var errECPayOrderSellerCancel = apierrors.New(400, "seller cannot cancel an ECPay order awaiting payment")
 
 type OrderService interface {
 	Create(ctx context.Context, uid int64, req app_interface.CreateOrderRequest) (*app_interface.CreateOrderResponse, error)
 	List(ctx context.Context, uid int64, req app_interface.ListOrdersRequest) (*app_interface.ListOrdersResponse, error)
 	// Get 回傳訂單詳情；只有該筆訂單的買方或賣方可查詢，其他人一律視為訂單不存在。
-	Get(ctx context.Context, uid, id int64) (*app_interface.OrderItem, error)
-	Pay(ctx context.Context, uid, id int64) error
+	Get(ctx context.Context, uid, id int64) (*app_interface.AppOrderItem, error)
 	Confirm(ctx context.Context, uid, id int64) error
 	Cancel(ctx context.Context, uid int64, req app_interface.CancelOrderRequest) error
 }
@@ -76,7 +75,6 @@ type orderService struct {
 	mqPublisher    mq.Publisher
 	orderRepo      orderrepo.OrderRepository
 	listingRepo    listingrepo.ListingRepository
-	paymentRepo    paymentrepo.PaymentMethodRepository
 	walletRepo     walletrepo.WalletRepository
 	escrowRepo     escrowrepo.EscrowRepository
 	statusLogRepo  orderstatuslogrepo.OrderStatusLogRepository
@@ -93,7 +91,6 @@ type Params struct {
 	MQPublisher   mq.Publisher
 	OrderRepo     orderrepo.OrderRepository
 	ListingRepo   listingrepo.ListingRepository
-	PaymentRepo   paymentrepo.PaymentMethodRepository
 	WalletRepo    walletrepo.WalletRepository
 	EscrowRepo    escrowrepo.EscrowRepository
 	StatusLogRepo orderstatuslogrepo.OrderStatusLogRepository
@@ -113,7 +110,6 @@ func New(p Params) OrderService {
 		mqPublisher:    p.MQPublisher,
 		orderRepo:      p.OrderRepo,
 		listingRepo:    p.ListingRepo,
-		paymentRepo:    p.PaymentRepo,
 		walletRepo:     p.WalletRepo,
 		escrowRepo:     p.EscrowRepo,
 		statusLogRepo:  p.StatusLogRepo,
@@ -137,9 +133,6 @@ func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.
 		return nil, errInvalidFiatAmount
 	}
 
-	// 收款帳戶查詢走連線池而非交易 session，必須在交易外完成：交易已持有一條連線時再向連線池要第二條，
-	// 並發量高時會耗盡連線池而互相等待。只有吃 buy 掛單（且掛單未指定收款帳戶）時才會用到結果。
-	takerPaymentMethods, takerPaymentErr := s.paymentRepo.FindByUserID(ctx, uid)
 	paymentChannel := s.newOrderPaymentChannel()
 
 	var order *entity.Order
@@ -155,7 +148,7 @@ func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.
 			return err
 		}
 
-		// 可成交條件（與市場列表相同）：sell、active、擁有者為 active 商家；金額下限由 buildOrder 檢查。
+		// 可成交條件（與市場列表相同）：sell 或 buy、active、擁有者為 active 商家；金額下限由 buildOrder 檢查。
 		// 商家狀態不加鎖讀取：停權交易會先鎖商家列再鎖掛單列，本交易已持有掛單列鎖，不可再等商家列。
 		if err := s.requireTradableInTx(ctx, session, listing); err != nil {
 			return err
@@ -180,7 +173,7 @@ func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.
 			return err
 		}
 
-		order, err = buildOrder(uid, listing, req.FiatAmount.Decimal, settings, takerPaymentMethods, takerPaymentErr)
+		order, err = buildOrder(uid, listing, req.FiatAmount.Decimal, settings)
 		if err != nil {
 			return err
 		}
@@ -238,7 +231,7 @@ func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.
 
 // requireTradableInTx 由伺服器強制可成交條件的類型、狀態與擁有者部分（必須在取得掛單列鎖之後呼叫）。
 func (s *orderService) requireTradableInTx(ctx context.Context, session sqlx.Session, listing *entity.Listing) error {
-	if listing.Type != entity.ListingTypeSell || listing.Status != entity.ListingStatusActive {
+	if !isTradableType(listing.Type) || listing.Status != entity.ListingStatusActive {
 		return errListingNotTradable
 	}
 	ownerStatus, err := s.listingRepo.FindOwnerMerchantStatusInTx(ctx, session, listing.UserID)
@@ -249,6 +242,11 @@ func (s *orderService) requireTradableInTx(ctx context.Context, session sqlx.Ses
 		return errListingNotTradable
 	}
 	return nil
+}
+
+// isTradableType 可成交的掛單類型：sell（吃單者為買方）與 buy（吃單者為賣方）。
+func isTradableType(listingType string) bool {
+	return listingType == entity.ListingTypeSell || listingType == entity.ListingTypeBuy
 }
 
 // requireTakerWithinLimitsInTx 吃單者的進行中訂單與今日本人取消或付款逾時的訂單（皆只計本人為吃單者的訂單）不得達到系統上限。
@@ -281,10 +279,10 @@ func newOrderNo(now time.Time) string {
 // buildOrder 以鎖內讀到的掛單與系統設定再驗證吃單條件並組出訂單（尚未寫入）。
 // 吃單者輸入法幣金額（新台幣元），加密貨幣數量依掛單單價以 money.FiatToCrypto 換算（無條件捨去，乘回單價不大於法幣金額）；
 // 換算量超過掛單剩餘量時拒絕，不自動調整金額。
-// 付款時限取自系統設定，不取自掛單；法幣金額須同時落在掛單與系統的單筆上下限內（系統上下限以 TWD 計）。
+// 付款時限與放行期限（下單時間 + 放行逾時分鐘數）取自系統設定，不取自掛單；法幣金額須同時落在掛單與系統的單筆上下限內（系統上下限以 TWD 計）。
 // 本版不收手續費：訂單的各項手續費皆為 0，應付總額等於法幣金額。
 // takerPaymentMethods / takerPaymentErr 為交易外查到的吃單者收款帳戶，只在 buy 掛單未指定收款帳戶時使用。
-func buildOrder(uid int64, listing *entity.Listing, fiatAmount decimal.Decimal, settings *entity.SystemSettings, takerPaymentMethods []*entity.PaymentMethod, takerPaymentErr error) (*entity.Order, error) {
+func buildOrder(uid int64, listing *entity.Listing, fiatAmount decimal.Decimal, settings *entity.SystemSettings) (*entity.Order, error) {
 	// 買賣方為同一人沒有合法的交易意義，且屬於單一帳號自行造幣的路徑，一律拒絕。
 	if listing.UserID == uid {
 		return nil, apierrors.New(400, "cannot take own listing")
@@ -332,18 +330,17 @@ func buildOrder(uid int64, listing *entity.Listing, fiatAmount decimal.Decimal, 
 		buyerID = listing.UserID
 	}
 
-	var paymentMethodID int64
+	// 收款帳戶沿用掛單指定的帳戶；掛單未指定時為 NULL，建單不要求收款帳戶。
+	var paymentMethodID *int64
 	if listing.PaymentMethodID != nil {
-		paymentMethodID = *listing.PaymentMethodID
-	} else if listing.Type == "buy" {
-		if takerPaymentErr != nil || len(takerPaymentMethods) == 0 {
-			return nil, apierrors.New(400, "seller has no active payment method")
-		}
-		paymentMethodID = takerPaymentMethods[0].ID
+		id := *listing.PaymentMethodID
+		paymentMethodID = &id
 	}
 
+	now := time.Now()
+	releaseDeadline := ReleaseDeadlineFor(now, settings)
 	return &entity.Order{
-		OrderNo:           newOrderNo(time.Now()),
+		OrderNo:           newOrderNo(now),
 		ListingID:         listing.ID,
 		ListingType:       listing.Type,
 		SellerID:          sellerID,
@@ -362,23 +359,78 @@ func buildOrder(uid int64, listing *entity.Listing, fiatAmount decimal.Decimal, 
 		PaymentMethodID:   paymentMethodID,
 		Status:            "matched",
 		PaymentChannel:    entity.PaymentChannelManual,
-		PaymentDeadline:   time.Now().Add(time.Duration(settings.PaymentTimeLimitMinutes) * time.Minute),
+		PaymentDeadline:   now.Add(time.Duration(settings.PaymentTimeLimitMinutes) * time.Minute),
+		ReleaseDeadline:   &releaseDeadline,
 	}, nil
 }
 
 func (s *orderService) List(ctx context.Context, uid int64, req app_interface.ListOrdersRequest) (*app_interface.ListOrdersResponse, error) {
-	rows, err := s.orderRepo.List(ctx, uid, req.Role, req.Status, req.Limit, req.Offset)
+	statuses, err := ParseStatusFilter(req.Status)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.orderRepo.List(ctx, uid, req.Role, statuses, req.Limit, req.Offset)
 	if err != nil {
 		return nil, apierrors.ErrInternal
 	}
-	list := make([]app_interface.OrderItem, 0, len(rows))
-	for _, row := range rows {
-		list = append(list, ToOrderItem(row))
+	list, err := s.toAppOrderItems(ctx, rows)
+	if err != nil {
+		return nil, apierrors.ErrInternal
 	}
-	return &app_interface.ListOrdersResponse{List: list}, nil
+	cancelledToday, err := s.orderRepo.CountCancelledByTakerToday(ctx, uid)
+	if err != nil {
+		return nil, apierrors.ErrInternal
+	}
+	return &app_interface.ListOrdersResponse{List: list, CancelledToday: cancelledToday}, nil
 }
 
-func (s *orderService) Get(ctx context.Context, uid, id int64) (*app_interface.OrderItem, error) {
+// orderStatuses App 訂單列表 status 參數可用的狀態。
+var orderStatuses = []string{"matched", "paid", "releasing", "completed", "cancelled", "timeout"}
+
+var errInvalidStatusFilter = apierrors.New(400, "status 只接受 matched、paid、releasing、completed、cancelled、timeout，多個以逗號分隔")
+
+// ParseStatusFilter 解析逗號分隔的 status（App 與商戶訂單列表共用）：空值不篩選；每一項去除前後空白後須在 orderStatuses 內，任一不符回 400。
+func ParseStatusFilter(raw string) ([]string, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	parts := strings.Split(raw, ",")
+	statuses := make([]string, 0, len(parts))
+	for _, part := range parts {
+		status := strings.TrimSpace(part)
+		if !slices.Contains(orderStatuses, status) {
+			return nil, errInvalidStatusFilter
+		}
+		statuses = append(statuses, status)
+	}
+	return statuses, nil
+}
+
+// toAppOrderItems 組出 App 訂單回應；掛單擁有者的商戶名稱以一次查詢取得，不是商家的擁有者為空字串。
+func (s *orderService) toAppOrderItems(ctx context.Context, orders []*entity.Order) ([]app_interface.AppOrderItem, error) {
+	items := make([]app_interface.AppOrderItem, 0, len(orders))
+	if len(orders) == 0 {
+		return items, nil
+	}
+	ownerIDs := make([]int64, 0, len(orders))
+	seen := make(map[int64]bool, len(orders))
+	for _, o := range orders {
+		if id := o.OwnerID(); id > 0 && !seen[id] {
+			seen[id] = true
+			ownerIDs = append(ownerIDs, id)
+		}
+	}
+	names, err := s.orderRepo.MerchantNames(ctx, ownerIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range orders {
+		items = append(items, app_interface.AppOrderItem{OrderItem: ToOrderItem(o), MerchantName: names[o.OwnerID()]})
+	}
+	return items, nil
+}
+
+func (s *orderService) Get(ctx context.Context, uid, id int64) (*app_interface.AppOrderItem, error) {
 	if uid <= 0 {
 		return nil, apierrors.ErrUnauthorized
 	}
@@ -393,57 +445,11 @@ func (s *orderService) Get(ctx context.Context, uid, id int64) (*app_interface.O
 	if order.BuyerID != uid && order.SellerID != uid {
 		return nil, apierrors.ErrNotFound
 	}
-	item := ToOrderItem(order)
-	return &item, nil
-}
-
-func (s *orderService) Pay(ctx context.Context, uid, id int64) error {
-	order, err := s.orderRepo.FindByID(ctx, id)
+	items, err := s.toAppOrderItems(ctx, []*entity.Order{order})
 	if err != nil {
-		if err == sqlx.ErrNotFound {
-			return apierrors.ErrNotFound
-		}
-		return apierrors.ErrInternal
+		return nil, apierrors.ErrInternal
 	}
-	if order.BuyerID != uid {
-		return apierrors.ErrForbidden
-	}
-	if order.PaymentChannel == entity.PaymentChannelECPay {
-		return errECPayOrderManualPay
-	}
-	if order.Status != "matched" {
-		return apierrors.New(400, "order is not in matched status")
-	}
-
-	// 放行期限取自當下的系統設定，讀不到一律拒絕，不轉換狀態。
-	settings, err := s.settingRepo.Get(ctx)
-	if err != nil {
-		return apierrors.ErrInternal
-	}
-
-	fromStatus := "matched"
-	now := time.Now()
-	n, err := s.orderRepo.UpdateStatus(ctx, id, fromStatus, "paid", map[string]interface{}{
-		"paid_at":          now,
-		"release_deadline": ReleaseDeadlineFor(now, settings),
-	})
-	if err != nil {
-		return apierrors.ErrInternal
-	}
-	if n == 0 {
-		return errOrderStatusChanged
-	}
-
-	_ = s.statusLogRepo.Append(ctx, &orderstatuslogrepo.OrderStatusLog{
-		OrderID:      id,
-		FromStatus:   &fromStatus,
-		ToStatus:     "paid",
-		OperatorType: "buyer",
-		OperatorID:   &uid,
-	})
-
-	s.publishOrderStatusChanged(order, "paid")
-	return nil
+	return &items[0], nil
 }
 
 func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
@@ -454,11 +460,12 @@ func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
 		}
 		return apierrors.ErrInternal
 	}
-	if order.SellerID != uid {
+	// 只有掛單擁有者可放行；吃單者與第三人回 403。資金一律由賣方鎖定轉給買方。
+	if uid <= 0 || order.OwnerID() != uid {
 		return apierrors.ErrForbidden
 	}
-	if order.Status != "paid" {
-		return apierrors.New(400, "order is not in paid status")
+	if !order.AwaitingRelease() {
+		return errNotAwaitingRelease
 	}
 
 	now := time.Now()
@@ -468,17 +475,18 @@ func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
 	}
 	defer unlock()
 
-	fromStatus := "paid"
 	// 鎖序：訂單列（FOR UPDATE 後條件式 UPDATE）→ 掛單列（FOR UPDATE）→ 錢包列。
-	// 放行數量依鎖內讀到的實付金額計算，條件式 UPDATE 同時寫入放行數量；影響 0 列代表已被其他請求放行。
+	// 起始狀態取鎖內讀到的值（matched 或 paid），條件式 UPDATE 以它為條件；取消同樣以條件式 UPDATE 離開 matched，
+	// 兩者只有一個能影響 1 列。放行數量依鎖內讀到的實付金額計算，條件式 UPDATE 同時寫入放行數量。
 	if err := s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		locked, err := s.orderRepo.FindByIDForUpdateInTx(ctx, session, id)
 		if err != nil {
 			return err
 		}
-		if locked.Status != fromStatus || locked.SellerID != uid {
+		if !locked.AwaitingRelease() || locked.OwnerID() != uid {
 			return errOrderStatusChanged
 		}
+		fromStatus := locked.Status
 		released := orderallocation.ReleasableAmount(locked)
 		if !released.IsPositive() {
 			return errNothingToRelease
@@ -525,7 +533,7 @@ func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
 			OrderID:      id,
 			FromStatus:   &fromStatus,
 			ToStatus:     "completed",
-			OperatorType: "seller",
+			OperatorType: partyRole(locked, uid),
 			OperatorID:   &uid,
 			Remark:       partialReleaseRemark(locked, released, returned),
 		})
@@ -536,6 +544,17 @@ func (s *orderService) Confirm(ctx context.Context, uid, id int64) error {
 	s.publishOrderStatusChanged(order, "completed")
 	return nil
 }
+
+// partyRole 狀態紀錄的操作人身分：uid 為訂單賣方時為 seller，否則為 buyer（呼叫端已確認 uid 為買賣其中一方）。
+func partyRole(o *entity.Order, uid int64) string {
+	if uid == o.SellerID {
+		return "seller"
+	}
+	return "buyer"
+}
+
+// errNotAwaitingRelease 訂單不是待放行（建立時已有放行期限的 matched，或 sell 掛單的 paid 舊資料）。
+var errNotAwaitingRelease = apierrors.New(400, "order is not awaiting release")
 
 // errNothingToRelease 依實付金額換算的放行數量為 0，訂單不可放行（狀態與資金皆不變）。
 var errNothingToRelease = apierrors.New(409, "order has no releasable amount")
@@ -587,8 +606,8 @@ func (s *orderService) Cancel(ctx context.Context, uid int64, req app_interface.
 	if order.Status != "matched" {
 		return apierrors.New(400, "order can only be cancelled in matched status")
 	}
-	// 綠界付款的訂單：買方可能已在綠界付款而通知尚未送達，賣方不可在待付款時取消。
-	if order.PaymentChannel == entity.PaymentChannelECPay && uid == order.SellerID {
+	// 綠界付款管道的訂單：掛單擁有者（商家）不可取消，吃單的使用者一律可取消。
+	if order.PaymentChannel == entity.PaymentChannelECPay && uid == order.OwnerID() {
 		return errECPayOrderSellerCancel
 	}
 
@@ -620,15 +639,11 @@ func (s *orderService) Cancel(ctx context.Context, uid int64, req app_interface.
 		return err
 	}
 
-	operatorType := "buyer"
-	if uid == order.SellerID {
-		operatorType = "seller"
-	}
 	_ = s.statusLogRepo.Append(ctx, &orderstatuslogrepo.OrderStatusLog{
 		OrderID:      req.ID,
 		FromStatus:   &fromStatus,
 		ToStatus:     "cancelled",
-		OperatorType: operatorType,
+		OperatorType: partyRole(order, uid),
 		OperatorID:   &uid,
 		Remark:       &reason,
 	})
@@ -658,6 +673,33 @@ func PublishOrderStatusChanged(publisher mq.Publisher, order *entity.Order, stat
 	publisher.PublishAsync(pkgws.SubjectNotifyAdmin, data)
 	publisher.PublishAsync(pkgws.SubjectNotifyBuyerPrefix+strconv.FormatInt(order.BuyerID, 10), data)
 	publisher.PublishAsync(pkgws.SubjectNotifySellerPrefix+strconv.FormatInt(order.SellerID, 10), data)
+	pushOrderStatus(publisher, order, status)
+}
+
+// pushOrderStatus 依訂單狀態推播給需要知道的一方：新訂單通知掛單擁有者，完成通知吃單者。
+func pushOrderStatus(publisher mq.Publisher, order *entity.Order, status string) {
+	var title string
+	var recipients []int64
+	switch status {
+	case "matched":
+		title, recipients = "收到新訂單", []int64{order.OwnerID()}
+	case "paid":
+		title, recipients = "訂單已付款", []int64{order.BuyerID, order.SellerID}
+	case "completed":
+		title, recipients = "訂單已完成", []int64{order.TakerID()}
+	case "cancelled":
+		title, recipients = "訂單已取消", []int64{order.BuyerID, order.SellerID}
+	default:
+		return
+	}
+	for _, recipient := range recipients {
+		appevent.Push(publisher, notification.Message{
+			RecipientID: recipient,
+			Title:       title,
+			Body:        "訂單編號 " + order.OrderNo,
+			OrderID:     order.ID,
+		})
+	}
 }
 
 // toAppError 保留交易中回傳的 AppError；其餘（資料庫等）錯誤一律轉為 500，不把內部訊息回給使用者。
@@ -703,7 +745,7 @@ func ToOrderItem(o *entity.Order) app_interface.OrderItem {
 		v := o.PaidAmount.Decimal
 		item.PaidAmount = &v
 	}
-	if o.Status == "paid" {
+	if o.AwaitingRelease() {
 		v := orderallocation.ReleasableAmount(o)
 		item.ReleasableAmount = &v
 	}
@@ -738,8 +780,8 @@ func FormatOptionalTime(t *time.Time) *string {
 	return &s
 }
 
-// ReleaseDeadlineFor 訂單轉為 paid 時的放行期限：付款時間 + 系統設定的放行逾時分鐘數。
-// 兩條轉為 paid 的路徑（手動標記付款、綠界付款確認）共用；修改設定只影響之後轉為 paid 的訂單。
+// ReleaseDeadlineFor 放行期限：起算時間 + 系統設定的放行逾時分鐘數。
+// 建立訂單以下單時間起算；遺留訂單轉為 paid 時以付款時間起算。修改設定只影響之後寫入的期限。
 func ReleaseDeadlineFor(paidAt time.Time, settings *entity.SystemSettings) time.Time {
 	return paidAt.Add(time.Duration(settings.ReleaseTimeoutMinutes) * time.Minute)
 }

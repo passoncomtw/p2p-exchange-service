@@ -3,6 +3,7 @@ package paymentrepo
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -32,6 +33,12 @@ type PaymentMethodRepository interface {
 	// CreateForMerchantInTx 在交易內新增商家的收款方式（記錄 merchant_id）；
 	// 該商家已有啟用中的收款方式時回 ErrMerchantPaymentMethodExists。
 	CreateForMerchantInTx(ctx context.Context, session sqlx.Session, merchantID int64, pm *entity.PaymentMethod) (int64, error)
+	// DeactivateActiveByUserInTx 在交易內以條件式 UPDATE 停用 userID 全部啟用中的收款方式，回傳被停用的 id（升冪）。
+	// 只比對 user_id（舊資料的 merchant_id 可能為 NULL）。刻意不先 SELECT ... FOR UPDATE：
+	// 只改 is_active 的 UPDATE 取得的列鎖與建單外鍵檢查的 KEY SHARE 相容，FOR UPDATE 則會互斥而形成死鎖。
+	DeactivateActiveByUserInTx(ctx context.Context, session sqlx.Session, userID int64) ([]int64, error)
+	// FindByID 依 id 讀取收款方式（不過濾 is_active）；查無資料時回傳 sqlx.ErrNotFound。
+	FindByID(ctx context.Context, id int64) (*entity.PaymentMethod, error)
 }
 
 type paymentMethodRepository struct {
@@ -104,4 +111,27 @@ func (r *paymentMethodRepository) CreateForMerchantInTx(ctx context.Context, ses
 		return 0, ErrMerchantPaymentMethodExists
 	}
 	return id, err
+}
+
+func (r *paymentMethodRepository) DeactivateActiveByUserInTx(ctx context.Context, session sqlx.Session, userID int64) ([]int64, error) {
+	var ids []int64
+	err := session.QueryRowsCtx(ctx, &ids,
+		`UPDATE payment_methods SET is_active = FALSE, updated_at = NOW()
+		 WHERE user_id = $1 AND is_active = TRUE
+		 RETURNING id`,
+		userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(ids)
+	return ids, nil
+}
+
+func (r *paymentMethodRepository) FindByID(ctx context.Context, id int64) (*entity.PaymentMethod, error) {
+	var pm entity.PaymentMethod
+	if err := r.db.QueryRowCtx(ctx, &pm, `SELECT `+paymentMethodColumns+` FROM payment_methods WHERE id = $1`, id); err != nil {
+		return nil, err
+	}
+	return &pm, nil
 }

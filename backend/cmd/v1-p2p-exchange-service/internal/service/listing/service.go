@@ -1,7 +1,7 @@
-// Package listing_service 掛單：商家建立、修改、暫停、恢復與下架賣出掛單，以及市場列表與詳情。
+// Package listing_service 掛單：商家建立、修改、暫停、恢復與下架賣幣（sell）與買幣（buy）掛單，以及市場列表與詳情。
 //
-// 本版只有商家的賣出掛單：建立、修改、暫停與恢復一律須在交易開頭執行商家守衛（TxGuard）；
-// App 使用者不能建立掛單，但仍可下架自己既有的掛單。
+// 本版只有商家可建立掛單：建立、修改、暫停與恢復一律須在交易開頭執行商家守衛（TxGuard）；
+// App 使用者不能建立掛單，但仍可下架自己既有的掛單。buy 掛單建立時不鎖定額度、不指定收款帳戶。
 //
 // 不變量：
 //   - I1：sell 掛單在賣方錢包鎖定中的額度 = （active / paused 時的 remaining）+ 該掛單 matched / paid 訂單數量和。
@@ -28,7 +28,6 @@ import (
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/ordersuspension"
 	apierrors "p2p-exchange/internal/errors"
-	"p2p-exchange/internal/infra/rdb"
 	"p2p-exchange/internal/money"
 )
 
@@ -36,9 +35,11 @@ import (
 // 商家掛單以此鎖定（FOR SHARE）並檢查商家狀態，鎖序因此為「商家列 → 掛單列 → … → 錢包列」。
 type TxGuard func(ctx context.Context, session sqlx.Session) error
 
-// CreateInput 建立賣出掛單的內容。收款帳戶與付款時限不由呼叫端指定：
-// 收款帳戶取自掛單者唯一啟用中的收款方式，付款時限取自系統設定。
+// CreateInput 建立掛單的內容。Type 空值或 sell 為賣幣掛單、buy 為買幣掛單，其他值 400。
+// 收款帳戶與付款時限不由呼叫端指定：sell 掛單的收款帳戶取自掛單者唯一啟用中的收款方式（buy 掛單為 NULL），
+// 付款時限取自系統設定。
 type CreateInput struct {
+	Type           string
 	CryptoCurrency string
 	FiatCurrency   string
 	TotalAmount    decimal.Decimal
@@ -53,7 +54,7 @@ type Terms struct {
 }
 
 type ListingService interface {
-	// Create 建立賣出掛單並鎖定 totalAmount；guard 必填（商家守衛）。
+	// Create 建立掛單；sell 掛單鎖定 totalAmount，buy 掛單不鎖定。guard 必填（商家守衛）。
 	Create(ctx context.Context, uid int64, in CreateInput, guard TxGuard) (*app_interface.CreateListingResponse, error)
 	// UpdateTerms 修改本人 active / paused 掛單的單價與單筆限額；guard 必填。
 	UpdateTerms(ctx context.Context, uid, id int64, terms Terms, guard TxGuard) error
@@ -65,14 +66,11 @@ type ListingService interface {
 	// guard 可為 nil（App 既有掛單的下架）。
 	Cancel(ctx context.Context, uid, id int64, guard TxGuard) error
 
-	// ListMarket 市場列表：只回可成交的掛單。
+	// ListMarket 市場列表：只回 type 指定類型（空值為 sell，buy 為買幣，其他值 400）的可成交掛單。
 	ListMarket(ctx context.Context, req app_interface.ListListingsRequest) (*app_interface.ListMarketListingsResponse, error)
 	ListMine(ctx context.Context, uid int64, req app_interface.ListListingsRequest) (*app_interface.ListListingsResponse, error)
 	Get(ctx context.Context, id int64) (*app_interface.MarketListingItem, error)
 }
-
-// walletLockTTL 建立與下架賣出掛單時持有 Redis 錢包鎖 lock:wallet:{uid}:{currency} 的上限。
-const walletLockTTL = 10 * time.Second
 
 // supportedFiatCurrency 本版唯一開放的法幣。
 const supportedFiatCurrency = "TWD"
@@ -82,6 +80,7 @@ const maxPriceDecimals = 8
 
 var (
 	errFiatCurrencyNotSupported = apierrors.New(http.StatusBadRequest, "fiatCurrency must be TWD")
+	errInvalidListingType       = apierrors.New(http.StatusBadRequest, "type must be sell or buy")
 	// errListingNotCancellable 掛單已是終態（cancelled / completed），不可再下架。
 	errListingNotCancellable = apierrors.New(http.StatusBadRequest, "only active or paused listings can be cancelled")
 	errListingStatusChanged  = apierrors.New(http.StatusConflict, "listing status changed")
@@ -97,7 +96,6 @@ var (
 
 type listingService struct {
 	db          sqlx.SqlConn
-	rdb         *rdb.Client
 	listingRepo listingrepo.ListingRepository
 	walletRepo  walletrepo.WalletRepository
 	// suspensionRepo 建立掛單的交易內讀取掛單者的暫停下單狀態。
@@ -110,7 +108,6 @@ type listingService struct {
 
 func New(
 	db sqlx.SqlConn,
-	rdb *rdb.Client,
 	listingRepo listingrepo.ListingRepository,
 	walletRepo walletrepo.WalletRepository,
 	suspensionRepo ordersuspensionrepo.OrderSuspensionRepository,
@@ -118,7 +115,7 @@ func New(
 	settingRepo systemsettingrepo.SystemSettingRepository,
 ) ListingService {
 	return &listingService{
-		db: db, rdb: rdb, listingRepo: listingRepo, walletRepo: walletRepo,
+		db: db, listingRepo: listingRepo, walletRepo: walletRepo,
 		suspensionRepo: suspensionRepo, paymentRepo: paymentRepo, settingRepo: settingRepo,
 	}
 }
@@ -127,13 +124,17 @@ func (s *listingService) Create(ctx context.Context, uid int64, in CreateInput, 
 	if guard == nil {
 		return nil, errGuardRequired
 	}
+	listingType, err := normalizeListingType(in.Type)
+	if err != nil {
+		return nil, err
+	}
 	if err := validateCreateInput(in); err != nil {
 		return nil, err
 	}
 
-	// Redis 錢包鎖在交易外取得（與下架相同的鎖）。
-	if s.rdb != nil {
-		unlock, err := s.rdb.AcquireLock(ctx, walletLockKey(uid, in.CryptoCurrency), walletLockTTL)
+	// sell 掛單的 Redis 錢包鎖在交易外取得（與下架相同的鎖）；buy 掛單不動錢包。
+	if listingType == entity.ListingTypeSell {
+		unlock, err := s.walletRepo.AcquireLocks(ctx, []int64{uid}, in.CryptoCurrency)
 		if err != nil {
 			return nil, apierrors.ErrInternal
 		}
@@ -141,10 +142,10 @@ func (s *listingService) Create(ctx context.Context, uid int64, in CreateInput, 
 	}
 
 	// 建立掛單與鎖定掛單總量在同一筆交易內完成，任一檢查失敗整筆回滾，不留下掛單或流水。
-	// 鎖序：guard 鎖定的商家列 → 收款方式列（FOR SHARE）→ 新掛單列 → 使用者列（FOR SHARE，暫停下單）→ 錢包列。
+	// 鎖序：guard 鎖定的商家列 → 收款方式列（FOR SHARE，只有 sell）→ 新掛單列 → 使用者列（FOR SHARE，暫停下單）→ 錢包列（只有 sell）。
 	// 鎖定流水的 ref_order_no 為 "L{掛單 id}"。
 	var id int64
-	err := s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
+	err = s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		if err := guard(ctx, session); err != nil {
 			return err
 		}
@@ -155,13 +156,17 @@ func (s *listingService) Create(ctx context.Context, uid int64, in CreateInput, 
 		if err := validateTermsAgainstSettings(in.Terms, settings); err != nil {
 			return err
 		}
-		paymentMethodID, err := s.soleActivePaymentMethodInTx(ctx, session, uid)
-		if err != nil {
-			return err
+		var paymentMethodID *int64
+		if listingType == entity.ListingTypeSell {
+			soleID, err := s.soleActivePaymentMethodInTx(ctx, session, uid)
+			if err != nil {
+				return err
+			}
+			paymentMethodID = &soleID
 		}
 		l := &entity.Listing{
 			UserID:           uid,
-			Type:             entity.ListingTypeSell,
+			Type:             listingType,
 			CryptoCurrency:   in.CryptoCurrency,
 			FiatCurrency:     in.FiatCurrency,
 			TotalAmount:      in.TotalAmount,
@@ -174,7 +179,7 @@ func (s *listingService) Create(ctx context.Context, uid int64, in CreateInput, 
 			PaymentFeeBase:   decimal.Zero,
 			PaymentFeeRate:   decimal.Zero,
 			PaymentTimeLimit: settings.PaymentTimeLimitMinutes,
-			PaymentMethodID:  &paymentMethodID,
+			PaymentMethodID:  paymentMethodID,
 			Status:           entity.ListingStatusActive,
 		}
 		id, err = s.listingRepo.CreateInTx(ctx, session, l)
@@ -183,6 +188,9 @@ func (s *listingService) Create(ctx context.Context, uid int64, in CreateInput, 
 		}
 		if err := ordersuspension.RequirePostAllowedInTx(ctx, s.suspensionRepo, session, uid); err != nil {
 			return err
+		}
+		if listingType == entity.ListingTypeBuy {
+			return nil
 		}
 		return s.walletRepo.FreezeInTx(ctx, session, uid, l.CryptoCurrency, l.TotalAmount.StringFixed(money.Scale), walletrepo.ListingRef(id))
 	})
@@ -253,8 +261,8 @@ func (s *listingService) Cancel(ctx context.Context, uid, id int64, guard TxGuar
 		return errListingNotCancellable
 	}
 
-	if listing.Type == entity.ListingTypeSell && s.rdb != nil {
-		unlock, err := s.rdb.AcquireLock(ctx, walletLockKey(uid, listing.CryptoCurrency), walletLockTTL)
+	if listing.Type == entity.ListingTypeSell {
+		unlock, err := s.walletRepo.AcquireLocks(ctx, []int64{uid}, listing.CryptoCurrency)
 		if err != nil {
 			return apierrors.ErrInternal
 		}
@@ -311,7 +319,11 @@ func CancelLockedInTx(ctx context.Context, session sqlx.Session, listingRepo lis
 }
 
 func (s *listingService) ListMarket(ctx context.Context, req app_interface.ListListingsRequest) (*app_interface.ListMarketListingsResponse, error) {
-	rows, err := s.listingRepo.ListMarket(ctx, req.Limit, req.Offset)
+	listType, err := normalizeListingType(req.Type)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.listingRepo.ListMarket(ctx, listType, req.Limit, req.Offset)
 	if err != nil {
 		return nil, apierrors.ErrInternal
 	}
@@ -385,6 +397,18 @@ func toAppError(err error) error {
 	return apierrors.ErrInternal
 }
 
+// normalizeListingType 建立掛單的類型：空值或 sell 為 sell，buy 為 buy，其他值 400。
+func normalizeListingType(listingType string) (string, error) {
+	switch listingType {
+	case "", entity.ListingTypeSell:
+		return entity.ListingTypeSell, nil
+	case entity.ListingTypeBuy:
+		return entity.ListingTypeBuy, nil
+	default:
+		return "", errInvalidListingType
+	}
+}
+
 // validateCreateInput 驗證建立掛單的數值欄位，必須在鎖定餘額之前執行：
 // 負數的 totalAmount 會讓 Freeze 反向增加可用餘額，等同憑空造幣。
 func validateCreateInput(in CreateInput) error {
@@ -427,10 +451,6 @@ func validateTermsAgainstSettings(t Terms, settings *entity.SystemSettings) erro
 		return apierrors.New(http.StatusBadRequest, fmt.Sprintf("單筆最高金額不可高於 NT$ %s", settings.OrderMaxFiat.String()))
 	}
 	return nil
-}
-
-func walletLockKey(userID int64, currency string) string {
-	return fmt.Sprintf("lock:wallet:%d:%s", userID, currency)
 }
 
 func toMarketListingItem(l *entity.MarketListing) app_interface.MarketListingItem {

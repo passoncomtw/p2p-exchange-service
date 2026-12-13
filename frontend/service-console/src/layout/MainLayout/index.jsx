@@ -3,19 +3,37 @@ import { useDispatch, useSelector } from 'react-redux'
 import { Link, Outlet, useLocation } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Box, Chip, Divider, IconButton, Menu, MenuItem, Typography } from '@mui/material'
-import { Menu as MenuIcon } from '@mui/icons-material'
 import Sidebar from 'src/layout/Sidebar'
 import { PAGES } from 'src/layout/navItems'
 import { signOut } from 'src/slices/authSlice'
-import { changeLanguage, SUPPORTED_LANGS } from 'src/i18n'
+import { selectRole } from 'src/hooks/usePermission'
+import { StatusChip } from 'src/components/StatusChip'
+import { ADMIN_ROLE_TONE } from 'src/constants/status'
 import { tokens, radius } from 'src/theme/tokens'
 
 const PAGE_GUTTER = 'clamp(16px, 3vw, 40px)'
 
+const menuPaperSx = {
+  width: 230,
+  mt: '8px',
+  p: '6px',
+  border: `1px solid ${tokens.borderDefault}`,
+  borderRadius: '12px',
+  boxShadow: '0 12px 32px rgba(15, 33, 64, 0.16)',
+}
+const menuItemSx = { minHeight: { xs: 44, sm: 44 }, px: '12px', borderRadius: `${radius.sm}px`, fontSize: 15 }
+const menuDividerSx = { '&.MuiDivider-root': { my: '6px' } }
+
+const MenuIcon = () => (
+  <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+    <path d="M4 6h16M4 12h16M4 18h16" />
+  </svg>
+)
+
 const AccountMenu = () => {
   const dispatch = useDispatch()
-  const { t, i18n } = useTranslation()
-  const username = useSelector((state) => state.auth.username)
+  const { t } = useTranslation()
+  const { username, name, role } = useSelector((state) => state.auth)
   const [anchorEl, setAnchorEl] = useState(null)
   const close = () => setAnchorEl(null)
 
@@ -26,7 +44,9 @@ const AccountMenu = () => {
         aria-haspopup="menu"
         aria-expanded={Boolean(anchorEl)}
         onClick={(e) => setAnchorEl(e.currentTarget)}
-        sx={{ width: 44, height: 44, borderRadius: `${radius.md}px`, color: tokens.textPrimary }}
+        sx={{
+          width: 44, height: 44, borderRadius: `${radius.md}px`, color: tokens.textPrimary, bgcolor: anchorEl ? tokens.bgSubtle : 'transparent',
+        }}
       >
         <MenuIcon />
       </IconButton>
@@ -34,30 +54,31 @@ const AccountMenu = () => {
         anchorEl={anchorEl}
         open={Boolean(anchorEl)}
         onClose={close}
-        slotProps={{ paper: { sx: { width: 230 } } }}
+        slotProps={{ paper: { sx: menuPaperSx }, list: { sx: { p: 0 } } }}
         transformOrigin={{ horizontal: 'right', vertical: 'top' }}
         anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
       >
-        <Typography sx={{ px: '16px', py: '8px', fontSize: 14, fontWeight: 600 }}>{username}</Typography>
-        <Divider />
-        <MenuItem component={Link} to="/me" onClick={close}>{t('header.me')}</MenuItem>
-        <Divider />
-        {SUPPORTED_LANGS.map((lang) => (
-          <MenuItem
-            key={lang.code}
-            selected={lang.code === i18n.language}
-            onClick={() => { close(); changeLanguage(lang.code) }}
-          >
-            {lang.label}
-          </MenuItem>
-        ))}
-        <Divider />
-        <MenuItem onClick={() => { close(); dispatch(signOut()) }} sx={{ color: tokens.danger }}>
+        <Box sx={{ p: '10px 12px 12px', mb: '6px', borderBottom: `1px solid ${tokens.bgSubtle}`, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+          <Typography sx={{ fontSize: 14, fontWeight: 600 }}>{name || username}</Typography>
+          <Typography sx={{ fontSize: 12, color: tokens.textMuted }}>
+            {role ? t('header.account', { username, role: t(`admin.role.${role}`) }) : username}
+          </Typography>
+        </Box>
+        <MenuItem component={Link} to="/me" onClick={close} sx={menuItemSx}>{t('header.me')}</MenuItem>
+        <Divider sx={menuDividerSx} />
+        <MenuItem onClick={() => { close(); dispatch(signOut()) }} sx={{ ...menuItemSx, color: tokens.danger }}>
           {t('header.logout')}
         </MenuItem>
       </Menu>
     </>
   )
+}
+
+const RoleChip = () => {
+  const { t } = useTranslation()
+  const role = useSelector(selectRole)
+  if (!role) return null
+  return <StatusChip tone={ADMIN_ROLE_TONE[role]} label={t(`admin.role.${role}`)} />
 }
 
 const Header = () => {
@@ -83,9 +104,12 @@ const Header = () => {
         <Typography component="h1" sx={{ fontSize: 20, fontWeight: 700 }}>
           {current && t(`pages.${current.id}.title`)}
         </Typography>
-        <Chip label={t('header.demoBadge')} size="small" sx={{ bgcolor: tokens.warningBg, color: tokens.warning }} />
+        <Chip label={t('header.demoBadge')} size="small" sx={{ height: 22, bgcolor: tokens.warningBg, color: tokens.warning, fontWeight: 600, '& .MuiChip-label': { px: '8px' } }} />
       </Box>
-      <AccountMenu />
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+        <RoleChip />
+        <AccountMenu />
+      </Box>
     </Box>
   )
 }
@@ -95,7 +119,7 @@ const PageSubtitle = () => {
   const { pathname } = useLocation()
   const current = PAGES.find((item) => item.path === pathname)
   if (!current) return null
-  return <Typography sx={{ fontSize: 14, color: tokens.textMuted, mb: '16px' }}>{t(`pages.${current.id}.subtitle`)}</Typography>
+  return <Typography sx={{ fontSize: 14, color: tokens.textMuted, mb: '24px' }}>{t(`pages.${current.id}.subtitle`)}</Typography>
 }
 
 const MainLayout = () => (

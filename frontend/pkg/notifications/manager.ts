@@ -18,4 +18,8 @@ export class NotificationManager {
   getInitialNotification(): Promise<NotificationMessage | null> {
     return this.provider.getInitialNotification()
   }
+
+  deactivate(): Promise<void> {
+    return this.provider.deactivate()
+  }
 }

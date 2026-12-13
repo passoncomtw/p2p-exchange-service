@@ -5,9 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, ErrorText, Field, Screen } from '@/components/kit';
 import { CheckIcon } from '@/components/icons';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
-import { registerRequest } from '@/navigation/store/actions/authActions';
+import { loginRequest, registerRequest } from '@/navigation/store/actions/authActions';
 import { clearError } from '@/navigation/store/slices/authSlices';
-import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import { colors, fontSize, radius, spacing, textStyles } from '@/theme';
 import { normalizePhone } from '@/shared/validation/phone';
 
@@ -31,11 +30,12 @@ export default function RegisterScreen() {
   React.useEffect(() => {
     if (!submittingRef.current || loading) return;
     submittingRef.current = false;
+    // 註冊成功後直接以剛輸入的帳密登入
     if (!apiError) {
-      dispatch(pushNotification({ type: 'success', message: '註冊成功，請登入' }));
       navigation.goBack();
+      dispatch(loginRequest({ account: normalizePhone(phone)!, password }));
     }
-  }, [loading, apiError, navigation, dispatch]);
+  }, [loading, apiError, navigation, dispatch, phone, password]);
 
   const handleRegister = () => {
     const normalizedPhone = normalizePhone(phone);
@@ -53,27 +53,38 @@ export default function RegisterScreen() {
         title="手機號碼註冊"
         style={styles.screen}
         contentStyle={styles.content}
-        footer={<Button label="註冊" onPress={handleRegister} loading={loading} textStyle={styles.submitText} style={styles.submit} />}
+        footer={<Button label="註冊並登入" onPress={handleRegister} loading={loading} textStyle={styles.submitText} style={styles.submit} />}
       >
         <Field
           label="手機號碼"
           prefix="+886"
           mono
+          boxStyle={styles.inputBox}
           value={phone}
-          onChangeText={setPhone}
+          onChangeText={(v) => {
+            setPhone(v);
+            setError('');
+          }}
           placeholder="0912345678"
           keyboardType="phone-pad"
         />
         <Field
           label="設定密碼"
+          boxStyle={styles.inputBox}
           value={password}
-          onChangeText={setPassword}
+          onChangeText={(v) => {
+            setPassword(v);
+            setError('');
+          }}
           placeholder="至少 8 碼，含英文與數字"
           secureTextEntry
         />
         <TouchableOpacity
           style={styles.agree}
-          onPress={() => setAgreed((v) => !v)}
+          onPress={() => {
+            setAgreed((v) => !v);
+            setError('');
+          }}
           accessibilityRole="checkbox"
           accessibilityState={{ checked: agreed }}
         >
@@ -95,6 +106,8 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bgCard },
   screen: { backgroundColor: colors.bgCard },
   content: { padding: 24, gap: spacing.xxl },
+  // 設計稿輸入框為內容高 50 加上下邊框
+  inputBox: { height: 52 },
   // Footer 預設左右 16，設計稿此頁為 24
   submit: { marginHorizontal: spacing.sm },
   submitText: { fontSize: fontSize.xl },
@@ -111,5 +124,5 @@ const styles = StyleSheet.create({
   },
   checkboxOn: { backgroundColor: colors.primary, borderColor: colors.primary },
   agreeText: { ...textStyles.body, flex: 1, lineHeight: 21 },
-  terms: { color: colors.primary },
+  terms: { color: colors.primary, textDecorationLine: 'underline' },
 });

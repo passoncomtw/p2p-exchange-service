@@ -32,7 +32,7 @@ type KYCRepository interface {
 	// 未變更時不寫紀錄，exists 表示該使用者是否有（非商家的）實名資料。
 	Review(ctx context.Context, userID, operatorID int64, action, reason string) (changed, exists bool, err error)
 	// List 後台列表（不含個資密文、排除商家專屬帳號），status 為空字串時不過濾。
-	List(ctx context.Context, status string, limit, offset int64) ([]entity.KYCListItem, error)
+	List(ctx context.Context, status string, limit, offset int64) ([]entity.KYCListRow, error)
 	// Count 後台列表總筆數，條件同 List。
 	Count(ctx context.Context, status string) (int64, error)
 	// FindDetailWithAccessLog 在同一交易內讀取詳情、寫入查看紀錄並讀取審核紀錄；
@@ -84,7 +84,7 @@ const (
 		LEFT JOIN backend_users b ON b.id = k.reviewed_by
 		WHERE ($1 = '' OR k.status = $1) AND` + notMerchant
 
-	listQuery  = `SELECT ` + listColumns + listFrom + ` ORDER BY k.submitted_at DESC, k.user_id DESC LIMIT $2 OFFSET $3`
+	listQuery  = `SELECT ` + listColumns + `, k.name_enc` + listFrom + ` ORDER BY k.submitted_at DESC, k.user_id DESC LIMIT $2 OFFSET $3`
 	countQuery = `SELECT COUNT(*)` + listFrom
 
 	detailQuery = `SELECT ` + listColumns + `, k.name_enc, k.id_number_enc, k.front_photo_mime, k.back_photo_mime` + `
@@ -207,7 +207,7 @@ func (r *kycRepository) Review(ctx context.Context, userID, operatorID int64, ac
 	return changed, exists, nil
 }
 
-func (r *kycRepository) List(ctx context.Context, status string, limit, offset int64) ([]entity.KYCListItem, error) {
+func (r *kycRepository) List(ctx context.Context, status string, limit, offset int64) ([]entity.KYCListRow, error) {
 	db, err := r.raw()
 	if err != nil {
 		return nil, err
@@ -217,10 +217,10 @@ func (r *kycRepository) List(ctx context.Context, status string, limit, offset i
 		return nil, err
 	}
 	defer rows.Close()
-	var out []entity.KYCListItem
+	var out []entity.KYCListRow
 	for rows.Next() {
-		var item entity.KYCListItem
-		if err := rows.Scan(listScanTargets(&item)...); err != nil {
+		var item entity.KYCListRow
+		if err := rows.Scan(append(listScanTargets(&item.KYCListItem), &item.NameEnc)...); err != nil {
 			return nil, err
 		}
 		out = append(out, item)

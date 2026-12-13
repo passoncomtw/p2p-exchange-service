@@ -14,86 +14,118 @@ const (
 	maxMessageSize = 512
 )
 
-// pingPeriod 送出 ping 與重查連線（revalidate）的週期；宣告為變數僅供測試縮短。
+// 連線的平台；決定連線在 Hub 中的分區。
+const (
+	PlatformApp      = "app"
+	PlatformBackend  = "backend"
+	PlatformMerchant = "merchant"
+)
+
+// pingPeriod 送出 ping 與重查連線（revalidate）的預設週期；宣告為變數僅供測試縮短。
 var pingPeriod = 50 * time.Second
 
 // Conn 包裝單一 WebSocket 連線。
 type Conn struct {
+	// UserID App 與商家連線為 app_users.id（商家為其專屬的 app_users 列），後台連線為後台帳號 ID。
 	UserID   int64
-	Platform string // "app" | "backend"
+	Platform string // PlatformApp | PlatformBackend | PlatformMerchant
 	conn     *websocket.Conn
 	send     chan []byte
 	hub      *Hub
-	// revalidate 每個 ping 週期呼叫一次；回傳 false 時關閉連線（用於撤銷後台連線）。nil 代表不重查。
+	// revalidate 每個 ping 週期呼叫一次；回傳 false 時以 1008 關閉連線（用於撤銷後台與商家連線）。nil 代表不重查。
 	revalidate func() bool
+	// pingPeriod 此連線的 ping 與重查週期；0 代表使用套件預設值。
+	pingPeriod time.Duration
+	// closed 由 Hub 的寫鎖保護；send 只會在持有寫鎖時關閉一次。
+	closed bool
 }
 
 // Hub 管理所有 WebSocket 連線，提供依用戶 ID 發送與全體廣播功能。
+//
+// 送訊息時持有讀鎖並以非阻塞方式寫入 send；移除連線與關閉 send 時持有寫鎖，
+// 因此不會對已關閉的 send 送訊息，也不會與移除連線的切片修改競爭。
 type Hub struct {
-	mu           sync.RWMutex
-	userConns    map[int64][]*Conn // app 連線：userID → conns
-	backendConns []*Conn           // backend 連線：全體廣播
+	mu            sync.RWMutex
+	userConns     map[int64][]*Conn // app 連線：app_users.id → conns
+	merchantConns map[int64][]*Conn // 商家後台連線：商家專屬 app_users.id → conns
+	backendConns  []*Conn           // backend 連線：全體廣播
 }
 
 func NewHub() *Hub {
 	return &Hub{
-		userConns:    make(map[int64][]*Conn),
-		backendConns: make([]*Conn, 0),
+		userConns:     make(map[int64][]*Conn),
+		merchantConns: make(map[int64][]*Conn),
+		backendConns:  make([]*Conn, 0),
 	}
 }
 
 func (h *Hub) Register(c *Conn) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if c.Platform == "backend" {
+	switch c.Platform {
+	case PlatformBackend:
 		h.backendConns = append(h.backendConns, c)
-	} else {
+	case PlatformMerchant:
+		h.merchantConns[c.UserID] = append(h.merchantConns[c.UserID], c)
+	default:
 		h.userConns[c.UserID] = append(h.userConns[c.UserID], c)
 	}
 }
 
+// Unregister 移除連線並關閉其 send；重複呼叫不會重複關閉。
 func (h *Hub) Unregister(c *Conn) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if c.Platform == "backend" {
+	switch c.Platform {
+	case PlatformBackend:
 		h.backendConns = removeConn(h.backendConns, c)
-	} else {
-		conns := removeConn(h.userConns[c.UserID], c)
-		if len(conns) == 0 {
-			delete(h.userConns, c.UserID)
-		} else {
-			h.userConns[c.UserID] = conns
-		}
+	case PlatformMerchant:
+		removeKeyedConn(h.merchantConns, c)
+	default:
+		removeKeyedConn(h.userConns, c)
 	}
-	close(c.send)
+	if !c.closed {
+		c.closed = true
+		close(c.send)
+	}
 }
 
-// SendToUser 非同步推送訊息給指定用戶的所有連線（App）。
+// SendToUser 非同步推送訊息給指定用戶的所有 App 連線。
 func (h *Hub) SendToUser(userID int64, msg []byte) {
 	h.mu.RLock()
-	conns := h.userConns[userID]
-	h.mu.RUnlock()
-	for _, c := range conns {
-		select {
-		case c.send <- msg:
-		default:
-			logx.Errorf("ws: send buffer full for user %d, dropping message", userID)
-		}
+	defer h.mu.RUnlock()
+	for _, c := range h.userConns[userID] {
+		enqueue(c, msg)
+	}
+}
+
+// SendToMerchant 非同步推送訊息給指定商家（以其專屬 app_users.id 識別）的所有商家後台連線。
+func (h *Hub) SendToMerchant(appUserID int64, msg []byte) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for _, c := range h.merchantConns[appUserID] {
+		enqueue(c, msg)
 	}
 }
 
 // BroadcastToBackend 非同步推送訊息給所有後台連線。
 func (h *Hub) BroadcastToBackend(msg []byte) {
 	h.mu.RLock()
-	conns := make([]*Conn, len(h.backendConns))
-	copy(conns, h.backendConns)
-	h.mu.RUnlock()
-	for _, c := range conns {
-		select {
-		case c.send <- msg:
-		default:
-			logx.Errorf("ws: send buffer full for backend conn, dropping message")
-		}
+	defer h.mu.RUnlock()
+	for _, c := range h.backendConns {
+		enqueue(c, msg)
+	}
+}
+
+// enqueue 非阻塞寫入 send；呼叫端須持有 Hub 的讀鎖（或寫鎖）。
+func enqueue(c *Conn, msg []byte) {
+	if c.closed {
+		return
+	}
+	select {
+	case c.send <- msg:
+	default:
+		logx.Errorf("ws: send buffer full for %s conn %d, dropping message", c.Platform, c.UserID)
 	}
 }
 
@@ -120,6 +152,18 @@ func (c *Conn) SetRevalidator(fn func() bool) {
 	c.revalidate = fn
 }
 
+// SetPingPeriod 設定此連線的 ping 與重查週期（d <= 0 時沿用預設），必須在 Serve 之前呼叫。
+func (c *Conn) SetPingPeriod(d time.Duration) {
+	c.pingPeriod = d
+}
+
+func (c *Conn) period() time.Duration {
+	if c.pingPeriod > 0 {
+		return c.pingPeriod
+	}
+	return pingPeriod
+}
+
 // readPump 持續讀取客戶端訊息（pong）直到連線關閉。
 func (c *Conn) readPump(h *Hub) {
 	defer func() {
@@ -139,9 +183,9 @@ func (c *Conn) readPump(h *Hub) {
 	}
 }
 
-// writePump 從 send channel 取訊息寫入 WebSocket，並定期發送 ping。
+// writePump 從 send channel 取訊息寫入 WebSocket，並定期重查連線與發送 ping。
 func (c *Conn) writePump() {
-	ticker := time.NewTicker(pingPeriod)
+	ticker := time.NewTicker(c.period())
 	defer func() {
 		ticker.Stop()
 		c.conn.Close()
@@ -158,12 +202,13 @@ func (c *Conn) writePump() {
 				return
 			}
 		case <-ticker.C:
-			_ = c.conn.SetWriteDeadline(time.Now().Add(writeWait))
 			if c.revalidate != nil && !c.revalidate() {
+				_ = c.conn.SetWriteDeadline(time.Now().Add(writeWait))
 				_ = c.conn.WriteMessage(websocket.CloseMessage,
 					websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "session revoked"))
 				return
 			}
+			_ = c.conn.SetWriteDeadline(time.Now().Add(writeWait))
 			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
 				return
 			}
@@ -171,12 +216,22 @@ func (c *Conn) writePump() {
 	}
 }
 
+// removeConn 回傳不含 target 的新切片（不修改原切片的底層陣列）。
 func removeConn(conns []*Conn, target *Conn) []*Conn {
-	result := conns[:0]
+	result := make([]*Conn, 0, len(conns))
 	for _, c := range conns {
 		if c != target {
 			result = append(result, c)
 		}
 	}
 	return result
+}
+
+func removeKeyedConn(byID map[int64][]*Conn, target *Conn) {
+	conns := removeConn(byID[target.UserID], target)
+	if len(conns) == 0 {
+		delete(byID, target.UserID)
+		return
+	}
+	byID[target.UserID] = conns
 }

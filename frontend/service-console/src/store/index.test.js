@@ -2,7 +2,7 @@ import { AxiosError } from 'axios'
 import server from 'src/apis/index'
 import store, { persistor } from 'src/store/index'
 import { signInSuccess, signOut } from 'src/slices/authSlice'
-import { popNotification } from 'src/slices/notificationSlice'
+import { popNotification } from 'console-web/slices/notificationSlice'
 import i18n from 'src/i18n'
 
 const reject401 = (config) =>

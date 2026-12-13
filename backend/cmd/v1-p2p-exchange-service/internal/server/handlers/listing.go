@@ -40,14 +40,15 @@ func (h *ListingHandler) Create(w http.ResponseWriter, r *http.Request) {
 // List 市場掛單列表。
 //
 //	@Summary		市場掛單列表
-//	@Description	只回可成交的掛單：sell、上架中、擁有者為正常商家，且剩餘可下單金額（剩餘量 × 單價）不低於
-//	@Description	max(掛單單筆最低, 系統單筆下限)。type 與 status 參數忽略。每筆附商戶名稱與該商家已完成訂單數。
+//	@Description	只回 type 指定類型的可成交掛單：type 空值為 sell（賣幣，使用者買入），buy 為買幣（使用者賣出），其他值 400。
+//	@Description	可成交為上架中、擁有者為正常商家，且剩餘可下單金額（剩餘量 × 單價）不低於 max(掛單單筆最低, 系統單筆下限)。
+//	@Description	status 參數忽略。每筆附商戶名稱與該商家已完成訂單數。
 //	@Tags			app-listings
 //	@Security		ApiKeyAuth
 //	@Produce		json
-//	@Param			request	query	app_interface.ListListingsRequest	false	"分頁（type、status 忽略）"
+//	@Param			request	query	app_interface.ListListingsRequest	false	"類型與分頁（status 忽略）"
 //	@Success		200	{object}	response.Body{data=app_interface.ListMarketListingsResponse}
-//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤或驗證失敗"
+//	@Failure		400	{object}	response.ErrorBody	"請求格式錯誤、驗證失敗或 type 不是 sell、buy"
 //	@Failure		500	{object}	response.ErrorBody	"內部錯誤"
 //	@Router			/app/listings [get]
 func (h *ListingHandler) List(w http.ResponseWriter, r *http.Request) {

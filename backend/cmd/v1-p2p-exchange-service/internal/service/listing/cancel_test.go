@@ -97,6 +97,11 @@ type cancelWalletRepo struct {
 	store *cancelStore
 }
 
+func (r *cancelWalletRepo) AcquireLocks(context.Context, []int64, string) (func(), error) {
+	r.store.calls = append(r.store.calls, "acquireLock")
+	return func() {}, nil
+}
+
 func (r *cancelWalletRepo) UnfreezeInTx(_ context.Context, _ sqlx.Session, _ int64, _ string, amount decimal.Decimal, refOrderNo string) error {
 	r.store.calls = append(r.store.calls, "unfreeze")
 	r.store.unfreezeRefs = append(r.store.unfreezeRefs, refOrderNo)
@@ -118,7 +123,7 @@ func newCancelDeps(listingType string) (*cancelStore, ListingService) {
 		locked:  base,
 	}
 	// 下架不檢查暫停下單狀態、不讀收款方式與系統設定，相關 repository 傳 nil（誤用即 panic）。
-	svc := New(fakeTxConn{store: st}, nil, &cancelListingRepo{store: st}, &cancelWalletRepo{store: st}, nil, nil, nil)
+	svc := New(fakeTxConn{store: st}, &cancelListingRepo{store: st}, &cancelWalletRepo{store: st}, nil, nil, nil)
 	return st, svc
 }
 
@@ -132,7 +137,7 @@ func TestCancelListingReleasesLockedRemaining(t *testing.T) {
 	}{
 		{
 			listingType: "sell",
-			wantCalls:   []string{"findListing", "lockListing", "cancelListing", "unfreeze"},
+			wantCalls:   []string{"findListing", "acquireLock", "lockListing", "cancelListing", "unfreeze"},
 			wantState:   cancelState{status: "cancelled", remaining: "60", available: "60", frozen: "40"},
 		},
 		{
@@ -189,7 +194,7 @@ func TestCancelListingRevalidatesStatusInsideLock(t *testing.T) {
 	if code := errCode(t, err); code != 400 || err.Error() != "only active or paused listings can be cancelled" {
 		t.Fatalf("expected 400 only active or paused, got %d %q", code, err.Error())
 	}
-	if want := []string{"findListing", "lockListing"}; !reflect.DeepEqual(st.calls, want) {
+	if want := []string{"findListing", "acquireLock", "lockListing"}; !reflect.DeepEqual(st.calls, want) {
 		t.Fatalf("calls = %v, want %v", st.calls, want)
 	}
 	if st.state != before {

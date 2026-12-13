@@ -26,11 +26,13 @@ type WalletLedger struct {
 	CreatedAt    time.Time `db:"created_at"`
 }
 
-// WalletLedgerAdminRow 營運帳務流水的單筆：帳本加上錢包所屬使用者與幣別；OwnerName 商家為商戶名稱，其餘為使用者帳號。
+// WalletLedgerAdminRow 營運帳務流水的單筆：帳本加上錢包所屬使用者與幣別；OwnerName 商家為商戶名稱，其餘為使用者帳號；
+// OwnerPhone 只有非商家才有值，供顯示時判斷帳號是否為手機號碼。
 type WalletLedgerAdminRow struct {
 	ID           int64     `db:"id"`
 	UserID       int64     `db:"user_id"`
 	OwnerName    string    `db:"owner_name"`
+	OwnerPhone   *string   `db:"owner_phone"`
 	Currency     string    `db:"currency"`
 	Type         string    `db:"type"`
 	Amount       string    `db:"amount"`

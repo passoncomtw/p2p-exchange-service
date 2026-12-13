@@ -2,11 +2,12 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDispatch } from 'react-redux'
 import {
-  Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, TextField,
+  Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle,
 } from '@mui/material'
+import { Field } from 'src/components/Field'
 import { ordersApi } from 'src/apis/orders'
 import { apiErrorMessage, isHandledGlobally } from 'src/apis/errors'
-import { pushNotification } from 'src/slices/notificationSlice'
+import { pushNotification } from 'console-web/slices/notificationSlice'
 import { isOrderCancelReason, ORDER_CANCEL_REASON_MAX_LENGTH } from 'src/utils/validators'
 
 // 不論成敗皆由 onDone 關閉並重新載入：失敗多半代表訂單狀態已改變
@@ -35,8 +36,8 @@ export const ForceCancelOrderDialog = ({ order, onClose, onDone }) => {
     <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="xs" slotProps={{ paper: { component: 'form', noValidate: true, onSubmit: submit } }}>
       <DialogTitle>{t('order.forceCancel.title', { orderNo: order.orderNo })}</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-        <DialogContentText>{t('order.forceCancel.body')}</DialogContentText>
-        <TextField
+        <DialogContentText>{t(`order.forceCancel.body.${order.side}`)}</DialogContentText>
+        <Field
           label={t('order.forceCancel.reason')}
           helperText={t('order.forceCancel.reasonHint', { max: ORDER_CANCEL_REASON_MAX_LENGTH })}
           value={reason}

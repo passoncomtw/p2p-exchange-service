@@ -21,7 +21,7 @@ type RejectCryptoWithdrawalRequest struct {
 
 // CryptoWithdrawalReviewItem 後台下發列表單筆。
 //
-// Amount 為使用者鎖定的總額；Fee 為平台手續費；ReceiveAmount = Amount - Fee 為鏈上送出的數量。
+// Amount 為使用者鎖定的總額；Fee 為平台手續費；NetworkFee 為鏈上網路費；ReceiveAmount = Amount - Fee - NetworkFee 為鏈上送出的數量。
 type CryptoWithdrawalReviewItem struct {
 	ID            int64  `json:"id" example:"1"`
 	OrderNo       string `json:"orderNo" example:"CW20261209012345678901"`
@@ -29,7 +29,8 @@ type CryptoWithdrawalReviewItem struct {
 	Username      string `json:"username" example:"0912345678"`
 	Amount        string `json:"amount" example:"150"`
 	Fee           string `json:"fee" example:"1"`
-	ReceiveAmount string `json:"receiveAmount" example:"149"`
+	NetworkFee    string `json:"networkFee" example:"0.5"`
+	ReceiveAmount string `json:"receiveAmount" example:"148.5"`
 	ToAddress     string `json:"toAddress" example:"TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf"`
 	// Status pending_review 待審核 / approved 已通過待出金 / sending、broadcasting 出金處理中 / confirmed 已完成 /
 	// failed 出金失敗（已退回可用） / rejected 已駁回（已退回可用）。

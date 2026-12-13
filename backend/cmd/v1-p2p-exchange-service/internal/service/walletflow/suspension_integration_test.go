@@ -33,7 +33,7 @@ const suspendedMessage = "您的下單功能已暫停，原因：" + suspendReas
 
 func (h *harness) adminService() backend_admin_service.BackendAdminService {
 	return backend_admin_service.New(h.conn, &config.Config{}, listingrepo.New(h.conn), orderrepo.New(h.conn),
-		h.wallets, userrepo.New(h.conn), fiatwithdrawrepo.New(h.conn), h.suspensions)
+		h.wallets, userrepo.New(h.conn), fiatwithdrawrepo.New(h.conn), h.suspensions, nil)
 }
 
 var operatorSeq atomic.Int64
@@ -120,7 +120,7 @@ func (h *harness) suspendDirect(t *testing.T, operator int64, u user) {
 }
 
 // TestSuspendedUserCannotTake 暫停中的使用者吃單回 403 並帶原因；本人與掛單者的錢包、流水、掛單與訂單都沒有任何殘留。
-// 本版之前的 buy 掛單不符合可成交條件，在暫停檢查之前就以 400 拒絕。
+// 一般使用者（非商家）的 buy 掛單不符合可成交條件，在暫停檢查之前就以 400 拒絕。
 // （會員暫停不適用於商家，非商家也無法建立掛單；建立掛單時的暫停檢查見 TestOrderWaitsForInFlightSuspend。）
 func TestSuspendedUserCannotTake(t *testing.T) {
 	h := newHarness(t)
@@ -139,7 +139,7 @@ func TestSuspendedUserCannotTake(t *testing.T) {
 	_, err := h.orderSvc.Create(ctx, suspended.id, app_interface.CreateOrderRequest{ListingID: sellID, FiatAmount: amt("300")})
 	requireAppError(t, "take sell listing", err, 403, suspendedMessage)
 	_, err = h.orderSvc.Create(ctx, suspended.id, app_interface.CreateOrderRequest{ListingID: buyID, FiatAmount: amt("300")})
-	requireAppError(t, "take legacy buy listing", err, 400, "listing is not available")
+	requireAppError(t, "take non-merchant buy listing", err, 400, "listing is not available")
 
 	h.requireUnchanged(t, "suspended user", suspended, before)
 	h.requireUnchanged(t, "seller", seller, sellerBefore)
@@ -176,7 +176,7 @@ func TestTakingSuspendedOwnersListingRejected(t *testing.T) {
 	h.requireConsistent(t, "after rejected takes", seller, taker)
 }
 
-// TestSuspendedUsersCanFinishExistingFlows 暫停只擋新的下單：既有訂單的付款、放行、取消、逾時與掛單下架照常。
+// TestSuspendedUsersCanFinishExistingFlows 暫停只擋新的下單：既有訂單的放行、取消與掛單下架照常。
 func TestSuspendedUsersCanFinishExistingFlows(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -185,16 +185,14 @@ func TestSuspendedUsersCanFinishExistingFlows(t *testing.T) {
 
 	seller, buyer := h.newUser(t, "100"), h.newUser(t, "0")
 	listingID := h.createSellListing(t, seller, "100")
-	paid := h.placeOrder(t, buyer, listingID, "900")
+	released := h.placeOrder(t, buyer, listingID, "900")
 	cancelledByBuyer := h.placeOrder(t, buyer, listingID, "600")
 	cancelledBySeller := h.placeOrder(t, buyer, listingID, "450")
-	expired := h.placeOrder(t, buyer, listingID, "300")
 
 	h.suspendDirect(t, operator, seller)
 	h.mustSuspend(t, admin, operator, buyer)
 
-	h.mustPay(t, buyer, paid)
-	if err := h.orderSvc.Confirm(ctx, seller.id, paid.id); err != nil {
+	if err := h.orderSvc.Confirm(ctx, seller.id, released.id); err != nil {
 		t.Fatalf("confirm by suspended seller: %v", err)
 	}
 	if err := h.cancelOrder(buyer.id, cancelledByBuyer); err != nil {
@@ -203,8 +201,7 @@ func TestSuspendedUsersCanFinishExistingFlows(t *testing.T) {
 	if err := h.cancelOrder(seller.id, cancelledBySeller); err != nil {
 		t.Fatalf("cancel by suspended seller: %v", err)
 	}
-	h.expireAndProcess(t, expired)
-	for o, want := range map[placedOrder]string{paid: "completed", cancelledByBuyer: "cancelled", cancelledBySeller: "cancelled", expired: "timeout"} {
+	for o, want := range map[placedOrder]string{released: "completed", cancelledByBuyer: "cancelled", cancelledBySeller: "cancelled"} {
 		if got := h.orderStatus(t, o.id); got != want {
 			t.Fatalf("order %d status = %s, want %s", o.id, got, want)
 		}

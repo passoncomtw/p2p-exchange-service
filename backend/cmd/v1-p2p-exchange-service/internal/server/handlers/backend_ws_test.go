@@ -48,7 +48,7 @@ func TestBackendWSRejectsBeforeUpgrade(t *testing.T) {
 
 func TestBackendWSRevalidator(t *testing.T) {
 	auth := &stubWSAuth{}
-	check := BackendWSRevalidator(auth, backend_auth_service.Session{UID: 1})
+	check := backendWSRevalidator(auth, backend_auth_service.Session{UID: 1})
 	if !check() {
 		t.Fatal("valid session must keep the connection")
 	}

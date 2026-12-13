@@ -10,6 +10,7 @@ import (
 	apierrors "p2p-exchange/internal/errors"
 	"p2p-exchange/internal/mask"
 	"p2p-exchange/internal/money"
+	"p2p-exchange/pkg/appevent"
 )
 
 func (s *backendAdminService) ListMembers(ctx context.Context, keyword string, limit, offset int64) (*backend_interface.BackendListMembersResponse, error) {
@@ -108,6 +109,8 @@ func (s *backendAdminService) DepositToMember(ctx context.Context, adminUID int6
 
 	// 稽核記錄：legacy 完全沒有留下操作人，事後無法追查是誰手動加值。
 	logx.WithContext(ctx).Infof("[backend-deposit] admin=%d user=%d currency=%s amount=%s", adminUID, id, currency, amount)
+
+	appevent.WalletChangedWithPush(s.publisher, id, currency, "款項已入帳", "平台已為您的帳戶入帳 "+currency)
 
 	return &backend_interface.BackendDepositResponse{
 		Currency:         currency,

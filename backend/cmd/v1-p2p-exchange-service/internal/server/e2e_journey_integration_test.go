@@ -6,7 +6,8 @@ package server
 //
 // 環境變數：
 //   - TEST_DATABASE_DSN、TEST_REDIS_ADDR：與其他整合測試相同，未設定時整個旅程略過。
-//   - TEST_NATS_URL：指向啟用 JetStream 的拋棄式 NATS；設定時額外驗證訂單狀態變更的 /ws/app 與 /ws/backend 推播，
+//   - TEST_NATS_URL：指向啟用 JetStream 的拋棄式 NATS；設定時額外驗證訂單狀態變更的 /ws/app、/ws/backend 與
+//     /ws/merchant（以票券連線）推播，
 //     未設定時只有「即時推播」這個步驟明確略過，其餘步驟照常執行。
 //
 // 旅程以子測試分步，任一步失敗即停止（後續步驟依賴前一步的資料）。
@@ -34,6 +35,7 @@ import (
 	"go.uber.org/fx/fxtest"
 
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
+	merchant_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/merchant"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	backenduserrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/backend_user"
 	cryptodepositrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_deposit"
@@ -52,8 +54,8 @@ import (
 	cryptodeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_deposit"
 	cryptowithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_withdraw"
 	kyc_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/kyc"
+	merchant_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_auth"
 	notification_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/notification"
-	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
 	"p2p-exchange/internal/response"
 	"p2p-exchange/pkg/ecpay/ecpaytest"
 	"p2p-exchange/pkg/mq"
@@ -70,10 +72,10 @@ const (
 
 // 假鏈上節點使用的地址：熱錢包、USDT 合約、外部寄件者與提幣收款地址。
 var (
-	e2eHotBytes, e2eHotAddr         = trontest.Address(0x01)
-	e2eRecipientBytes, e2eRecipient = trontest.Address(0x02)
-	e2eSenderBytes, e2eSender       = trontest.Address(0x03)
-	e2eUSDTBytes, e2eUSDTAddr       = trontest.Address(0xc0)
+	_, e2eHotAddr             = trontest.Address(0x01)
+	_, e2eRecipient           = trontest.Address(0x02)
+	e2eSenderBytes, e2eSender = trontest.Address(0x03)
+	e2eUSDTBytes, e2eUSDTAddr = trontest.Address(0xc0)
 )
 
 // e2eEnv 旅程的整體環境：payHarness（訂單、綠界、信用卡充值、實名、後台訂單）加上
@@ -131,8 +133,8 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 	ph.cfg.App.AccessExpire = 3600
 	authSvc := auth_service.New(ph.cfg, userrepo.New(conn), ph.wallets, merchantrepo.New(conn), ph.rdb)
 	withdrawRepo := cryptowithdrawrepo.New(conn)
-	appWithdraw := handlers.NewCryptoWithdrawHandler(cryptowithdraw_service.New(conn, ph.wallets, withdrawRepo, systemsettingrepo.New(conn)), ph.svc)
-	backendWithdraw := handlers.NewBackendCryptoWithdrawHandler(cryptowithdraw_service.NewReviewService(conn, ph.wallets, withdrawRepo))
+	appWithdraw := handlers.NewCryptoWithdrawHandler(cryptowithdraw_service.New(conn, ph.wallets, withdrawRepo, systemsettingrepo.New(conn), nil), ph.svc)
+	backendWithdraw := handlers.NewBackendCryptoWithdrawHandler(cryptowithdraw_service.NewReviewService(conn, ph.wallets, withdrawRepo, nil))
 	depositSvc := cryptodeposit_service.New(e.tronCfg, cryptodepositrepo.New(conn), allocator, ph.svc)
 	appDeposit := handlers.NewCryptoDepositHandler(depositSvc, ph.svc)
 	backendDeposit := handlers.NewBackendDepositHandler(backenddeposit_service.New(cryptodepositrepo.New(conn), fiatdepositrepo.New(conn)))
@@ -158,7 +160,7 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 		handle(r.method, r.path, appJWT(r.h))
 	}
 	authz := middleware.NewBackendAuthz(backend_auth_service.New(ph.cfg, backenduserrepo.New(conn), nil))
-	for _, r := range wrapBackendRoutes(backendRoutes(nil, nil, nil, nil, nil, nil, backendWithdraw, backendDeposit, backendLedger, nil), authz) {
+	for _, r := range wrapBackendRoutes(backendRoutes(nil, nil, nil, nil, nil, nil, backendWithdraw, backendDeposit, backendLedger, nil, nil), authz) {
 		if !strings.HasPrefix(r.Path, "/backend/crypto-withdrawals") && !strings.HasSuffix(r.Path, "-deposits") && r.Path != "/backend/ledgers" {
 			continue
 		}
@@ -167,7 +169,7 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 	e.extra = rt
 
 	if hub != nil {
-		e.realtime = newE2ERealtime(t, ph, hub)
+		e.realtime = newE2ERealtime(t, ph, hub, e.biz.wsTickets)
 	}
 	return e
 }
@@ -207,7 +209,7 @@ func (e *e2eEnv) extraWant(t *testing.T, label string, status int, method, path,
 
 // assertConserved 整個暫存資料庫的 USDT 資金守恆：
 //   - 每個錢包：可用 = 加項流水合計；鎖定 = 鎖定類流水合計（freeze 與 unfreeze 的符號相反）；
-//   - 全站：可用 + 鎖定 + 已扣除（提幣與手續費離開平台的合計）= 入帳類流水合計（充值、信用卡入帳與鎖定、手動入金），
+//   - 全站：可用 + 鎖定 + 已扣除（提幣、手續費與網路費離開平台的合計）= 入帳類流水合計（充值、信用卡入帳與鎖定、手動入金），
 //     且 transfer_in 與 transfer_out 互相抵銷；
 //   - 已扣除的合計 = 已確認提幣的申請額合計。
 func (e *e2eEnv) assertConserved(t *testing.T, label string) {
@@ -217,7 +219,8 @@ func (e *e2eEnv) assertConserved(t *testing.T, label string) {
 			AND l.type IN ('deposit', 'crypto_deposit', 'fiat_dep_credit', 'freeze', 'unfreeze', 'transfer_in')), 0)
 		OR w.frozen_balance <> COALESCE((SELECT SUM(CASE WHEN l.type IN ('freeze', 'unfreeze') THEN -l.amount ELSE l.amount END)
 			FROM wallet_ledgers l WHERE l.wallet_id = w.id
-			AND l.type IN ('freeze', 'unfreeze', 'fiat_dep_lock', 'fiat_dep_release', 'transfer_out', 'crypto_withdraw', 'fee_deduct', 'withdraw')), 0)
+			AND l.type IN ('freeze', 'unfreeze', 'fiat_dep_lock', 'fiat_dep_release', 'transfer_out', 'crypto_withdraw', 'fee_deduct',
+				'network_fee_deduct', 'withdraw')), 0)
 		OR w.available_balance < 0 OR w.frozen_balance < 0)`); n != 0 {
 		t.Fatalf("%s: %d USDT wallets do not match their ledgers", label, n)
 	}
@@ -225,7 +228,7 @@ func (e *e2eEnv) assertConserved(t *testing.T, label string) {
 	inflow := e.amount(t, `SELECT SUM(l.amount)::text FROM wallet_ledgers l JOIN wallets w ON w.id = l.wallet_id
 		WHERE w.currency = 'USDT' AND l.type IN ('deposit', 'crypto_deposit', 'fiat_dep_credit', 'fiat_dep_lock', 'fiat_dep_release')`)
 	deducted := e.amount(t, `SELECT (-SUM(l.amount))::text FROM wallet_ledgers l JOIN wallets w ON w.id = l.wallet_id
-		WHERE w.currency = 'USDT' AND l.type IN ('crypto_withdraw', 'fee_deduct', 'withdraw')`)
+		WHERE w.currency = 'USDT' AND l.type IN ('crypto_withdraw', 'fee_deduct', 'network_fee_deduct', 'withdraw')`)
 	transfers := e.amount(t, `SELECT SUM(l.amount)::text FROM wallet_ledgers l JOIN wallets w ON w.id = l.wallet_id
 		WHERE w.currency = 'USDT' AND l.type IN ('transfer_in', 'transfer_out')`)
 	if !transfers.IsZero() {
@@ -250,7 +253,7 @@ func (e *e2eEnv) assertUSDTWallet(t *testing.T, label string, id int64, avail, f
 // 即時推播（需要 NATS）
 // ---------------------------------------------------------------------------------------------------------------------
 
-// e2eRealtime 在 App 與後台各連一條 WebSocket，收集 order.status.changed 事件，依「角色/訂單」記錄收到的狀態。
+// e2eRealtime 在 App、後台與商家後台各連一條 WebSocket，收集 order.status.changed 事件，依「角色/訂單」記錄收到的狀態。
 type e2eRealtime struct {
 	mu     sync.Mutex
 	events map[string]map[string]bool
@@ -303,13 +306,14 @@ func newE2ERealtimeBus(t *testing.T, url string) (mq.Publisher, *pkgws.Hub) {
 	return mq.NewProducer(client), hub
 }
 
-func newE2ERealtime(t *testing.T, ph *payHarness, hub *pkgws.Hub) *e2eRealtime {
+func newE2ERealtime(t *testing.T, ph *payHarness, hub *pkgws.Hub, merchantTickets merchant_auth_service.WSTicketService) *e2eRealtime {
 	t.Helper()
 	backendAuth := backend_auth_service.New(ph.cfg, backenduserrepo.New(ph.conn), nil)
 	wsHandler := handlers.NewWSHandler(ph.cfg, hub, backendAuth)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws/app", wsHandler.AppWS)
 	mux.HandleFunc("/ws/backend", wsHandler.BackendWS)
+	mux.HandleFunc("/ws/merchant", handlers.NewMerchantWSHandler(merchantTickets, hub).Connect)
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 	return &e2eRealtime{
@@ -320,12 +324,12 @@ func newE2ERealtime(t *testing.T, ph *payHarness, hub *pkgws.Hub) *e2eRealtime {
 	}
 }
 
-// listen 以 role 為標籤連上指定路徑並持續收集訂單狀態事件；連線掛在 owner（整個旅程的測試）上，旅程結束才關閉。
-func (r *e2eRealtime) listen(t, owner *testing.T, role, path, token string) {
+// listen 以 role 為標籤連上指定路徑（含 query）並持續收集訂單狀態事件；連線掛在 owner（整個旅程的測試）上，旅程結束才關閉。
+func (r *e2eRealtime) listen(t, owner *testing.T, role, pathAndQuery string) {
 	t.Helper()
-	conn, resp, err := websocket.DefaultDialer.Dial(r.wsURL+path+"?token="+token, nil)
+	conn, resp, err := websocket.DefaultDialer.Dial(r.wsURL+pathAndQuery, nil)
 	if err != nil {
-		t.Fatalf("dial %s as %s: %v (%v)", path, role, err, resp)
+		t.Fatalf("dial %s as %s: %v (%v)", strings.SplitN(pathAndQuery, "?", 2)[0], role, err, resp)
 	}
 	owner.Cleanup(func() { _ = conn.Close() })
 	go func() {
@@ -411,7 +415,8 @@ func (e *e2eEnv) decodeLogin(t *testing.T, res kycResult, phone string) e2eUser 
 	return e2eUser{kycUser: kycUser{id: out.User.ID, token: out.AccessToken}, phone: phone}
 }
 
-// pay 買方以綠界 ATM 付款：假綠界回報實付 paid 元，付款通知重送 repeats 次；回傳特店交易編號。
+// pay 買方以綠界 ATM 付款（付款嘗試以付款服務建立，App 端點已移除）：假綠界回報實付 paid 元，付款通知重送 repeats 次；
+// 回傳特店交易編號。
 func (e *e2eEnv) pay(t *testing.T, p payParties, orderID, paid int64, repeats int) string {
 	t.Helper()
 	form := e.startPayment(t, p, orderID, "atm")
@@ -481,6 +486,7 @@ func TestE2EJourney(t *testing.T) {
 		fullOrder          int64
 		underOrder         int64
 		cancelledOrder     int64
+		lateOrder          int64
 		parties            payParties
 		withdrawApprovedID int64
 	)
@@ -525,9 +531,13 @@ func TestE2EJourney(t *testing.T) {
 		e.assertFrozenAccounted(t, merchantAsUser)
 		e.assertConserved(t, "after listing")
 		if e.realtime != nil {
-			e.realtime.listen(t, journey, "buyer", "/ws/app", buyer.token)
-			e.realtime.listen(t, journey, "seller", "/ws/app", merchantAsUser.token)
-			e.realtime.listen(t, journey, "backend", "/ws/backend", cs)
+			e.realtime.listen(t, journey, "buyer", "/ws/app?token="+buyer.token)
+			e.realtime.listen(t, journey, "seller", "/ws/app?token="+merchantAsUser.token)
+			e.realtime.listen(t, journey, "backend", "/ws/backend?token="+cs)
+			// 商家後台先以商家 token 取得一次性票券，再以票券連線（不把商家 token 放進網址）。
+			var ticket merchant_interface.WSTicketResponse
+			e.biz.mustDo(t, http.MethodPost, "/merchant/ws-ticket", merchant.token, nil, &ticket)
+			e.realtime.listen(t, journey, "merchant", "/ws/merchant?ticket="+ticket.Ticket)
 		}
 	})
 
@@ -571,26 +581,26 @@ func TestE2EJourney(t *testing.T) {
 		e.assertConserved(t, "after kyc")
 	})
 
-	step("04 足額訂單：綠界付款、重複回調、商家放行", func(t *testing.T) {
+	step("04 足額訂單：建立即待放行、綠界付款只記異常、重複回調、商家放行", func(t *testing.T) {
 		fullOrder = e.createOrderOn(t, parties, listingID, "300")
 		e.assertUSDTWallet(t, "merchant with matched order", merchant.appUserID, "900", "100")
 		if st := e.biz.listingState(t, listingID); !decimal.RequireFromString(st.Remaining).Equal(decimal.NewFromInt(90)) {
 			t.Fatalf("remaining after order = %s", st.Remaining)
 		}
 		tradeNo := e.pay(t, parties, fullOrder, 300, 3)
-		if s := e.orderStatus(t, fullOrder); s != "paid" {
+		if s := e.orderStatus(t, fullOrder); s != "matched" {
 			t.Fatalf("status = %s", s)
 		}
-		if n := e.count(t, `SELECT COUNT(*) FROM order_status_logs WHERE order_id = $1 AND to_status = 'paid'`, fullOrder); n != 1 {
-			t.Fatalf("paid transitions after repeated callbacks = %d", n)
+		if n := e.count(t, `SELECT COUNT(*) FROM order_status_logs WHERE order_id = $1 AND to_status = 'paid'`, fullOrder); n != 0 {
+			t.Fatalf("paid transitions after callbacks = %d", n)
 		}
-		if n := e.count(t, `SELECT COUNT(*) FROM payment_anomalies WHERE merchant_trade_no = $1`, tradeNo); n != 0 {
-			t.Fatalf("anomalies for exact payment = %d", n)
+		if n := e.anomalyCount(t, tradeNo, "late_payment"); n != 1 {
+			t.Fatalf("anomalies for repeated callbacks = %d", n)
 		}
 		got := e.orderAmounts(t, parties, fullOrder)
-		requireField(t, "paidAmount", got.PaidAmount, "300")
+		requireField(t, "paidAmount", got.PaidAmount, "")
 		requireField(t, "releasableAmount", got.ReleasableAmount, "10")
-		e.assertConserved(t, "full order paid")
+		e.assertConserved(t, "full order pending release")
 
 		e.merchantConfirm(t, merchant, fullOrder, http.StatusOK)
 		e.merchantConfirm(t, merchant, fullOrder, http.StatusBadRequest)
@@ -608,9 +618,9 @@ func TestE2EJourney(t *testing.T) {
 		e.assertConserved(t, "full order released")
 	})
 
-	step("05 少付訂單：依實付換算放行、餘額退回掛單", func(t *testing.T) {
+	step("05 舊資料的少付 paid 訂單：依實付換算放行、餘額退回掛單", func(t *testing.T) {
 		underOrder = e.createOrderOn(t, parties, listingID, "300")
-		e.pay(t, parties, underOrder, 299, 2)
+		e.seedLegacyPaid(t, parties, underOrder, 299)
 		got := e.orderAmounts(t, parties, underOrder)
 		if got.Status != "paid" {
 			t.Fatalf("status = %s", got.Status)
@@ -650,39 +660,38 @@ func TestE2EJourney(t *testing.T) {
 		e.assertConserved(t, "order cancelled")
 	})
 
-	step("07 付款逾時與逾時後付款", func(t *testing.T) {
+	step("07 付款期限已過仍待放行，取消後付款記異常", func(t *testing.T) {
 		before := e.biz.listingState(t, listingID).Remaining
 		orderID := e.createOrderOn(t, parties, listingID, "300")
+		lateOrder = orderID
 		form := e.startPayment(t, parties, orderID, "atm")
 		if _, err := e.db.Exec(ctx, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 second' WHERE id = $1`, orderID); err != nil {
 			t.Fatal(err)
 		}
-		if err := order_service.ProcessExpiredOrders(ctx, e.expired); err != nil {
-			t.Fatal(err)
+		// 付款期限已無作用：訂單仍為 matched。
+		if s := e.orderStatus(t, orderID); s != "matched" {
+			t.Fatalf("status after payment deadline = %s", s)
 		}
-		if s := e.orderStatus(t, orderID); s != "timeout" {
-			t.Fatalf("status = %s", s)
-		}
+		e.want(t, "cancel", http.StatusOK, http.MethodPut, fmt.Sprintf("/app/orders/%d/cancel", orderID), parties.buyer.token, `{"reason":"x"}`)
 		if after := e.biz.listingState(t, listingID).Remaining; !decimal.RequireFromString(after).Equal(decimal.RequireFromString(before)) {
-			t.Fatalf("remaining after timeout = %s, want %s", after, before)
+			t.Fatalf("remaining after cancel = %s, want %s", after, before)
 		}
 		e.gateway.SetTrade(form.MerchantTradeNo, ecpaytest.Trade{TradeNo: "2612093999999999", TradeAmt: 300, TradeStatus: "1"})
 		for i := 0; i < 2; i++ {
 			e.postWebhook(t, "/webhook/ecpay/order-notify", paidNotify(form.MerchantTradeNo, "2612093999999999", 300), true)
 		}
-		if s := e.orderStatus(t, orderID); s != "timeout" {
+		if s := e.orderStatus(t, orderID); s != "cancelled" {
 			t.Fatalf("late payment changed status to %s", s)
 		}
 		if n := e.anomalyCount(t, form.MerchantTradeNo, "late_payment"); n != 1 {
 			t.Fatalf("late payment anomalies = %d", n)
 		}
 		e.assertFrozenAccounted(t, merchantAsUser)
-		e.assertConserved(t, "order timed out")
+		e.assertConserved(t, "order cancelled before payment")
 	})
 
 	step("08 放行逾時：總覽、催辦與放行", func(t *testing.T) {
 		orderID := e.createOrderOn(t, parties, listingID, "300")
-		e.pay(t, parties, orderID, 300, 1)
 		if res := e.remind(t, "cs", orderID); res.status != http.StatusConflict {
 			t.Fatalf("remind before deadline = %d", res.status)
 		}
@@ -765,7 +774,7 @@ func TestE2EJourney(t *testing.T) {
 		availBefore, _ := e.usdt(t, buyer.kycUser)
 
 		runner := cryptodeposit_service.NewTronScannerRunner(e.conn, nil, cryptodepositrepo.New(e.conn), cryptodepositaddressrepo.New(e.conn),
-			e.wallets, userrepo.New(e.conn), e.allocator, e.tronCfg)
+			e.wallets, userrepo.New(e.conn), e.allocator, e.tronCfg, nil)
 		e2eRunUntil(t, "crypto deposit credited", runner.Run, func() bool {
 			return e.count(t, `SELECT COUNT(*) FROM crypto_deposits WHERE tx_hash = $1 AND status = 'confirmed'`, txID) == 1
 		}, 2500*time.Millisecond)
@@ -796,15 +805,15 @@ func TestE2EJourney(t *testing.T) {
 		e.assertConserved(t, "chain deposit credited")
 	})
 
-	step("11 提幣：審核通過與駁回、廣播、鏈上確認、帳本可追溯", func(t *testing.T) {
-		e.exec(t, `UPDATE system_settings SET withdraw_fee = 1, withdraw_auto_approve_threshold = 100 WHERE id = 1`)
+	step("11 提幣：審核通過與駁回、廣播、鏈上確認、失敗與逾時、帳本可追溯（手續費 1、網路費 0.5）", func(t *testing.T) {
+		e.exec(t, `UPDATE system_settings SET withdraw_fee = 1, withdraw_network_fee = 0.5, withdraw_auto_approve_threshold = 100 WHERE id = 1`)
 		e.extraWant(t, "unverified withdraw", http.StatusForbidden, http.MethodPost, "/app/wallets/crypto/withdraw", rejected.token, withdrawBody("120"))
 
 		availBefore, _ := e.usdt(t, buyer.kycUser)
 		create := func(amount string) int64 {
 			t.Helper()
 			e.extraWant(t, "withdraw "+amount, http.StatusOK, http.MethodPost, "/app/wallets/crypto/withdraw", buyer.token,
-				fmt.Sprintf(`{"toAddress":%q,"amount":%q}`, e2eRecipient, amount))
+				fmt.Sprintf(`{"toAddress":%q,"amount":%q,"expectedNetworkFee":"0.5"}`, e2eRecipient, amount))
 			return int64(e.count(t, `SELECT id FROM crypto_withdrawals WHERE user_id = $1 AND amount = $2`, buyer.id, amount))
 		}
 		withdrawApprovedID = create("120")
@@ -829,7 +838,7 @@ func TestE2EJourney(t *testing.T) {
 		e.assertConserved(t, "withdrawal rejected")
 
 		e.setTronTrigger()
-		runner := cryptowithdraw_service.NewTronWithdrawRunner(e.conn, nil, cryptowithdrawrepo.New(e.conn), e.wallets, e.tronCfg)
+		runner := cryptowithdraw_service.NewTronWithdrawRunner(e.conn, nil, cryptowithdrawrepo.New(e.conn), e.wallets, e.tronCfg, nil)
 		ctxRun, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
 		go func() { defer close(done); runner.Run(ctxRun) }()
@@ -865,11 +874,15 @@ func TestE2EJourney(t *testing.T) {
 		if err := e.conn.QueryRowCtx(ctx, &orderNo, `SELECT order_no FROM crypto_withdrawals WHERE id = $1`, withdrawApprovedID); err != nil {
 			t.Fatal(err)
 		}
-		if n := e.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE ref_order_no = $1 AND tx_hash = $2 AND type IN ('crypto_withdraw', 'fee_deduct')`, orderNo, txHash); n != 2 {
-			t.Fatalf("ledgers carrying the chain tx hash = %d, want 2 (transfer and fee)", n)
+		if n := e.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE ref_order_no = $1 AND tx_hash = $2
+			AND type IN ('crypto_withdraw', 'fee_deduct', 'network_fee_deduct')`, orderNo, txHash); n != 3 {
+			t.Fatalf("ledgers carrying the chain tx hash = %d, want 3 (transfer, fee and network fee)", n)
 		}
-		if n := e.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE ref_order_no = $1 AND type = 'crypto_withdraw' AND amount = -119`, orderNo); n != 1 {
-			t.Fatal("chain transfer ledger must be amount - fee")
+		if n := e.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE ref_order_no = $1 AND type = 'crypto_withdraw' AND amount = -118.5`, orderNo); n != 1 {
+			t.Fatal("chain transfer ledger must be amount - fee - network fee")
+		}
+		if n := e.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE ref_order_no = $1 AND type = 'network_fee_deduct' AND amount = -0.5`, orderNo); n != 1 {
+			t.Fatal("network fee ledger must be -0.5")
 		}
 		if n := e.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE ref_order_no = $1 AND type = 'unfreeze'`, orderNo); n != 0 {
 			t.Fatalf("confirmed withdrawal unfroze %d times", n)
@@ -882,11 +895,57 @@ func TestE2EJourney(t *testing.T) {
 		if ledgers.status != http.StatusOK || !strings.Contains(ledgers.raw, orderNo) {
 			t.Fatalf("backend ledgers = %d %s", ledgers.status, ledgers.raw)
 		}
+		networkFeeLedgers := e2eServe(t, e.extra, http.MethodGet, "/backend/ledgers?type=network_fee_deduct&ref="+orderNo, finance, "")
+		if networkFeeLedgers.status != http.StatusOK || !strings.Contains(networkFeeLedgers.raw, orderNo) ||
+			!strings.Contains(networkFeeLedgers.raw, `"balanceKind":"locked"`) {
+			t.Fatalf("backend network fee ledgers = %d %s", networkFeeLedgers.status, networkFeeLedgers.raw)
+		}
 		e.assertFrozenAccounted(t, buyer.kycUser, merchantAsUser)
 		e.assertConserved(t, "withdrawal confirmed")
+
+		// 失敗與逾時：鏈上 REVERT 與交易過期未上鏈都全額退回，不寫手續費與網路費流水。
+		availBeforeRefunds, _ := e.usdt(t, buyer.kycUser)
+		failedID, expiredID := create("15"), create("12")
+		e.assertConserved(t, "withdrawals to fail and expire created")
+		ctxRefund, cancelRefund := context.WithCancel(ctx)
+		refundDone := make(chan struct{})
+		go func() { defer close(refundDone); runner.Run(ctxRefund) }()
+		defer func() { cancelRefund(); <-refundDone }()
+		sentHash := func(id int64) string {
+			var row struct {
+				Status string  `db:"status"`
+				TxHash *string `db:"tx_hash"`
+			}
+			if err := e.conn.QueryRowCtx(ctx, &row, `SELECT status, tx_hash FROM crypto_withdrawals WHERE id = $1`, id); err != nil {
+				t.Fatal(err)
+			}
+			if row.Status != entity.CryptoWithdrawStatusSending || row.TxHash == nil {
+				return ""
+			}
+			return *row.TxHash
+		}
+		waitFor(t, "refund withdrawals broadcast", func() bool { return sentHash(failedID) != "" && sentHash(expiredID) != "" })
+		e.assertConserved(t, "refund withdrawals broadcast")
+		failedHash := sentHash(failedID)
+		e.node.SetTxInfo(failedHash, trontest.JSON(trontest.FailedInfoJSON(failedHash, "REVERT")))
+		waitFor(t, "withdrawal failed", func() bool { return e.withdrawalStatus(t, failedID) == entity.CryptoWithdrawStatusFailed })
+		e.assertConserved(t, "withdrawal failed on chain")
+		e.exec(t, `UPDATE crypto_withdrawals SET tx_expiration = NOW() - INTERVAL '10 minutes' WHERE id = $1`, expiredID)
+		e.node.SetSolidHead(trontest.JSON(trontest.SolidHeadJSON(500, time.Now())))
+		waitFor(t, "withdrawal expired", func() bool { return e.withdrawalStatus(t, expiredID) == entity.CryptoWithdrawStatusFailed })
+		cancelRefund()
+		<-refundDone
+
+		e.assertUSDTWallet(t, "after refunds", buyer.id, availBeforeRefunds.String(), "0")
+		if n := e.count(t, `SELECT COUNT(*) FROM wallet_ledgers l JOIN crypto_withdrawals c ON c.order_no = l.ref_order_no
+			WHERE c.id IN ($1, $2) AND l.type IN ('crypto_withdraw', 'fee_deduct', 'network_fee_deduct')`, failedID, expiredID); n != 0 {
+			t.Fatalf("refunded withdrawals wrote %d deduction ledgers", n)
+		}
+		e.assertFrozenAccounted(t, buyer.kycUser, merchantAsUser)
+		e.assertConserved(t, "withdrawal expired")
 	})
 
-	step("12 即時推播：訂單狀態變更送達 /ws/app 與 /ws/backend", func(t *testing.T) {
+	step("12 即時推播：訂單狀態變更送達 /ws/app、/ws/backend 與 /ws/merchant", func(t *testing.T) {
 		if e.realtime == nil {
 			t.Skipf("%s not set; skipping realtime notification check", e2eNATSEnv)
 		}
@@ -894,11 +953,12 @@ func TestE2EJourney(t *testing.T) {
 			orderID  int64
 			statuses []string
 		}{
-			{fullOrder, []string{"matched", "paid", "completed"}},
-			{underOrder, []string{"matched", "paid", "completed"}},
+			{fullOrder, []string{"matched", "completed"}},
+			{underOrder, []string{"matched", "completed"}},
 			{cancelledOrder, []string{"matched", "cancelled"}},
+			{lateOrder, []string{"matched", "cancelled"}},
 		} {
-			for _, role := range []string{"buyer", "seller", "backend"} {
+			for _, role := range []string{"buyer", "seller", "backend", "merchant"} {
 				if missing := e.realtime.await(role, c.orderID, c.statuses...); len(missing) != 0 {
 					t.Fatalf("%s did not receive %v for order %d", role, missing, c.orderID)
 				}

@@ -13,5 +13,7 @@ export const PERMISSIONS = [
   ['ledger', 'full', 'none', 'view'],
   ['admins', 'full', 'none', 'none'],
   ['settings', 'full', 'none', 'none'],
+  // 稽核紀錄：唯讀，只給超級管理員
+  ['audit', 'view', 'none', 'none'],
   ['fund_collection', 'full', 'none', 'none'],
 ]

@@ -58,6 +58,12 @@ type KYCListItem struct {
 	RejectReason *string
 }
 
+// KYCListRow 後台實名列表的一列：列表欄位加姓名密文（只供遮罩顯示，不回傳明文）。
+type KYCListRow struct {
+	KYCListItem
+	NameEnc []byte
+}
+
 // KYCDetail 後台實名詳情（姓名與身分證字號為密文，不含照片內容）。
 type KYCDetail struct {
 	KYCListItem

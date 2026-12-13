@@ -16,18 +16,19 @@ import (
 )
 
 var dashboardKeys = []string{"username", "role", "pendingKycCount", "overdueReleaseCount", "todayTradeAmount", "todayTradeCount",
-	"activeOrderCount", "pendingAnomalyCount", "pendingWithdrawalCount"}
+	"activeOrderCount", "pendingAnomalyCount", "pendingWithdrawalCount", "pendingFiatWithdrawalCount"}
 
 var ledgerItemKeys = []string{"id", "userId", "ownerName", "currency", "type", "amount", "balanceAfter", "balanceKind", "ref", "refKind", "createdAt"}
 
 type dashboardBody struct {
-	PendingKycCount        int64  `json:"pendingKycCount"`
-	OverdueReleaseCount    int64  `json:"overdueReleaseCount"`
-	TodayTradeAmount       string `json:"todayTradeAmount"`
-	TodayTradeCount        int64  `json:"todayTradeCount"`
-	ActiveOrderCount       int64  `json:"activeOrderCount"`
-	PendingAnomalyCount    int64  `json:"pendingAnomalyCount"`
-	PendingWithdrawalCount int64  `json:"pendingWithdrawalCount"`
+	PendingKycCount            int64  `json:"pendingKycCount"`
+	OverdueReleaseCount        int64  `json:"overdueReleaseCount"`
+	TodayTradeAmount           string `json:"todayTradeAmount"`
+	TodayTradeCount            int64  `json:"todayTradeCount"`
+	ActiveOrderCount           int64  `json:"activeOrderCount"`
+	PendingAnomalyCount        int64  `json:"pendingAnomalyCount"`
+	PendingWithdrawalCount     int64  `json:"pendingWithdrawalCount"`
+	PendingFiatWithdrawalCount int64  `json:"pendingFiatWithdrawalCount"`
 }
 
 func (h *cwHarness) dashboard(t *testing.T, token string) dashboardBody {
@@ -54,7 +55,7 @@ func (h *cwHarness) insertOrder(t *testing.T, listingID, sellerID, buyerID, paym
 func intPtr(v int) *int { return &v }
 
 // dbDashboard 以獨立的 SQL（資料庫端換算台北時區）直接查出各指標，作為 API 回應的對照基準。
-func (h *cwHarness) dbDashboard(t *testing.T) (amount string, count, active, anomalies, withdrawals, overdue, kyc int64) {
+func (h *cwHarness) dbDashboard(t *testing.T) (amount string, count, active, anomalies, withdrawals, fiatWithdrawals, overdue, kyc int64) {
 	t.Helper()
 	ctx := context.Background()
 	const todayStart = `(date_trunc('day', NOW() AT TIME ZONE 'Asia/Taipei') AT TIME ZONE 'Asia/Taipei')`
@@ -64,8 +65,9 @@ func (h *cwHarness) dbDashboard(t *testing.T) (amount string, count, active, ano
 	}
 	count = h.count(t, `SELECT COUNT(*) FROM orders WHERE status = 'completed' AND completed_at >= `+todayStart+` AND completed_at < `+todayStart+` + interval '1 day'`)
 	active = h.count(t, `SELECT COUNT(*) FROM orders WHERE status IN ('matched', 'paid', 'releasing')`)
-	anomalies = h.count(t, `SELECT COUNT(*) FROM payment_anomalies`)
+	anomalies = h.count(t, `SELECT COUNT(*) FROM payment_anomalies WHERE status = 'pending'`)
 	withdrawals = h.count(t, `SELECT COUNT(*) FROM crypto_withdrawals WHERE status = 'pending_review'`)
+	fiatWithdrawals = h.count(t, `SELECT COUNT(*) FROM fiat_withdrawals WHERE status = 'pending'`)
 	overdue = h.count(t, `SELECT COUNT(*) FROM orders WHERE status = 'paid' AND release_deadline < NOW()`)
 	kyc = h.count(t, `SELECT COUNT(*) FROM user_kyc k WHERE k.status = 'pending' AND NOT EXISTS (SELECT 1 FROM merchants m WHERE m.app_user_id = k.user_id)`)
 	return
@@ -82,12 +84,13 @@ func requireSameDecimal(t *testing.T, label, got, want string) {
 
 func (h *cwHarness) requireDashboardMatchesDB(t *testing.T, label string, got dashboardBody) {
 	t.Helper()
-	amount, count, active, anomalies, withdrawals, overdue, kyc := h.dbDashboard(t)
+	amount, count, active, anomalies, withdrawals, fiatWithdrawals, overdue, kyc := h.dbDashboard(t)
 	requireSameDecimal(t, label+" todayTradeAmount", got.TodayTradeAmount, amount)
 	for name, pair := range map[string][2]int64{
 		"todayTradeCount": {got.TodayTradeCount, count}, "activeOrderCount": {got.ActiveOrderCount, active},
 		"pendingAnomalyCount": {got.PendingAnomalyCount, anomalies}, "pendingWithdrawalCount": {got.PendingWithdrawalCount, withdrawals},
-		"overdueReleaseCount": {got.OverdueReleaseCount, overdue}, "pendingKycCount": {got.PendingKycCount, kyc},
+		"pendingFiatWithdrawalCount": {got.PendingFiatWithdrawalCount, fiatWithdrawals},
+		"overdueReleaseCount":        {got.OverdueReleaseCount, overdue}, "pendingKycCount": {got.PendingKycCount, kyc},
 	} {
 		if pair[0] != pair[1] {
 			t.Fatalf("%s %s = %d, want %d (database)", label, name, pair[0], pair[1])
@@ -148,6 +151,11 @@ func TestBackendDashboardMetrics(t *testing.T) {
 	}
 	h.exec(t, `INSERT INTO crypto_withdrawals (user_id, amount, to_address, status) VALUES ($1, 50, 'TADDR', 'failed')`, buyer)
 
+	for _, status := range []string{"pending", "approved", "rejected"} {
+		h.exec(t, `INSERT INTO fiat_withdrawals (user_id, currency, amount, bank_code, bank_account, account_name, status)
+			VALUES ($1, 'TWD', 100, '004', '123456', 'a', $2)`, buyer, status)
+	}
+
 	h.exec(t, `INSERT INTO user_kyc (user_id, status, name_enc, id_number_enc, front_photo_enc, front_photo_mime, back_photo_enc, back_photo_mime)
 		VALUES ($1, 'pending', '\x00', '\x00', '\x00', 'image/png', '\x00', 'image/png')`, buyer)
 
@@ -158,12 +166,13 @@ func TestBackendDashboardMetrics(t *testing.T) {
 		wantAmount := decimal.RequireFromString(before.TodayTradeAmount).Add(decimal.RequireFromString("3300.75"))
 		requireSameDecimal(t, "todayTradeAmount", after.TodayTradeAmount, wantAmount.String())
 		for name, pair := range map[string][2]int64{
-			"todayTradeCount":        {after.TodayTradeCount - before.TodayTradeCount, 3},
-			"activeOrderCount":       {after.ActiveOrderCount - before.ActiveOrderCount, 4},
-			"overdueReleaseCount":    {after.OverdueReleaseCount - before.OverdueReleaseCount, 1},
-			"pendingAnomalyCount":    {after.PendingAnomalyCount - before.PendingAnomalyCount, 2},
-			"pendingWithdrawalCount": {after.PendingWithdrawalCount - before.PendingWithdrawalCount, 2},
-			"pendingKycCount":        {after.PendingKycCount - before.PendingKycCount, 1},
+			"todayTradeCount":            {after.TodayTradeCount - before.TodayTradeCount, 3},
+			"activeOrderCount":           {after.ActiveOrderCount - before.ActiveOrderCount, 4},
+			"overdueReleaseCount":        {after.OverdueReleaseCount - before.OverdueReleaseCount, 1},
+			"pendingAnomalyCount":        {after.PendingAnomalyCount - before.PendingAnomalyCount, 2},
+			"pendingWithdrawalCount":     {after.PendingWithdrawalCount - before.PendingWithdrawalCount, 2},
+			"pendingKycCount":            {after.PendingKycCount - before.PendingKycCount, 1},
+			"pendingFiatWithdrawalCount": {after.PendingFiatWithdrawalCount - before.PendingFiatWithdrawalCount, 1},
 		} {
 			if pair[0] != pair[1] {
 				t.Fatalf("%s delta = %d, want %d", name, pair[0], pair[1])
@@ -175,6 +184,22 @@ func TestBackendDashboardMetrics(t *testing.T) {
 		h.exec(t, `UPDATE crypto_withdrawals SET status = 'failed' WHERE status = 'pending_review' AND user_id = $1`, buyer)
 		h.exec(t, `UPDATE orders SET status = 'cancelled' WHERE status = 'matched'`)
 		h.requireDashboardMatchesDB(t, "after processing", h.dashboard(t, h.tokens["cs"]))
+	})
+
+	t.Run("付款異常標記已處理後待處理異常少一筆", func(t *testing.T) {
+		var anomalyID int64
+		if err := h.conn.QueryRowCtx(context.Background(), &anomalyID,
+			`SELECT id FROM payment_anomalies WHERE merchant_trade_no = 'DASH_A1'`); err != nil {
+			t.Fatal(err)
+		}
+		pendingBefore := h.dashboard(t, h.tokens["super"]).PendingAnomalyCount
+		h.expect(t, "resolve anomaly", http.StatusOK, http.MethodPost,
+			fmt.Sprintf("/backend/payment-anomalies/%d/resolve", anomalyID), h.tokens["super"], `{"note":"已與綠界確認"}`)
+		got := h.dashboard(t, h.tokens["super"])
+		if got.PendingAnomalyCount != pendingBefore-1 {
+			t.Fatalf("pendingAnomalyCount = %d, want %d", got.PendingAnomalyCount, pendingBefore-1)
+		}
+		h.requireDashboardMatchesDB(t, "after resolving anomaly", got)
 	})
 }
 
@@ -284,7 +309,7 @@ func TestBackendLedgers(t *testing.T) {
 		return wallets.FreezeInTx(ctx, s, merchantUser, "USDT", "40", withdrawalNo)
 	})
 	tx(func(s sqlx.Session) error {
-		return wallets.DeductFrozenForWithdrawalInTx(ctx, s, merchantUser, "USDT", usdt("39"), usdt("1"), withdrawalNo, "txhash1")
+		return wallets.DeductFrozenForWithdrawalInTx(ctx, s, merchantUser, "USDT", usdt("38.5"), usdt("1"), usdt("0.5"), withdrawalNo, "txhash1")
 	})
 	h.exec(t, `INSERT INTO wallet_ledgers (wallet_id, type, amount, balance_after, ref_order_no)
 		SELECT id, 'transfer_in', 1, 1, 'ZZ-UNKNOWN-REF' FROM wallets WHERE user_id = $1 AND currency = 'USDT'`, other)
@@ -387,7 +412,14 @@ func TestBackendLedgers(t *testing.T) {
 		requireSameDecimal(t, "release amount", release.List[1].Amount, "-100")
 		requireSameDecimal(t, "release balanceAfter", release.List[1].BalanceAfter, "0")
 
-		for _, ledgerType := range []string{"deposit", "freeze", "unfreeze", "transfer_in", "transfer_out", "crypto_withdraw", "fee_deduct", "crypto_deposit"} {
+		networkFee := h.ledgers(t, url.Values{"type": {"network_fee_deduct"}})
+		if networkFee.Total != 1 || networkFee.List[0].BalanceKind != "locked" || networkFee.List[0].RefKind != "withdrawal" {
+			t.Fatalf("network fee = %+v", networkFee)
+		}
+		requireSameDecimal(t, "network fee amount", networkFee.List[0].Amount, "-0.5")
+		requireSameDecimal(t, "network fee balanceAfter", networkFee.List[0].BalanceAfter, "200") // 另有掛單 L7 鎖定 200
+
+		for _, ledgerType := range []string{"deposit", "freeze", "unfreeze", "transfer_in", "transfer_out", "crypto_withdraw", "fee_deduct", "network_fee_deduct", "crypto_deposit"} {
 			body := h.ledgers(t, url.Values{"type": {ledgerType}, "limit": {"100"}})
 			if want := h.count(t, `SELECT COUNT(*) FROM wallet_ledgers WHERE type = $1`, ledgerType); body.Total != want || int64(len(body.List)) != want {
 				t.Fatalf("type=%s total=%d len=%d, want %d", ledgerType, body.Total, len(body.List), want)
@@ -414,9 +446,9 @@ func TestBackendLedgers(t *testing.T) {
 				}
 			}
 		}
-		// 提幣訂單：鎖定、出金（crypto_withdraw）與手續費（fee_deduct）皆指向同一個提幣單。
-		if body := h.ledgers(t, url.Values{"ref": {withdrawalNo}}); body.Total != 3 {
-			t.Fatalf("withdrawal ledgers = %d, want 3 (freeze, crypto_withdraw, fee_deduct)", body.Total)
+		// 提幣訂單：鎖定、出金（crypto_withdraw）、手續費（fee_deduct）與網路費（network_fee_deduct）皆指向同一個提幣單。
+		if body := h.ledgers(t, url.Values{"ref": {withdrawalNo}}); body.Total != 4 {
+			t.Fatalf("withdrawal ledgers = %d, want 4 (freeze, crypto_withdraw, fee_deduct, network_fee_deduct)", body.Total)
 		}
 		// 訂單：鎖定、轉出（賣方）、轉入（買方）。
 		if body := h.ledgers(t, url.Values{"ref": {orderNo}}); body.Total != 3 {
@@ -466,8 +498,8 @@ func TestBackendLedgers(t *testing.T) {
 			}
 			sum += got
 		}
-		if len(all.Counts) != 14 || sum != all.Total {
-			t.Fatalf("counts has %d types and sums to %d, want 14 types summing to total %d", len(all.Counts), sum, all.Total)
+		if len(all.Counts) != 15 || sum != all.Total {
+			t.Fatalf("counts has %d types and sums to %d, want 15 types summing to total %d", len(all.Counts), sum, all.Total)
 		}
 		// 沒有資料的類型也要回 0，畫面才能顯示每個選項的筆數。
 		if n, ok := all.Counts["fiat_withdraw"]; !ok || n != 0 {

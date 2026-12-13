@@ -1,4 +1,4 @@
-// Package systemsetting_service 提供後台系統設定的查詢與修改。
+// Package systemsetting_service 提供後台系統設定的查詢與修改，以及 App 唯讀查詢的交易限制子集。
 //
 // 設定存於 system_settings 單列；修改為整份取代，與變更紀錄（操作人、修改前後的值）在同一交易內寫入。
 // 下單交易直接以 repository 在交易內讀取設定，不經過本服務。
@@ -14,9 +14,11 @@ import (
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
+	app_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/app"
 	backend_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/backend"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
+	cryptowithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_withdraw"
 	exchangerate_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/exchange_rate"
 	apierrors "p2p-exchange/internal/errors"
 	"p2p-exchange/internal/money"
@@ -40,6 +42,8 @@ var (
 type SystemSettingService interface {
 	// Get 回傳目前的系統設定。
 	Get(ctx context.Context) (*backend_interface.SystemSettingsResponse, error)
+	// GetPublic 回傳 App 可唯讀查詢的交易限制子集；不含提幣門檻、匯率來源與修改人，也不查詢匯率狀態。
+	GetPublic(ctx context.Context) (*app_interface.SystemSettingsResponse, error)
 	// Update 以整份新值取代系統設定並寫入變更紀錄，回傳更新後的設定。
 	// operatorID 為操作人（後台帳號 ID），必須由 handler 從授權中介層取得；絕不可來自 request body。
 	// 任一欄位超出範圍回 400，不寫入任何資料。
@@ -68,6 +72,24 @@ func (s *systemSettingService) Get(ctx context.Context) (*backend_interface.Syst
 		return nil, apierrors.ErrInternal
 	}
 	return toResponse(settings, status), nil
+}
+
+func (s *systemSettingService) GetPublic(ctx context.Context) (*app_interface.SystemSettingsResponse, error) {
+	settings, err := s.repo.Get(ctx)
+	if err != nil {
+		logx.WithContext(ctx).Errorf("[system-settings] get public failed: %v", err)
+		return nil, apierrors.ErrInternal
+	}
+	return &app_interface.SystemSettingsResponse{
+		PaymentTimeLimitMinutes: settings.PaymentTimeLimitMinutes,
+		ReleaseTimeoutMinutes:   settings.ReleaseTimeoutMinutes,
+		OrderMinFiat:            settings.OrderMinFiat.String(),
+		OrderMaxFiat:            settings.OrderMaxFiat.String(),
+		MaxActiveOrders:         settings.MaxActiveOrders,
+		MaxDailyCancellations:   settings.MaxDailyCancellations,
+		CardDepositMinFiat:      settings.CardDepositMinFiat.String(),
+		CardDepositMaxFiat:      settings.CardDepositMaxFiat.String(),
+	}, nil
 }
 
 func (s *systemSettingService) Update(ctx context.Context, operatorID int64, req backend_interface.UpdateSystemSettingsRequest) (*backend_interface.SystemSettingsResponse, error) {
@@ -128,6 +150,12 @@ func Validate(s *entity.SystemSettings) error {
 	if err := requireNonNegativeAmount("withdrawFee", s.WithdrawFee); err != nil {
 		return err
 	}
+	if err := requireNonNegativeAmount("withdrawNetworkFee", s.WithdrawNetworkFee); err != nil {
+		return err
+	}
+	if err := requireWithdrawFeesBelowMinimum(s.WithdrawFee, s.WithdrawNetworkFee); err != nil {
+		return err
+	}
 	if err := requireNonNegativeAmount("withdrawAutoApproveThreshold", s.WithdrawAutoApproveThreshold); err != nil {
 		return err
 	}
@@ -175,6 +203,15 @@ func requireNonNegativeAmount(field string, v decimal.Decimal) error {
 	return nil
 }
 
+// requireWithdrawFeesBelowMinimum 平台手續費加網路費須小於最低提幣數量，否則任何數量都無法提幣（到帳不為正）。
+func requireWithdrawFeesBelowMinimum(fee, networkFee decimal.Decimal) error {
+	minimum := cryptowithdraw_service.MinWithdrawAmount()
+	if !fee.Add(networkFee).LessThan(minimum) {
+		return invalidField("withdrawNetworkFee", fmt.Sprintf("與 withdrawFee 合計須小於最低提幣數量 %s", minimum))
+	}
+	return nil
+}
+
 func requireAmountScale(field string, v decimal.Decimal) error {
 	if !v.Equal(v.Truncate(maxAmountDecimals)) {
 		return invalidField(field, fmt.Sprintf("小數最多 %d 位", maxAmountDecimals))
@@ -195,6 +232,7 @@ func fromRequest(req backend_interface.UpdateSystemSettingsRequest) *entity.Syst
 		MaxActiveOrders:              req.MaxActiveOrders,
 		MaxDailyCancellations:        req.MaxDailyCancellations,
 		WithdrawFee:                  req.WithdrawFee.Decimal,
+		WithdrawNetworkFee:           req.WithdrawNetworkFee.Decimal,
 		WithdrawAutoApproveThreshold: req.WithdrawAutoApproveThreshold.Decimal,
 		CardDepositMinFiat:           req.CardDepositMinFiat.Decimal,
 		CardDepositMaxFiat:           req.CardDepositMaxFiat.Decimal,
@@ -211,6 +249,7 @@ func toResponse(s *entity.SystemSettings, status *backend_interface.ExchangeRate
 		MaxActiveOrders:              s.MaxActiveOrders,
 		MaxDailyCancellations:        s.MaxDailyCancellations,
 		WithdrawFee:                  money.Amount{Decimal: s.WithdrawFee},
+		WithdrawNetworkFee:           money.Amount{Decimal: s.WithdrawNetworkFee},
 		WithdrawAutoApproveThreshold: money.Amount{Decimal: s.WithdrawAutoApproveThreshold},
 		CardDepositMinFiat:           money.Amount{Decimal: s.CardDepositMinFiat},
 		CardDepositMaxFiat:           money.Amount{Decimal: s.CardDepositMaxFiat},

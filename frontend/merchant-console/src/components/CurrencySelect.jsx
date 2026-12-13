@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { MenuItem, Select } from '@mui/material'
+import { Box } from '@mui/material'
 import { tokens } from 'src/theme/tokens'
 
 const AVAILABLE = 'USDT'
@@ -9,11 +9,16 @@ export const CurrencySelect = () => {
   const { t } = useTranslation()
 
   return (
-    <Select size="small" value={AVAILABLE} inputProps={{ 'aria-label': t('common.currency') }} sx={{ height: 40, fontSize: 14, bgcolor: tokens.bgCard }}>
-      <MenuItem value={AVAILABLE}>{AVAILABLE}</MenuItem>
+    <Box
+      component="select"
+      aria-label={t('common.currency')}
+      defaultValue={AVAILABLE}
+      sx={{ height: 40, px: '10px', border: `1px solid ${tokens.borderStrong}`, borderRadius: '10px', fontFamily: 'inherit', fontSize: 14, bgcolor: tokens.bgCard, color: tokens.textPrimary }}
+    >
+      <option value={AVAILABLE}>{AVAILABLE}</option>
       {UNAVAILABLE.map((currency) => (
-        <MenuItem key={currency} value={currency} disabled>{t('common.currencyClosed', { currency })}</MenuItem>
+        <option key={currency} value={currency} disabled>{t('common.currencyClosed', { currency })}</option>
       ))}
-    </Select>
+    </Box>
   )
 }

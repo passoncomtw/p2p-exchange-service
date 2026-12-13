@@ -1,6 +1,7 @@
 package service
 
 import (
+	auditlog_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/audit_log"
 	authservice "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/auth"
 	backend_account_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_account"
 	backend_admin_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_admin"
@@ -42,9 +43,11 @@ var Module = fx.Module("service",
 	fx.Provide(backenddeposit_service.New),
 	fx.Provide(backenddashboard_service.New),
 	fx.Provide(backendledger_service.New),
+	fx.Provide(auditlog_service.New),
 	fx.Provide(backendfundcollection_service.New),
 	fx.Provide(backend_account_service.New),
 	fx.Provide(merchant_auth_service.New),
+	fx.Provide(merchant_auth_service.NewWSTicketService),
 	fx.Provide(merchant_admin_service.New),
 	fx.Provide(merchant_trade_service.New),
 	fx.Provide(merchant_order_service.New),
@@ -66,11 +69,6 @@ var Module = fx.Module("service",
 	fx.Provide(ecpaywebhook_service.New),
 	fx.Provide(kyc_service.New),
 	// 定時任務：注冊進 schedule_runner group，由 Scheduler 統一啟停
-	fx.Provide(fx.Annotate(
-		order_service.NewOrderTimeoutRunner,
-		fx.As(new(schedule.Runner)),
-		fx.ResultTags(`group:"schedule_runner"`),
-	)),
 	fx.Provide(fx.Annotate(
 		cryptodeposit_service.NewTronScannerRunner,
 		fx.As(new(schedule.Runner)),
@@ -94,7 +92,6 @@ var Module = fx.Module("service",
 	// 充值地址 xpub 啟動檢查：已設定 xpub 但與既有地址不一致或查表失敗時啟動失敗
 	fx.Invoke(cryptodeposit_service.RunDepositAddressStartupCheck),
 	// NATS Consumer：fx.Invoke 在啟動時訂閱 subject
-	fx.Invoke(order_service.RegisterExpiredOrderConsumer),
 	fx.Invoke(notification_service.RegisterWsEventConsumer),
 	fx.Invoke(notification_service.RegisterPushNotificationConsumer),
 )

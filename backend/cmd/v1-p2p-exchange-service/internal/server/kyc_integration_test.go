@@ -179,12 +179,11 @@ func newKYCHarness(t *testing.T, keyEnabled bool) *kycHarness {
 	listings := listingrepo.New(conn)
 	payments := paymentrepo.New(conn)
 	suspensions := ordersuspensionrepo.New()
-	kycSvc := kyc_service.New(settings, kycrepo.New(conn))
+	kycSvc := kyc_service.New(settings, kycrepo.New(conn), nil)
 	orderSvc := order_service.New(order_service.Params{
 		DB:             conn,
 		OrderRepo:      orderrepo.New(conn),
 		ListingRepo:    listings,
-		PaymentRepo:    payments,
 		WalletRepo:     wallets,
 		EscrowRepo:     escrowrepo.New(conn),
 		StatusLogRepo:  orderstatuslogrepo.New(conn),
@@ -195,7 +194,7 @@ func newKYCHarness(t *testing.T, keyEnabled bool) *kycHarness {
 
 	kycHandler := handlers.NewKYCHandler(kycSvc)
 	cryptoDeposit := handlers.NewCryptoDepositHandler(cryptodeposit_service.New(cfg, cryptodepositrepo.New(conn), nil, kycSvc), kycSvc)
-	cryptoWithdraw := handlers.NewCryptoWithdrawHandler(cryptowithdraw_service.New(conn, wallets, cryptowithdrawrepo.New(conn), systemsettingrepo.New(conn)), kycSvc)
+	cryptoWithdraw := handlers.NewCryptoWithdrawHandler(cryptowithdraw_service.New(conn, wallets, cryptowithdrawrepo.New(conn), systemsettingrepo.New(conn), nil), kycSvc)
 	fiatDeposit := handlers.NewFiatDepositHandler(fiatdeposit_service.New(fiatdeposit_service.Params{
 		Config:      cfg,
 		DB:          conn,
@@ -239,7 +238,7 @@ func newKYCHarness(t *testing.T, keyEnabled bool) *kycHarness {
 		StatusLogRepo: orderstatuslogrepo.New(conn),
 	})
 	for _, r := range wrapBackendRoutes(backendRoutes(handlers.NewBackendHandler(nil, nil, nil, kycSvc, backendOrders, backenddashboard_service.New(dashboardrepo.New(conn))), nil, nil,
-		handlers.NewBackendKYCHandler(kycSvc), nil, nil, nil, nil, nil, nil), authz) {
+		handlers.NewBackendKYCHandler(kycSvc), nil, nil, nil, nil, nil, nil, nil), authz) {
 		if r.Path != "/backend/dashboard" && !strings.HasPrefix(r.Path, "/backend/kyc") {
 			continue
 		}
@@ -253,7 +252,7 @@ func newKYCHarness(t *testing.T, keyEnabled bool) *kycHarness {
 		db:       scratch,
 		svc:      kycSvc,
 		wallets:  wallets,
-		listings: listing_service.New(conn, nil, listings, wallets, suspensions, payments, systemsettingrepo.New(conn)),
+		listings: listing_service.New(conn, listings, wallets, suspensions, payments, systemsettingrepo.New(conn)),
 		handler:  newKYCSubmitRouter(rt, newKYCSubmitHandler(testAppSecret, kycSubmitTimeout, kycHandler.Submit)),
 		admins:   map[string]int64{},
 		tokens:   map[string]string{},
@@ -410,7 +409,7 @@ func restricted(listingID int64) []struct{ method, path, body string } {
 		{http.MethodGet, "/app/wallets/crypto/deposit-info", ""},
 		{http.MethodPost, "/app/wallets/fiat/deposit", `{"amount":"1000"}`},
 		{http.MethodPost, "/app/wallets/fiat/withdraw", `{"amount":"100","bankCode":"004","bankAccount":"123456789012","accountName":"測試"}`},
-		{http.MethodPost, "/app/wallets/crypto/withdraw", `{"toAddress":"` + bizTronAddress + `","amount":"10"}`},
+		{http.MethodPost, "/app/wallets/crypto/withdraw", `{"toAddress":"` + bizTronAddress + `","amount":"10","expectedNetworkFee":"0"}`},
 	}
 }
 

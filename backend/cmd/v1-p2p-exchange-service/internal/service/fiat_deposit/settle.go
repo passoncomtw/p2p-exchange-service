@@ -13,11 +13,25 @@ import (
 	paymentanomalyrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_anomaly"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	"p2p-exchange/internal/money"
+	"p2p-exchange/pkg/appevent"
 	"p2p-exchange/pkg/ecpay"
+	"p2p-exchange/pkg/mq"
+	pkgws "p2p-exchange/pkg/ws"
 )
 
-// creditPaymentTypePrefix 綠界信用卡類付款方式（PaymentType）的前綴，例如 Credit_CreditCard。
-const creditPaymentTypePrefix = "Credit_"
+// paymentTypePrefixes 依充值訂單的付款方式，綠界確認的付款方式（PaymentType）必須具備的前綴：
+// 信用卡為 Credit_（例如 Credit_CreditCard），ATM 為 ATM_（例如 ATM_TAISHIN）。
+// 兩者互不接受；不在表內的付款方式一律不入帳。
+var paymentTypePrefixes = map[string]string{
+	entity.FiatDepositMethodCredit: "Credit_",
+	entity.FiatDepositMethodATM:    "ATM_",
+}
+
+// paymentTypeMatches 綠界確認的付款方式是否與充值訂單建立時選擇的付款方式相符。
+func paymentTypeMatches(method, paymentType string) bool {
+	prefix, ok := paymentTypePrefixes[method]
+	return ok && strings.HasPrefix(paymentType, prefix)
+}
 
 // SettleOutcome 付款確認的處理結果。
 type SettleOutcome int
@@ -25,7 +39,7 @@ type SettleOutcome int
 const (
 	// OutcomeCredited 已入帳：鎖定移除 L，可用增加 min(C, L)。
 	OutcomeCredited SettleOutcome = iota + 1
-	// OutcomeRejected 已確認付款但不入帳（付款方式不是信用卡或實付換算為 0）：轉為 failed、移除鎖定、記異常。
+	// OutcomeRejected 已確認付款但不入帳（付款方式與訂單不符或實付換算為 0）：轉為 failed、移除鎖定、記異常。
 	OutcomeRejected
 	// OutcomeAlreadySettled 同一綠界交易已處理過（重送通知），不再異動。
 	OutcomeAlreadySettled
@@ -49,20 +63,21 @@ type settler struct {
 	repo      fiatdepositrepo.FiatDepositRepository
 	wallets   walletrepo.WalletRepository
 	anomalies paymentanomalyrepo.PaymentAnomalyRepository
+	publisher mq.Publisher
 	now       func() time.Time
 }
 
 // NewSettler 建立充值訂單結案元件。
 func NewSettler(db sqlx.SqlConn, repo fiatdepositrepo.FiatDepositRepository, wallets walletrepo.WalletRepository,
-	anomalies paymentanomalyrepo.PaymentAnomalyRepository) Settler {
-	return &settler{db: db, repo: repo, wallets: wallets, anomalies: anomalies, now: time.Now}
+	anomalies paymentanomalyrepo.PaymentAnomalyRepository, publisher mq.Publisher) Settler {
+	return &settler{db: db, repo: repo, wallets: wallets, anomalies: anomalies, publisher: publisher, now: time.Now}
 }
 
 // settlement 付款確認前（交易外）依不可變欄位（匯率、L）與綠界確認內容決定的處理方式。
 type settlement struct {
 	credit      decimal.Decimal // 入帳數量（> 0 時入帳）
 	overpaid    bool            // C > L：只入帳 L，記 amount_mismatch
-	rejectKind  string          // 非空時不入帳：轉 failed、移除鎖定、記此類異常
+	rejectKind  string          // 非空時不入帳：轉 failed、移除鎖定、記此類異常（付款方式不符為 wrong_payment_type）
 	unsupported bool            // 舊單（無匯率或鎖定），不可入帳
 }
 
@@ -70,7 +85,7 @@ func planSettlement(d *entity.FiatDeposit, info *ecpay.TradeInfo) settlement {
 	if !d.ExchangeRate.Valid || !d.LockedUSDT.Valid || !d.LockedUSDT.Decimal.IsPositive() {
 		return settlement{unsupported: true}
 	}
-	if !strings.HasPrefix(info.PaymentType, creditPaymentTypePrefix) {
+	if !paymentTypeMatches(d.PaymentMethod, info.PaymentType) {
 		return settlement{rejectKind: entity.PaymentAnomalyWrongPaymentType}
 	}
 	converted := decimal.Zero
@@ -108,6 +123,7 @@ func (s *settler) SettleConfirmedPayment(ctx context.Context, d *entity.FiatDepo
 			outcome, err = s.judgeSettled(ctx, session, d.ID, info)
 			return err
 		})
+		s.notifyAnomaly(outcome, false, err)
 		return outcome, err
 	}
 
@@ -156,7 +172,18 @@ func (s *settler) SettleConfirmedPayment(ctx context.Context, d *entity.FiatDepo
 		outcome, err = s.judgeSettled(ctx, session, d.ID, info)
 		return err
 	})
+	s.notifyAnomaly(outcome, plan.overpaid, err)
 	return outcome, err
+}
+
+// notifyAnomaly 在交易提交後，本次結案有記錄付款異常時通知後台。
+func (s *settler) notifyAnomaly(outcome SettleOutcome, overpaid bool, err error) {
+	if err != nil {
+		return
+	}
+	if outcome == OutcomeRejected || outcome == OutcomeLatePayment || (outcome == OutcomeCredited && overpaid) {
+		appevent.BackendChanged(s.publisher, pkgws.EventPaymentAnomalyChanged)
+	}
 }
 
 // judgeSettled 充值訂單已非 pending（或為舊單）時：已由同一綠界交易結案為冪等；其餘記逾期付款異常，不動錢包。
@@ -173,12 +200,13 @@ func (s *settler) judgeSettled(ctx context.Context, session sqlx.Session, id int
 }
 
 func (s *settler) recordAnomaly(ctx context.Context, session sqlx.Session, d *entity.FiatDeposit, info *ecpay.TradeInfo, kind string) error {
-	return s.anomalies.Create(ctx, session, &entity.PaymentAnomaly{
+	_, err := s.anomalies.Create(ctx, session, &entity.PaymentAnomaly{
 		MerchantTradeNo: d.MerchantTradeNo,
 		GatewayTradeNo:  info.TradeNo,
 		Type:            kind,
 		Amount:          info.TradeAmt,
 	})
+	return err
 }
 
 func (s *settler) ExpireUnpaid(ctx context.Context, d *entity.FiatDeposit) (bool, error) {

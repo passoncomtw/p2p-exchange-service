@@ -10,7 +10,7 @@ describe('提幣狀態集合', () => {
     expect(Object.keys(WITHDRAWAL_STATUS_TONE)).toEqual(STATUSES)
   })
 
-  it.each(['zh-TW', 'zh-CN'])('%s 每個狀態都有翻譯，不顯示英文原值', (lng) => {
+  it.each(['zh-TW'])('%s 每個狀態都有翻譯，不顯示英文原值', (lng) => {
     for (const status of STATUSES) {
       const label = i18n.t(`profile.record.status.withdraw.${status}`, { lng, defaultValue: '__missing__' })
       expect(label).not.toBe('__missing__')

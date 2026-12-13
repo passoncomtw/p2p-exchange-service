@@ -21,6 +21,7 @@ import WalletScreen from './screens/WalletScreen';
 import ProfileScreen from './screens/ProfileScreen';
 import KycScreen from './screens/KycScreen';
 import CryptoDepositScreen from './screens/CryptoDepositScreen';
+import FiatDepositScreen from './screens/FiatDepositScreen';
 import CryptoWithdrawScreen from './screens/CryptoWithdrawScreen';
 
 const Tab = createBottomTabNavigator();
@@ -54,6 +55,7 @@ function MainNavigator() {
         <MainStack.Screen name="ListingDetail" component={V1ListingDetailScreen} />
         <MainStack.Screen name="OrderDetail" component={V1OrderDetailScreen} />
         <MainStack.Screen name="CryptoDeposit" component={CryptoDepositScreen} />
+        <MainStack.Screen name="FiatDeposit" component={FiatDepositScreen} />
         <MainStack.Screen name="CryptoWithdraw" component={CryptoWithdrawScreen} />
         <MainStack.Screen name="Kyc">{() => <KycScreen />}</MainStack.Screen>
       </MainStack.Navigator>

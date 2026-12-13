@@ -119,40 +119,6 @@ func TestVerifyCheckMacValue_TamperedParams(t *testing.T) {
 	}
 }
 
-// TestAioCheckOutParams 驗證 AioCheckOutParams 回傳的 map 包含必要欄位與有效的 CheckMacValue。
-func TestAioCheckOutParams(t *testing.T) {
-	result := AioCheckOutParams(
-		"2000132",
-		"test20210114001",
-		"2021/01/14 09:30:00",
-		100,
-		"測試交易",
-		"商品 A",
-		"https://example.com/return",
-		"https://example.com/back",
-		testHashKey,
-		testHashIV,
-	)
-
-	// 必要欄位
-	requiredFields := []string{
-		"MerchantID", "MerchantTradeNo", "MerchantTradeDate",
-		"PaymentType", "TotalAmount", "TradeDesc", "ItemName",
-		"ReturnURL", "ClientBackURL", "ChoosePayment", "EncryptType",
-		"CheckMacValue",
-	}
-	for _, f := range requiredFields {
-		if _, ok := result[f]; !ok {
-			t.Errorf("AioCheckOutParams missing field %q", f)
-		}
-	}
-
-	// 內嵌的 CheckMacValue 必須能通過驗證
-	if !VerifyCheckMacValue(result, testHashKey, testHashIV) {
-		t.Error("AioCheckOutParams: embedded CheckMacValue failed verification")
-	}
-}
-
 // TestBuildAioCheckOut_ATMAndCredit ATM 送出繳費期限與取號通知網址；信用卡不送 ATM 專用欄位；空的選填欄位不送出。
 func TestBuildAioCheckOut_ATMAndCredit(t *testing.T) {
 	base := CheckoutRequest{

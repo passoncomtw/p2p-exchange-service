@@ -1,7 +1,7 @@
 import { httpClientWithAuth } from './httpClient';
 import type { ApiResponse } from '@/interfaces/store';
 import type {
-  ListWalletsResponse,
+  AppListWalletsResponse,
   ListWalletLedgersParams,
   ListWalletLedgersResponse,
   CryptoDepositInfo,
@@ -12,14 +12,14 @@ import type {
   ListCryptoWithdrawalsResponse,
   FiatDepositRequest,
   FiatDepositResponse,
+  FiatDepositItem,
+  FiatDepositPaymentURLResponse,
   ListFiatDepositsResponse,
-  FiatWithdrawRequest,
-  FiatWithdrawResponse,
 } from '@/interfaces/wallet';
 
 export const walletApi = {
-  listWallets: async (): Promise<ListWalletsResponse> => {
-    const response = await httpClientWithAuth.getWithToken<ApiResponse<ListWalletsResponse>>(
+  listWallets: async (): Promise<AppListWalletsResponse> => {
+    const response = await httpClientWithAuth.getWithToken<ApiResponse<AppListWalletsResponse>>(
       '/app/wallets'
     );
     return response.data.data;
@@ -88,11 +88,19 @@ export const walletApi = {
     return response.data.data;
   },
 
-  fiatWithdraw: async (req: FiatWithdrawRequest): Promise<FiatWithdrawResponse> => {
-    const response = await httpClientWithAuth.postWithToken<ApiResponse<FiatWithdrawResponse>>(
-      '/app/wallets/fiat/withdraw',
-      req
+  getFiatDeposit: async (id: number): Promise<FiatDepositItem> => {
+    const response = await httpClientWithAuth.getWithToken<ApiResponse<FiatDepositItem>>(
+      `/app/wallets/fiat/deposits/${id}`
     );
     return response.data.data;
   },
+
+  refreshFiatDepositPaymentURL: async (id: number): Promise<FiatDepositPaymentURLResponse> => {
+    const response = await httpClientWithAuth.postWithToken<ApiResponse<FiatDepositPaymentURLResponse>>(
+      `/app/wallets/fiat/deposits/${id}/payment-url`,
+      {}
+    );
+    return response.data.data;
+  },
+
 };

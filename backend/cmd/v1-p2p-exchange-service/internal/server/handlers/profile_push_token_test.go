@@ -104,6 +104,24 @@ func TestUpdatePushTokenTakesUIDFromJWTOnly(t *testing.T) {
 	}
 }
 
+// TestUpdatePushTokenRejectsInvalidUID JWT 沒有有效 uid 時回 401 且不寫入 DB。
+//
+// 失敗情境：uid 為 0 時 repository 會以 id <> 0 的條件清除所有持有該 token 的使用者，
+// 等於讓未綁定身分的請求解除他人的推播綁定。
+func TestUpdatePushTokenRejectsInvalidUID(t *testing.T) {
+	for _, uid := range []json.Number{"0", "-1", "not-a-number"} {
+		repo := &stubPushTokenRepo{}
+		rec := doUpdatePushToken(t, repo, `{"token":"ExponentPushToken[abc123]"}`, uid)
+
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("uid=%q: expected 401, got %d: %s", uid, rec.Code, rec.Body.String())
+		}
+		if repo.calls != 0 {
+			t.Fatalf("uid=%q: 無效 uid 仍寫入 DB（%d 次）", uid, repo.calls)
+		}
+	}
+}
+
 // TestUpdatePushTokenDoesNotLeakDBError repository 錯誤只回泛用 500，不外露 DB 錯誤字串。
 func TestUpdatePushTokenDoesNotLeakDBError(t *testing.T) {
 	repo := &stubPushTokenRepo{err: errors.New(`pq: relation "app_users" does not exist on host db-prod-1`)}

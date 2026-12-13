@@ -224,7 +224,13 @@ var (
 	}
 )
 
-func decodeTriggerTx(raw []byte) (*triggerTx, error) {
+// singleContractTx raw_data_hex 解出的 Transaction.raw、唯一的 Contract 與其 parameter（google.protobuf.Any）。
+type singleContractTx struct {
+	raw, contract, param map[protowire.Number][]protoValue
+}
+
+// decodeSingleContractTx 解碼 Transaction.raw，要求恰含一個 Contract，並解出其 parameter。
+func decodeSingleContractTx(raw []byte) (*singleContractTx, error) {
 	r, err := decodeProto(raw, rawSpec)
 	if err != nil {
 		return nil, fmt.Errorf("raw: %w", err)
@@ -245,6 +251,15 @@ func decodeTriggerTx(raw []byte) (*triggerTx, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parameter: %w", err)
 	}
+	return &singleContractTx{raw: r, contract: c, param: a}, nil
+}
+
+func decodeTriggerTx(raw []byte) (*triggerTx, error) {
+	tx, err := decodeSingleContractTx(raw)
+	if err != nil {
+		return nil, err
+	}
+	r, c, a := tx.raw, tx.contract, tx.param
 	trig, err := decodeProto(protoBytes(a, 2), triggerSpec)
 	if err != nil {
 		return nil, fmt.Errorf("trigger: %w", err)

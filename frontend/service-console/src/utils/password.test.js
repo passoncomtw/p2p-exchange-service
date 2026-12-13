@@ -1,4 +1,4 @@
-import { findPasswordFormError } from 'src/utils/password'
+import { findPasswordFormError } from 'console-web/utils/password'
 
 const form = (next, overrides = {}) => ({ current: 'current-pass', next, confirm: next, ...overrides })
 

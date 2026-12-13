@@ -1,11 +1,85 @@
 # P2P Exchange Service
 
+P2P C2C 加密貨幣交易平台：商家掛單賣出 USDT，買方以新台幣購買，平台擔任擔保方（escrow）。
+
+## 專案結構
+
+| 元件 | 路徑 | 使用者 | 本機 port |
+|------|------|--------|-----------|
+| 後端服務（REST 與 WebSocket 同埠） | `backend/` | 兩個後台與 App | 8888 |
+| 營運管理後台 | `frontend/service-console/` | 客服與營運人員 | 3000 |
+| 商戶後台 | `frontend/merchant-console/` | 商家 | 3001 |
+| 交易 App（Expo） | `frontend/app/` | 買賣雙方 | 8081（Metro） |
+| App 通知抽象層 | `frontend/pkg/notifications/` | App | - |
+| 後台共用程式 | `frontend/pkg/console-web/` | 兩個後台 | - |
+
+App 的型別、驗證與 i18n 程式位於 `frontend/app/src/shared/`（放在 App 目錄內，EAS Build 才打包得到）。兩個後台的共用元件與工具位於 `frontend/pkg/console-web/`。三個 Docker 映像容器內都監聽 3000，上表為本機直接執行的埠。
+
+## 本機啟動
+
+需要 Node 22 以上、Go 1.27 以上、Docker，以及可連線的 PostgreSQL。
+
+啟動 Redis 與 NATS：
+
+```bash
+docker compose up -d
+```
+
+套用 migration（種子資料一併套用）：
+
+```bash
+cd backend && DATABASE_URL="<DSN>" go run ./cmd/migrate
+```
+
+啟動後端。必要環境變數為 `DATABASE_DSN`、`REDIS_ADDR`、`APP_JWT_ACCESS_SECRET`、`BACKEND_JWT_ACCESS_SECRET`。商戶登入、實名、Tron、綠界等功能缺少對應變數時回 503，清單見 [`docs/RUNBOOK-v1.md`](docs/RUNBOOK-v1.md)。
+
+```bash
+cd backend/cmd/v1-p2p-exchange-service && go run main.go -f internal/constants/config.yaml
+```
+
+啟動兩個後台與 App：
+
+```bash
+cd frontend/service-console && yarn install && yarn dev
+```
+
+```bash
+cd frontend/merchant-console && yarn install && yarn dev
+```
+
+```bash
+cd frontend/app && yarn install && npx expo start
+```
+
+## 測試
+
+```bash
+cd backend && go test ./...
+```
+
+整合測試需要設定 `TEST_DATABASE_DSN`、`TEST_REDIS_ADDR`、`TEST_NATS_URL`，未設定時略過。
+
+```bash
+cd frontend/service-console && yarn test && yarn build
+```
+
+```bash
+cd frontend/merchant-console && yarn test && yarn build
+```
+
+```bash
+cd frontend/app && yarn test && npx tsc --noEmit
+```
+
+端對端旅程與手動驗收見 [`docs/E2E-v1.md`](docs/E2E-v1.md)。
+
+---
+
 ## Spec-Driven Development (SDD)
 
 本專案採用 OpenSpec 進行規格驅動開發。
 
 - **規格目錄**：[`openspec/specs/`](openspec/specs/) — 各領域業務規格
-- **變更追蹤**：[`openspec/changes/`](openspec/changes/) — 進行中與已封存的變更提案
 - **專案概覽**：[`openspec/project.md`](openspec/project.md) — 技術棧、領域表、核心狀態機
 
 常用指令（需安裝 `@fission-ai/openspec`）：
@@ -77,166 +151,44 @@ Android → 注入 Google Service Account Key → Submit to Google Play Internal
 - Google Service Account Key **不可 commit**（`.gitignore` 已封鎖 `ecoinwallet-*.json`）
 - 定期到 GCP Console → IAM → 服務帳號 → 金鑰，輪換金鑰並更新 GitHub Secret
 
+後端與兩個後台的映像建置（`ci-build-push`）與資料庫 migration（`db-migrate`）同樣僅手動觸發。
+
 ---
 
 ## P2P 訂單流程
 
-P2P 交易的核心是「掛單 → 吃單 → 線下付款 → 確認 → 放幣」，依掛單類型分為兩種路徑。
-
-### 角色定義
-
-| 角色 | 平台 | 說明 |
-|------|------|------|
-| 買家 (Buyer) | App | 想用法幣（TWD）購買加密貨幣（USDT） |
-| 賣家 (Seller) | App | 持有加密貨幣（USDT），想換成法幣（TWD） |
-| 後台管理員 (Admin) | Web 後台 | 僅在訂單爭議時介入仲裁 |
-| 系統 | 後端 API | 媒合驗證、法幣計算、托管（Escrow）管理、狀態流轉 |
-
-### 買幣掛單流程 (type="buy")
-
-買家 A 發布買幣掛單，賣家 B 來吃單。
+本版只支援賣出掛單：商家掛單賣出 USDT，買方在 App 吃單。
 
 ```
-買家 A (App)              系統                        賣家 B (App)
-    |                       |                             |
-    |-- 建立 buy listing -->|                             |
-    |   (不需綁銀行帳號)     |-- listing active ---------->|
-    |                       |                             |
-    |                       |              瀏覽市場掛單 --|
-    |                       |                             |
-    |                       |<-- 吃單 POST /app/orders ---|
-    |                       |    (輸入要賣的 USDT 數量)     |
-    |                       |                             |
-    |                       |--- 媒合驗證 ----------------|
-    |                       |   1. listing active          |
-    |                       |   2. remaining >= 數量       |
-    |                       |   3. 取 B 的銀行帳號         |
-    |                       |   4. 法幣計算                |
-    |                       |   5. escrow lock B 的 USDT   |
-    |                       |                             |
-    |<-- matched 通知 ------|------ matched 通知 -------->|
-    |                       |                             |
-    |-- 線下匯 TWD -------->|                  (至 B 帳號) |
-    |-- 標記已付款 -------->|                             |
-    |                       |-------- paid -------------->|
-    |                       |                             |
-    |                       |<------ 確認收款到帳 ---------|
-    |                       |                             |
-    |<-- completed ---------|--- escrow release USDT ---->|
-    |   (收到 USDT)          |      (釋放至 A 帳戶)         |
+matched ──[買方付款]──> paid ──[賣方確認收款]──> releasing ──> completed
+   |
+   ├──[取消 / 營運強制取消]──> cancelled
+   └──[付款逾時]──────────────> timeout
 ```
 
-### 賣幣掛單流程 (type="sell")
+| 狀態 | 說明 |
+|------|------|
+| `matched` | 訂單已建立，等待買方付款 |
+| `paid` | 買方已付款，等待賣方確認 |
+| `releasing` | 放行中（中間狀態） |
+| `completed` | 完成，USDT 已入買方錢包 |
+| `cancelled` | 已取消，USDT 退回掛單 |
+| `timeout` | 付款逾時，資產處理同 `cancelled` |
 
-賣家 A 發布賣幣掛單，買家 B 來吃單。
-
-```
-賣家 A (App)              系統                        買家 B (App)
-    |                       |                             |
-    |-- 建立 sell listing ->|                             |
-    |   (必須綁銀行帳號)     |-- listing active ---------->|
-    |                       |                             |
-    |                       |              瀏覽市場掛單 --|
-    |                       |                             |
-    |                       |<-- 吃單 POST /app/orders ---|
-    |                       |    (輸入要買的 USDT 數量)     |
-    |                       |                             |
-    |                       |--- 媒合驗證 ----------------|
-    |                       |   1. listing active          |
-    |                       |   2. remaining >= 數量       |
-    |                       |   3. 沿用 A 的銀行帳號       |
-    |                       |   4. 法幣計算                |
-    |                       |   5. escrow lock A 的 USDT   |
-    |                       |                             |
-    |<-- matched 通知 ------|------ matched 通知 -------->|
-    |                       |                             |
-    |                       |          線下匯 TWD ------->|
-    |                       |                  (至 A 帳號) |
-    |                       |<-------- 標記已付款 ---------|
-    |                       |                             |
-    |<-------- paid --------|                             |
-    |                       |                             |
-    |-- 確認收款到帳 ------>|                             |
-    |                       |                             |
-    |                       |--- escrow release USDT ---->|
-    |                       |      (釋放至 B 帳戶)         |
-    |                       |------ completed ----------->|
-```
-
-### 兩種掛單的差異比較
-
-| | 買幣掛單 (buy) | 賣幣掛單 (sell) |
-|---|---|---|
-| 掛單者角色 | 買家 | 賣家 |
-| 吃單者角色 | 賣家 | 買家 |
-| 銀行帳號來源 | 吃單的賣家提供（系統自動取第一筆） | 掛單的賣家綁定（建單時必填） |
-| Escrow lock | 鎖吃單者（賣家）的 USDT | 鎖掛單者（賣家）的 USDT |
-| 法幣匯款方向 | 買家 → 賣家帳號 | 買家 → 賣家帳號 |
-| 確認收款者 | 賣家（吃單者） | 賣家（掛單者） |
-| Escrow release | 釋放 USDT 至買家（掛單者） | 釋放 USDT 至買家（吃單者） |
-
-### 訂單狀態流轉
-
-```
-matched ──[買方付款]──> paid ──[賣方確認]──> releasing ──> completed
-    |                    |
-    |                    └──[爭議]──> disputed ──[admin]──> completed (release)
-    |                                                  └──> cancelled (refund)
-    └──[取消]──> cancelled
-```
-
-| 狀態 | 說明 | 可操作者 |
-|------|------|---------|
-| matched | 訂單建立，等待買方付款 | buyer/seller 可取消 |
-| paid | 買方已標記付款 | seller 確認收款 / buyer or seller 發起爭議 |
-| releasing | 賣方確認，系統放行中（中間狀態） | 系統自動 |
-| completed | 訂單完成，USDT 已釋放 | - |
-| cancelled | 訂單取消，USDT 退還賣方 | - |
-| disputed | 爭議中，等待後台仲裁 | admin resolve |
-
-### 法幣轉換計算
-
-```
-fiatAmount       = cryptoAmount x listing.price
-platformFeeAmt   = fiatAmount x platformFeeRate
-paymentFeeAmt    = fiatAmount x paymentFeeRate
-totalFee         = platformFeeBase + platformFeeAmt + paymentFeeBase + paymentFeeAmt
-totalAmount      = fiatAmount + totalFee  （買家實際應付金額）
-```
-
-第一階段所有手續費均為 0，`totalAmount = fiatAmount`。
-
-### 托管（Escrow）機制
-
-| 時機 | 動作 | 說明 |
-|------|------|------|
-| 建立訂單 | lock | 鎖定賣方的 USDT |
-| 賣方確認收款 | release | 釋放 USDT 至買方 |
-| 取消訂單 | refund | 退還 USDT 至賣方 |
-| Admin 仲裁 complete | release | 釋放 USDT 至買方 |
-| Admin 仲裁 refund | refund | 退還 USDT 至賣方 |
-
-目前 Escrow 為純紀錄型設計，尚未對接鏈上操作或錢包餘額系統。
+- 付款管道為手動標記或綠界（付款結果由綠界通知確認）。
+- 放行逾時不是訂單狀態，只在 `paid` 超過放行期限時於後台標示。
+- 完整規則見 [`order-lifecycle`](openspec/specs/core/order-lifecycle/spec.md) 與 [`trade-lifecycle`](openspec/specs/core/trade-lifecycle/spec.md) 規格。
 
 ---
 
 ## 預設帳號
 
-執行 `go run backend/cmd/seed/main.go -f backend/etc/config.yaml` 建立以下帳號。
+由 migration 的種子資料建立，僅供本機與測試。
 
-### 後台管理員
-
-| 帳號 | 密碼 | 角色 |
-|---|---|---|
-| admin001 | admin@1234 | admin |
-
-### App 使用者
-
-| 帳號 | 密碼 |
-|---|---|
-| testdemo001 | a12345678 |
-| testdemo002 | a12345678 |
-| testdemo003 | a12345678 |
+| 身分 | 帳號 | 密碼 |
+|------|------|------|
+| App | `testdemo001`、`testdemo002`、`testdemo003` | `a12345678` |
+| 後台 | `admin001` | `a12345678`，首次登入須修改密碼 |
 
 ---
 
@@ -245,8 +197,7 @@ totalAmount      = fiatAmount + totalFee  （買家實際應付金額）
 ### 啟動開發伺服器
 
 ```bash
-cd frontend/app
-npx expo start
+cd frontend/app && npx expo start
 ```
 
 **必須使用 `npx expo start`**，直接用 Xcode / Android Studio 啟動 Metro 時，Expo CLI 鍵盤指令（`shift+m` 等）不會作用。
@@ -308,13 +259,13 @@ dispatch(pushNotification({ type: 'error', message: t('order.message.submitFaile
 
 | 元件 | 路徑 | 說明 |
 |------|------|------|
-| `notificationSlice` | `src/slices/notificationSlice.js` | 佇列狀態，不持久化 |
-| `NotificationHandler` | `src/components/NotificationHandler.jsx` | MUI Snackbar，掛載於 `App.jsx` |
+| `notificationSlice` | `frontend/pkg/console-web/src/slices/notificationSlice.js` | 佇列狀態，不持久化 |
+| `NotificationHandler` | `frontend/pkg/console-web/src/components/NotificationHandler.jsx` | MUI Snackbar，掛載於 `App.jsx` |
 
 **通知類型：** `success` / `error` / `warning` / `info`
 
 **保留使用 `Alert.alert` 的情境：**
-- 需要使用者確認的操作（取消掛單確認、仲裁確認等）
+- 需要使用者確認的操作（取消掛單確認等）
 - 帶有導航按鈕的提示（尚未新增收款帳戶）
 - 欄位格式驗證（金額格式錯誤）
 
@@ -322,106 +273,144 @@ dispatch(pushNotification({ type: 'error', message: t('order.message.submitFaile
 
 ## NATS JetStream
 
-### 背景與技術決策
+`NATS_URL` 未設定時 NATS 功能關閉，服務仍可啟動（沒有即時推播與付款逾時處理）。
 
-| 項目 | 決定 |
-|---|---|
-| MQ 服務 | Synadia Cloud Free Plan（含 JetStream） |
-| Stream Retention | WorkQueue — 訊息被 consumer ack 後立即刪除 |
-| 連線方式 | `.creds` 憑證檔（Synadia Cloud）或 User/Password（本地） |
+使用的 subject：
 
-### Stream 架構
+| Subject | 用途 |
+|---------|------|
+| `notify.admin.*`、`notify.buyer.*`、`notify.seller.*` | WebSocket 推播 |
+| `order.timeout.check` | 付款逾時檢查 |
+| `notification.push` | App 推播通知 |
 
-所有 Stream 使用 WorkQueue Retention，每個 Stream 只能有一個 Consumer。
+後端不會自動建立 stream。啟用前需先建立涵蓋上述 subject 的 stream，否則訂閱失敗（只記錄錯誤日誌）。後端以 `DeliverNew` 訂閱，retention 使用 `limits`。
 
-| Stream | Subjects | 保留 | 用途 |
-|--------|----------|------|------|
-| `P2P_ORDERS` | `order.*`, `order.payment.*` | 7 天 | 訂單生命週期事件 |
-| `P2P_LEDGER` | `ledger.*` | 30 天 | 平台內部帳本操作 |
-| `P2P_NOTIFY` | `notify.buyer.*`, `notify.seller.*`, `notify.admin.*` | 3 天 | WebSocket 推播 |
+```bash
+nats stream add P2P_NOTIFY --subjects "notify.>" --storage file --retention limits --max-age 3d --defaults
+```
 
-Stream 於服務啟動時自動初始化，若已存在則跳過建立（冪等）。
+```bash
+nats stream add P2P_ORDERS --subjects "order.>" --storage file --retention limits --max-age 7d --defaults
+```
+
+```bash
+nats stream add P2P_PUSH --subjects "notification.>" --storage file --retention limits --max-age 3d --defaults
+```
+
+本機 Docker Compose 的 NATS 位址為 `nats://localhost:4222`，不需帳密。
 
 ### Synadia Cloud 連線設定
 
 | 項目 | 值 |
 |---|---|
 | Server URL | `tls://connect.ngs.global` |
-| Cluster | `ngsprod-aws-apeast2`（Taipei, Taiwan），RTT 約 9–20ms |
+| Cluster | `ngsprod-aws-apeast2`（Taipei, Taiwan） |
 | Account ID | AC5PRLIT |
-| JetStream | 已啟用 |
-| Max Connections | 10 |
-| Max Msg Payload | 512 KiB |
-| Network Data | 10 GiB/month |
-| Storage | 5 GiB |
-
-**設定方式：**
-
-```yaml
-# backend/etc/config.yaml
-Nats:
-  URL: "tls://connect.ngs.global"
-  CredsPath: "/path/to/NGS-Default-CLI.creds"
-  StreamName: "p2p-exchange"
-  ConsumerName: "p2p-exchange-consumer"
-```
+| 認證 | `.creds` 憑證檔（`NATS_CREDS_PATH`） |
 
 憑證檔（`.creds`）從 Synadia Cloud → Get Connected 下載，**不得 commit 至 Git**。建議放置路徑：`~/.config/nats/NGS-Default-CLI.creds`
 
-**本地開發（使用 Docker Compose NATS）：**
-
-```yaml
-Nats:
-  URL: "nats://localhost:30422"
-  User: "nats"
-  Password: "nats@local123"
-  StreamName: "p2p-exchange"
-  ConsumerName: "p2p-exchange-consumer"
-```
-
-### NATS CLI 連線（Synadia Cloud）
-
 ```bash
-nats context add "NGS-Default-CLI" \
-  --server "tls://connect.ngs.global" \
-  --creds "~/.config/nats/NGS-Default-CLI.creds" \
-  --select
-```
-
-### Stream 手動建立指令
-
-Retention policy 無法透過 `stream edit` 修改，必須刪除後重建。
-
-```bash
-# 刪除
-nats stream rm P2P_ORDERS --force
-nats stream rm P2P_LEDGER --force
-nats stream rm P2P_NOTIFY --force
-
-# 重建
-nats stream add P2P_ORDERS \
-  --subjects "order.*,order.payment.*" \
-  --storage file --retention workq \
-  --max-age 7d --replicas 1 --discard old --defaults
-
-nats stream add P2P_LEDGER \
-  --subjects "ledger.*" \
-  --storage file --retention workq \
-  --max-age 30d --replicas 1 --discard old --defaults
-
-nats stream add P2P_NOTIFY \
-  --subjects "notify.buyer.*,notify.seller.*,notify.admin.*" \
-  --storage file --retention workq \
-  --max-age 3d --replicas 1 --discard old --defaults
+nats context add "NGS-Default-CLI" --server "tls://connect.ngs.global" --creds "~/.config/nats/NGS-Default-CLI.creds" --select
 ```
 
 ### Go 模組路徑
 
-| 元件 | 路徑 |
+| 元件 | 路徑（`backend/` 下） |
 |------|------|
-| Client / Stream 初始化 | `backend/internal/infra/mq/client.go` |
-| Publisher | `backend/internal/infra/mq/publisher.go` |
-| Subscriber（Durable Consumer） | `backend/internal/infra/mq/subscriber.go` |
-| Scheduler（週期發布） | `backend/internal/infra/mq/scheduler.go` |
-| WebSocket 事件路由 | `backend/internal/job/ws_event_job.go` |
-| WS 訊息格式 / Subject 常數 | `backend/pkg/ws/message.go` |
+| NATS 連線、發布、訂閱 | `pkg/mq/` |
+| WebSocket 連線管理 | `pkg/ws/` |
+| WebSocket 事件路由 | `cmd/v1-p2p-exchange-service/internal/service/notification/ws_event_consumer.go` |
+| 付款逾時 | `cmd/v1-p2p-exchange-service/internal/service/order/` |
+
+---
+
+## 綠界（ECPay）金流整合
+
+新台幣付款與充值使用綠界「全方位金流」（AioCheckOut V5）：後端組出帶 `CheckMacValue` 的付款表單，App 以瀏覽器開啟付款頁導向綠界，付款與 ATM 取號結果由綠界伺服器回呼後端。
+
+### 官方文件
+
+全方位金流 API 技術文件（本專案使用）：
+
+| 主題 | 文件 |
+|------|------|
+| 測試介接資訊（測試商店代號、HashKey、HashIV、測試後台） | [測試介接資訊](https://developers.ecpay.com.tw/2856/) |
+| 介接注意事項 | [介接注意事項](https://developers.ecpay.com.tw/2858/) |
+| 建立交易 | [產生訂單](https://developers.ecpay.com.tw/2862/)、[全方位金流付款](https://developers.ecpay.com.tw/2864/)、[ATM 虛擬帳號](https://developers.ecpay.com.tw/2872/)、[信用卡一次付清](https://developers.ecpay.com.tw/2866/) |
+| 伺服器回呼 | [付款結果通知](https://developers.ecpay.com.tw/2878/)、[ATM/CVS/BARCODE 取號結果通知](https://developers.ecpay.com.tw/2881/) |
+| 查詢 | [查詢訂單](https://developers.ecpay.com.tw/2890/)、[查詢 ATM/CVS/BARCODE 取號結果](https://developers.ecpay.com.tw/5615/) |
+| 簽章 | [檢查碼機制說明](https://developers.ecpay.com.tw/2902/)、[URLEncode 轉換表](https://developers.ecpay.com.tw/2904/) |
+| 代碼表 | [交易訊息代碼一覽表](https://developers.ecpay.com.tw/5740/)、[回覆付款方式一覽表](https://developers.ecpay.com.tw/5686/)、[銀行代碼表](https://developers.ecpay.com.tw/44089/) |
+| 其他 | [自行檢測表](https://developers.ecpay.com.tw/5735/)、[常見技術 FAQ](https://developers.ecpay.com.tw/61944/) |
+
+「站內付 2.0」是另一套嵌入式付款 API（[測試介接資訊](https://developers.ecpay.com.tw/8981/)），本專案目前未使用，兩者的參數與測試商店代號不同，查閱時請確認文件所屬產品。
+
+### 介接端點
+
+| 用途 | 綠界端點 |
+|------|----------|
+| 建立交易（測試） | `https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5` |
+| 建立交易（正式） | `https://payment.ecpay.com.tw/Cashier/AioCheckOut/V5` |
+| 查詢訂單 | `<BaseURL>/Cashier/QueryTradeInfo/V5` |
+| 廠商後台 | 測試 `https://vendor-stage.ecpay.com.tw/`，正式 `https://vendor.ecpay.com.tw/`（正式金鑰在「系統設定 → 系統介接設定」） |
+
+`ECPay.BaseURL` 預設為測試站，切換正式站時改為 `https://payment.ecpay.com.tw` 並換成正式的 `MerchantID`、HashKey、HashIV。
+
+### 測試環境帳號與信用卡
+
+以下為綠界公開的測試資料，只能用於測試站。
+
+| 項目 | 值 |
+|------|----|
+| 測試廠商後台 | `https://vendor-stage.ecpay.com.tw/`（帳號 `stagetest3` / 密碼 `test1234`） |
+| MerchantID（一般特店，模擬 3D 驗證） | `3002607` |
+| HashKey | `pwFHCqoQZGmho4w6` |
+| HashIV | `EkRm7iFT261dpevs` |
+
+`config.yaml` 的 `ECPay.MerchantID` 預設為 `2000132`（模擬無 3D 驗證），改用 `3002607` 時須一併把 `ECPAY_HASH_KEY`、`ECPAY_HASH_IV` 換成上表的值；各測試商店的金鑰對照見 [`backend/README.md`](backend/README.md#ecpay-測試環境)。
+
+| 信用卡欄位 | 填寫方式 |
+|------------|----------|
+| 卡號 | `4311-9522-2222-2222`（或 `4311-9511-1111-1111`） |
+| 安全碼（CVV） | `222` |
+| 有效月/年 | 須晚於目前年月，例如 `12/2030`；早於目前年月會判定刷卡失敗 |
+| 3D 驗證簡訊（OTP） | 固定填 `1234`，不會發送真實簡訊 |
+| 持卡人姓名與手機 | 姓名至少 2 個字元，手機只填數字 |
+
+排錯提醒：
+
+- 未收到付款通知時，確認 `ReturnURL`（由 `ECPAY_PUBLIC_BASE_URL` 組成）可由外部經 80 或 443 port 連入，且處理成功回傳 `1|OK`。
+- 測試站信用卡不支援海外卡；分期或特殊卡別需使用對應的測試卡號或測試商店。
+
+### 本專案的回呼路由
+
+綠界伺服器直接呼叫，不帶 JWT，以 `CheckMacValue` 驗證來源；處理成功回 `1|OK`，否則綠界依其規則重送。
+
+| 路由 | 用途 |
+|------|------|
+| `POST /webhook/ecpay/notify` | 充值付款結果通知 |
+| `POST /webhook/ecpay/deposit-payment-info` | 充值 ATM 取號結果通知 |
+| `POST /webhook/ecpay/order-notify` | 訂單付款結果通知 |
+| `POST /webhook/ecpay/order-payment-info` | 訂單 ATM 取號結果通知 |
+| `GET /pay/ecpay/<token>` | App 開啟的付款頁，以一次性代碼送出綠界付款表單 |
+
+### 設定
+
+| 設定 | 說明 |
+|------|------|
+| `ECPay.MerchantID`、`ECPay.BaseURL` | `config.yaml` 預設為綠界公開測試商店與測試站 |
+| `ECPAY_HASH_KEY`、`ECPAY_HASH_IV` | 金鑰，須與 `MerchantID` 對應；未設定時充值 API 回 503 |
+| `ECPAY_RETURN_URL`、`ECPAY_CLIENT_BACK_URL` | 付款通知與付款完成返回頁 |
+| `ECPAY_PUBLIC_BASE_URL` | 本 API 對外 https 基底網址，回呼網址由此組成，須可由綠界從外部連入；未設定時新建購買訂單不走綠界 |
+| `ECPAY_ALLOW_SIMULATED_PAID` | 是否接受綠界後台模擬付款通知，預設關閉，`Mode=pro` 時一律不接受 |
+
+金鑰只放環境變數或 Secret，不寫入程式碼與文件。部署檢查與測試站驗收見 [`docs/RUNBOOK-v1.md`](docs/RUNBOOK-v1.md)。
+
+### Go 模組路徑
+
+| 元件 | 路徑（`backend/` 下） |
+|------|------|
+| 檢查碼、付款表單、查詢訂單 client | `pkg/ecpay/` |
+| 回呼處理 | `cmd/v1-p2p-exchange-service/internal/service/ecpay_webhook/` |
+| 回呼與付款頁路由 | `cmd/v1-p2p-exchange-service/internal/server/ecpay_webhook_route.go`、`payment_page_route.go` |

@@ -3,6 +3,12 @@ export const tokens = {
   primary: '#1C46C8',
   primaryHover: '#14339A',
   primaryBg: '#E8EDFB',
+  primaryDisabled: '#A9B4D6',
+  sellBg: '#E0F1F4',
+  sellText: '#0E5A6B',
+  buyBg: '#F1E9FB',
+  buyText: '#4B2E99',
+  backdrop: 'rgba(21, 25, 30, 0.5)',
 
   sidebarBg: '#15191E',
   sidebarHover: '#2B323B',

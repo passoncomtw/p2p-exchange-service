@@ -4,6 +4,8 @@ package merchantrepo
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -69,6 +71,9 @@ type MerchantRepository interface {
 
 	// FindStats 以商家專屬的 app_users.id 統計掛單、鎖定額度與進行中訂單（營運詳情用）。
 	FindStats(ctx context.Context, appUserID int64, currency string) (*entity.MerchantStats, error)
+	// FindListStats 以一次查詢取得多個商家專屬帳號的上架中掛單數與鎖定額度（營運列表用），定義與 FindStats 相同；
+	// 回傳以 app_user_id 為鍵。
+	FindListStats(ctx context.Context, appUserIDs []int64, currency string) (map[int64]entity.MerchantListStats, error)
 }
 
 type merchantRepository struct {
@@ -210,14 +215,48 @@ func (r *merchantRepository) IsMerchantAppUser(ctx context.Context, appUserID in
 	return exists, err
 }
 
+// activeListingsExpr、lockedAmountExpr 詳情與列表共用的統計定義；%[1]s 為使用者 id 的運算式，%[2]s 為幣別參數。
+const (
+	activeListingsExpr = `(SELECT COUNT(*) FROM listings WHERE user_id = %[1]s AND status = 'active')`
+	lockedAmountExpr   = `(SELECT COALESCE(SUM(frozen_balance), 0)::text FROM wallets WHERE user_id = %[1]s AND currency = %[2]s)`
+)
+
 // statsQuery 掛單數依狀態分開計算；鎖定額度為該幣別錢包的 frozen_balance（無錢包時為 0）；
 // 進行中訂單只計 matched 與 paid（買賣任一方為本人）。
-const statsQuery = `SELECT
-	(SELECT COUNT(*) FROM listings WHERE user_id = $1 AND status = 'active') AS active_listings,
+var statsQuery = `SELECT
+	` + fmt.Sprintf(activeListingsExpr, "$1") + ` AS active_listings,
 	(SELECT COUNT(*) FROM listings WHERE user_id = $1 AND status = 'paused') AS paused_listings,
-	(SELECT COALESCE(SUM(frozen_balance), 0)::text FROM wallets WHERE user_id = $1 AND currency = $2) AS locked_amount,
+	` + fmt.Sprintf(lockedAmountExpr, "$1", "$2") + ` AS locked_amount,
 	(SELECT COUNT(*) FROM orders WHERE (seller_id = $1 OR buyer_id = $1) AND status = 'matched') AS matched_orders,
 	(SELECT COUNT(*) FROM orders WHERE (seller_id = $1 OR buyer_id = $1) AND status = 'paid') AS paid_orders`
+
+// listStatsQuery $1 為幣別，%s 為 $2 起的使用者 id 佔位符清單。
+var listStatsQuery = `SELECT u.id AS app_user_id, ` +
+	fmt.Sprintf(activeListingsExpr, "u.id") + ` AS active_listings, ` +
+	fmt.Sprintf(lockedAmountExpr, "u.id", "$1") + ` AS locked_amount
+	FROM app_users u WHERE u.id IN (%s)`
+
+func (r *merchantRepository) FindListStats(ctx context.Context, appUserIDs []int64, currency string) (map[int64]entity.MerchantListStats, error) {
+	stats := make(map[int64]entity.MerchantListStats, len(appUserIDs))
+	if len(appUserIDs) == 0 {
+		return stats, nil
+	}
+	placeholders := make([]string, len(appUserIDs))
+	args := make([]any, 0, len(appUserIDs)+1)
+	args = append(args, currency)
+	for i, id := range appUserIDs {
+		placeholders[i] = fmt.Sprintf("$%d", i+2)
+		args = append(args, id)
+	}
+	var rows []entity.MerchantListStats
+	if err := r.db.QueryRowsCtx(ctx, &rows, fmt.Sprintf(listStatsQuery, strings.Join(placeholders, ", ")), args...); err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		stats[row.AppUserID] = row
+	}
+	return stats, nil
+}
 
 func (r *merchantRepository) FindStats(ctx context.Context, appUserID int64, currency string) (*entity.MerchantStats, error) {
 	var stats entity.MerchantStats

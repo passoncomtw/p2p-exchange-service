@@ -20,9 +20,14 @@ const (
 	adminID  int64 = 1
 )
 
+// fakeSubscriber 只記錄一般訂閱（SubscribeBroadcast）；notify.* 若改用 durable 訂閱，deliver 會找不到 handler。
 type fakeSubscriber map[string]mq.MsgHandler
 
-func (f fakeSubscriber) Subscribe(subject string, handler mq.MsgHandler) error {
+func (f fakeSubscriber) Subscribe(string, mq.MsgHandler) error {
+	return nil
+}
+
+func (f fakeSubscriber) SubscribeBroadcast(subject string, handler mq.MsgHandler) error {
 	f[subject] = handler
 	return nil
 }
@@ -146,4 +151,72 @@ func TestOrderStatusChangedReachesBackendBuyerAndSeller(t *testing.T) {
 		deliver(t, subscriber, subject, data)
 		expectMessage(t, received, pkgws.EventOrderStatusChanged, want)
 	}
+}
+
+// TestSellerEventReachesMerchantConsole 賣方事件同時送達賣方的 App 與商家後台連線（以 app_users.id 識別）；
+// 其他商家與買方的商家後台連線收不到賣方事件。
+func TestSellerEventReachesMerchantConsole(t *testing.T) {
+	subscriber, hub := newConsumer()
+	merchant := connectClient(t, hub, sellerID, pkgws.PlatformMerchant)
+	sellerApp := connectClient(t, hub, sellerID, pkgws.PlatformApp)
+	otherMerchant := connectClient(t, hub, sellerID+1, pkgws.PlatformMerchant)
+	buyerAsMerchant := connectClient(t, hub, buyerID, pkgws.PlatformMerchant)
+
+	want := pkgws.OrderStatusChangedData{OrderID: 8, Status: "matched", BuyerID: buyerID, SellerID: sellerID}
+	data, err := json.Marshal(want)
+	if err != nil {
+		t.Fatalf("marshal order data: %v", err)
+	}
+	deliver(t, subscriber, "notify.seller.*", data)
+
+	expectMessage(t, merchant, pkgws.EventOrderStatusChanged, want)
+	expectMessage(t, sellerApp, pkgws.EventOrderStatusChanged, want)
+	expectSilence(t, map[string]<-chan []byte{"other merchant": otherMerchant, "buyer id on merchant partition": buyerAsMerchant})
+}
+
+// TestBuyerEventReachesMerchantConsole 買方事件同時送達買方的 App 與商家後台連線（買幣掛單的商家為買方）；
+// 其他商家與賣方的商家後台連線收不到買方事件。
+func TestBuyerEventReachesMerchantConsole(t *testing.T) {
+	subscriber, hub := newConsumer()
+	merchant := connectClient(t, hub, buyerID, pkgws.PlatformMerchant)
+	buyerApp := connectClient(t, hub, buyerID, pkgws.PlatformApp)
+	otherMerchant := connectClient(t, hub, buyerID+1, pkgws.PlatformMerchant)
+	sellerAsMerchant := connectClient(t, hub, sellerID, pkgws.PlatformMerchant)
+
+	want := pkgws.OrderStatusChangedData{OrderID: 9, Status: "matched", BuyerID: buyerID, SellerID: sellerID}
+	data, err := json.Marshal(want)
+	if err != nil {
+		t.Fatalf("marshal order data: %v", err)
+	}
+	deliver(t, subscriber, "notify.buyer.*", data)
+
+	expectMessage(t, merchant, pkgws.EventOrderStatusChanged, want)
+	expectMessage(t, buyerApp, pkgws.EventOrderStatusChanged, want)
+	expectSilence(t, map[string]<-chan []byte{"other merchant": otherMerchant, "seller id on merchant partition": sellerAsMerchant})
+}
+
+// expectSilence 指定的連線在短時間內都沒有收到任何訊息。
+func expectSilence(t *testing.T, clients map[string]<-chan []byte) {
+	t.Helper()
+	for name, received := range clients {
+		select {
+		case raw := <-received:
+			t.Fatalf("%s must not receive the event, got %s", name, raw)
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func TestUserEventReachesOnlyThatUser(t *testing.T) {
+	subscriber, hub := newConsumer()
+	buyer := connectClient(t, hub, buyerID, "app")
+
+	want := pkgws.WalletBalanceChangedData{UserID: buyerID, Currency: "USDT"}
+	data, err := pkgws.NewMessage(pkgws.EventWalletBalanceChanged, want)
+	if err != nil {
+		t.Fatalf("build message: %v", err)
+	}
+	deliver(t, subscriber, "notify.user.*", data)
+
+	expectMessage(t, buyer, pkgws.EventWalletBalanceChanged, want)
 }

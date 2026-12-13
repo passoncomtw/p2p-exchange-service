@@ -16,6 +16,9 @@ export const isOrderCancelReason = (value) => {
   return length > 0 && length <= ORDER_CANCEL_REASON_MAX_LENGTH
 }
 
+// 正數金額：十進位字串，小數最多 6 位
+export const isPositiveAmount = (value) => /^\d+(\.\d{1,6})?$/.test(value) && Number(value) > 0
+
 // 系統設定：範圍與後端 service/system_setting 一致（後端仍會再驗證）
 export const SETTINGS_RULES = {
   paymentTimeLimitMinutes: { kind: 'integer', min: 5, max: 60 },
@@ -25,6 +28,7 @@ export const SETTINGS_RULES = {
   maxActiveOrders: { kind: 'integer', min: 1, max: 100 },
   maxDailyCancellations: { kind: 'integer', min: 1, max: 100 },
   withdrawFee: { kind: 'amount', min: 0, max: 100000000 },
+  withdrawNetworkFee: { kind: 'amount', min: 0, max: 100000000 },
   withdrawAutoApproveThreshold: { kind: 'amount', min: 0, max: 100000000 },
   cardDepositMinFiat: { kind: 'amount', min: 1, max: 100000000 },
   cardDepositMaxFiat: { kind: 'amount', min: 1, max: 100000000, atLeast: 'cardDepositMinFiat' },
@@ -75,5 +79,5 @@ export const toSettingsPayload = (values) => ({
 
 // 商家開通：與後端 service/merchant_admin 的規則一致（後端仍會再驗證）
 export const MERCHANT_FIELD_MAX_LENGTH = { name: 100, legalEntity: 100, contactName: 50 }
-const CONTACT_PHONE_MAX_LENGTH = 30
-export const isContactPhone = (value) => value.length <= CONTACT_PHONE_MAX_LENGTH && /^\+?[0-9][0-9 -]{5,29}$/.test(value)
+// 依設計稿限台灣手機號碼（後端另接受市話與國碼）
+export const isContactPhone = (value) => /^09\d{8}$/.test(value)

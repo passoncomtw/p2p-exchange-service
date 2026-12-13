@@ -4,7 +4,8 @@ package server
 // handler 與服務接真實資料庫，從 HTTP 層驗證。營運操作經由 merchant_admin 與 backend_admin 服務。
 //
 // 環境變數 TEST_DATABASE_DSN 指向已套用全部 migration 的拋棄式 PostgreSQL；未設定時略過。
-// 每個情境建立自己的商家、使用者與管理員，不清除資料；斷言只針對該情境建立的資料。Redis 一律為 nil。
+// 每個情境建立自己的商家、使用者與管理員，不清除資料；斷言只針對該情境建立的資料。
+// Redis 只用於商家即時通知票券（TEST_REDIS_ADDR，未設定時取票券回 503），其餘服務一律為 nil。
 
 import (
 	"bytes"
@@ -65,9 +66,11 @@ import (
 	payment_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/payment_method"
 	wallet_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/wallet"
 	apierrors "p2p-exchange/internal/errors"
+	"p2p-exchange/internal/infra/rdb"
 	"p2p-exchange/internal/money"
 	"p2p-exchange/migrations"
 	"p2p-exchange/pkg/mq"
+	pkgws "p2p-exchange/pkg/ws"
 )
 
 const (
@@ -95,10 +98,13 @@ type bizHarness struct {
 	backendAdmin backend_admin_service.BackendAdminService
 	trade        merchant_trade_service.MerchantTradeService
 	orderSvc     order_service.OrderService
-	expired      order_service.ExpiredOrderConsumerDeps
 	router       http.Handler
-	superID      int64
-	csID         int64
+	// hub、wsTickets、wsHandler 商家即時通知；/ws/merchant 已掛在 router 上。
+	hub       *pkgws.Hub
+	wsTickets merchant_auth_service.WSTicketService
+	wsHandler *handlers.MerchantWSHandler
+	superID   int64
+	csID      int64
 }
 
 // activeMerchant 已完成首次設定的商家與其目前的 token、二次驗證秘密。
@@ -157,14 +163,13 @@ func newBizHarnessOn(t *testing.T, conn sqlx.SqlConn, publisher mq.Publisher) *b
 
 	auth := merchant_auth_service.NewWithClock(settings, merchants, clock.Now)
 	depositSvc := cryptodeposit_service.New(cfg, cryptodepositrepo.New(conn), nil, nil)
-	withdrawSvc := cryptowithdraw_service.New(conn, wallets, cryptowithdrawrepo.New(conn), systemsettingrepo.New(conn))
-	listingSvc := listing_service.New(conn, nil, listings, wallets, suspensions, payments, systemsettingrepo.New(conn))
+	withdrawSvc := cryptowithdraw_service.New(conn, wallets, cryptowithdrawrepo.New(conn), systemsettingrepo.New(conn), nil)
+	listingSvc := listing_service.New(conn, listings, wallets, suspensions, payments, systemsettingrepo.New(conn))
 	orderSvc := order_service.New(order_service.Params{
 		DB:             conn,
 		MQPublisher:    publisher,
 		OrderRepo:      orders,
 		ListingRepo:    listings,
-		PaymentRepo:    payments,
 		WalletRepo:     wallets,
 		EscrowRepo:     escrowrepo.New(conn),
 		StatusLogRepo:  statusLogs,
@@ -172,16 +177,28 @@ func newBizHarnessOn(t *testing.T, conn sqlx.SqlConn, publisher mq.Publisher) *b
 		SettingRepo:    systemsettingrepo.New(conn),
 		KYCRepo:        kycrepo.New(conn),
 	})
-	trade := merchant_trade_service.New(merchants, payments, auth, listingSvc, withdrawSvc)
+	trade := merchant_trade_service.New(merchants, payments, listings, orders, auth, listingSvc, withdrawSvc)
 	business := handlers.NewMerchantBusinessHandler(wallet_service.New(wallets), depositSvc, withdrawSvc,
 		payment_service.New(payments), listingSvc, orderSvc, trade,
-		merchant_order_service.New(orders, orderpaymentrepo.New(conn), statusLogs))
+		merchant_order_service.New(orders, orderpaymentrepo.New(conn), statusLogs, payments))
+
+	var wsRedis *rdb.Client
+	if addr := os.Getenv("TEST_REDIS_ADDR"); addr != "" {
+		wsRedis = rdb.NewFromConfig(rdb.Config{Addr: addr})
+		t.Cleanup(func() { _ = wsRedis.Close() })
+	}
+	wsTickets := merchant_auth_service.NewWSTicketServiceWithClock(settings, merchants, wsRedis, clock.Now)
+	hub := pkgws.NewHub()
+	wsHandler := handlers.NewMerchantWSHandler(wsTickets, hub)
 
 	rt := router.NewRouter()
-	for _, r := range wrapMerchantRoutes(merchantRoutes(handlers.NewMerchantHandler(auth), business), settings, middleware.NewMerchantAuthz(auth)) {
+	for _, r := range wrapMerchantRoutes(merchantRoutes(handlers.NewMerchantHandler(auth), business, wsHandler), settings, middleware.NewMerchantAuthz(auth)) {
 		if err := rt.Handle(r.Method, r.Path, r.Handler); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := rt.Handle(http.MethodGet, "/ws/merchant", http.HandlerFunc(wsHandler.Connect)); err != nil {
+		t.Fatal(err)
 	}
 
 	h := &bizHarness{
@@ -193,13 +210,13 @@ func newBizHarnessOn(t *testing.T, conn sqlx.SqlConn, publisher mq.Publisher) *b
 		auth:      auth,
 		admin:     merchant_admin_service.New(settings, merchants, listings, wallets, depositSvc, withdrawSvc),
 		backendAdmin: backend_admin_service.New(conn, cfg, listings, orders, wallets, userrepo.New(conn),
-			fiatwithdrawrepo.New(conn), suspensions),
-		trade:    trade,
-		orderSvc: orderSvc,
-		expired: order_service.ExpiredOrderConsumerDeps{
-			DB: conn, OrderRepo: orders, ListingRepo: listings, WalletRepo: wallets, StatusLogRepo: statusLogs,
-		},
-		router: rt,
+			fiatwithdrawrepo.New(conn), suspensions, nil),
+		trade:     trade,
+		orderSvc:  orderSvc,
+		router:    rt,
+		hub:       hub,
+		wsTickets: wsTickets,
+		wsHandler: wsHandler,
 	}
 	h.superID = h.newBackendUser(t, "super")
 	h.csID = h.newBackendUser(t, "cs")
@@ -449,7 +466,7 @@ func (h *bizHarness) requireBalance(t *testing.T, label string, uid int64, wantA
 }
 
 // TestMerchantBusinessIsolation 兩個商家互不可見、不可操作對方的掛單與訂單；
-// 只能掛賣單，收款方式固定為本人唯一啟用中的收款方式（請求帶入的 paymentMethodId 不採用）；本人可放行自己的訂單。
+// type 只接受 sell 或 buy，收款方式固定為本人唯一啟用中的收款方式（請求帶入的 paymentMethodId 不採用）；本人可放行自己的訂單。
 func TestMerchantBusinessIsolation(t *testing.T) {
 	h := newBizHarness(t)
 	a, b := h.newActiveMerchant(t, "1000"), h.newActiveMerchant(t, "1000")
@@ -483,10 +500,10 @@ func TestMerchantBusinessIsolation(t *testing.T) {
 		t.Fatalf("peer action changed listing to %s", st.Status)
 	}
 
-	// 只能掛賣單；被拒的請求不留下掛單或鎖定。請求帶入他人的收款方式時不採用，掛單使用本人的收款方式。
-	buy := listingBody("10")
-	buy["type"] = "buy"
-	h.expectStatus(t, "buy listing", http.StatusBadRequest, http.MethodPost, "/merchant/listings", a.token, buy)
+	// type 只接受 sell 或 buy；被拒的請求不留下掛單或鎖定。請求帶入他人的收款方式時不採用，掛單使用本人的收款方式。
+	invalid := listingBody("10")
+	invalid["type"] = "swap"
+	h.expectStatus(t, "invalid listing type", http.StatusBadRequest, http.MethodPost, "/merchant/listings", a.token, invalid)
 	withPeerMethod := listingBody("10")
 	withPeerMethod["paymentMethodId"] = h.paymentMethodOf(t, a)
 	var created app_interface.CreateListingResponse
@@ -499,13 +516,10 @@ func TestMerchantBusinessIsolation(t *testing.T) {
 	}
 	h.requireBalance(t, "after listings", b.appUserID, "940", "60")
 
-	// App 使用者吃 A 的掛單並付款：B 看不到也無法放行，A 可以放行。
+	// App 使用者吃 A 的掛單（建立即待放行）：B 看不到也無法放行，A 可以放行。
 	order, err := h.takeListing(buyer, listingA, "300")
 	if err != nil {
 		t.Fatalf("take listing: %v", err)
-	}
-	if err := h.orderSvc.Pay(context.Background(), buyer, order.ID); err != nil {
-		t.Fatalf("pay: %v", err)
 	}
 	var ordersB app_interface.ListOrdersResponse
 	h.mustDo(t, http.MethodGet, "/merchant/orders", b.token, nil, &ordersB)
@@ -515,7 +529,7 @@ func TestMerchantBusinessIsolation(t *testing.T) {
 	h.expectStatus(t, "confirm peer order", http.StatusForbidden, http.MethodPut, fmt.Sprintf("/merchant/orders/%d/confirm", order.ID), b.token, nil)
 
 	var ordersA app_interface.ListOrdersResponse
-	h.mustDo(t, http.MethodGet, "/merchant/orders?status=paid", a.token, nil, &ordersA)
+	h.mustDo(t, http.MethodGet, "/merchant/orders?status=matched", a.token, nil, &ordersA)
 	if len(ordersA.List) != 1 || ordersA.List[0].ID != order.ID || ordersA.List[0].SellerID != a.appUserID {
 		t.Fatalf("merchant a orders = %+v", ordersA.List)
 	}
@@ -537,7 +551,7 @@ func TestMerchantBusinessIsolation(t *testing.T) {
 }
 
 // TestMerchantSuspensionCancelsListings 停權：同一交易內 active 與 paused 掛單改為 cancelled 並解除剩餘量的鎖定、
-// App 使用者吃單被拒、商家 token 401；停權前成立的 matched 訂單仍可逾時並以訂單編號解除鎖定（剩餘量不還原）；
+// App 使用者吃單被拒、商家 token 401；停權前成立的 matched 訂單仍可由買方取消並以訂單編號解除鎖定（剩餘量不還原）；
 // 復權不恢復掛單。詳情統計反映上述狀態。
 func TestMerchantSuspensionCancelsListings(t *testing.T) {
 	h := newBizHarness(t)
@@ -589,18 +603,17 @@ func TestMerchantSuspensionCancelsListings(t *testing.T) {
 		h.expectStatus(t, "suspended token on "+key, http.StatusUnauthorized, method, path, m.token, map[string]any{})
 	}
 
-	// 停權前成立的訂單照常逾時：訂單轉 timeout，以訂單編號解除鎖定，已下架掛單的剩餘量不還原。
-	h.exec(t, `UPDATE orders SET payment_deadline = NOW() - INTERVAL '1 minute' WHERE id = $1`, matched.ID)
-	if err := order_service.ProcessExpiredOrders(ctx, h.expired); err != nil {
+	// 停權前成立的訂單照常由買方取消：訂單轉 cancelled，以訂單編號解除鎖定，已下架掛單的剩餘量不還原。
+	if err := h.orderSvc.Cancel(ctx, buyer, app_interface.CancelOrderRequest{ID: matched.ID, Reason: "test"}); err != nil {
 		t.Fatal(err)
 	}
-	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND status = 'timeout'`, matched.ID); n != 1 {
-		t.Fatal("matched order did not time out")
+	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND status = 'cancelled'`, matched.ID); n != 1 {
+		t.Fatal("matched order was not cancelled")
 	}
 	if st := h.listingState(t, listingID); st.Status != "cancelled" || !decimal.RequireFromString(st.Remaining).Equal(decimal.RequireFromString("90")) {
-		t.Fatalf("listing after timeout = %+v", st)
+		t.Fatalf("listing after order cancel = %+v", st)
 	}
-	h.requireBalance(t, "after timeout", m.appUserID, "1000", "0")
+	h.requireBalance(t, "after order cancel", m.appUserID, "1000", "0")
 
 	if err := h.admin.Resume(ctx, h.superID, m.id); err != nil {
 		t.Fatalf("resume: %v", err)
@@ -688,14 +701,14 @@ func TestMerchantWithdrawRequiresTOTP(t *testing.T) {
 	h := newBizHarness(t)
 	m := h.newActiveMerchant(t, "100")
 	withdraw := func(code string) map[string]any {
-		return map[string]any{"toAddress": bizTronAddress, "amount": "10", "totpCode": code}
+		return map[string]any{"toAddress": bizTronAddress, "amount": "10", "expectedNetworkFee": "0", "totpCode": code}
 	}
 	withdrawals := func() int64 {
 		return h.count(t, `SELECT COUNT(*) FROM crypto_withdrawals WHERE user_id = $1`, m.appUserID)
 	}
 
 	h.expectStatus(t, "missing code", http.StatusBadRequest, http.MethodPost, "/merchant/wallets/crypto/withdraw", m.token,
-		map[string]any{"toAddress": bizTronAddress, "amount": "10"})
+		map[string]any{"toAddress": bizTronAddress, "amount": "10", "expectedNetworkFee": "0"})
 	h.expectStatus(t, "blank code", http.StatusBadRequest, http.MethodPost, "/merchant/wallets/crypto/withdraw", m.token, withdraw("  "))
 	valid := h.freshCode(t, m)
 	wrong := "000000"

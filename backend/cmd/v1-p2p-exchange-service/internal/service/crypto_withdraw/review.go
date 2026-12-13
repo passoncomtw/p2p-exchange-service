@@ -15,6 +15,9 @@ import (
 	cryptowithdrawrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_withdraw"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	apierrors "p2p-exchange/internal/errors"
+	"p2p-exchange/pkg/appevent"
+	"p2p-exchange/pkg/mq"
+	pkgws "p2p-exchange/pkg/ws"
 )
 
 const (
@@ -50,6 +53,7 @@ type cryptoWithdrawReviewService struct {
 	db         sqlx.SqlConn
 	walletRepo walletrepo.WalletRepository
 	repo       cryptowithdrawrepo.CryptoWithdrawRepository
+	publisher  mq.Publisher
 	now        func() time.Time
 }
 
@@ -57,8 +61,9 @@ func NewReviewService(
 	db sqlx.SqlConn,
 	walletRepo walletrepo.WalletRepository,
 	repo cryptowithdrawrepo.CryptoWithdrawRepository,
+	publisher mq.Publisher,
 ) CryptoWithdrawReviewService {
-	return &cryptoWithdrawReviewService{db: db, walletRepo: walletRepo, repo: repo, now: time.Now}
+	return &cryptoWithdrawReviewService{db: db, walletRepo: walletRepo, repo: repo, publisher: publisher, now: time.Now}
 }
 
 func (s *cryptoWithdrawReviewService) List(ctx context.Context, req backend_interface.ListCryptoWithdrawalsRequest) (*backend_interface.ListCryptoWithdrawalsResponse, error) {
@@ -102,13 +107,17 @@ func (s *cryptoWithdrawReviewService) Approve(ctx context.Context, operatorID, w
 	if operatorID <= 0 {
 		return apierrors.ErrUnauthorized
 	}
+	var approved *entity.CryptoWithdrawal
 	err := s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
-		_, err := s.repo.ApproveInTx(ctx, session, withdrawalID, operatorID, s.now())
+		w, err := s.repo.ApproveInTx(ctx, session, withdrawalID, operatorID, s.now())
+		approved = w
 		return err
 	})
 	if err != nil {
 		return s.reviewError(ctx, "approve", operatorID, withdrawalID, err)
 	}
+	appevent.WalletChanged(s.publisher, approved.UserID, approved.Currency)
+	appevent.BackendChanged(s.publisher, pkgws.EventCryptoWithdrawalChanged)
 	logx.WithContext(ctx).Infof("[crypto-withdraw-review] approved id=%d operator=%d", withdrawalID, operatorID)
 	return nil
 }
@@ -121,13 +130,15 @@ func (s *cryptoWithdrawReviewService) Reject(ctx context.Context, operatorID, wi
 	if n := utf8.RuneCountInString(reason); n == 0 || n > rejectReasonMaxLength {
 		return ErrRejectReasonInvalid
 	}
+	var rejected *entity.CryptoWithdrawal
 	err := s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		// 鎖序：先以條件式 UPDATE 鎖提幣列，再鎖錢包列解除鎖定（與出金程序相同），避免與其他流程互相等待。
 		w, err := s.repo.RejectInTx(ctx, session, withdrawalID, operatorID, reason, s.now())
 		if err != nil {
 			return err
 		}
-		amount, _, _, err := withdrawalAmounts(w)
+		rejected = w
+		amount, _, _, _, err := withdrawalAmounts(w)
 		if err != nil {
 			return err
 		}
@@ -136,6 +147,8 @@ func (s *cryptoWithdrawReviewService) Reject(ctx context.Context, operatorID, wi
 	if err != nil {
 		return s.reviewError(ctx, "reject", operatorID, withdrawalID, err)
 	}
+	appevent.WalletChangedWithPush(s.publisher, rejected.UserID, rejected.Currency, "提幣申請未通過", "提幣訂單 "+rejected.OrderNo+" 未通過審核，款項已退回可用餘額")
+	appevent.BackendChanged(s.publisher, pkgws.EventCryptoWithdrawalChanged)
 	logx.WithContext(ctx).Infof("[crypto-withdraw-review] rejected id=%d operator=%d", withdrawalID, operatorID)
 	return nil
 }
@@ -165,6 +178,7 @@ func toReviewItem(r *entity.CryptoWithdrawalReviewRow) backend_interface.CryptoW
 		Username:     r.Username,
 		Amount:       r.Amount,
 		Fee:          r.Fee,
+		NetworkFee:   r.NetworkFee,
 		ToAddress:    r.ToAddress,
 		Status:       r.Status,
 		ApprovalMode: r.ApprovalMode,
@@ -173,8 +187,8 @@ func toReviewItem(r *entity.CryptoWithdrawalReviewRow) backend_interface.CryptoW
 		TxHash:       r.TxHash,
 		CreatedAt:    r.CreatedAt.UTC().Format(time.RFC3339),
 	}
-	if amount, fee, receive, err := withdrawalAmounts(&r.CryptoWithdrawal); err == nil {
-		item.Amount, item.Fee, item.ReceiveAmount = amount.String(), fee.String(), receive.String()
+	if amount, fee, networkFee, receive, err := withdrawalAmounts(&r.CryptoWithdrawal); err == nil {
+		item.Amount, item.Fee, item.NetworkFee, item.ReceiveAmount = amount.String(), fee.String(), networkFee.String(), receive.String()
 	}
 	if r.ReviewedAt != nil {
 		reviewedAt := r.ReviewedAt.UTC().Format(time.RFC3339)

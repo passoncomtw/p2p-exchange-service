@@ -154,7 +154,7 @@ func newRateHarness(t *testing.T) *rateHarness {
 	})
 	backendJWT := handler.Authorize(testBackendSecret, unauthorized)
 	h.routes = map[string]http.Handler{}
-	for _, r := range wrapBackendRoutes(backendRoutes(handlers.NewBackendHandler(nil, nil, settings, nil, nil, nil), nil, nil, nil, nil, nil, nil, nil, nil, nil), authz) {
+	for _, r := range wrapBackendRoutes(backendRoutes(handlers.NewBackendHandler(nil, nil, settings, nil, nil, nil), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil), authz) {
 		if r.Path == "/backend/settings" {
 			h.routes[r.Method] = backendJWT(r.Handler)
 		}
@@ -191,8 +191,8 @@ func (h *rateHarness) do(handler http.Handler, method, token, body string) (int,
 
 func (h *rateHarness) settingsBody(rateSource string) string {
 	return `{"paymentTimeLimitMinutes":15,"releaseTimeoutMinutes":15,"orderMinFiat":"500","orderMaxFiat":"500000",
-		"maxActiveOrders":1,"maxDailyCancellations":3,"withdrawFee":"1","withdrawAutoApproveThreshold":"100",
-		"cardDepositMinFiat":"100","cardDepositMaxFiat":"50000","rateSource":"` + rateSource + `"}`
+		"maxActiveOrders":1,"maxDailyCancellations":3,"withdrawFee":"1","withdrawNetworkFee":"0",
+		"withdrawAutoApproveThreshold":"100","cardDepositMinFiat":"100","cardDepositMaxFiat":"50000","rateSource":"` + rateSource + `"}`
 }
 
 func (h *rateHarness) putSource(t *testing.T, role, source string) (int, map[string]any) {

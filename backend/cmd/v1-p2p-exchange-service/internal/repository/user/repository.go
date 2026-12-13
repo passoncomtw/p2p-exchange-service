@@ -29,7 +29,8 @@ type UserRepository interface {
 	// passwordHash 必須是呼叫端已雜湊過的密碼，本方法不做任何雜湊或明文處理。
 	// 號碼已存在（含並發註冊）時回傳 ErrPhoneTaken。
 	CreateWithPhoneInTx(ctx context.Context, session sqlx.Session, phone, passwordHash string, termsAgreedAt time.Time) (*entity.AppUser, error)
-	// UpdatePushToken 更新使用者的 Expo 推播 token。
+	// UpdatePushToken 將 Expo 推播 token 綁定到指定使用者，並在同一交易內解除其他使用者對同一 token 的綁定，
+	// 確保一台裝置同時只會收到一個帳號的推播（換帳號登入後，前一個帳號的通知不再送達該裝置）。
 	UpdatePushToken(ctx context.Context, userID int64, token string) error
 	// FindByID 依主鍵查詢使用者；查無資料時回傳 sqlx.ErrNotFound。
 	FindByID(ctx context.Context, id int64) (*entity.AppUser, error)
@@ -64,15 +65,12 @@ func New(db sqlx.SqlConn) UserRepository {
 }
 
 func (r *userRepository) GetPushToken(ctx context.Context, userID int64) (string, error) {
-	var token *string
+	var token string
 	err := r.db.QueryRowCtx(ctx, &token,
-		`SELECT expo_push_token FROM app_users WHERE id = $1`,
+		`SELECT COALESCE(expo_push_token, '') FROM app_users WHERE id = $1`,
 		userID,
 	)
-	if err != nil || token == nil {
-		return "", err
-	}
-	return *token, nil
+	return token, err
 }
 
 // userColumns 使用者查詢的共用欄位清單。
@@ -163,11 +161,24 @@ func (r *userRepository) CreateWithPhoneInTx(ctx context.Context, session sqlx.S
 }
 
 func (r *userRepository) UpdatePushToken(ctx context.Context, userID int64, token string) error {
-	_, err := r.db.ExecCtx(ctx,
-		`UPDATE app_users SET expo_push_token = $1, updated_at = NOW() WHERE id = $2`,
-		token, userID,
-	)
-	return err
+	return r.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
+		// 以 token 為鍵的交易級 advisory lock：同一 token 的並發註冊依序執行，
+		// 後到的交易在 READ COMMITTED 下會看到先到者已提交的結果，確保最後只剩一位持有者。
+		if _, err := session.ExecCtx(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, token); err != nil {
+			return err
+		}
+		if _, err := session.ExecCtx(ctx,
+			`UPDATE app_users SET expo_push_token = NULL, updated_at = NOW() WHERE expo_push_token = $1 AND id <> $2`,
+			token, userID,
+		); err != nil {
+			return err
+		}
+		_, err := session.ExecCtx(ctx,
+			`UPDATE app_users SET expo_push_token = $1, updated_at = NOW() WHERE id = $2`,
+			token, userID,
+		)
+		return err
+	})
 }
 
 func (r *userRepository) FindByPhone(ctx context.Context, phone string) (*entity.AppUser, error) {

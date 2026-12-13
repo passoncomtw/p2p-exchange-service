@@ -377,3 +377,27 @@ func TestHandleNotifyPaymentFailed(t *testing.T) {
 		t.Fatalf("notified=%d queries=%d settle=%d", repo.notifiedCalls, q.calls, settler.calls())
 	}
 }
+
+// TestTradeAmtEquals 取號通知的 TradeAmt 須為整數元且等於訂單金額；缺漏、小數、負號、空白與非數字一律視為不符。
+func TestTradeAmtEquals(t *testing.T) {
+	cases := []struct {
+		notified, order string
+		want            bool
+	}{
+		{"1000", "1000", true},
+		{"1000", "1000.00", true},
+		{"0001000", "1000", true},
+		{"999", "1000", false},
+		{"1000.0", "1000", false},
+		{"-1000", "-1000", false},
+		{" 1000", "1000", false},
+		{"", "1000", false},
+		{"1e3", "1000", false},
+		{"1000", "not-a-number", false},
+	}
+	for _, tc := range cases {
+		if got := tradeAmtEquals(tc.notified, tc.order); got != tc.want {
+			t.Errorf("tradeAmtEquals(%q, %q) = %v, want %v", tc.notified, tc.order, got, tc.want)
+		}
+	}
+}

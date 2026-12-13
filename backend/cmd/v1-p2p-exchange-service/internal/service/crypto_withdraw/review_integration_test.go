@@ -39,7 +39,7 @@ func TestCreateThresholdAndInsufficientBalance(t *testing.T) {
 	assertBalances(t, h.row(above), "799.999999", "200.000001")
 
 	before := h.count(t, `SELECT COUNT(*) FROM crypto_withdrawals WHERE user_id = $1`, uid)
-	_, err := h.svc.RequestWithdraw(context.Background(), uid, recipientAddr, "800", "")
+	_, err := h.svc.RequestWithdraw(context.Background(), uid, recipientAddr, "800", "", "0")
 	if appErrorCode(err) != 400 {
 		t.Fatalf("insufficient balance: %v", err)
 	}
@@ -74,7 +74,7 @@ func TestCreateConcurrentPendingReviewLimit(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			_, err := h.svc.RequestWithdraw(context.Background(), uid, recipientAddr, "150", "")
+			_, err := h.svc.RequestWithdraw(context.Background(), uid, recipientAddr, "150", "", "0")
 			mu.Lock()
 			defer mu.Unlock()
 			switch {
@@ -225,10 +225,10 @@ func TestSettingsChangeKeepsExistingFee(t *testing.T) {
 		t.Fatalf("sent = %v, want 299", got)
 	}
 
-	if _, err := h.svc.RequestWithdraw(context.Background(), uid, recipientAddr, "50", "1"); appErrorCode(err) != 409 {
+	if _, err := h.svc.RequestWithdraw(context.Background(), uid, recipientAddr, "50", "1", "0"); appErrorCode(err) != 409 {
 		t.Fatalf("stale expectedFee: %v", err)
 	}
-	item, err := h.svc.RequestWithdraw(context.Background(), uid, recipientAddr, "50", "3")
+	item, err := h.svc.RequestWithdraw(context.Background(), uid, recipientAddr, "50", "3", "0")
 	if err != nil || item.Fee != "3" || item.ReceiveAmount != "47" {
 		t.Fatalf("current expectedFee: %+v %v", item, err)
 	}

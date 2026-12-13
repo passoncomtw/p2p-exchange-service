@@ -1,5 +1,8 @@
 package notification
 
+// SubjectPush 是手機推播的 NATS subject。
+const SubjectPush = "notification.push"
+
 const (
 	ChannelOrders = "orders"
 	ChannelSystem = "system"

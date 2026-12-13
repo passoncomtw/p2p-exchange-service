@@ -36,6 +36,7 @@ import (
 	orderpaymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_payment"
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
 	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
+	paymentanomalyrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_anomaly"
 	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
 	userrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/user"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
@@ -49,6 +50,7 @@ import (
 	backend_order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_order"
 	cryptowithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_withdraw"
 	kyc_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/kyc"
+	paymentanomaly_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/payment_anomaly"
 	"p2p-exchange/internal/response"
 	"p2p-exchange/migrations"
 )
@@ -120,9 +122,9 @@ func newCWHarness(t *testing.T) *cwHarness {
 
 	wallets := walletrepo.New(conn, nil)
 	repo := cryptowithdrawrepo.New(conn)
-	kycSvc := kyc_service.New(config.KYCSettings{DisabledReason: "test: key unset"}, kycrepo.New(conn))
-	appHandler := handlers.NewCryptoWithdrawHandler(cryptowithdraw_service.New(conn, wallets, repo, systemsettingrepo.New(conn)), kycSvc)
-	backendHandler := handlers.NewBackendCryptoWithdrawHandler(cryptowithdraw_service.NewReviewService(conn, wallets, repo))
+	kycSvc := kyc_service.New(config.KYCSettings{DisabledReason: "test: key unset"}, kycrepo.New(conn), nil)
+	appHandler := handlers.NewCryptoWithdrawHandler(cryptowithdraw_service.New(conn, wallets, repo, systemsettingrepo.New(conn), nil), kycSvc)
+	backendHandler := handlers.NewBackendCryptoWithdrawHandler(cryptowithdraw_service.NewReviewService(conn, wallets, repo, nil))
 	depositHandler := handlers.NewBackendDepositHandler(backenddeposit_service.New(cryptodepositrepo.New(conn), fiatdepositrepo.New(conn)))
 	ledgerHandler := handlers.NewBackendLedgerHandler(backendledger_service.New(wallets))
 	orderRepo := orderrepo.New(conn)
@@ -131,10 +133,11 @@ func newCWHarness(t *testing.T) *cwHarness {
 		PaymentRepo: orderpaymentrepo.New(conn), StatusLogRepo: orderstatuslogrepo.New(conn),
 	})
 	adminSvc := backend_admin_service.New(conn, cfg, listingrepo.New(conn), orderRepo, wallets, userrepo.New(conn),
-		fiatwithdrawrepo.New(conn), ordersuspensionrepo.New())
+		fiatwithdrawrepo.New(conn), ordersuspensionrepo.New(), nil)
 	dashboardHandler := handlers.NewBackendHandler(nil, adminSvc, nil, kycSvc, backendOrders,
 		backenddashboard_service.New(dashboardrepo.New(conn)))
 	orderHandler := handlers.NewBackendOrderHandler(backendOrders)
+	anomalyHandler := handlers.NewBackendPaymentAnomalyHandler(paymentanomaly_service.New(paymentanomalyrepo.New(conn), nil))
 
 	unauthorized := handler.WithUnauthorizedCallback(func(w http.ResponseWriter, r *http.Request, _ error) {
 		httpx.WriteJsonCtx(r.Context(), w, http.StatusUnauthorized, response.Fail(http.StatusUnauthorized, "Unauthorized"))
@@ -156,9 +159,10 @@ func newCWHarness(t *testing.T) *cwHarness {
 		}
 	}
 	authz := middleware.NewBackendAuthz(backend_auth_service.New(cfg, backenduserrepo.New(conn), nil))
-	for _, r := range wrapBackendRoutes(backendRoutes(dashboardHandler, nil, nil, nil, nil, orderHandler, backendHandler, depositHandler, ledgerHandler, nil), authz) {
+	for _, r := range wrapBackendRoutes(backendRoutes(dashboardHandler, nil, nil, nil, anomalyHandler, orderHandler, backendHandler, depositHandler, ledgerHandler, nil, nil), authz) {
 		if !strings.HasPrefix(r.Path, "/backend/crypto-withdrawals") && !strings.HasSuffix(r.Path, "-deposits") &&
 			!strings.HasPrefix(r.Path, "/backend/members") && !strings.HasPrefix(r.Path, "/backend/orders") &&
+			!strings.HasPrefix(r.Path, "/backend/payment-anomalies") &&
 			r.Path != "/backend/ledgers" && r.Path != "/backend/dashboard" {
 			continue
 		}
@@ -268,10 +272,11 @@ func requireKeys(t *testing.T, label string, raw json.RawMessage, want ...string
 	}
 }
 
-var appWithdrawalKeys = []string{"id", "orderNo", "amount", "fee", "receiveAmount", "toAddress", "status", "rejectReason", "txHash", "createdAt", "confirmedAt"}
+var appWithdrawalKeys = []string{"id", "orderNo", "amount", "fee", "networkFee", "receiveAmount", "toAddress", "status", "rejectReason", "txHash",
+	"createdAt", "confirmedAt"}
 
 func withdrawBody(amount string) string {
-	return `{"toAddress":"` + bizTronAddress + `","amount":"` + amount + `"}`
+	return `{"toAddress":"` + bizTronAddress + `","amount":"` + amount + `","expectedNetworkFee":"0"}`
 }
 
 // TestCryptoWithdrawAppRoutes App：費用資訊不含門檻；未實名 403；超過 6 位小數 400；建立與列表的回應鍵為白名單。
@@ -280,10 +285,10 @@ func TestCryptoWithdrawAppRoutes(t *testing.T) {
 	u := h.newUser(t, "1000", true)
 
 	info := h.expect(t, "info", http.StatusOK, http.MethodGet, "/app/wallets/crypto/withdraw-info", u.token, "")
-	requireKeys(t, "info", info.data, "currency", "network", "fee", "minAmount")
-	var infoResp struct{ Fee, MinAmount string }
+	requireKeys(t, "info", info.data, "currency", "network", "fee", "networkFee", "minAmount")
+	var infoResp struct{ Fee, NetworkFee, MinAmount string }
 	_ = json.Unmarshal(info.data, &infoResp)
-	if infoResp.Fee != "1" || infoResp.MinAmount != "10" {
+	if infoResp.Fee != "1" || infoResp.NetworkFee != "0" || infoResp.MinAmount != "10" {
 		t.Fatalf("info = %s", info.data)
 	}
 
@@ -291,18 +296,43 @@ func TestCryptoWithdrawAppRoutes(t *testing.T) {
 	h.expect(t, "unverified", http.StatusForbidden, http.MethodPost, "/app/wallets/crypto/withdraw", unverified.token, withdrawBody("50"))
 	h.expect(t, "7 decimals", http.StatusBadRequest, http.MethodPost, "/app/wallets/crypto/withdraw", u.token, withdrawBody("10.0000001"))
 	h.expect(t, "stale fee", http.StatusConflict, http.MethodPost, "/app/wallets/crypto/withdraw", u.token,
-		`{"toAddress":"`+bizTronAddress+`","amount":"50","expectedFee":"2"}`)
+		`{"toAddress":"`+bizTronAddress+`","amount":"50","expectedFee":"2","expectedNetworkFee":"0"}`)
+	// expectedNetworkFee 必填：缺欄位、空白、負數回 400；與目前網路費（0）不同回 409。
+	h.expect(t, "missing network fee", http.StatusBadRequest, http.MethodPost, "/app/wallets/crypto/withdraw", u.token,
+		`{"toAddress":"`+bizTronAddress+`","amount":"50"}`)
+	h.expect(t, "blank network fee", http.StatusBadRequest, http.MethodPost, "/app/wallets/crypto/withdraw", u.token,
+		`{"toAddress":"`+bizTronAddress+`","amount":"50","expectedNetworkFee":" "}`)
+	h.expect(t, "negative network fee", http.StatusBadRequest, http.MethodPost, "/app/wallets/crypto/withdraw", u.token,
+		`{"toAddress":"`+bizTronAddress+`","amount":"50","expectedNetworkFee":"-0.5"}`)
+	h.expect(t, "stale network fee", http.StatusConflict, http.MethodPost, "/app/wallets/crypto/withdraw", u.token,
+		`{"toAddress":"`+bizTronAddress+`","amount":"50","expectedNetworkFee":"0.5"}`)
 	if n := h.count(t, `SELECT COUNT(*) FROM crypto_withdrawals`); n != 0 {
 		t.Fatalf("rejected requests created %d withdrawals", n)
 	}
 
 	created := h.expect(t, "create", http.StatusOK, http.MethodPost, "/app/wallets/crypto/withdraw", u.token,
-		`{"toAddress":"`+bizTronAddress+`","amount":"150.5","expectedFee":"1"}`)
+		`{"toAddress":"`+bizTronAddress+`","amount":"150.5","expectedFee":"1","expectedNetworkFee":"0"}`)
 	requireKeys(t, "create", created.data, appWithdrawalKeys...)
-	var item struct{ Status, Amount, Fee, ReceiveAmount string }
+	var item struct{ Status, Amount, Fee, NetworkFee, ReceiveAmount string }
 	_ = json.Unmarshal(created.data, &item)
-	if item.Status != "reviewing" || item.Amount != "150.5" || item.Fee != "1" || item.ReceiveAmount != "149.5" {
+	if item.Status != "reviewing" || item.Amount != "150.5" || item.Fee != "1" || item.NetworkFee != "0" || item.ReceiveAmount != "149.5" {
 		t.Fatalf("create = %s", created.data)
+	}
+
+	// 網路費 0.5：費用資訊回傳網路費（仍不含門檻），建立的單保存網路費，預估到帳 = 數量 - 手續費 - 網路費。
+	h.exec(t, `UPDATE system_settings SET withdraw_network_fee = 0.5 WHERE id = 1`)
+	info = h.expect(t, "info with network fee", http.StatusOK, http.MethodGet, "/app/wallets/crypto/withdraw-info", u.token, "")
+	requireKeys(t, "info with network fee", info.data, "currency", "network", "fee", "networkFee", "minAmount")
+	_ = json.Unmarshal(info.data, &infoResp)
+	if infoResp.NetworkFee != "0.5" {
+		t.Fatalf("info with network fee = %s", info.data)
+	}
+	created = h.expect(t, "create with network fee", http.StatusOK, http.MethodPost, "/app/wallets/crypto/withdraw", u.token,
+		`{"toAddress":"`+bizTronAddress+`","amount":"20","expectedFee":"1","expectedNetworkFee":"0.5"}`)
+	item = struct{ Status, Amount, Fee, NetworkFee, ReceiveAmount string }{}
+	_ = json.Unmarshal(created.data, &item)
+	if item.Amount != "20" || item.Fee != "1" || item.NetworkFee != "0.5" || item.ReceiveAmount != "18.5" {
+		t.Fatalf("create with network fee = %s", created.data)
 	}
 
 	list := h.expect(t, "list", http.StatusOK, http.MethodGet, "/app/wallets/crypto/withdrawals", u.token, "")
@@ -310,10 +340,12 @@ func TestCryptoWithdrawAppRoutes(t *testing.T) {
 		List  []json.RawMessage `json:"list"`
 		Total int64             `json:"total"`
 	}
-	if err := json.Unmarshal(list.data, &listResp); err != nil || listResp.Total != 1 || len(listResp.List) != 1 {
+	if err := json.Unmarshal(list.data, &listResp); err != nil || listResp.Total != 2 || len(listResp.List) != 2 {
 		t.Fatalf("list = %s", list.data)
 	}
-	requireKeys(t, "list item", listResp.List[0], appWithdrawalKeys...)
+	for _, raw := range listResp.List {
+		requireKeys(t, "list item", raw, appWithdrawalKeys...)
+	}
 }
 
 // TestCryptoWithdrawBackendReview 後台：客服 403；財務與超級管理員可查詢與審核；審核人取自登入身分；
@@ -368,7 +400,7 @@ func TestCryptoWithdrawBackendReview(t *testing.T) {
 	if err := json.Unmarshal(res.data, &all); err != nil || all.Total != 3 || len(all.List) != 1 {
 		t.Fatalf("all = %s", res.data)
 	}
-	requireKeys(t, "backend item", all.List[0], "id", "orderNo", "userId", "username", "amount", "fee", "receiveAmount", "toAddress",
+	requireKeys(t, "backend item", all.List[0], "id", "orderNo", "userId", "username", "amount", "fee", "networkFee", "receiveAmount", "toAddress",
 		"status", "approvalMode", "reviewerName", "reviewedAt", "rejectReason", "txHash", "createdAt", "confirmedAt")
 
 	h.expect(t, "blank reason", http.StatusBadRequest, http.MethodPost, fmt.Sprintf("/backend/crypto-withdrawals/%d/reject", ids["200"]),

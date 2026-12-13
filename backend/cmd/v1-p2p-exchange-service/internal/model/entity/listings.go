@@ -36,8 +36,13 @@ const (
 	ListingStatusCancelled = "cancelled"
 )
 
-// ListingTypeSell 賣出掛單：本版唯一可建立與成交的掛單類型。
-const ListingTypeSell = "sell"
+// 掛單類型（以掛單擁有者的角度）。
+const (
+	// ListingTypeSell 賣幣掛單：擁有者賣出 USDT，建立時鎖定總量。
+	ListingTypeSell = "sell"
+	// ListingTypeBuy 買幣掛單：擁有者買入 USDT，建立時不鎖定；吃單者下單時鎖定自己的 USDT。
+	ListingTypeBuy = "buy"
+)
 
 // IsOpen 掛單仍可被下架、修改或恢復（active 或 paused）。
 func (l *Listing) IsOpen() bool {
@@ -58,6 +63,7 @@ type MarketListing struct {
 type BackendListing struct {
 	Listing
 	OwnerName        string          `db:"owner_name"`
+	OwnerPhone       *string         `db:"owner_phone"` // 只有非商家才有值，供顯示時判斷帳號是否為手機號碼
 	MerchantID       int64           `db:"merchant_id"`
 	ReservedAmount   decimal.Decimal `db:"reserved_amount"`
 	FilledAmount     decimal.Decimal `db:"filled_amount"`

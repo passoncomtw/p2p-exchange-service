@@ -22,7 +22,8 @@ func NewBackendKYCHandler(svc kyc_service.KYCService) *BackendKYCHandler {
 // ListKYC 實名審核列表。
 //
 //	@Summary		實名審核列表
-//	@Description	可依狀態篩選，依送審時間倒序分頁（limit 預設 20、上限 100）。不含姓名、身分證字號與照片；不含商家專屬帳號。
+//	@Description	可依狀態篩選，依送審時間倒序分頁（limit 預設 20、上限 100）。姓名只回遮罩結果 maskedName（保留首字與末字，
+//	@Description	金鑰未設定或解密失敗時為空字串），不含完整姓名、身分證字號與照片，不寫查看紀錄；不含商家專屬帳號。
 //	@Tags			backend-kyc
 //	@Security		ApiKeyAuth
 //	@Produce		json

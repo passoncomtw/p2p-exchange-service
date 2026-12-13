@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"sort"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -32,7 +33,19 @@ import (
 	"p2p-exchange/migrations"
 	"p2p-exchange/pkg/tron"
 	"p2p-exchange/pkg/tron/trontest"
+	pkgws "p2p-exchange/pkg/ws"
 )
+
+// backendSignals 記錄出金程序發出的後台提幣清單事件次數。
+type backendSignals struct{ count int }
+
+func (s *backendSignals) Publish(context.Context, string, []byte) error { return nil }
+
+func (s *backendSignals) PublishAsync(_ string, data []byte) {
+	if strings.Contains(string(data), pkgws.EventCryptoWithdrawalChanged) {
+		s.count++
+	}
+}
 
 type dbHarness struct {
 	t       *testing.T
@@ -115,10 +128,10 @@ func newDBHarness(t *testing.T) *dbHarness {
 		HotWalletAddress:    hotWalletAddr,
 		HotWalletPrivateKey: testPrivateKeyHex,
 		USDTContractAddress: usdtAddr,
-	}})
+	}}, nil)
 	h := &dbHarness{t: t, conn: conn, repo: repo, wallets: wallets,
-		svc:    New(conn, wallets, repo, systemsettingrepo.New(conn)),
-		review: NewReviewService(conn, wallets, repo),
+		svc:    New(conn, wallets, repo, systemsettingrepo.New(conn), nil),
+		review: NewReviewService(conn, wallets, repo, nil),
 		node:   node,
 		client: tron.NewClientWithHTTP(node.URL, "", &http.Client{Timeout: 2 * time.Second}), runner: runner,
 		admins: map[string]int64{},
@@ -173,7 +186,7 @@ func (h *dbHarness) newUser(t *testing.T, available string) int64 {
 // create 以服務建立提幣並回傳 DB 記錄。
 func (h *dbHarness) create(t *testing.T, uid int64, amount string) *entity.CryptoWithdrawal {
 	t.Helper()
-	item, err := h.svc.RequestWithdraw(context.Background(), uid, recipientAddr, amount, "")
+	item, err := h.svc.RequestWithdraw(context.Background(), uid, recipientAddr, amount, "", "0")
 	if err != nil {
 		t.Fatalf("RequestWithdraw %s: %v", amount, err)
 	}
@@ -184,7 +197,7 @@ func (h *dbHarness) find(t *testing.T, id int64) *entity.CryptoWithdrawal {
 	t.Helper()
 	var w entity.CryptoWithdrawal
 	if err := h.conn.QueryRowCtx(context.Background(), &w,
-		`SELECT id, order_no, user_id, currency, amount::text, fee::text, to_address, tx_hash, status, approval_mode, reviewed_by,
+		`SELECT id, order_no, user_id, currency, amount::text, fee::text, network_fee::text, to_address, tx_hash, status, approval_mode, reviewed_by,
 		        reviewed_at, reject_reason, tx_expiration, broadcast_at, confirmed_at, created_at, updated_at
 		 FROM crypto_withdrawals WHERE id = $1`, id); err != nil {
 		t.Fatal(err)
@@ -300,8 +313,13 @@ func TestWithdrawDBHappyPath(t *testing.T) {
 	h := newDBHarness(t)
 	w := h.newApprovedWithdrawal()
 	sent := h.captureTrigger()
+	signals := &backendSignals{}
+	h.runner.publisher = signals
 
 	h.process(w)
+	if signals.count != 1 {
+		t.Fatalf("signals after claim = %d, want 1", signals.count)
+	}
 
 	r := h.row(w)
 	if r.Status != "sending" || r.TxHash == nil || r.TxExpiration == nil || h.node.CallCount(trontest.PathBroadcast) != 1 {
@@ -327,6 +345,9 @@ func TestWithdrawDBHappyPath(t *testing.T) {
 	r = h.row(w)
 	if r.Status != "confirmed" || r.Deducts != 1 || r.FeeDeducts != 1 || r.Unfreezes != 0 {
 		t.Fatalf("after confirm: %+v", r)
+	}
+	if signals.count != 2 {
+		t.Fatalf("signals after confirm = %d, want 2", signals.count)
 	}
 	assertBalances(t, r, "0", "0")
 

@@ -16,10 +16,10 @@ func TestIntegrationListByEveryRole(t *testing.T) {
 	}
 	repo := &orderRepository{db: sqlx.NewSqlConn("pgx", dsn)}
 
-	for _, role := range []string{"", "buyer", "seller"} {
-		for _, status := range []string{"", "paid"} {
-			if _, err := repo.List(context.Background(), 1, role, status, 20, 0); err != nil {
-				t.Errorf("role=%q status=%q: %v", role, status, err)
+	for _, role := range []string{"", "buyer", "seller", "owner"} {
+		for _, statuses := range [][]string{nil, {"paid"}, {"matched", "paid"}} {
+			if _, err := repo.List(context.Background(), 1, role, statuses, 20, 0); err != nil {
+				t.Errorf("role=%q statuses=%v: %v", role, statuses, err)
 			}
 		}
 	}

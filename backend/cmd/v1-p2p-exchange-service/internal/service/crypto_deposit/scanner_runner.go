@@ -23,6 +23,8 @@ import (
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	"p2p-exchange/internal/infra/rdb"
 	"p2p-exchange/internal/money"
+	"p2p-exchange/pkg/appevent"
+	"p2p-exchange/pkg/mq"
 	"p2p-exchange/pkg/tron"
 )
 
@@ -87,6 +89,7 @@ type TronScannerRunner struct {
 	userRepo    userrepo.UserRepository
 	allocator   *DepositAddressAllocator
 	cfg         *config.Config
+	publisher   mq.Publisher
 
 	// hotWalletCursor 熱錢包掃描游標名稱；legacyCursorKey 首次沿用的 Redis 游標 key；lockKey 掃描鎖 key。
 	hotWalletCursor string
@@ -106,6 +109,7 @@ func NewTronScannerRunner(
 	userRepo userrepo.UserRepository,
 	allocator *DepositAddressAllocator,
 	cfg *config.Config,
+	publisher mq.Publisher,
 ) *TronScannerRunner {
 	batch := cfg.Tron.DepositAddressScanBatch
 	if batch <= 0 {
@@ -120,6 +124,7 @@ func NewTronScannerRunner(
 		userRepo:        userRepo,
 		allocator:       allocator,
 		cfg:             cfg,
+		publisher:       publisher,
 		hotWalletCursor: hotWalletCursorName,
 		legacyCursorKey: legacyHotWalletCursorKey,
 		lockKey:         scannerLockKey,
@@ -573,6 +578,7 @@ func (r *TronScannerRunner) recordAndCredit(ctx context.Context, deposit *entity
 		}
 		return fmt.Errorf("create and credit deposit: %w", err)
 	}
+	r.notifyCredited(created)
 	logx.Infof("[tron-scanner] recorded deposit id=%d order=%s user=%d amount=%s",
 		created.ID, created.OrderNo, created.UserID, created.Amount)
 	return nil
@@ -676,7 +682,8 @@ func sameDeposit(d *entity.CryptoDeposit, v *verifiedDeposit) bool {
 // 確認流程被重複觸發時，第二次的 affected 為 0，直接冪等結束，不會重複入帳；
 // 狀態轉換與入帳同屬一個交易，也不會有只成功一半的中間態。
 func (r *TronScannerRunner) confirmAndCredit(ctx context.Context, d *entity.CryptoDeposit, confirmedAt time.Time) error {
-	return r.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
+	credited := false
+	err := r.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		affected, err := r.depositRepo.ConfirmInTx(ctx, session, d.ID, confirmedAt)
 		if err != nil {
 			return err
@@ -684,9 +691,19 @@ func (r *TronScannerRunner) confirmAndCredit(ctx context.Context, d *entity.Cryp
 		if affected == 0 {
 			return nil
 		}
+		credited = true
 		return r.walletRepo.DepositWithTxHashInTx(ctx, session,
 			d.UserID, d.Currency, d.Amount, ledgerTypeCryptoDeposit, d.OrderNo, d.TxHash)
 	})
+	if err == nil && credited {
+		r.notifyCredited(d)
+	}
+	return err
+}
+
+// notifyCredited 通知使用者鏈上充值已入帳。
+func (r *TronScannerRunner) notifyCredited(d *entity.CryptoDeposit) {
+	appevent.WalletChangedWithPush(r.publisher, d.UserID, d.Currency, "充值已入帳", "充值訂單 "+d.OrderNo+" 已入帳")
 }
 
 // parseMemoToUserID 把鏈上 memo（8 位十六進位）解析回 userID，與 depositMemo 對應。

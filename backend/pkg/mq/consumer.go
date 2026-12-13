@@ -51,6 +51,28 @@ func (c *Consumer) Subscribe(subject string, handler MsgHandler) error {
 	return nil
 }
 
+// SubscribeBroadcast 以 core NATS 一般訂閱 subject，每個副本各自收到每一則訊息（JetStream 發布的訊息也會送達）。
+// 內建 panic recover；handler 錯誤只記錄，不 Ack/Nak。
+func (c *Consumer) SubscribeBroadcast(subject string, handler MsgHandler) error {
+	if c.client == nil || c.client.nc == nil {
+		return nil
+	}
+	_, err := c.client.nc.Subscribe(subject, func(msg *nats.Msg) {
+		defer func() {
+			if r := recover(); r != nil {
+				logx.Errorf("broadcast subscriber panic on %s: %v", subject, r)
+			}
+		}()
+		if err := handler(context.Background(), msg.Data); err != nil {
+			logx.Errorf("broadcast subscriber %s handler error: %v", subject, err)
+		}
+	})
+	if err != nil {
+		return fmt.Errorf("subscribe broadcast %s: %w", subject, err)
+	}
+	return nil
+}
+
 func (c *Consumer) buildHandler(subject string, handler MsgHandler) nats.MsgHandler {
 	return func(msg *nats.Msg) {
 		defer func() {

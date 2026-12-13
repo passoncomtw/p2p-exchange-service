@@ -30,6 +30,7 @@ func validRequest() backend_interface.UpdateSystemSettingsRequest {
 		MaxActiveOrders:              1,
 		MaxDailyCancellations:        3,
 		WithdrawFee:                  amt("1"),
+		WithdrawNetworkFee:           amt("0.5"),
 		WithdrawAutoApproveThreshold: amt("100"),
 		CardDepositMinFiat:           amt("100"),
 		CardDepositMaxFiat:           amt("50000"),
@@ -53,7 +54,10 @@ func TestValidateAcceptsBoundaries(t *testing.T) {
 			r.MaxActiveOrders, r.MaxDailyCancellations = 100, 1
 		},
 		"zero fee and threshold": func(r *backend_interface.UpdateSystemSettingsRequest) {
-			r.WithdrawFee, r.WithdrawAutoApproveThreshold = amt("0"), amt("0")
+			r.WithdrawFee, r.WithdrawNetworkFee, r.WithdrawAutoApproveThreshold = amt("0"), amt("0"), amt("0")
+		},
+		"fees sum just below minimum": func(r *backend_interface.UpdateSystemSettingsRequest) {
+			r.WithdrawFee, r.WithdrawNetworkFee = amt("9.4999"), amt("0.5")
 		},
 		"card min equals max": func(r *backend_interface.UpdateSystemSettingsRequest) {
 			r.CardDepositMinFiat, r.CardDepositMaxFiat = amt("100"), amt("100")
@@ -91,7 +95,17 @@ func TestValidateRejectsOutOfRange(t *testing.T) {
 		"cancellations 101":    func(r *backend_interface.UpdateSystemSettingsRequest) { r.MaxDailyCancellations = 101 },
 		"fee negative":         func(r *backend_interface.UpdateSystemSettingsRequest) { r.WithdrawFee = amt("-0.0001") },
 		"fee 5 decimals":       func(r *backend_interface.UpdateSystemSettingsRequest) { r.WithdrawFee = amt("1.00001") },
-		"threshold negative":   func(r *backend_interface.UpdateSystemSettingsRequest) { r.WithdrawAutoApproveThreshold = amt("-1") },
+		"network fee negative": func(r *backend_interface.UpdateSystemSettingsRequest) { r.WithdrawNetworkFee = amt("-0.0001") },
+		"network fee 5 decimals": func(r *backend_interface.UpdateSystemSettingsRequest) {
+			r.WithdrawNetworkFee = amt("0.50001")
+		},
+		"fees sum equals minimum": func(r *backend_interface.UpdateSystemSettingsRequest) {
+			r.WithdrawFee, r.WithdrawNetworkFee = amt("9.5"), amt("0.5")
+		},
+		"network fee alone equals minimum": func(r *backend_interface.UpdateSystemSettingsRequest) {
+			r.WithdrawFee, r.WithdrawNetworkFee = amt("0"), amt("10")
+		},
+		"threshold negative": func(r *backend_interface.UpdateSystemSettingsRequest) { r.WithdrawAutoApproveThreshold = amt("-1") },
 		"threshold over cap": func(r *backend_interface.UpdateSystemSettingsRequest) {
 			r.WithdrawAutoApproveThreshold = amt("100000001")
 		},

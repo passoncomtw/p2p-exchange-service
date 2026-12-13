@@ -24,8 +24,6 @@ type FiatWithdrawRepository interface {
 	// CreateInTx 在呼叫端傳入的交易 session 內建立提領申請（狀態固定 'pending'），回傳寫入後的完整記錄。
 	// 提領申請必須與餘額凍結在同一個交易內，避免凍結成功卻沒有對應單據（或反之）。
 	CreateInTx(ctx context.Context, session sqlx.Session, w *entity.FiatWithdrawal) (*entity.FiatWithdrawal, error)
-	// ListByUserID 分頁查詢使用者的提領記錄，依建立時間新到舊排序。
-	ListByUserID(ctx context.Context, userID int64, limit, offset int64) ([]*entity.FiatWithdrawal, error)
 	// CountByUserID 回傳使用者提領記錄總筆數。
 	CountByUserID(ctx context.Context, userID int64) (int64, error)
 
@@ -76,19 +74,6 @@ func (r *fiatWithdrawRepository) CreateInTx(ctx context.Context, session sqlx.Se
 		return nil, err
 	}
 	return &row, nil
-}
-
-func (r *fiatWithdrawRepository) ListByUserID(ctx context.Context, userID int64, limit, offset int64) ([]*entity.FiatWithdrawal, error) {
-	var rows []*entity.FiatWithdrawal
-	err := r.db.QueryRowsCtx(ctx, &rows,
-		`SELECT id, user_id, currency, amount::text, bank_code, bank_account, account_name, status,
-		        reviewed_by, reviewed_at, reject_reason, created_at, updated_at
-		 FROM fiat_withdrawals WHERE user_id = $1
-		 ORDER BY created_at DESC
-		 LIMIT $2 OFFSET $3`,
-		userID, limit, offset,
-	)
-	return rows, err
 }
 
 func (r *fiatWithdrawRepository) CountByUserID(ctx context.Context, userID int64) (int64, error) {

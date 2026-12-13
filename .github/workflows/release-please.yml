@@ -1,0 +1,25 @@
+name: release-please
+
+# 依 Conventional Commits 維護 release PR；合併該 PR 後建立 tag、GitHub Release 與 CHANGELOG.md，不會觸發部署
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: googleapis/release-please-action@v5
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

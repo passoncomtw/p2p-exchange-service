@@ -1,5 +1,5 @@
-// Package ecpaywebhook_service 處理 ECPay 的伺服器端通知（Webhook）：信用卡充值付款結果、
-// 購買訂單付款結果與 ATM 取號結果。
+// Package ecpaywebhook_service 處理 ECPay 的伺服器端通知（Webhook）：充值付款結果、充值 ATM 取號結果、
+// 購買訂單付款結果與購買訂單 ATM 取號結果。
 //
 // 這些端點沒有 JWT 保護，呼叫方身分完全靠 ECPay 的 CheckMacValue 簽章驗證。任何寫入之前依序確認：
 //  1. conf.IsEnabled()：HashKey/HashIV 未注入時一律拒絕（空金鑰任何人都能自算出合法簽章）。
@@ -10,19 +10,22 @@
 // 付款成功（RtnCode=1）的通知只是付款的線索：本服務另以綠界「查詢訂單」確認已付款
 // （回應驗章通過、商店代號與交易號相符、TradeStatus=1），查詢失敗或未確認時回 0| 讓綠界重送。
 // 一律只採用查詢確認的金額：
-//   - 信用卡充值：入帳數量依實付金額與建立時固定的匯率換算，不超過建立時鎖定的數量（見 fiatdeposit_service.Settler）。
-//   - 購買訂單：實付金額寫入訂單，少付與多付都轉為已付款（放行數量依實付金額換算，不超過訂單數量）；
-//     多付另記金額不符異常供人工處理。實付金額不為正或換算放行數量為 0 時不轉狀態，記金額不符異常，訂單照常逾時。
+//   - 充值（信用卡或 ATM）：入帳數量依實付金額與建立時固定的匯率換算，不超過建立時鎖定的數量（見 fiatdeposit_service.Settler）。
+//
+// 充值的 ATM 取號結果只寫入銀行代碼、虛擬帳號、繳費期限並延長付款期限，不改狀態、不碰錢包（見 HandleDepositPaymentInfo）。
+//   - 購買訂單：v1.0.0 起訂單建立即待放行，付款確認不再改變訂單狀態與實付金額，
+//     確認付款的通知一律記一筆逾期付款異常（late_payment）供人工處理。
 package ecpaywebhook_service
 
 import (
 	"context"
 	"errors"
-	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/shopspring/decimal"
+
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 	"go.uber.org/fx"
@@ -30,17 +33,14 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	fiatdepositrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/fiat_deposit"
-	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
 	orderpaymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_payment"
-	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
 	paymentanomalyrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_anomaly"
-	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	fiatdeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/fiat_deposit"
-	order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/order"
-	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/orderallocation"
+	"p2p-exchange/pkg/appevent"
 	"p2p-exchange/pkg/ecpay"
 	"p2p-exchange/pkg/mq"
+	pkgws "p2p-exchange/pkg/ws"
 )
 
 const (
@@ -57,14 +57,24 @@ var taipei = time.FixedZone("Asia/Taipei", 8*60*60)
 
 var errNotConfirmed = errors.New("payment not confirmed by gateway")
 
+// 充值 ATM 取號結果的格式：銀行代碼 3 位數字、虛擬帳號 1-16 位數字、通知金額為整數元。
+var (
+	bankCodePattern       = regexp.MustCompile(`^[0-9]{3}$`)
+	virtualAccountPattern = regexp.MustCompile(`^[0-9]{1,16}$`)
+	tradeAmtPattern       = regexp.MustCompile(`^[0-9]{1,12}$`)
+)
+
 // ECPayWebhookService 處理 ECPay 通知。
 //
 // 回傳的 ok/message 直接對應 ECPay 通知協定的回應內容（"1|OK" / "0|<message>"）：
 // ok=true 代表本次通知已處理完畢、ECPay 不需再重送；ok=false 代表未被接受，ECPay 會依其重送機制再送一次。
 type ECPayWebhookService interface {
-	// HandleNotify 處理信用卡充值的付款結果通知：確認付款後依實付金額入帳（或不入帳並記異常）；付款未成功只記錄通知時間。
+	// HandleNotify 處理充值的付款結果通知：確認付款後依實付金額入帳（或不入帳並記異常）；付款未成功只記錄通知時間。
 	HandleNotify(ctx context.Context, params map[string]string) (ok bool, message string)
-	// HandleOrderNotify 處理購買訂單的付款結果通知：確認付款後記錄實付金額，訂單由 matched 轉為 paid。
+	// HandleDepositPaymentInfo 處理充值的 ATM 取號結果通知：格式與金額相符時只寫入一次取號結果並延長付款期限，
+	// 不改狀態、不碰錢包；不符或已寫入過一律回 1|OK 不寫入。
+	HandleDepositPaymentInfo(ctx context.Context, params map[string]string) (ok bool, message string)
+	// HandleOrderNotify 處理購買訂單的付款結果通知：確認付款後只記付款異常，不改變訂單與付款嘗試。
 	HandleOrderNotify(ctx context.Context, params map[string]string) (ok bool, message string)
 	// HandleOrderPaymentInfo 處理購買訂單的 ATM 取號結果通知：只記錄虛擬帳號與繳費期限，不改變訂單。
 	HandleOrderPaymentInfo(ctx context.Context, params map[string]string) (ok bool, message string)
@@ -74,16 +84,12 @@ type ECPayWebhookService interface {
 type Params struct {
 	fx.In
 
-	Config        *config.Config
-	DB            sqlx.SqlConn
-	DepositRepo   fiatdepositrepo.FiatDepositRepository
-	WalletRepo    walletrepo.WalletRepository
-	OrderRepo     orderrepo.OrderRepository
-	PaymentRepo   orderpaymentrepo.OrderPaymentRepository
-	AnomalyRepo   paymentanomalyrepo.PaymentAnomalyRepository
-	StatusLogRepo orderstatuslogrepo.OrderStatusLogRepository
-	// SettingRepo 付款確認的交易內讀取放行逾時分鐘數，寫入訂單的放行期限。
-	SettingRepo systemsettingrepo.SystemSettingRepository
+	Config      *config.Config
+	DB          sqlx.SqlConn
+	DepositRepo fiatdepositrepo.FiatDepositRepository
+	WalletRepo  walletrepo.WalletRepository
+	PaymentRepo orderpaymentrepo.OrderPaymentRepository
+	AnomalyRepo paymentanomalyrepo.PaymentAnomalyRepository
 	// DepositSettler 充值訂單付款確認後的入帳或不入帳（與逾期共用鎖序與狀態轉換）。
 	DepositSettler fiatdeposit_service.Settler
 	MQPublisher    mq.Publisher           `optional:"true"`
@@ -95,11 +101,8 @@ type ecpayWebhookService struct {
 	db             sqlx.SqlConn
 	repo           fiatdepositrepo.FiatDepositRepository
 	walletRepo     walletrepo.WalletRepository
-	orderRepo      orderrepo.OrderRepository
 	paymentRepo    orderpaymentrepo.OrderPaymentRepository
 	anomalyRepo    paymentanomalyrepo.PaymentAnomalyRepository
-	statusLogRepo  orderstatuslogrepo.OrderStatusLogRepository
-	settingRepo    systemsettingrepo.SystemSettingRepository
 	depositSettler fiatdeposit_service.Settler
 	publisher      mq.Publisher
 	querier        ecpay.TradeInfoQuerier
@@ -126,11 +129,8 @@ func New(p Params) ECPayWebhookService {
 		db:             p.DB,
 		repo:           p.DepositRepo,
 		walletRepo:     p.WalletRepo,
-		orderRepo:      p.OrderRepo,
 		paymentRepo:    p.PaymentRepo,
 		anomalyRepo:    p.AnomalyRepo,
-		statusLogRepo:  p.StatusLogRepo,
-		settingRepo:    p.SettingRepo,
 		depositSettler: p.DepositSettler,
 		publisher:      p.MQPublisher,
 		querier:        querier,
@@ -227,12 +227,68 @@ func (s *ecpayWebhookService) HandleNotify(ctx context.Context, params map[strin
 	switch outcome {
 	case fiatdeposit_service.OutcomeCredited:
 		logx.WithContext(ctx).Infof("[%s] deposit credited: id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
+		appevent.WalletChangedWithPush(s.publisher, deposit.UserID, fiatdeposit_service.CreditCurrency, "充值已入帳", "充值已完成")
 	case fiatdeposit_service.OutcomeRejected:
 		logx.WithContext(ctx).Errorf("[%s] deposit not credited, anomaly recorded: id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
 	case fiatdeposit_service.OutcomeLatePayment:
 		logx.WithContext(ctx).Errorf("[%s] late deposit payment recorded: id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
 	}
 	return true, "OK"
+}
+
+func (s *ecpayWebhookService) HandleDepositPaymentInfo(ctx context.Context, params map[string]string) (bool, string) {
+	const tag = "ecpay-deposit-payment-info"
+	if ok, msg := s.authenticate(ctx, tag, params); !ok {
+		return false, msg
+	}
+	tradeNo := params["MerchantTradeNo"]
+	deposit, err := s.repo.FindByMerchantTradeNo(ctx, tradeNo)
+	if err != nil {
+		if errors.Is(err, sqlx.ErrNotFound) {
+			logx.WithContext(ctx).Errorf("[%s] deposit not found: tradeNo=%s", tag, tradeNo)
+			return false, "deposit not found"
+		}
+		logx.WithContext(ctx).Errorf("[%s] find deposit tradeNo=%s: %v", tag, tradeNo, err)
+		return false, "internal error"
+	}
+	// 以下日誌只記充值訂單 ID 與交易號，不記銀行代碼、虛擬帳號、簽章或整包通知。
+	if params["RtnCode"] != rtnCodeATMIssued || deposit.PaymentMethod != entity.FiatDepositMethodATM {
+		logx.WithContext(ctx).Infof("[%s] ignored: id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
+		return true, "OK"
+	}
+	bankCode, account := params["BankCode"], params["vAccount"]
+	expireAt := parseExpireDate(params["ExpireDate"])
+	if !bankCodePattern.MatchString(bankCode) || !virtualAccountPattern.MatchString(account) || expireAt == nil {
+		logx.WithContext(ctx).Errorf("[%s] invalid payment info format, not recorded: id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
+		return true, "OK"
+	}
+	if !tradeAmtEquals(params["TradeAmt"], deposit.Amount) {
+		logx.WithContext(ctx).Errorf("[%s] trade amount mismatch, not recorded: id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
+		return true, "OK"
+	}
+	n, err := s.repo.RecordATMInfo(ctx, deposit.ID, bankCode, account, *expireAt)
+	if err != nil {
+		logx.WithContext(ctx).Errorf("[%s] record payment info: id=%d tradeNo=%s: %v", tag, deposit.ID, tradeNo, err)
+		return false, "internal error"
+	}
+	if n == 0 {
+		logx.WithContext(ctx).Infof("[%s] not recorded (already recorded or no longer pending): id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
+		return true, "OK"
+	}
+	logx.WithContext(ctx).Infof("[%s] payment info recorded: id=%d tradeNo=%s", tag, deposit.ID, tradeNo)
+	return true, "OK"
+}
+
+// tradeAmtEquals 通知的 TradeAmt（整數元）是否等於充值訂單金額；缺漏或格式不合一律視為不符。
+func tradeAmtEquals(notified, orderAmount string) bool {
+	if !tradeAmtPattern.MatchString(notified) {
+		return false
+	}
+	want, err := decimal.NewFromString(orderAmount)
+	if err != nil {
+		return false
+	}
+	return decimal.RequireFromString(notified).Equal(want)
 }
 
 // findOrderPayment 依通知的交易號查付款嘗試；查不到或查詢失敗回 ok=false。
@@ -250,16 +306,6 @@ func (s *ecpayWebhookService) findOrderPayment(ctx context.Context, tag string, 
 	return p, true, ""
 }
 
-// orderNotifyOutcome 訂單付款通知在交易內的處理結果。
-type orderNotifyOutcome int
-
-const (
-	outcomeAlreadyPaid orderNotifyOutcome = iota
-	outcomeMarkedPaid
-	outcomeLatePayment
-	outcomeUnreleasableAmount
-)
-
 func (s *ecpayWebhookService) HandleOrderNotify(ctx context.Context, params map[string]string) (bool, string) {
 	const tag = "ecpay-order-notify"
 	if ok, msg := s.authenticate(ctx, tag, params); !ok {
@@ -270,7 +316,6 @@ func (s *ecpayWebhookService) HandleOrderNotify(ctx context.Context, params map[
 		return false, msg
 	}
 
-	// 付款未成功：不取消訂單、不釋放數量，訂單照常等待付款或逾時。
 	if params["RtnCode"] != rtnCodeSuccess {
 		logx.WithContext(ctx).Infof("[%s] payment not successful: order=%d tradeNo=%s", tag, payment.OrderID, payment.MerchantTradeNo)
 		return true, "OK"
@@ -280,135 +325,48 @@ func (s *ecpayWebhookService) HandleOrderNotify(ctx context.Context, params map[
 		return true, "OK"
 	}
 
-	// 查詢綠界在交易外進行，不在持有訂單列鎖時等待外部回應。
+	// 查詢綠界在交易外進行，只把綠界確認的付款記為異常。
 	info, err := s.confirmPaid(ctx, payment.MerchantTradeNo, params["TradeNo"])
 	if err != nil {
 		logx.WithContext(ctx).Errorf("[%s] payment not confirmed: order=%d tradeNo=%s: %v", tag, payment.OrderID, payment.MerchantTradeNo, err)
 		return false, "payment not confirmed"
 	}
 
-	var (
-		outcome orderNotifyOutcome
-		order   *entity.Order
-	)
-	now := s.now()
-	// 鎖序：訂單列 → 付款嘗試列（與建立付款嘗試相同）。訂單逾時與取消以條件式 UPDATE 鎖同一訂單列，
-	// 因此付款確認、逾時、取消只有一個能讓訂單離開 matched。
+	// 訂單建立即待放行，付款確認不改變訂單狀態、實付金額與付款嘗試；
+	// 本版之前已由同一綠界交易轉為已付款的付款嘗試視為已處理，其餘一律記逾期付款異常（重送不重複）。
+	recorded := false
 	err = s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
-		var err error
-		order, err = s.orderRepo.FindByIDForUpdateInTx(ctx, session, payment.OrderID)
-		if err != nil {
-			return err
-		}
 		locked, err := s.paymentRepo.FindByIDForUpdateInTx(ctx, session, payment.ID)
 		if err != nil {
 			return err
 		}
-
-		if locked.Status == entity.OrderPaymentStatusPaid {
-			if locked.GatewayTradeNo != nil && *locked.GatewayTradeNo == info.TradeNo {
-				outcome = outcomeAlreadyPaid
-				return nil
-			}
-			outcome = outcomeLatePayment
-			return s.recordAnomaly(ctx, session, locked, info, entity.PaymentAnomalyLatePayment)
+		if locked.Status == entity.OrderPaymentStatusPaid && locked.GatewayTradeNo != nil && *locked.GatewayTradeNo == info.TradeNo {
+			return nil
 		}
-		if order.Status != "matched" {
-			outcome = outcomeLatePayment
-			return s.recordAnomaly(ctx, session, locked, info, entity.PaymentAnomalyLatePayment)
-		}
-
-		// 實付金額只取綠界查詢確認的金額。換算放行數量為 0（含金額不為正）時不轉狀態，訂單照常逾時。
-		paidAmount := decimal.NullDecimal{Decimal: decimal.NewFromInt(info.TradeAmt), Valid: true}
-		if !orderallocation.ReleasableAmountFor(order.CryptoAmount, order.Price, paidAmount).IsPositive() {
-			outcome = outcomeUnreleasableAmount
-			return s.recordAnomaly(ctx, session, locked, info, entity.PaymentAnomalyAmountMismatch)
-		}
-		if info.TradeAmt > locked.Amount {
-			// 多付：照常轉為已付款（放行數量以訂單數量為上限），超出部分記異常供人工處理。
-			if err := s.recordAnomaly(ctx, session, locked, info, entity.PaymentAnomalyAmountMismatch); err != nil {
-				return err
-			}
-		}
-
-		// 放行期限取自交易內讀到的系統設定；讀不到時整筆回滾，回 0| 讓綠界重送。
-		settings, err := s.settingRepo.GetInTx(ctx, session)
-		if err != nil {
-			return err
-		}
-		n, err := s.orderRepo.UpdateStatusInTx(ctx, session, order.ID, "matched", "paid", map[string]interface{}{
-			"paid_at":          now,
-			"paid_amount":      paidAmount,
-			"release_deadline": order_service.ReleaseDeadlineFor(now, settings),
-		})
-		if err != nil {
-			return err
-		}
-		if n != 1 {
-			return fmt.Errorf("order %d not in matched status while locked", order.ID)
-		}
-		n, err = s.paymentRepo.MarkPaidInTx(ctx, session, locked.ID, info.TradeNo, now)
-		if err != nil {
-			return err
-		}
-		if n != 1 {
-			return fmt.Errorf("payment %d could not be marked paid", locked.ID)
-		}
-		if _, err := s.paymentRepo.VoidPendingInTx(ctx, session, order.ID, locked.ID); err != nil {
-			return err
-		}
-		fromStatus := "matched"
-		remark := paidRemark(info.TradeAmt, locked.Amount)
-		if err := s.statusLogRepo.AppendInTx(ctx, session, &orderstatuslogrepo.OrderStatusLog{
-			OrderID:      order.ID,
-			FromStatus:   &fromStatus,
-			ToStatus:     "paid",
-			OperatorType: "system",
-			Remark:       &remark,
-		}); err != nil {
-			return err
-		}
-		outcome = outcomeMarkedPaid
-		return nil
+		recorded = true
+		return s.recordAnomaly(ctx, session, locked, info, entity.PaymentAnomalyLatePayment)
 	})
 	if err != nil {
-		logx.WithContext(ctx).Errorf("[%s] confirm payment: order=%d tradeNo=%s: %v", tag, payment.OrderID, payment.MerchantTradeNo, err)
+		logx.WithContext(ctx).Errorf("[%s] record payment anomaly: order=%d tradeNo=%s: %v", tag, payment.OrderID, payment.MerchantTradeNo, err)
 		return false, "internal error"
 	}
-
-	switch outcome {
-	case outcomeMarkedPaid:
-		logx.WithContext(ctx).Infof("[%s] order paid: order=%d tradeNo=%s", tag, order.ID, payment.MerchantTradeNo)
-		order_service.PublishOrderStatusChanged(s.publisher, order, "paid")
-	case outcomeLatePayment:
-		logx.WithContext(ctx).Errorf("[%s] late payment recorded: order=%d tradeNo=%s", tag, payment.OrderID, payment.MerchantTradeNo)
-	case outcomeUnreleasableAmount:
-		logx.WithContext(ctx).Errorf("[%s] amount mismatch recorded, order unchanged: order=%d tradeNo=%s", tag, payment.OrderID, payment.MerchantTradeNo)
+	if recorded {
+		logx.WithContext(ctx).Errorf("[%s] payment recorded as anomaly, order unchanged: order=%d tradeNo=%s", tag, payment.OrderID, payment.MerchantTradeNo)
+		appevent.BackendChanged(s.publisher, pkgws.EventPaymentAnomalyChanged)
 	}
 	return true, "OK"
 }
 
-// paidRemark 付款確認的狀態紀錄備註：金額相符為 "ecpay"；少付與多付註明實付與應付金額。
-func paidRemark(paid, due int64) string {
-	switch {
-	case paid < due:
-		return fmt.Sprintf("ecpay 少付：實付 %d 元，應付 %d 元", paid, due)
-	case paid > due:
-		return fmt.Sprintf("ecpay 多付：實付 %d 元，應付 %d 元", paid, due)
-	default:
-		return "ecpay"
-	}
-}
-
 func (s *ecpayWebhookService) recordAnomaly(ctx context.Context, session sqlx.Session, p *entity.OrderPayment, info *ecpay.TradeInfo, kind string) error {
 	orderID := p.OrderID
-	return s.anomalyRepo.Create(ctx, session, &entity.PaymentAnomaly{
+	_, err := s.anomalyRepo.Create(ctx, session, &entity.PaymentAnomaly{
 		OrderID:         &orderID,
 		MerchantTradeNo: p.MerchantTradeNo,
 		GatewayTradeNo:  info.TradeNo,
 		Type:            kind,
 		Amount:          info.TradeAmt,
 	})
+	return err
 }
 
 func (s *ecpayWebhookService) HandleOrderPaymentInfo(ctx context.Context, params map[string]string) (bool, string) {

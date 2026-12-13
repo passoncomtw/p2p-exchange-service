@@ -4,9 +4,9 @@ import { persistStore, persistReducer, FLUSH, REHYDRATE, PAUSE, PERSIST, PURGE, 
 import i18n from 'src/i18n'
 import { setForbiddenHandler, setUnauthorizedHandler } from 'src/apis/index'
 import authReducer, { passwordChangeRequired, signOut } from 'src/slices/authSlice'
-import notificationReducer, { pushNotification } from 'src/slices/notificationSlice'
+import notificationReducer, { pushNotification } from 'console-web/slices/notificationSlice'
 import rootSaga from 'src/sagas/rootSaga'
-import storage from 'src/store/storage'
+import storage from 'console-web/store/storage'
 
 const sagaMiddleware = createSagaMiddleware()
 

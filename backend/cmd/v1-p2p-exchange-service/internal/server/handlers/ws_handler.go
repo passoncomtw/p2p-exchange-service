@@ -70,7 +70,7 @@ func (h *WSHandler) AppWS(w http.ResponseWriter, r *http.Request) {
 //	@Failure		403		{string}	string	"須先修改密碼"
 //	@Router			/ws/backend [get]
 func (h *WSHandler) BackendWS(w http.ResponseWriter, r *http.Request) {
-	session, err := h.authSvc.AuthorizeWebSocket(r.Context(), ExtractWSToken(r))
+	session, err := h.authSvc.AuthorizeWebSocket(r.Context(), extractWSToken(r))
 	if err != nil {
 		http.Error(w, err.Error(), appErrCode(err))
 		return
@@ -81,13 +81,12 @@ func (h *WSHandler) BackendWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn := pkgws.NewConn(session.UID, "backend", wsConn, h.hub)
-	conn.SetRevalidator(BackendWSRevalidator(h.authSvc, session))
+	conn.SetRevalidator(backendWSRevalidator(h.authSvc, session))
 	go h.hub.Serve(conn)
 }
 
-// BackendWSRevalidator 回傳連線期間的重查函式；帳號失效或查詢失敗時回傳 false（關閉連線）。
-// 8888 與 8889（wsserver）兩個後台 WebSocket 入口共用。
-func BackendWSRevalidator(authSvc backend_auth_service.BackendAuthService, session backend_auth_service.Session) func() bool {
+// backendWSRevalidator 回傳連線期間的重查函式；帳號失效或查詢失敗時回傳 false（關閉連線）。
+func backendWSRevalidator(authSvc backend_auth_service.BackendAuthService, session backend_auth_service.Session) func() bool {
 	return func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), wsRecheckTimeout)
 		defer cancel()
@@ -99,8 +98,8 @@ func BackendWSRevalidator(authSvc backend_auth_service.BackendAuthService, sessi
 	}
 }
 
-// ExtractWSToken 從 ?token= 或 Authorization: Bearer 取出 token 字串。
-func ExtractWSToken(r *http.Request) string {
+// extractWSToken 從 ?token= 或 Authorization: Bearer 取出 token 字串。
+func extractWSToken(r *http.Request) string {
 	if t := r.URL.Query().Get("token"); t != "" {
 		return t
 	}

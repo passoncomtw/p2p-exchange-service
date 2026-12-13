@@ -39,6 +39,13 @@ func (s *stubWebhookService) HandleOrderPaymentInfo(_ context.Context, params ma
 	return s.ok, s.msg
 }
 
+func (s *stubWebhookService) HandleDepositPaymentInfo(_ context.Context, params map[string]string) (bool, string) {
+	s.call++
+	s.got = params
+	s.route = "deposit-payment-info"
+	return s.ok, s.msg
+}
+
 func postForm(t *testing.T, h *ECPayWebhookHandler, form url.Values) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/webhook/ecpay/notify", strings.NewReader(form.Encode()))
@@ -127,7 +134,7 @@ func TestNotifyParseErrorDoesNotReachService(t *testing.T) {
 	}
 }
 
-// TestOrderWebhooksRouteToOwnHandlers 訂單付款結果與 ATM 取號結果通知各自交給對應的 service 方法，回應格式與入金通知相同。
+// TestOrderWebhooksRouteToOwnHandlers 訂單付款結果、訂單與充值的 ATM 取號結果通知各自交給對應的 service 方法，回應格式與入金通知相同。
 func TestOrderWebhooksRouteToOwnHandlers(t *testing.T) {
 	for _, tt := range []struct {
 		route string
@@ -135,6 +142,7 @@ func TestOrderWebhooksRouteToOwnHandlers(t *testing.T) {
 	}{
 		{"order-notify", (*ECPayWebhookHandler).OrderNotify},
 		{"order-payment-info", (*ECPayWebhookHandler).OrderPaymentInfo},
+		{"deposit-payment-info", (*ECPayWebhookHandler).DepositPaymentInfo},
 	} {
 		svc := &stubWebhookService{ok: false, msg: "payment not confirmed"}
 		h := NewECPayWebhookHandler(svc)

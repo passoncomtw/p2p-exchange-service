@@ -1,6 +1,6 @@
 import { AxiosError } from 'axios'
 import server, { SETUP_REQUIRED_CODE, setSetupRequiredHandler, setUnauthorizedHandler } from 'src/apis/index'
-import { requestTracker } from 'src/apis/requestTracker'
+import { requestTracker } from 'console-web/apis/requestTracker'
 import { TOKEN_KEY } from 'src/slices/authSlice'
 
 const LOGIN_PATH = '/merchant/auth/login'

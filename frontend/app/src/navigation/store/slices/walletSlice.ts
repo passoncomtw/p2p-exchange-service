@@ -1,9 +1,9 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import type { SagaErrorResult } from '@pkg/utils/sagaHelpers';
-import type { WalletItem, WalletLedgerItem } from '@/interfaces/wallet';
+import type { AppWalletItem, WalletLedgerItem } from '@/interfaces/wallet';
 
 interface WalletState {
-  wallets: WalletItem[];
+  wallets: AppWalletItem[];
   walletsLoading: boolean;
   walletsError: string | null;
   ledgers: WalletLedgerItem[];
@@ -32,7 +32,7 @@ const walletSlice = createSlice({
       state.walletsLoading = true;
       state.walletsError = null;
     },
-    fetchWalletsSuccess(state, action: PayloadAction<WalletItem[]>) {
+    fetchWalletsSuccess(state, action: PayloadAction<AppWalletItem[]>) {
       state.walletsLoading = false;
       state.wallets = action.payload;
     },

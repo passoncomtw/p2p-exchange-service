@@ -1,8 +1,6 @@
 package order_service
 
 import (
-	"context"
-	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -244,48 +242,21 @@ func TestCancelRecordsCanceller(t *testing.T) {
 	}
 }
 
-// TestTimeoutDoesNotRecordCanceller 付款逾時不寫取消人（每日取消上限以狀態 timeout 另行計入）。
-func TestTimeoutDoesNotRecordCanceller(t *testing.T) {
+// TestCreateOrderReleaseDeadlineFromSettings 建單時寫入放行期限 = 建單時間 + 系統設定的放行逾時分鐘數（v1.0.0 待放行）。
+func TestCreateOrderReleaseDeadlineFromSettings(t *testing.T) {
 	d := newSellDeps()
-	seedOrder(d, "matched")
-	if err := d.timeout(); err != nil {
-		t.Fatalf("timeout: %v", err)
-	}
-	if _, ok := d.store.state.cancelledBy[testOrderID]; ok {
-		t.Fatalf("timeout must not record a canceller")
-	}
-}
-
-// TestPayWritesReleaseDeadlineFromSettings 手動標記付款時寫入放行期限 = 付款時間 + 系統設定的放行逾時分鐘數。
-func TestPayWritesReleaseDeadlineFromSettings(t *testing.T) {
-	d := newSellDeps()
-	seedOrder(d, "matched")
 	d.settings.settings.ReleaseTimeoutMinutes = 25
 
-	if err := d.svc.Pay(context.Background(), testBuyerID, testOrderID); err != nil {
-		t.Fatalf("pay: %v", err)
+	start := time.Now()
+	resp, err := d.create(testBuyerID, testFiatValue)
+	if err != nil {
+		t.Fatalf("create: %v", err)
 	}
-	o := d.store.state.orders[testOrderID]
-	if o.Status != "paid" || o.PaidAt == nil || o.ReleaseDeadline == nil {
+	o := d.store.state.orders[resp.ID]
+	if o.Status != "matched" || o.ReleaseDeadline == nil || !o.AwaitingRelease() {
 		t.Fatalf("order = %+v", o)
 	}
-	if want := o.PaidAt.Add(25 * time.Minute); !o.ReleaseDeadline.Equal(want) {
-		t.Fatalf("release deadline %v, want paid_at + 25m = %v", o.ReleaseDeadline, want)
-	}
-}
-
-// TestPayRejectedWhenSettingsUnavailable 讀不到系統設定時手動標記付款被拒，訂單不轉換狀態、不發布事件。
-func TestPayRejectedWhenSettingsUnavailable(t *testing.T) {
-	d := newSellDeps()
-	seedOrder(d, "matched")
-	d.settings.getErr = errors.New("settings unavailable")
-	before := d.store.state.clone()
-
-	err := d.svc.Pay(context.Background(), testBuyerID, testOrderID)
-	if code := errCode(t, err); code != 500 {
-		t.Fatalf("expected 500, got %d (%v)", code, err)
-	}
-	if !reflect.DeepEqual(d.store.state, before) || len(d.store.calls) != 0 || len(d.store.publishLog) != 0 {
-		t.Fatalf("state must not change when settings are unavailable (calls %v)", d.store.calls)
+	if o.ReleaseDeadline.Before(start.Add(25*time.Minute)) || o.ReleaseDeadline.After(time.Now().Add(25*time.Minute)) {
+		t.Fatalf("release deadline %v is not created_at + 25 minutes (start %v)", o.ReleaseDeadline, start)
 	}
 }

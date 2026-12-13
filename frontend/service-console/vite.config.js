@@ -5,15 +5,33 @@ import { defineConfig } from 'vitest/config'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
+// 共用程式位於專案目錄外，其相依套件一律用本專案安裝的那一份
+const sharedDependencies = [
+  'react',
+  'react-dom',
+  'react-redux',
+  '@reduxjs/toolkit',
+  '@mui/material',
+  '@mui/icons-material',
+  '@emotion/react',
+  '@emotion/styled',
+  'react-i18next',
+  'i18next',
+  'axios',
+]
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
       src: path.resolve(__dirname, './src'),
+      'console-web': path.resolve(__dirname, '../pkg/console-web/src'),
     },
+    dedupe: sharedDependencies,
   },
   server: {
     port: 3000,
+    fs: { allow: [path.resolve(__dirname, '..')] },
   },
   build: {
     chunkSizeWarningLimit: 900,

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
@@ -15,15 +16,18 @@ import (
 )
 
 const (
-	walletLockTTL         = 5
+	// walletLockTTL 持有 Redis 錢包鎖的上限。
+	walletLockTTL         = 10 * time.Second
 	defaultLedgerPageSize = 20
 
 	// defaultWithdrawLedgerType DeductFrozenBalance 的固定帳本類型（維持既有行為不變）。
 	defaultWithdrawLedgerType = "withdraw"
 
-	// ledgerTypeCryptoWithdraw 鏈上提幣送出金額的帳本類型；ledgerTypeFeeDeduct 平台手續費的帳本類型。
-	ledgerTypeCryptoWithdraw = "crypto_withdraw"
-	ledgerTypeFeeDeduct      = "fee_deduct"
+	// ledgerTypeCryptoWithdraw 鏈上提幣送出金額的帳本類型；ledgerTypeFeeDeduct 平台手續費的帳本類型；
+	// ledgerTypeNetworkFeeDeduct 鏈上網路費的帳本類型。
+	ledgerTypeCryptoWithdraw   = "crypto_withdraw"
+	ledgerTypeFeeDeduct        = "fee_deduct"
+	ledgerTypeNetworkFeeDeduct = "network_fee_deduct"
 )
 
 type walletRow struct {
@@ -37,7 +41,7 @@ type walletRow struct {
 // 帳本來源（ref_order_no）的約定：鎖定額度的來源以「流水類型 + ref 前綴」分辨，不另設欄位。
 //   - 掛單造成的 freeze / unfreeze：ListingRef(listingID)，即 "L{listingID}"。
 //   - 訂單造成的 freeze / unfreeze / transfer_out / transfer_in：訂單編號 orderNo。
-//   - 鏈上 USDT 提幣造成的 freeze / unfreeze / crypto_withdraw / fee_deduct：提幣訂單編號（"CW" 開頭）。
+//   - 鏈上 USDT 提幣造成的 freeze / unfreeze / crypto_withdraw / fee_deduct / network_fee_deduct：提幣訂單編號（"CW" 開頭）。
 //   - 法幣提領造成的 freeze / unfreeze：空字串，寫入時存為 NULL（維持法幣提領流水既有行為）。
 type WalletRepository interface {
 	// FreezeInTx 把可用額度轉入鎖定額度並寫 type='freeze' 帳本（ref_order_no 為 refOrderNo），
@@ -54,12 +58,14 @@ type WalletRepository interface {
 	// LockInTx 在呼叫端傳入的交易 session 內以 SELECT ... FOR UPDATE 鎖定使用者指定幣別的錢包列，不異動餘額；
 	// 錢包不存在時回傳 400。用於需要在同一交易內先序列化同一錢包、再讀取其他資料的流程。
 	LockInTx(ctx context.Context, session sqlx.Session, userID int64, currency string) error
-	// DeductFrozenForWithdrawalInTx 鏈上提幣完成時自鎖定額度扣除 receive + fee，並寫兩筆帳本：
-	// type='crypto_withdraw'（-receive）與 type='fee_deduct'（-fee，fee 為 0 時不寫），
-	// 兩筆的 ref_order_no 皆為 refOrderNo、tx_hash 皆為 txHash，balance_after 為各自異動後的鎖定額度。
+	// DeductFrozenForWithdrawalInTx 鏈上提幣完成時自鎖定額度扣除 receive + fee + networkFee，並寫最多三筆帳本：
+	// type='crypto_withdraw'（-receive）、type='fee_deduct'（-fee，fee 為 0 時不寫）、
+	// type='network_fee_deduct'（-networkFee，networkFee 為 0 時不寫），
+	// 每筆的 ref_order_no 皆為 refOrderNo、tx_hash 皆為 txHash，balance_after 為各自異動後的鎖定額度。
+	// fee 與 networkFee 為負或超出可儲存範圍時回傳 400，不異動任何資料。
 	// 每一筆都以條件式 UPDATE（frozen_balance >= 金額）扣除，不足時回傳 400，呼叫端的整筆交易必須回滾。
 	// 不自行取 Redis 鎖：需要鎖時由呼叫端負責；餘額檢查由 SELECT ... FOR UPDATE 的列鎖保證原子性。
-	DeductFrozenForWithdrawalInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, receive, fee decimal.Decimal, refOrderNo, txHash string) error
+	DeductFrozenForWithdrawalInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, receive, fee, networkFee decimal.Decimal, refOrderNo, txHash string) error
 	// LockIncreaseInTx 只增加鎖定額度（可用額度不變），寫一筆 amount=+amount、balance_after=異動後鎖定額度的帳本。
 	// 用於尚未收款的信用卡充值訂單：鎖定的數量不可用於掛單、訂單或提幣。
 	// 錢包不存在時回傳 400；呼叫端須先建立錢包列。不自行取 Redis 鎖，以 SELECT ... FOR UPDATE 的列鎖序列化。
@@ -129,6 +135,11 @@ type WalletRepository interface {
 	// CreateEmptyInTx 在呼叫端傳入的交易 session 內建立餘額為零的錢包；已存在時不做任何事（ON CONFLICT DO NOTHING），
 	// 不異動既有餘額、不寫帳本。
 	CreateEmptyInTx(ctx context.Context, session sqlx.Session, userID int64, currency string) error
+	// FindUSDTLockBreakdown 以一次查詢依來源拆分 userID 的 USDT 鎖定額度（不從帳本反推），見 LockBreakdown。
+	FindUSDTLockBreakdown(ctx context.Context, userID int64) (*LockBreakdown, error)
+	// OrderOwnerMerchantNames 以一次查詢回傳訂單編號對應的掛單擁有者目前商家名稱；
+	// 訂單不存在或擁有者不是商家時不在結果內（不回退成使用者名稱或手機號碼）。
+	OrderOwnerMerchantNames(ctx context.Context, orderNos []string) (map[string]string, error)
 }
 
 type walletRepository struct {
@@ -204,13 +215,15 @@ func (r *walletRepository) LockInTx(ctx context.Context, session sqlx.Session, u
 	return err
 }
 
-func (r *walletRepository) DeductFrozenForWithdrawalInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, receive, fee decimal.Decimal, refOrderNo, txHash string) error {
+func (r *walletRepository) DeductFrozenForWithdrawalInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, receive, fee, networkFee decimal.Decimal, refOrderNo, txHash string) error {
 	receiveStr, err := storableAmountString(receive)
 	if err != nil {
 		return err
 	}
-	if fee.IsNegative() || !money.IsStorable(fee) {
-		return apierrors.New(400, "invalid amount")
+	for _, charge := range []decimal.Decimal{fee, networkFee} {
+		if charge.IsNegative() || !money.IsStorable(charge) {
+			return apierrors.New(400, "invalid amount")
+		}
 	}
 	w, err := lockWalletRow(ctx, session, userID, currency)
 	if err != nil {
@@ -219,10 +232,15 @@ func (r *walletRepository) DeductFrozenForWithdrawalInTx(ctx context.Context, se
 	if err := deductFrozenWithLedgerInTx(ctx, session, w.ID, receiveStr, ledgerTypeCryptoWithdraw, refOrderNo, txHash); err != nil {
 		return err
 	}
-	if fee.IsZero() {
+	if !fee.IsZero() {
+		if err := deductFrozenWithLedgerInTx(ctx, session, w.ID, amountString(fee), ledgerTypeFeeDeduct, refOrderNo, txHash); err != nil {
+			return err
+		}
+	}
+	if networkFee.IsZero() {
 		return nil
 	}
-	return deductFrozenWithLedgerInTx(ctx, session, w.ID, amountString(fee), ledgerTypeFeeDeduct, refOrderNo, txHash)
+	return deductFrozenWithLedgerInTx(ctx, session, w.ID, amountString(networkFee), ledgerTypeNetworkFeeDeduct, refOrderNo, txHash)
 }
 
 func (r *walletRepository) LockIncreaseInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, amount decimal.Decimal, ledgerType, refOrderNo string) error {
@@ -386,7 +404,7 @@ func (r *walletRepository) withWalletLock(ctx context.Context, userID int64, cur
 	if r.rdb == nil {
 		return fn(ctx)
 	}
-	unlock, err := r.rdb.AcquireLock(ctx, walletLockKey(userID, currency), walletLockTTL*1e9)
+	unlock, err := r.rdb.AcquireLock(ctx, walletLockKey(userID, currency), walletLockTTL)
 	if err != nil {
 		return err
 	}
@@ -714,7 +732,7 @@ func (r *walletRepository) AcquireLocks(ctx context.Context, userIDs []int64, cu
 	for i, uid := range userIDs {
 		keys[i] = walletLockKey(uid, currency)
 	}
-	return r.rdb.AcquireLocks(ctx, keys, 5*1e9)
+	return r.rdb.AcquireLocks(ctx, keys, walletLockTTL)
 }
 
 // amountString 把金額格式化為固定 18 位小數的字串，凍結、釋放與轉帳使用同一種格式才會是同一個數值。

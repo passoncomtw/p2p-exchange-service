@@ -21,11 +21,11 @@ jobs:
             dockerfile: ./backend/Dockerfile
             gitops_path: services/p2p-exchange/backend
           - name: web
-            context: ./frontend/service-console
+            context: ./frontend
             dockerfile: ./frontend/service-console/Dockerfile
             gitops_path: services/p2p-exchange/web
           - name: merchant-console
-            context: ./frontend/merchant-console
+            context: ./frontend
             dockerfile: ./frontend/merchant-console/Dockerfile
             gitops_path: services/p2p-exchange/merchant-console
 

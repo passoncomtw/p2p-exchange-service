@@ -17,6 +17,7 @@ func TestRefKindOf(t *testing.T) {
 		{"鏈上充值", "crypto_deposit", strPtr("CD20261209000000000001"), refKindCryptoDeposit},
 		{"提幣出金", "crypto_withdraw", strPtr("CW20261209000000000001"), refKindWithdrawal},
 		{"提幣手續費", "fee_deduct", strPtr("CW20261209000000000001"), refKindWithdrawal},
+		{"提幣網路費", "network_fee_deduct", strPtr("CW20261209000000000001"), refKindWithdrawal},
 		{"提幣鎖定", "freeze", strPtr("CW20261209000000000001"), refKindWithdrawal},
 		{"提幣解除", "unfreeze", strPtr("CW20261209000000000001"), refKindWithdrawal},
 		{"訂單鎖定", "freeze", strPtr("P2P20261209000000000001"), refKindOrder},
@@ -38,11 +39,15 @@ func TestRefKindOf(t *testing.T) {
 }
 
 func TestEveryLedgerTypeHasBalanceKind(t *testing.T) {
-	// 與 migration 025 的 wallet_ledgers_type_check 一致：每種類型都必須有對應的餘額種類，否則篩選會拒絕合法類型。
+	// 與 migration 029 的 wallet_ledgers_type_check 一致：每種類型都必須有對應的餘額種類，否則篩選會拒絕合法類型。
 	for _, ledgerType := range []string{"deposit", "withdraw", "freeze", "unfreeze", "transfer_in", "transfer_out", "fee_deduct",
-		"crypto_deposit", "crypto_withdraw", "fiat_deposit", "fiat_withdraw", "fiat_dep_lock", "fiat_dep_credit", "fiat_dep_release"} {
+		"crypto_deposit", "crypto_withdraw", "fiat_deposit", "fiat_withdraw", "fiat_dep_lock", "fiat_dep_credit", "fiat_dep_release",
+		"network_fee_deduct"} {
 		if kind := balanceKindByType[ledgerType]; kind != balanceAvailable && kind != balanceLocked {
 			t.Fatalf("type %s has no balance kind (%q)", ledgerType, kind)
 		}
+	}
+	if kind := balanceKindByType["network_fee_deduct"]; kind != balanceLocked {
+		t.Fatalf("network_fee_deduct balance kind = %q, want locked", kind)
 	}
 }

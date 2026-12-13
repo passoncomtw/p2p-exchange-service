@@ -1,7 +1,8 @@
 import { useEffect, useRef, useCallback } from 'react'
 import { useSelector } from 'react-redux'
 
-const WS_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8888')
+// 與 REST 相同的來源：未設定 VITE_API_URL 時 API 走目前頁面的來源，WebSocket 也一樣
+const WS_BASE_URL = (import.meta.env.VITE_API_URL || window.location.origin)
   .replace(/^http/, 'ws')
 
 const RECONNECT_DELAY_MS = 3000

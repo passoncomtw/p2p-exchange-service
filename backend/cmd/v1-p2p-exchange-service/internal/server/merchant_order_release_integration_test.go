@@ -19,20 +19,14 @@ func findMerchantOrder(list []merchant_interface.OrderListItem, orderID int64) *
 	return nil
 }
 
-// TestManualPayReleaseDeadlineAndMerchantFields 手動標記付款寫入放行期限 = 付款時間 + 當下的放行逾時分鐘數；
-// 商家列表與詳情回傳放行期限、是否放行逾時與最近一次催辦時間。
-func TestManualPayReleaseDeadlineAndMerchantFields(t *testing.T) {
+// TestLegacyPaidOrderMerchantReleaseFields 舊資料的 paid 訂單：商家列表與詳情回傳放行期限、是否放行逾時與最近一次催辦時間。
+func TestLegacyPaidOrderMerchantReleaseFields(t *testing.T) {
 	h := newBizHarness(t)
 	a := h.newActiveMerchant(t, "1000")
 	buyer := h.newAppUser(t)
 	listingA := h.createListing(t, a, "100")
 
-	h.exec(t, `UPDATE system_settings SET release_timeout_minutes = 20 WHERE id = 1`)
 	orderID, _ := h.paidECPayOrder(t, buyer, listingA)
-	if n := h.count(t, `SELECT COUNT(*) FROM orders WHERE id = $1 AND status = 'paid'
-		AND release_deadline = paid_at + make_interval(mins => 20)`, orderID); n != 1 {
-		t.Fatal("manual pay must write release_deadline = paid_at + 20 minutes")
-	}
 
 	var list merchant_interface.ListOrdersResponse
 	h.mustDo(t, http.MethodGet, "/merchant/orders?status=paid", a.token, nil, &list)

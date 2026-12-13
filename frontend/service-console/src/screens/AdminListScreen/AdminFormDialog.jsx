@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle,
-  FormControl, FormControlLabel, FormLabel, Radio, RadioGroup, TextField, Typography,
+  Box, Button, Dialog, DialogActions, DialogContent, DialogTitle,
+  FormControl, FormControlLabel, FormLabel, Radio, RadioGroup, Typography,
 } from '@mui/material'
+import { Field } from 'src/components/Field'
 import { adminsApi } from 'src/apis/admins'
 import { apiErrorMessage } from 'src/apis/errors'
-import { isAdminUsername } from 'src/utils/validators'
+import { isAdminUsername, isEmail } from 'src/utils/validators'
 import { tokens } from 'src/theme/tokens'
 import { ROLES } from './roles'
 
@@ -14,7 +15,8 @@ const EMPTY_FORM = { username: '', name: '', role: 'cs' }
 const NAME_MAX_LENGTH = 100
 
 const findFormError = ({ username, name }) => {
-  if (!isAdminUsername(username)) return 'usernameInvalid'
+  // 依設計稿帳號須為 Email，同時要符合後端的帳號規則
+  if (!isEmail(username) || !isAdminUsername(username)) return 'usernameInvalid'
   if (!name) return 'nameRequired'
   if ([...name].length > NAME_MAX_LENGTH) return 'nameTooLong'
   return null
@@ -53,32 +55,35 @@ export const AdminFormDialog = ({ onClose, onCreated }) => {
     <Dialog open onClose={onClose} fullWidth maxWidth="xs" slotProps={{ paper: { component: 'form', noValidate: true, onSubmit: submit } }}>
       <DialogTitle>{t('admin.create')}</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-        <TextField sx={{ mt: '6px' }} label={t('admin.column.account')} helperText={t('admin.form.usernameRule')} value={form.username} onChange={change('username')} autoComplete="off" />
-        <TextField label={t('admin.column.name')} value={form.name} onChange={change('name')} />
+        <Field label={t('admin.form.account')} type="email" placeholder="name@company.com" value={form.username} onChange={change('username')} autoComplete="off" />
+        <Field label={t('admin.column.name')} value={form.name} onChange={change('name')} />
         <FormControl>
-          <FormLabel>{t('admin.column.role')}</FormLabel>
-          <RadioGroup value={form.role} onChange={change('role')}>
+          <FormLabel sx={{ fontSize: 14, fontWeight: 500, color: tokens.textPrimary, mb: '6px', '&.Mui-focused': { color: tokens.textPrimary } }}>
+            {t('admin.column.role')}
+          </FormLabel>
+          <RadioGroup value={form.role} onChange={change('role')} sx={{ gap: '4px' }}>
             {ROLES.map((role) => (
               <FormControlLabel
                 key={role}
                 value={role}
-                control={<Radio />}
+                sx={{ m: 0, minHeight: 44, py: '6px', alignItems: 'flex-start', gap: '10px' }}
+                control={<Radio size="small" sx={{ p: 0, mt: '2px' }} />}
                 label={
-                  <>
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                     <Typography sx={{ fontSize: 14 }}>{t(`admin.role.${role}`)}</Typography>
                     <Typography sx={{ fontSize: 12, color: tokens.textMuted }}>{t(`admin.roleDescription.${role}`)}</Typography>
-                  </>
+                  </Box>
                 }
               />
             ))}
           </RadioGroup>
         </FormControl>
-        <Typography sx={{ fontSize: 12, color: tokens.textMuted }}>{t('admin.createHint')}</Typography>
-        {error && <Alert severity="error">{error}</Alert>}
+        <Typography sx={{ fontSize: 12, lineHeight: 1.6, color: tokens.textMuted }}>{t('admin.createHint')}</Typography>
+        {error && <Typography role="alert" sx={{ fontSize: 13, color: tokens.danger }}>{error}</Typography>}
       </DialogContent>
       <DialogActions>
-        <Button color="inherit" onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="contained" type="submit" disabled={submitting}>{t('admin.submit')}</Button>
+        <Button variant="outlined" color="inherit" onClick={onClose}>{t('common.cancel')}</Button>
+        <Button variant="contained" type="submit" sx={{ '&&': { px: '18px' } }} disabled={submitting}>{t('admin.submit')}</Button>
       </DialogActions>
     </Dialog>
   )

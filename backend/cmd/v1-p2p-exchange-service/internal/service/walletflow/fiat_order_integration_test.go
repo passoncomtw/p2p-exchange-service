@@ -125,7 +125,6 @@ func TestFiatOrderReleaseConserves(t *testing.T) {
 	listingID := h.createSellListing(t, seller, "100")
 
 	o := h.placeOrder(t, buyer, listingID, "1000")
-	h.mustPay(t, buyer, o)
 	if err := h.orderSvc.Confirm(ctx, seller.id, o.id); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}

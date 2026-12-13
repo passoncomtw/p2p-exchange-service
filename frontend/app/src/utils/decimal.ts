@@ -5,7 +5,9 @@ const ZERO = BigInt(0);
 type Value = string | number;
 
 function toScaled(value: Value): bigint {
-  const text = typeof value === 'number' ? value.toFixed(SCALE) : value.trim();
+  // 數字取最短十進位表示（32.38 不展開成 32.380000000000002558）；指數表示法才改用 toFixed
+  const raw = typeof value === 'number' && String(value).includes('e') ? value.toFixed(SCALE) : String(value);
+  const text = raw.trim();
   const match = /^(-?)(\d+)(?:\.(\d*))?$/.exec(text);
   if (!match) return ZERO;
   const [, sign, integer, fraction = ''] = match;
@@ -20,13 +22,6 @@ function fromScaled(scaled: bigint): string {
 }
 
 const ONE = toScaled('1');
-
-/** 送往後端的金額字串：數字不得出現科學記號且最多 18 位小數；字串原樣送出由後端驗證 */
-export function toAmountString(value: Value): string {
-  if (typeof value === 'string') return value;
-  const text = String(value).includes('e') ? value.toFixed(SCALE) : String(value);
-  return text.replace(/(\.\d{18})\d+$/, '$1');
-}
 
 const group = (integer: string) => integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 

@@ -219,7 +219,7 @@ func (c *collector) ensureGas(ctx context.Context, depositAddr string, refillTRX
 		return "", nil // 餘額已足
 	}
 	refillSun := refillTRX.Mul(decimal.NewFromInt(1_000_000)).BigInt().Int64()
-	unsignedTx, err := c.tronClient.TriggerTRXTransfer(ctx, c.cfg.GasWalletAddress, depositAddr, refillSun)
+	unsignedTx, err := c.tronClient.CreateTRXTransfer(ctx, c.cfg.GasWalletAddress, depositAddr, refillSun)
 	if err != nil {
 		return "", fmt.Errorf("trigger TRX transfer: %w", err)
 	}

@@ -1,6 +1,6 @@
 // Demo 送審用的內建測試圖片（PNG，標準 base64、不含 data URL 前綴）。
-// 圖片只有色塊與「TEST A」「TEST B」字樣，不是證件；App 未提供相簿或相機選圖。
-export const KYC_TEST_IMAGE_MIME = 'image/png';
+// 圖片只有色塊與「TEST A」「TEST B」字樣，不是證件；Demo 與模擬器可直接用它送審。
+export const KYC_TEST_IMAGE_MIME = 'image/png' as const;
 
 export const KYC_TEST_FRONT_IMAGE =
   'iVBORw0KGgoAAAANSUhEUgAAAKQAAAA0CAIAAACLsQRVAAABWUlEQVR42u2cMQ7CQAwE3VPwGv7Ga/gE36KlhgZFQiQRl/gutnekrVYQIk+TyXFnz9tpyutxn0JfrzcmotMbE9HpjYno9MZEdHpjIjq9rX+C1MjnaRzSIqS/1AvStUkvejapR3res0lJ0vOezZiKwV7z7N+vXS/nzelxnT3X7H0/Xtl/D395NrDLwN7i2cDOCHujZwM7NWwfz279Ya9h9R76SKi95+nm2cAODtvTs4EdGbazZwM7Bew2zwZ2XtjNng3spLA917OBHf9p3G09G9gpYB/v2V4vDXq8AIkA22tWITwb2ANgR/FsYPeGHcizgT0Mdm7PzvKmD88GNp4NbDwb2BU8G9isZwOb9Wxgy65nAzvZevbIPwqynn2wZwNbyLOBLeTZwE7m2YT92YT92YT92STW/mySF7abZ5PgsNs8m75Sb0xEpzcmotNz3rhQz3njnDfOpCr2bxql0ohs/Z66AAAAAElFTkSuQmCC';

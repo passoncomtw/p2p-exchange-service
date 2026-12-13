@@ -1,14 +1,16 @@
-import { call, put, takeLatest, delay } from 'redux-saga/effects';
+import { call, put, takeLatest, delay, race } from 'redux-saga/effects';
 import { PayloadAction } from '@reduxjs/toolkit';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { loginStart, loginSuccess, loginFailure, logout, registerSuccess } from '../slices/authSlices';
-import { fetchBankCardsSuccess, resetBankCards, BankCard } from '../slices/bankCardsSlice';
-import { resetOrders } from '../slices/ordersSlice';
 import logger from '@pkg/logger';
 import { handleSagaError } from '@pkg/utils/sagaHelpers';
 import { authApi } from '@/apis';
 import type { LoginCredentials, RegisterCredentials, LoginData } from '@/interfaces/store';
 import { maskPhone } from '@/shared/validation/phone';
+import { notificationManager, invalidatePushSetupRuns } from '@pkg/notifications';
+
+/** 登出時停用推播的等待上限：逾時不阻擋登出，停用動作仍會在背景完成。 */
+const PUSH_DEACTIVATE_TIMEOUT_MS = 3000;
 
 /**
  * Action Types for Saga
@@ -37,7 +39,6 @@ function* loginSaga(action: PayloadAction<LoginCredentials>) {
         userId: data.user.id,
         userName: maskPhone(data.user.name),
         account: maskPhone(data.user.account),
-      bankCardsCount: data.user.bankCards?.length || 0,
       });
 
     // 儲存 token 到 AsyncStorage
@@ -53,30 +54,6 @@ function* loginSaga(action: PayloadAction<LoginCredentials>) {
         accessToken: data.access_token,
         expireIn: data.expireIn,
       }));
-
-    // 同步銀行卡資料到 bankCards store
-    if (data.user.bankCards && data.user.bankCards.length > 0) {
-      logger.info('🔄 登入成功 - 同步銀行卡資料到 store', {
-        userId: data.user.id,
-        userName: maskPhone(data.user.name),
-        count: data.user.bankCards.length,
-        cardIds: data.user.bankCards.map(c => c.id),
-        cards: data.user.bankCards.map(c => ({
-          id: c.id,
-          name: c.name,
-          cardNumber: c.cardNumber,
-        })),
-      });
-
-      yield put(fetchBankCardsSuccess(data.user.bankCards as BankCard[]));
-    } else {
-      // 如果沒有銀行卡，清空 store
-      logger.info('🔄 登入成功 - 清空銀行卡資料（無銀行卡）', {
-        userId: data.user.id,
-        userName: maskPhone(data.user.name),
-      });
-      yield put(fetchBankCardsSuccess([]));
-    }
   } catch (error: any) {
     const errorResult = handleSagaError(error, '登入失敗');
     yield put(loginFailure(errorResult));
@@ -110,11 +87,33 @@ function* registerSaga(action: PayloadAction<RegisterCredentials>) {
 }
 
 /**
+ * 停用本裝置推播，避免登出後（含冷啟動）仍收到前一個帳號的通知。
+ * 失敗或逾時只記錄 log，不阻擋登出，也不 dispatch *Failure（errorSaga 收到 401 會再觸發登出而形成迴圈）。
+ */
+function* deactivatePushNotifications() {
+  try {
+    const { timeout } = yield race({
+      done: call([notificationManager, notificationManager.deactivate]),
+      timeout: delay(PUSH_DEACTIVATE_TIMEOUT_MS),
+    });
+    if (timeout) {
+      logger.warn('停用推播逾時，繼續登出');
+    }
+  } catch (error) {
+    logger.warn('停用推播失敗，繼續登出', error);
+  }
+}
+
+/**
  * Logout Saga
  * 使用 httpClient 處理登出流程
  */
 function* logoutSaga() {
   logger.info('開始登出流程');
+
+  // 先同步作廢進行中的推播啟用，避免其在停用之後、logout() 之前完成而綁定前一帳號
+  yield call(invalidatePushSetupRuns);
+  yield call(deactivatePushNotifications);
 
   try {
     // 使用 httpClient 呼叫登出 API
@@ -131,12 +130,9 @@ function* logoutSaga() {
 
     // 重置所有 Store 的資料為初始狀態
     yield put(logout()); // 重置 auth state
-    yield put(resetBankCards()); // 重置 bankCards state
-    yield put(resetOrders()); // 重置 orders state
 
     logger.info('✅ 登出完成 - 所有資料已重置為初始狀態', {
       auth: '已重置',
-      bankCards: '已重置',
       orders: '已重置',
       asyncStorage: '已清除',
       persistCache: '已清除',

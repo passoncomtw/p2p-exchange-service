@@ -1,5 +1,7 @@
 # 錢包核心（Wallet Core）
 
+> v1.0.0 只有 USDT 錢包，不提供新台幣錢包，見 [`project.md`](../../../project.md)「v1.0.0 範圍決定」。本文提到新台幣錢包之處為現行行為。
+
 ## 狀態機
 
 錢包無「狀態」欄位，但餘額在任意時刻分為兩個部分：
@@ -34,7 +36,7 @@ total_balance = available_balance + frozen_balance
 4. **分散式鎖**：任何修改 wallet 的操作（Freeze/Unfreeze/Transfer）必須先 AcquireLock（per user per currency）。多用戶操作按固定順序鎖定（小 ID 先鎖）防止死鎖。
 5. **帳本一致性**：每次 wallet 變動必須同步寫入 wallet_ledger 表，ledger 總和應等於 wallet 當前餘額（審計用）。
 6. **幣種隔離**：不同幣種的錢包完全獨立，不共享餘額或鎖。
-7. **流水來源**：鎖定相關流水以「type + ref_order_no」分辨來源；信用卡充值另有專用流水類型（不使用 freeze / unfreeze，
+7. **流水來源**：鎖定相關流水以「type + ref_order_no」分辨來源；充值（信用卡或 ATM）另有專用流水類型（不使用 freeze / unfreeze，
    也不經 Freeze／Unfreeze 方法，因為充值鎖定不從可用額度轉入、移除時也不退回可用）：
 
    | 來源 | type | ref_order_no |
@@ -43,12 +45,12 @@ total_balance = available_balance + frozen_balance
    | 訂單（吃買幣掛單的鎖定、取消或逾時的解除鎖定、放行） | freeze / unfreeze / transfer_out / transfer_in | 訂單編號 orderNo |
    | 法幣提領申請、駁回 | freeze / unfreeze | NULL |
    | USDT 提幣申請、駁回或失敗 | freeze / unfreeze | 提幣訂單編號 `CW...` |
-   | USDT 提幣完成 | crypto_withdraw（`amount - fee`）／fee_deduct（`fee`，為 0 時不寫） | 提幣訂單編號 `CW...`，另帶 `tx_hash` |
-   | 信用卡充值建立（鎖定 +L，只增加 frozen_balance） | fiat_dep_lock | 充值訂單編號 merchant_trade_no |
-   | 信用卡充值結案或逾期（移除鎖定 −L，只減少 frozen_balance，不退回可用） | fiat_dep_release | 充值訂單編號 merchant_trade_no |
-   | 信用卡充值入帳（可用 +min(C, L)） | fiat_dep_credit | 充值訂單編號 merchant_trade_no |
+   | USDT 提幣完成 | crypto_withdraw（`amount - fee - network_fee`）／fee_deduct（`fee`，為 0 時不寫）／network_fee_deduct（`network_fee`，為 0 時不寫） | 提幣訂單編號 `CW...`，另帶 `tx_hash` |
+   | 充值建立（鎖定 +L，只增加 frozen_balance） | fiat_dep_lock | 充值訂單編號 merchant_trade_no |
+   | 充值結案或逾期（移除鎖定 −L，只減少 frozen_balance，不退回可用） | fiat_dep_release | 充值訂單編號 merchant_trade_no |
+   | 充值入帳（可用 +min(C, L)） | fiat_dep_credit | 充值訂單編號 merchant_trade_no |
 
-   信用卡充值的 USDT 沒有鏈上支撐：鎖定與入帳皆為增發（與手動入金相同），平台須自行確保鏈上準備足以支應提幣。
+   ATM 取號通知只延長付款期限，不產生流水、不異動錢包。充值的 USDT 沒有鏈上支撐：鎖定與入帳皆為增發（與手動入金相同），平台須自行確保鏈上準備足以支應提幣。
    完整規則見 [`wallet/deposit`](../../wallet/deposit/spec.md)。
 
 ---
@@ -102,7 +104,7 @@ total_balance = available_balance + frozen_balance
 ### 加密貨幣出金
 `POST /app/wallets/crypto/withdraw`
 
-- 前置條件：available_balance >= amount（手續費內含於 amount，鏈上送出 `amount - fee`）
+- 前置條件：available_balance >= amount（手續費與網路費內含於 amount，鏈上送出 `amount - fee - network_fee`）
 - 副作用：鎖定 amount 並建立 CryptoWithdrawal 記錄；自動通過或審核通過後由 TronWithdrawRunner 處理（見 [`wallet/withdrawal`](../../wallet/withdrawal/spec.md)）
 
 ### 法幣入金（ECPay）
@@ -110,10 +112,10 @@ total_balance = available_balance + frozen_balance
 
 - 建立 FiatDeposit 記錄，回傳 ECPay 付款連結；Webhook 確認後增加餘額
 
-### 法幣出金（銀行轉帳）
+### 法幣出金（銀行轉帳，v1.0.0 未開放）
 `POST /app/wallets/fiat/withdraw`
 
-- 建立 FiatWithdrawal 記錄（status=pending），等待後台審核
+- v1.0.0 只有 USDT 錢包，此路由未註冊，呼叫回 404（見 [`wallet/withdrawal`](../../wallet/withdrawal/spec.md)）
 
 ---
 
