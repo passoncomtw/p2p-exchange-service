@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { listingsApi } from '@/apis/listingsApi';
 import { p2pOrdersApi } from '@/apis/p2pOrdersApi';
 import { Button, Card, Chip, Heading, Hint, Loading, Num, Screen, Segmented } from '@/components/kit';
 import { ACTIVE_ORDER_STATUSES, ORDER_STATUS_META, flowText, sideLabel } from '@/constants/orderStatus';
@@ -29,17 +28,15 @@ export default function V1OrdersTabScreen() {
   const userId = useAppSelector((s) => s.auth.user?.id);
   const [tab, setTab] = React.useState<Tab>('active');
 
-  // 訂單不含商家名稱，改以訂單的掛單查詢
   const [limit, setLimit] = React.useState(PAGE_SIZE);
 
   const loader = React.useCallback(async () => {
-    const orders = await p2pOrdersApi.list({ limit });
-    const merchantNames = await listingsApi.merchantNames(orders.map((o) => o.listingId));
+    const { list: orders } = await p2pOrdersApi.list({ limit });
     // 買賣兩方各取 limit 筆，任一方取滿代表可能還有更舊的訂單
     const hasMore = [true, false].some(
       (selling) => orders.filter((o) => (o.sellerId === userId) === selling).length >= limit,
     );
-    return { orders, merchantNames, hasMore };
+    return { orders, hasMore };
   }, [userId, limit]);
   const { data, loading, reload } = useFocusData(loader);
   useRealtimeReload(reload, ORDER_EVENTS);
@@ -83,7 +80,7 @@ export default function V1OrdersTabScreen() {
               </View>
               <View style={styles.between}>
                 <Hint>
-                  {data?.merchantNames.get(order.listingId) ?? `商家 #${order.sellerId}`} · NT${' '}
+                  {order.merchantName || `商家 #${order.sellerId}`} · NT${' '}
                   <Text style={textStyles.num}>{formatTwd(order.totalAmount)}</Text>
                 </Hint>
                 <Num style={styles.time}>{formatShortTime(order.createdAt)}</Num>

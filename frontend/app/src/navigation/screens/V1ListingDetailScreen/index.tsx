@@ -10,14 +10,11 @@ import { walletApi } from '@/apis/walletApi';
 import { Button, Card, ErrorText, Field, Hint, InlineButton, Loading, Num, Row, Screen } from '@/components/kit';
 import { isKycApproved } from '@/constants/kyc';
 import { ACTIVE_ORDER_STATUSES, flowText, sideLabel } from '@/constants/orderStatus';
-import type { Order } from '@/interfaces/order';
 import { useFocusData } from '@/hooks/useFocusData';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
 import { compare, formatTwd, formatUsdt, maxOrderTwd, minOrderTwd, twdToUsdt } from '@/utils/decimal';
-
-const DAILY_CANCEL_LIMIT = 3;
 
 export default function V1ListingDetailScreen() {
   const dispatch = useAppDispatch();
@@ -29,7 +26,7 @@ export default function V1ListingDetailScreen() {
   const title = `${sideLabel(userSells)} USDT`;
 
   const loader = React.useCallback(async () => {
-    const [listing, orders, kyc, settings, wallets] = await Promise.all([
+    const [listing, ordersResp, kyc, settings, wallets] = await Promise.all([
       userSells ? sellListingsApi.getById(listingId) : listingsApi.getById(listingId),
       p2pOrdersApi.list({ role: 'buyer', limit: 100 }),
       kycApi.getStatus(),
@@ -37,7 +34,7 @@ export default function V1ListingDetailScreen() {
       userSells ? walletApi.listWallets() : null,
     ]);
     const available = wallets?.list.find((w) => w.currency === 'USDT')?.availableBalance ?? '0';
-    return { listing, orders, kyc, settings, available };
+    return { listing, orders: ordersResp.list, cancelledToday: ordersResp.cancelledToday, kyc, settings, available };
   }, [listingId, userSells]);
   const { data, loading } = useFocusData(loader);
 
@@ -48,7 +45,7 @@ export default function V1ListingDetailScreen() {
     return <Screen title={title}>{loading ? <Loading /> : <Hint>無法取得掛單</Hint>}</Screen>;
   }
 
-  const { listing, orders, kyc, settings, available } = data;
+  const { listing, orders, cancelledToday, kyc, settings, available } = data;
   const min = minOrderTwd(listing.minOrderFiat);
   const listingMax = maxOrderTwd(listing.remainingAmount, listing.price, listing.maxOrderFiat);
   // 出售另受可用 USDT 限制
@@ -60,20 +57,15 @@ export default function V1ListingDetailScreen() {
   const twd = amount.replace(/,/g, '');
   const kycPassed = isKycApproved(kyc.status);
 
-  const today = new Date().toDateString();
-  const cancelsToday = orders.filter(
-    (o) =>
-      (o.status === 'cancelled' || o.status === 'timeout') &&
-      new Date(o.cancelledAt ?? o.createdAt).toDateString() === today,
-  ).length;
-
   const error = (() => {
     if (!kycPassed) return '完成實名檢查後才能下單';
     if (listing.status !== 'active') return '此掛單已無法下單';
-    if (orders.some((o) => ACTIVE_ORDER_STATUSES.includes(o.status))) {
+    if (orders.filter((o) => ACTIVE_ORDER_STATUSES.includes(o.status)).length >= settings.maxActiveOrders) {
       return '你有一筆進行中的訂單，完成或取消後才能再下單';
     }
-    if (cancelsToday >= DAILY_CANCEL_LIMIT) return '今日已取消 3 次，暫停下單至明日';
+    if (cancelledToday >= settings.maxDailyCancellations) {
+      return `今日已取消 ${settings.maxDailyCancellations} 次，暫停下單至明日`;
+    }
     if (userSells && max < min) return `可用 USDT 不足，未達此掛單單筆最低限額 NT$ ${formatTwd(min)}`;
     if (twd === '') return '';
     if (!/^\d+$/.test(twd) || Number(twd) <= 0) return '請輸入整數金額（新台幣元）';
@@ -86,36 +78,14 @@ export default function V1ListingDetailScreen() {
   })();
   const valid = twd !== '' && !error;
 
-  // 出售 USDT 後端尚未提供：只開啟示意訂單畫面，不建立訂單
-  const openSampleOrder = () => {
-    const now = new Date();
-    const order = {
-      id: 0,
-      orderNo: '示意訂單',
-      listingId: listing.id,
-      sellerId: userId,
-      status: 'matched',
-      price: listing.price,
-      cryptoAmount: Number(twdToUsdt(twd, listing.price)),
-      totalAmount: Number(twd),
-      releasedAmount: null,
-      createdAt: now.toISOString(),
-      paymentDeadline: new Date(now.getTime() + settings.paymentTimeLimitMinutes * 60000).toISOString(),
-      releaseDeadline: null,
-    } as unknown as Order;
-    dispatch(pushNotification({ type: 'info', message: '出售功能尚未開放，以下為示意畫面，沒有建立訂單' }));
-    navigation.replace('OrderDetail', { sample: { order, merchantName: listing.merchantName } });
-  };
-
   const placeOrder = async () => {
-    if (userSells) return openSampleOrder();
     setSubmitting(true);
     try {
       const result = await p2pOrdersApi.create({
         listingId: listing.id,
         fiatAmount: BigInt(twd).toString(),
       });
-      dispatch(pushNotification({ type: 'success', message: '訂單已建立' }));
+      dispatch(pushNotification({ type: 'success', message: userSells ? '出售訂單已建立' : '訂單已建立' }));
       navigation.replace('OrderDetail', { id: result.id });
     } catch (e: any) {
       const message = e?.response?.data?.message || '下單失敗，請稍後再試';
@@ -205,7 +175,7 @@ export default function V1ListingDetailScreen() {
         {userSells
           ? '下單後，此數量會自你的可用餘額鎖定，商家放行後轉入商家錢包。放行前可取消，鎖定數量退回可用。'
           : '下單後，此數量會從掛單中為你保留，商家放行後轉入你的錢包。放行前可取消，保留數量退回掛單。'}
-        當日取消達 3 次將暫停下單。
+        {`當日取消達 ${settings.maxDailyCancellations} 次將暫停下單。`}
       </Text>
     </Screen>
   );
