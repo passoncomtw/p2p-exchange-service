@@ -2,20 +2,23 @@ package handlers
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/zeromicro/go-zero/rest/httpx"
 	backend_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/backend"
 	backenddeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_deposit"
+	fiatdeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/fiat_deposit"
 	"p2p-exchange/internal/response"
 )
 
-// BackendDepositHandler 營運後台的充值列表（唯讀；超級管理員與財務，客服無權限）。
+// BackendDepositHandler 營運後台的充值查詢與管理（超級管理員與財務，客服無權限）。
 type BackendDepositHandler struct {
-	svc backenddeposit_service.DepositAdminService
+	svc      backenddeposit_service.DepositAdminService
+	fiatSvc  fiatdeposit_service.FiatDepositService
 }
 
-func NewBackendDepositHandler(svc backenddeposit_service.DepositAdminService) *BackendDepositHandler {
-	return &BackendDepositHandler{svc: svc}
+func NewBackendDepositHandler(svc backenddeposit_service.DepositAdminService, fiatSvc fiatdeposit_service.FiatDepositService) *BackendDepositHandler {
+	return &BackendDepositHandler{svc: svc, fiatSvc: fiatSvc}
 }
 
 // ListCrypto 鏈上充值列表。
@@ -73,4 +76,28 @@ func (h *BackendDepositHandler) ListFiat(w http.ResponseWriter, r *http.Request)
 	}
 	resp, err := h.svc.ListFiat(r.Context(), req)
 	writeResult(w, r, resp, err)
+}
+
+// CancelFiat 後台強制取消指定的信用卡充值訂單（僅限 pending 且付款頁尚未開啟過）。
+//
+//	@Summary		後台強制取消信用卡充值訂單
+//	@Tags			backend-deposit
+//	@Security		ApiKeyAuth
+//	@Produce		json
+//	@Param			id	path	int	true	"充值訂單 ID"
+//	@Success		200	{object}	response.Body
+//	@Failure		404	{object}	response.ErrorBody	"訂單不存在"
+//	@Failure		409	{object}	response.ErrorBody	"付款頁已開啟或訂單已非待付款狀態"
+//	@Router			/backend/fiat-deposits/{id} [delete]
+func (h *BackendDepositHandler) CancelFiat(w http.ResponseWriter, r *http.Request) {
+	if _, ok := requireAdmin(w, r); !ok {
+		return
+	}
+	idStr := r.PathValue("id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil || id <= 0 {
+		httpx.WriteJsonCtx(r.Context(), w, http.StatusBadRequest, response.Fail(http.StatusBadRequest, "無效的 id"))
+		return
+	}
+	writeResult(w, r, nil, h.fiatSvc.AdminCancelDeposit(r.Context(), id))
 }

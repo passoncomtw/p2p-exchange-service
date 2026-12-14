@@ -38,6 +38,7 @@ export const FIAT_DEPOSIT_STATUS_TONE = {
   awaiting_result: 'waiting',
   credited: 'success',
   incomplete: 'incomplete',
+  cancelled: 'neutral',
 }
 
 export const MERCHANT_STATUS_TONE = { active: 'success', pending: 'warning', suspended: 'danger' }

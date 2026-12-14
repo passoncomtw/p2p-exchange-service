@@ -27,6 +27,7 @@ import (
 	backenduserrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/backend_user"
 	cryptodepositrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_deposit"
 	cryptowithdrawrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/crypto_withdraw"
+	exchangeraterepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/exchange_rate"
 	dashboardrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/dashboard"
 	fiatdepositrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/fiat_deposit"
 	fiatwithdrawrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/fiat_withdraw"
@@ -49,6 +50,8 @@ import (
 	backendledger_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_ledger"
 	backend_order_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/backend_order"
 	cryptowithdraw_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/crypto_withdraw"
+	exchangerate_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/exchange_rate"
+	fiatdeposit_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/fiat_deposit"
 	kyc_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/kyc"
 	paymentanomaly_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/payment_anomaly"
 	"p2p-exchange/internal/response"
@@ -125,7 +128,15 @@ func newCWHarness(t *testing.T) *cwHarness {
 	kycSvc := kyc_service.New(config.KYCSettings{DisabledReason: "test: key unset"}, kycrepo.New(conn), nil)
 	appHandler := handlers.NewCryptoWithdrawHandler(cryptowithdraw_service.New(conn, wallets, repo, systemsettingrepo.New(conn), nil), kycSvc)
 	backendHandler := handlers.NewBackendCryptoWithdrawHandler(cryptowithdraw_service.NewReviewService(conn, wallets, repo, nil))
-	depositHandler := handlers.NewBackendDepositHandler(backenddeposit_service.New(cryptodepositrepo.New(conn), fiatdepositrepo.New(conn)))
+	fiatDepositSvc := fiatdeposit_service.New(fiatdeposit_service.Params{
+		Config:      cfg,
+		DB:          conn,
+		Repo:        fiatdepositrepo.New(conn),
+		WalletRepo:  wallets,
+		SettingRepo: systemsettingrepo.New(conn),
+		Rates:       exchangerate_service.New(conn, exchangeraterepo.New(conn)),
+	})
+	depositHandler := handlers.NewBackendDepositHandler(backenddeposit_service.New(cryptodepositrepo.New(conn), fiatdepositrepo.New(conn)), fiatDepositSvc)
 	ledgerHandler := handlers.NewBackendLedgerHandler(backendledger_service.New(wallets))
 	orderRepo := orderrepo.New(conn)
 	backendOrders := backend_order_service.New(backend_order_service.Params{

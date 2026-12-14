@@ -118,6 +118,9 @@ type FiatDepositService interface {
 	// CancelDeposit 取消本人 pending 且付款頁尚未開啟過的充值訂單，同一交易內釋放鎖定的 USDT（fiat_dep_release）。
 	// 不存在或非本人 404；已開啟付款頁、非 pending 狀態 409。
 	CancelDeposit(ctx context.Context, uid, id int64) error
+	// AdminCancelDeposit 後台強制取消指定的充值訂單（不限使用者），同一交易內釋放鎖定的 USDT。
+	// 不存在 404；已開啟付款頁、非 pending 狀態 409。
+	AdminCancelDeposit(ctx context.Context, id int64) error
 }
 
 // Params 由 fx 注入。
@@ -506,6 +509,55 @@ func (s *fiatDepositService) CancelDeposit(ctx context.Context, uid, id int64) e
 			return txErr
 		}
 		logx.WithContext(ctx).Errorf("[fiat-deposit] cancel id=%d uid=%d: %v", id, uid, txErr)
+		return apierrors.ErrInternal
+	}
+	return nil
+}
+
+var errAdminCancelNotFound = apierrors.New(404, "充值訂單不存在")
+
+func (s *fiatDepositService) AdminCancelDeposit(ctx context.Context, id int64) error {
+	if id <= 0 {
+		return errInvalidID
+	}
+	d, err := s.repo.FindByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, sqlx.ErrNotFound) {
+			return errAdminCancelNotFound
+		}
+		logx.WithContext(ctx).Errorf("[fiat-deposit] admin-cancel find id=%d: %v", id, err)
+		return apierrors.ErrInternal
+	}
+	if d.Status != entity.FiatDepositStatusPending || d.PageOpenedAt != nil {
+		return errCancelConflict
+	}
+
+	uid := d.UserID
+	locked := d.LockedUSDT
+	txErr := s.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
+		if locked.Valid && locked.Decimal.IsPositive() {
+			if err := s.wallets.LockInTx(ctx, session, uid, CreditCurrency); err != nil {
+				return err
+			}
+		}
+		n, err := s.repo.AdminCancelInTx(ctx, session, id)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return errCancelConflict
+		}
+		if locked.Valid && locked.Decimal.IsPositive() {
+			return s.wallets.LockReleaseInTx(ctx, session, uid, CreditCurrency, locked.Decimal, LedgerTypeRelease, d.MerchantTradeNo)
+		}
+		return nil
+	})
+	if txErr != nil {
+		var appErr *apierrors.AppError
+		if errors.As(txErr, &appErr) {
+			return txErr
+		}
+		logx.WithContext(ctx).Errorf("[fiat-deposit] admin-cancel id=%d: %v", id, txErr)
 		return apierrors.ErrInternal
 	}
 	return nil

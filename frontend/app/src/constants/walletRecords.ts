@@ -44,6 +44,7 @@ const TOPUP_STATUS: Record<FiatDepositItem['status'], FundRecord['status']> = {
   paid: DONE,
   failed: UNFINISHED,
   expired: UNFINISHED,
+  cancelled: UNFINISHED,
 };
 
 /** 信用卡待付款訂單鎖定的 USDT */

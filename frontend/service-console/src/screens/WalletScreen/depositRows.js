@@ -11,6 +11,7 @@ const fromCrypto = (d) => ({
 
 const fromFiat = (d) => ({
   key: `card-${d.id}`,
+  id: d.id,
   method: 'card',
   createdAt: d.createdAt,
   username: d.username,

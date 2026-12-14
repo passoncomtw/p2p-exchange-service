@@ -54,8 +54,8 @@ type FiatDepositItem struct {
 	LockedUSDT      *string `json:"lockedUsdt" example:"30.769230769230769230"`
 	CreditedUSDT    *string `json:"creditedUsdt" example:"30.769230769230769230"`
 	EcpayOrderNo    *string `json:"ecpayOrderNo" example:"2612090102031234"` // 綠界交易編號；尚未取得時為 null
-	// Status 對外狀態：waiting_payment 待付款 / awaiting_result 等待結果 / credited 已入帳 / incomplete 未完成。
-	Status    string  `json:"status" example:"credited" enums:"waiting_payment,awaiting_result,credited,incomplete"`
+	// Status 對外狀態：waiting_payment 待付款 / awaiting_result 等待結果 / credited 已入帳 / incomplete 未完成 / cancelled 已取消。
+	Status    string  `json:"status" example:"credited" enums:"waiting_payment,awaiting_result,credited,incomplete,cancelled"`
 	CreatedAt string  `json:"createdAt" example:"2026-12-09T03:00:00Z"`
 	ExpiresAt *string `json:"expiresAt" example:"2026-12-09T03:30:00Z"` // 舊單為 null
 	PaidAt    *string `json:"paidAt" example:"2026-12-09T03:05:00Z"`    // 尚未入帳時為 null

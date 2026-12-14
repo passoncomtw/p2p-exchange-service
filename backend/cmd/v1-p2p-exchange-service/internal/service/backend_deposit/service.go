@@ -25,7 +25,7 @@ var (
 	// ErrCryptoStatusInvalid 鏈上充值的狀態篩選不正確。
 	ErrCryptoStatusInvalid = apierrors.New(400, "status 須為 pending、confirmed、failed 或 all")
 	// ErrFiatStatusInvalid 信用卡充值的狀態篩選不正確。
-	ErrFiatStatusInvalid = apierrors.New(400, "status 須為 waiting_payment、awaiting_result、credited、incomplete 或 all")
+	ErrFiatStatusInvalid = apierrors.New(400, "status 須為 waiting_payment、awaiting_result、credited、incomplete、cancelled 或 all")
 )
 
 // DepositAdminService 後台充值列表，僅查詢、不異動任何資料。

@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { Button } from '@mui/material'
 import { DataTable } from 'console-web/components/DataTable'
 import { StatusChip } from 'src/components/StatusChip'
 import { MutedText, SecondaryText, StrongText } from 'src/components/CellText'
@@ -10,7 +11,7 @@ const STATUS_BY_METHOD = {
   card: { tones: FIAT_DEPOSIT_STATUS_TONE, labels: 'wallet.fiatDepositStatus' },
 }
 
-export const DepositTable = ({ rows, loading, error }) => {
+export const DepositTable = ({ rows, loading, error, onCancelFiat }) => {
   const { t } = useTranslation()
 
   const columns = [
@@ -31,7 +32,19 @@ export const DepositTable = ({ rows, loading, error }) => {
         return <StatusChip tone={tones[d.status]} label={t(`${labels}.${d.status}`, { defaultValue: d.status })} />
       },
     },
+    {
+      key: 'action',
+      label: '',
+      render: (d) => {
+        if (d.method !== 'card' || d.status !== 'waiting_payment') return null
+        return (
+          <Button size="small" variant="outlined" color="error" onClick={() => onCancelFiat?.(d)}>
+            {t('wallet.cancelFiatDeposit')}
+          </Button>
+        )
+      },
+    },
   ]
 
-  return <DataTable columns={columns} rows={rows} rowKey="key" loading={loading} error={error} emptyText={t('wallet.depositEmpty')} minWidth={1180} />
+  return <DataTable columns={columns} rows={rows} rowKey="key" loading={loading} error={error} emptyText={t('wallet.depositEmpty')} minWidth={1280} />
 }

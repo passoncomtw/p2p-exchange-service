@@ -47,6 +47,7 @@ func backendRoutes(b *handlers.BackendHandler, a *handlers.BackendAccountHandler
 		// 充值列表（唯讀）：需 wallet view（超級管理員、財務），客服無權限。
 		{http.MethodGet, "/backend/crypto-deposits", perm.Require(perm.ModuleWallet, perm.LevelView), dp.ListCrypto},
 		{http.MethodGet, "/backend/fiat-deposits", perm.Require(perm.ModuleWallet, perm.LevelView), dp.ListFiat},
+		{http.MethodDelete, "/backend/fiat-deposits/:id", perm.Require(perm.ModuleWallet, perm.LevelFull), dp.CancelFiat},
 		// 營運帳務流水（唯讀）：需 wallet view（超級管理員、財務），客服無權限。
 		{http.MethodGet, "/backend/ledgers", perm.Require(perm.ModuleWallet, perm.LevelView), lg.List},
 		// 稽核紀錄（唯讀）：只給超級管理員（audit view），客服與財務無權限。

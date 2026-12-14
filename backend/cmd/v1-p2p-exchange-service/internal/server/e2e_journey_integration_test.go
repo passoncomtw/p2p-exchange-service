@@ -137,7 +137,7 @@ func newE2EEnv(t *testing.T) *e2eEnv {
 	backendWithdraw := handlers.NewBackendCryptoWithdrawHandler(cryptowithdraw_service.NewReviewService(conn, ph.wallets, withdrawRepo, nil))
 	depositSvc := cryptodeposit_service.New(e.tronCfg, cryptodepositrepo.New(conn), allocator, ph.svc)
 	appDeposit := handlers.NewCryptoDepositHandler(depositSvc, ph.svc)
-	backendDeposit := handlers.NewBackendDepositHandler(backenddeposit_service.New(cryptodepositrepo.New(conn), fiatdepositrepo.New(conn)))
+	backendDeposit := handlers.NewBackendDepositHandler(backenddeposit_service.New(cryptodepositrepo.New(conn), fiatdepositrepo.New(conn)), ph.deposits)
 	backendLedger := handlers.NewBackendLedgerHandler(backendledger_service.New(ph.wallets))
 
 	rt := router.NewRouter()

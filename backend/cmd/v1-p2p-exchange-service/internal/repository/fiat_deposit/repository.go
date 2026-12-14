@@ -59,6 +59,8 @@ type FiatDepositRepository interface {
 	ExpireInTx(ctx context.Context, session sqlx.Session, id int64) (int64, error)
 	// CancelInTx pending → cancelled；只在訂單屬於指定使用者且付款頁尚未開啟過時成立。
 	CancelInTx(ctx context.Context, session sqlx.Session, id, userID int64) (int64, error)
+	// AdminCancelInTx 後台強制取消：pending → cancelled，不限使用者；付款頁已開啟過的訂單不可取消。
+	AdminCancelInTx(ctx context.Context, session sqlx.Session, id int64) (int64, error)
 	// RecordATMInfo 以單一條件式 UPDATE 寫入 ATM 取號結果（銀行代碼、虛擬帳號、繳費期限），並把付款期限 expires_at
 	// 延長為繳費期限加 atmExpiryGrace（上限為資料庫時間加 atmExpiryCap）；只延長不縮短：計算值早於原 expires_at 時維持原值
 	// （PostgreSQL 的 GREATEST 忽略 NULL，寫入值不會是 NULL）。只在 pending、ATM 且尚未取號時成立，不改狀態、不碰錢包。回傳異動筆數：0 代表已取號過或訂單已非 pending（已付款、未完成或已逾期）。
@@ -206,6 +208,14 @@ func (r *fiatDepositRepository) CancelInTx(ctx context.Context, session sqlx.Ses
 	))
 }
 
+func (r *fiatDepositRepository) AdminCancelInTx(ctx context.Context, session sqlx.Session, id int64) (int64, error) {
+	return affected(session.ExecCtx(ctx,
+		`UPDATE fiat_deposits SET status = 'cancelled', updated_at = NOW()
+		 WHERE id = $1 AND status = 'pending' AND page_opened_at IS NULL`,
+		id,
+	))
+}
+
 // ATM 取號後的付款期限：繳費期限之後再保留 atmExpiryGrace 等待付款通知，最長不超過取號當下加 atmExpiryCap，且不早於原付款期限。
 const (
 	atmExpiryGrace = "60 minutes"
@@ -265,13 +275,14 @@ const (
 	AdminStatusWaitingPayment = "waiting_payment" // 待付款
 	AdminStatusAwaitingResult = "awaiting_result" // 等待結果
 	AdminStatusCredited       = "credited"        // 已入帳
-	AdminStatusIncomplete     = "incomplete"      // 未完成
+	AdminStatusIncomplete     = "incomplete"      // 未完成（付款失敗或逾期結案）
+	AdminStatusCancelled      = "cancelled"       // 已取消
 )
 
 // IsValidAdminStatus 是否為後台信用卡充值列表可用的對外狀態。
 func IsValidAdminStatus(status string) bool {
 	switch status {
-	case AdminStatusWaitingPayment, AdminStatusAwaitingResult, AdminStatusCredited, AdminStatusIncomplete:
+	case AdminStatusWaitingPayment, AdminStatusAwaitingResult, AdminStatusCredited, AdminStatusIncomplete, AdminStatusCancelled:
 		return true
 	}
 	return false
@@ -281,6 +292,7 @@ func IsValidAdminStatus(status string) bool {
 // pending 且已收到付款未成功通知、存在 callback_missing 異常或已逾付款期限者為等待結果，其餘 pending 為待付款。
 const adminDisplayStatusSQL = `CASE
 	WHEN d.status = 'paid' THEN 'credited'
+	WHEN d.status = 'cancelled' THEN 'cancelled'
 	WHEN d.status IN ('failed', 'expired') THEN 'incomplete'
 	WHEN d.notified_at IS NOT NULL
 		OR (d.expires_at IS NOT NULL AND d.expires_at <= NOW())
