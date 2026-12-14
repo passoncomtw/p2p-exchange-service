@@ -41,6 +41,7 @@ import (
 	systemsetting_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/system_setting"
 	"p2p-exchange/internal/response"
 	"p2p-exchange/migrations"
+	"p2p-exchange/pkg/database_module/postgresql"
 	"p2p-exchange/pkg/exchangerate"
 )
 
@@ -124,7 +125,7 @@ func newRateHarness(t *testing.T) *rateHarness {
 		}
 	}
 
-	conn := sqlx.NewSqlConn("pgx", scratchDSN)
+	conn := postgresql.NewConn(scratchDSN)
 	t.Cleanup(func() {
 		if db, err := conn.RawDB(); err == nil {
 			_ = db.Close()

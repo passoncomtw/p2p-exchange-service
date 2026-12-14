@@ -13,7 +13,7 @@ export const LEDGER_CATEGORIES = [
   { id: 'release', sources: types('transfer_out') },
   { id: 'receive', sources: types('transfer_in') },
   { id: 'order', sources: lockPair(ORDER_REF) },
-  { id: 'withdraw', sources: [...types('crypto_withdraw', 'fee_deduct', 'network_fee_deduct', 'withdraw', 'fiat_withdraw'), ...lockPair(WITHDRAWAL_REF)] },
+  { id: 'withdraw', sources: [...types('crypto_withdraw', 'fee_deduct', 'withdraw', 'fiat_withdraw'), ...lockPair(WITHDRAWAL_REF)] },
   { id: 'listing', sources: lockPair(LISTING_REF) },
 ]
 

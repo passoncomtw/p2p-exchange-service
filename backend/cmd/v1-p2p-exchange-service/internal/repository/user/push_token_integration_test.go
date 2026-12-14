@@ -15,6 +15,8 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
+
+	"p2p-exchange/pkg/database_module/postgresql"
 )
 
 func openPushTokenIntegration(t *testing.T) (UserRepository, sqlx.SqlConn) {
@@ -24,7 +26,7 @@ func openPushTokenIntegration(t *testing.T) (UserRepository, sqlx.SqlConn) {
 		t.Skip("TEST_DATABASE_DSN not set; skipping PostgreSQL push token integration test")
 	}
 	logx.Disable()
-	conn := sqlx.NewSqlConn("pgx", dsn)
+	conn := postgresql.NewConn(dsn)
 	return New(conn), conn
 }
 

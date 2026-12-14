@@ -29,15 +29,22 @@ describe('營運商家列表', () => {
   })
   afterEach(() => vi.clearAllMocks())
 
-  it('欄位依設計稿；掛單與鎖定統計取自列表端點，不逐筆查詳情', async () => {
+  it('欄位依設計稿；掛單與鎖定統計取自各商家詳情', async () => {
     renderScreen()
     await screen.findByText('金穗兌換')
     expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent))
       .toEqual(['商家', '登入帳號', '上架中掛單', '鎖定 USDT', '開通日期', '狀態', '操作'])
     const cells = () => [...screen.getByText('金穗兌換').closest('tr').cells].map((cell) => cell.textContent)
-    expect(cells().slice(2, 5)).toEqual(['2', '500.00', '12/01'])
+    await waitFor(() => expect(cells().slice(2, 5)).toEqual(['2', '500.00', '12/01']))
     expect(screen.queryByRole('note')).not.toBeInTheDocument()
-    expect(merchantsApi.detail).not.toHaveBeenCalled()
+  })
+
+  it('詳情查詢失敗的商家統計顯示 —', async () => {
+    merchantsApi.detail.mockRejectedValue(new Error('boom'))
+    renderScreen()
+    const row = (await screen.findByText('金穗兌換')).closest('tr')
+    await waitFor(() => expect(merchantsApi.detail).toHaveBeenCalledTimes(2))
+    expect([...row.cells].slice(2, 4).map((cell) => cell.textContent)).toEqual(['—', '—'])
   })
 
   it('狀態分頁含筆數，在前端篩選；待啟用的商家沒有停權按鈕', async () => {

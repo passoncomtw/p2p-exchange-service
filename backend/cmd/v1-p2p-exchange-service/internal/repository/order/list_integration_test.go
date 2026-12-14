@@ -6,7 +6,8 @@ import (
 	"testing"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/zeromicro/go-zero/core/stores/sqlx"
+
+	"p2p-exchange/pkg/database_module/postgresql"
 )
 
 func TestIntegrationListByEveryRole(t *testing.T) {
@@ -14,7 +15,7 @@ func TestIntegrationListByEveryRole(t *testing.T) {
 	if dsn == "" {
 		t.Skip("TEST_DATABASE_DSN 未設定")
 	}
-	repo := &orderRepository{db: sqlx.NewSqlConn("pgx", dsn)}
+	repo := &orderRepository{db: postgresql.NewConn(dsn)}
 
 	for _, role := range []string{"", "buyer", "seller", "owner"} {
 		for _, statuses := range [][]string{nil, {"paid"}, {"matched", "paid"}} {

@@ -31,6 +31,7 @@ import (
 	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	"p2p-exchange/migrations"
+	"p2p-exchange/pkg/database_module/postgresql"
 	"p2p-exchange/pkg/tron"
 	"p2p-exchange/pkg/tron/trontest"
 	pkgws "p2p-exchange/pkg/ws"
@@ -104,7 +105,7 @@ func newScratchConn(t *testing.T) sqlx.SqlConn {
 		}
 	}
 	_ = scratch.Close(ctx)
-	conn := sqlx.NewSqlConn("pgx", scratchDSN)
+	conn := postgresql.NewConn(scratchDSN)
 	t.Cleanup(func() {
 		if db, err := conn.RawDB(); err == nil {
 			_ = db.Close()
