@@ -99,6 +99,7 @@ describe('營運下發列表', () => {
     expect(settingsApi.get).not.toHaveBeenCalled()
   })
 
+
   it('地址縮短顯示，滑過可看完整地址，不提供複製鈕', async () => {
     renderScreen()
     const row = within((await screen.findByText(PENDING.orderNo)).closest('tr'))

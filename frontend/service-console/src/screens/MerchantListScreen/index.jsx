@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { Box, Button } from '@mui/material'
@@ -12,10 +12,11 @@ import { StatusChip } from 'src/components/StatusChip'
 import { MutedText } from 'src/components/CellText'
 import { MERCHANT_STATUS_TONE } from 'src/constants/status'
 import { fetchAll, paginate } from 'src/utils/fetchAll'
-import { formatDate, formatUsdt } from 'src/utils/format'
+import { EMPTY, formatDate, formatUsdt } from 'src/utils/format'
 import { tokens } from 'src/theme/tokens'
 import { MerchantDrawer } from './MerchantDrawer'
 import { canToggleStatus, toggleActionOf, useMerchantStatusToggle } from './useMerchantStatusToggle'
+import { useMerchantStats } from './useMerchantStats'
 
 const PAGE_SIZE = 20
 const ALL = 'all'
@@ -33,7 +34,11 @@ const MerchantListScreen = () => {
   const merchants = useRequest(fetchMerchants)
   const all = merchants.data ?? []
   const { rows, hasNext } = paginate(all.filter((m) => inTab(m, tab)), page, PAGE_SIZE)
-  const reload = merchants.reload
+  const stats = useMerchantStats(rows)
+  const reload = useCallback(() => {
+    merchants.reload()
+    stats.reload()
+  }, [merchants.reload, stats.reload])
   const toggle = useMerchantStatusToggle(reload)
 
   const changeTab = (next) => {
@@ -41,11 +46,13 @@ const MerchantListScreen = () => {
     setPage(1)
   }
 
+  const statOf = (merchant, pick) => (stats.data?.[merchant.id] ? pick(stats.data[merchant.id]) : EMPTY)
+
   const columns = [
     { key: 'name', label: t('merchant.column.name'), render: (m) => <Box component="span" sx={{ fontWeight: 500 }}>{m.name}</Box> },
     { key: 'loginEmail', label: t('merchant.column.email'), render: (m) => <Box component="span" sx={{ color: tokens.textSecondary }}>{m.loginEmail}</Box> },
-    { key: 'activeListings', label: t('merchant.stats.activeListings'), align: 'right', mono: true, render: (m) => m.activeListings },
-    { key: 'lockedAmount', label: t('merchant.stats.lockedAmount'), align: 'right', mono: true, render: (m) => formatUsdt(m.lockedAmount) },
+    { key: 'activeListings', label: t('merchant.stats.activeListings'), align: 'right', mono: true, render: (m) => statOf(m, (s) => s.activeListings) },
+    { key: 'lockedAmount', label: t('merchant.stats.lockedAmount'), align: 'right', mono: true, render: (m) => statOf(m, (s) => formatUsdt(s.lockedAmount)) },
     { key: 'createdAt', label: t('merchant.column.since'), mono: true, render: (m) => <MutedText>{formatDate(m.createdAt)}</MutedText> },
     {
       key: 'status',
