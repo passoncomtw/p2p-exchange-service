@@ -38,7 +38,6 @@ import (
 	merchant_auth_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/merchant_auth"
 	notification_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/notification"
 	"p2p-exchange/internal/infra/rdb"
-	"p2p-exchange/pkg/database_module/postgresql"
 	"p2p-exchange/pkg/mq"
 	pkgws "p2p-exchange/pkg/ws"
 )
