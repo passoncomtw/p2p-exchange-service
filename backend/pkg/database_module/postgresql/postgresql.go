@@ -17,7 +17,12 @@ type Config struct {
 }
 
 func NewPostgreSQL(cfg Config) sqlx.SqlConn {
-	conn := sqlx.NewSqlConn("pgx", cfg.DSN)
+	conn := NewConn(cfg.DSN)
 	fmt.Println("postgresql is connected")
 	return conn
+}
+
+// NewConn 建立套用本服務熔斷判斷規則的 PostgreSQL 連線。
+func NewConn(dsn string) sqlx.SqlConn {
+	return sqlx.NewSqlConn("pgx", dsn, sqlx.WithAcceptable(isAcceptable))
 }

@@ -14,6 +14,7 @@ import (
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	backenduserrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/backend_user"
 	apierrors "p2p-exchange/internal/errors"
+	"p2p-exchange/pkg/database_module/postgresql"
 )
 
 // integrationDSNEnv 指向已套用 migrations 的拋棄式 PostgreSQL。未設定時略過。
@@ -26,7 +27,7 @@ func openIntegrationRepo(t *testing.T) (backenduserrepo.BackendUserRepository, s
 	if dsn == "" {
 		t.Skipf("%s not set; skipping PostgreSQL integration test", integrationDSNEnv)
 	}
-	conn := sqlx.NewSqlConn("pgx", dsn)
+	conn := postgresql.NewConn(dsn)
 	return backenduserrepo.New(conn), conn
 }
 

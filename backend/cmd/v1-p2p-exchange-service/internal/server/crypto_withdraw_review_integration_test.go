@@ -56,6 +56,7 @@ import (
 	paymentanomaly_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/payment_anomaly"
 	"p2p-exchange/internal/response"
 	"p2p-exchange/migrations"
+	"p2p-exchange/pkg/database_module/postgresql"
 )
 
 type cwHarness struct {
@@ -108,7 +109,7 @@ func newCWHarness(t *testing.T) *cwHarness {
 		}
 	}
 	_ = scratch.Close(ctx)
-	conn := sqlx.NewSqlConn("pgx", scratchDSN)
+	conn := postgresql.NewConn(scratchDSN)
 	t.Cleanup(func() {
 		if db, err := conn.RawDB(); err == nil {
 			_ = db.Close()

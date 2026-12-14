@@ -24,6 +24,7 @@ import (
 	userrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/user"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	"p2p-exchange/internal/infra/rdb"
+	"p2p-exchange/pkg/database_module/postgresql"
 )
 
 func openIntegration(t *testing.T, rdbClient *rdb.Client) (AuthService, sqlx.SqlConn) {
@@ -33,7 +34,7 @@ func openIntegration(t *testing.T, rdbClient *rdb.Client) (AuthService, sqlx.Sql
 		t.Skip("TEST_DATABASE_DSN not set; skipping PostgreSQL auth integration test")
 	}
 	logx.Disable()
-	conn := sqlx.NewSqlConn("pgx", dsn)
+	conn := postgresql.NewConn(dsn)
 	svc := New(newTestConfig(), userrepo.New(conn), walletrepo.New(conn, nil), merchantrepo.New(conn), rdbClient)
 	return svc, conn
 }
