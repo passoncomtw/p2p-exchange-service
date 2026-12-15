@@ -140,7 +140,7 @@ describe('營運訂單管理', () => {
     expect(screen.getByText('P2P0008')).toBeInTheDocument()
   })
 
-  it('matched 與舊的 paid 皆列在待放行，逾時取消只出現在全部，以實際狀態標示', async () => {
+  it('待放行分頁列出 paid（含放行逾時），待付款與逾時取消只出現在全部，以實際狀態標示', async () => {
     ordersApi.list.mockResolvedValue({
       list: [
         MATCHED,
@@ -158,10 +158,10 @@ describe('營運訂單管理', () => {
     expect(within(screen.getByText('P2P0010').closest('tr')).getByText('待放行・已逾時')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('tab', { name: /^待放行/ }))
-    expect(screen.getByText('P2P0007')).toBeInTheDocument()
+    expect(screen.queryByText('P2P0007')).not.toBeInTheDocument()
     expect(screen.getByText('P2P0012')).toBeInTheDocument()
     expect(screen.queryByText('P2P0009')).not.toBeInTheDocument()
-    expect(screen.queryByText('P2P0010')).not.toBeInTheDocument()
+    expect(screen.getByText('P2P0010')).toBeInTheDocument()
   })
 
   it('舊網址的 tab=matched 回到全部', async () => {

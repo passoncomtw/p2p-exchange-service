@@ -71,14 +71,14 @@ describe('營運充值列表', () => {
     expect(options.map((option) => option.disabled)).toEqual([false, true, true, true])
   })
 
-  it('單一表格依設計稿欄位顯示鏈上與信用卡，不適用的欄位顯示 —', async () => {
+  it('單一表格依設計稿欄位顯示鏈上與信用卡，另有操作欄，不適用的欄位顯示 —', async () => {
     await renderDeposits()
     const chain = [...(await screen.findByText(CRYPTO.txHash)).closest('tr').cells].map((cell) => cell.textContent)
     const card = [...screen.getByText(FIAT.ecpayOrderNo).closest('tr').cells].map((cell) => cell.textContent)
     expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent))
-      .toEqual(['時間', '錢包', '方式', '數量 USDT', '鏈上交易', '訂單金額 TWD', '實付金額 TWD', '訂單匯率', '綠界交易編號', '狀態'])
-    expect(chain.slice(1)).toEqual(['0912345678', '鏈上', '150.50', CRYPTO.txHash, '—', '—', '—', '—', '已入帳'])
-    expect(card.slice(1)).toEqual(['0922333444', '信用卡', '30.76', '—', '1,000', '1,000', '32.50', FIAT.ecpayOrderNo, '已入帳'])
+      .toEqual(['時間', '錢包', '方式', '數量 USDT', '鏈上交易', '訂單金額 TWD', '實付金額 TWD', '訂單匯率', '綠界交易編號', '狀態', ''])
+    expect(chain.slice(1)).toEqual(['0912345678', '鏈上', '150.50', CRYPTO.txHash, '—', '—', '—', '—', '已入帳', ''])
+    expect(card.slice(1)).toEqual(['0922333444', '信用卡', '30.76', '—', '1,000', '1,000', '32.50', FIAT.ecpayOrderNo, '已入帳', ''])
   })
 
   it('兩種充值的對外狀態顯示中文標籤，未入帳的欄位顯示 —', async () => {

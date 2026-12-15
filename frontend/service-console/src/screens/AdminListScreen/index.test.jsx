@@ -92,14 +92,14 @@ describe('營運管理員帳號', () => {
     expect(adminsApi.create).not.toHaveBeenCalled()
   })
 
-  it('角色權限表依設計稿列出十個頁面，不列稽核紀錄', async () => {
+  it('角色權限表列出設計稿十個頁面與資金歸集，不列稽核紀錄', async () => {
     renderScreen()
     await screen.findByText('cs001')
     const table = screen.getByText('角色權限').nextElementSibling
     const pages = within(table).getAllByRole('row').slice(1).map((row) => row.cells[0].textContent)
     expect(pages).toEqual([
       '總覽', '訂單管理（催辦、取消）', '掛單管理', '充值與下發列表（審核）', '商家管理、開通商家',
-      '使用者管理', '實名審核', '帳務流水', '管理員帳號', '系統設定',
+      '使用者管理', '實名審核', '帳務流水', '管理員帳號', '系統設定', '資金歸集',
     ])
   })
 })
