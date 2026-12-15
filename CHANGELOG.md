@@ -1,4 +1,20 @@
-# [](https://github.com/passoncomtw/p2p-exchange-service/compare/v0.2.8...v) (2026-12-14)
+# [](https://github.com/passoncomtw/p2p-exchange-service/compare/v1.0.0...v) (2026-12-15)
+
+
+### Bug Fixes
+
+* **backend:** 請求逾時由 3 秒放寬為 8 秒，修正建立充值逾時回 503 ([1b6ebbe](https://github.com/passoncomtw/p2p-exchange-service/commit/1b6ebbed79d537e110d8f8f34613780d51b5de53))
+* **ci:** 修正 Expo 建置推送 main 時的 non-fast-forward 衝突 ([f4a32b6](https://github.com/passoncomtw/p2p-exchange-service/commit/f4a32b65da674f6184b4bb2515816b279c39345c))
+* **console:** 訂單狀態分頁改回設計稿，強制取消開放 paid 訂單 ([0b31d39](https://github.com/passoncomtw/p2p-exchange-service/commit/0b31d396601eda3a16108e6547d98160c8bbc50f))
+
+
+### Performance Improvements
+
+* **backend:** 資料庫連線最長存活由 1 分鐘改為 30 分鐘 ([92e14f1](https://github.com/passoncomtw/p2p-exchange-service/commit/92e14f19a899805cee6a0b0294e8630e8f6de846))
+
+# [1.0.0](https://github.com/passoncomtw/p2p-exchange-service/compare/v0.2.9...v1.0.0) (2026-12-14)
+
+## [0.2.9](https://github.com/passoncomtw/p2p-exchange-service/compare/v0.2.8...v0.2.9) (2026-12-14)
 
 
 * feat(console)!: 商戶後台畫面與設計稿一致並移除設計稿以外功能 (#88) ([ae616d0](https://github.com/passoncomtw/p2p-exchange-service/commit/ae616d0e884cf8fa4df351c1662f2689616f36a6)), closes [#88](https://github.com/passoncomtw/p2p-exchange-service/issues/88)
