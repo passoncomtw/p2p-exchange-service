@@ -177,9 +177,9 @@ export default {
       status: '狀態',
       createdAt: '建立時間',
     },
-    // 待放行含 matched 與舊的 paid（皆不含放行逾時）；逾時取消只在「全部」顯示
+    // 待放行分頁只列 paid；待付款與逾時取消只在「全部」顯示
     tab: {
-      pending: '待放行',
+      paid: '待放行',
       overdue: '放行逾時',
       completed: '已完成',
       cancelled: '已取消',
@@ -568,6 +568,7 @@ export default {
       ledger: '帳務流水',
       admins: '管理員帳號',
       settings: '系統設定',
+      fund_collection: '資金歸集',
     },
     error: { usernameInvalid: '請輸入有效的 Email', nameRequired: '請輸入姓名', nameTooLong: '姓名不可超過 100 個字元' },
   },
