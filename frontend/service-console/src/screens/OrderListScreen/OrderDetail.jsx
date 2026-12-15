@@ -14,8 +14,7 @@ import { OrderDrawer } from './OrderDrawer'
 import { tokens } from 'src/theme/tokens'
 
 const actionSx = { flex: '1 1 180px', minHeight: 46, fontSize: 14 }
-// 後端強制取消只接受 matched
-const FORCE_CANCELLABLE_STATUSES = ['matched']
+const OPEN_STATUSES = ['matched', 'paid']
 
 // 操作按鈕只依詳情端點的最新資料決定，列表列僅作為載入前的顯示
 export const OrderDetail = ({ row, onClose, onChanged }) => {
@@ -28,7 +27,7 @@ export const OrderDetail = ({ row, onClose, onChanged }) => {
   const canForceCancel = canForceCancelOrder(useSelector(selectRole))
   const order = data ? toOrderView(data) : row
   const showRemind = canRemind && data?.releaseOverdue
-  const showForceCancel = canForceCancel && FORCE_CANCELLABLE_STATUSES.includes(data?.status)
+  const showForceCancel = canForceCancel && OPEN_STATUSES.includes(data?.status)
 
   const refresh = () => {
     reload()
