@@ -22,7 +22,6 @@ const AdminListScreen = Loadable(lazy(() => import('src/screens/AdminListScreen'
 const SettingsScreen = Loadable(lazy(() => import('src/screens/SettingsScreen')))
 const AuditLogScreen = Loadable(lazy(() => import('src/screens/AuditLogScreen')))
 const MeScreen = Loadable(lazy(() => import('src/screens/MeScreen')))
-const PlatformWalletScreen = Loadable(lazy(() => import('src/screens/PlatformWalletScreen')))
 const FundCollectionScreen = Loadable(lazy(() => import('src/screens/FundCollectionScreen')))
 
 const SCREENS = {
@@ -40,7 +39,6 @@ const SCREENS = {
   '/settings': SettingsScreen,
   '/audit-logs': AuditLogScreen,
   '/me': MeScreen,
-  '/platform-wallet': PlatformWalletScreen,
   '/fund-collection': FundCollectionScreen,
 }
 

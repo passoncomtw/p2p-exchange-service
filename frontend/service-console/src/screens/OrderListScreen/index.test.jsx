@@ -80,7 +80,7 @@ describe('營運訂單管理', () => {
     await screen.findByText('P2P1000')
     expect(ordersApi.list).toHaveBeenCalledWith({ limit: 100, offset: 0 })
     const tabsOf = (name) => within(screen.getByRole('tablist', { name })).getAllByRole('tab').map((tab) => tab.textContent)
-    expect(tabsOf('訂單狀態')).toEqual(['全部27', '待放行1', '放行逾時1', '已完成1', '已取消0'])
+    expect(tabsOf('訂單狀態')).toEqual(['全部27', '待放行0', '放行逾時1', '已完成1', '已取消0'])
     expect(tabsOf('訂單掛單類型')).toEqual(['全部類型27', '賣幣26', '買幣1'])
     expect(screen.getAllByRole('row')).toHaveLength(21)
 
@@ -88,7 +88,7 @@ describe('營運訂單管理', () => {
     expect(screen.getAllByRole('row')).toHaveLength(8)
 
     fireEvent.click(screen.getByRole('tab', { name: /^買幣/ }))
-    expect(tabsOf('訂單狀態')).toEqual(['全部1', '待放行1', '放行逾時1', '已完成0', '已取消0'])
+    expect(tabsOf('訂單狀態')).toEqual(['全部1', '待放行0', '放行逾時1', '已完成0', '已取消0'])
     expect(screen.getByText('P2P0090')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '下一頁' })).not.toBeInTheDocument()
     expect(ordersApi.list).toHaveBeenCalledTimes(1)
@@ -105,7 +105,7 @@ describe('營運訂單管理', () => {
     await screen.findByText('P2P1000')
     expect(ordersApi.list).toHaveBeenCalledWith({ limit: 100, offset: 0 })
     const tabsOf = (name) => within(screen.getByRole('tablist', { name })).getAllByRole('tab').map((tab) => tab.textContent)
-    expect(tabsOf('訂單狀態')).toEqual(['全部27', '待放行1', '放行逾時1', '已完成1', '已取消0'])
+    expect(tabsOf('訂單狀態')).toEqual(['全部27', '待放行0', '放行逾時1', '已完成1', '已取消0'])
     expect(tabsOf('訂單掛單類型')).toEqual(['全部類型27', '賣幣26', '買幣1'])
     expect(screen.getAllByRole('row')).toHaveLength(21)
 
@@ -113,7 +113,7 @@ describe('營運訂單管理', () => {
     expect(screen.getAllByRole('row')).toHaveLength(8)
 
     fireEvent.click(screen.getByRole('tab', { name: /^買幣/ }))
-    expect(tabsOf('訂單狀態')).toEqual(['全部1', '待放行1', '放行逾時1', '已完成0', '已取消0'])
+    expect(tabsOf('訂單狀態')).toEqual(['全部1', '待放行0', '放行逾時1', '已完成0', '已取消0'])
     expect(screen.getByText('P2P0090')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '下一頁' })).not.toBeInTheDocument()
     expect(ordersApi.list).toHaveBeenCalledTimes(1)
@@ -140,7 +140,7 @@ describe('營運訂單管理', () => {
     expect(screen.getByText('P2P0008')).toBeInTheDocument()
   })
 
-  it('待放行分頁列出 paid（含放行逾時），待付款與逾時取消只出現在全部，以實際狀態標示', async () => {
+  it('待放行分頁只列未逾時的 paid，放行逾時、待付款與逾時取消不列入，以實際狀態標示', async () => {
     ordersApi.list.mockResolvedValue({
       list: [
         MATCHED,
@@ -161,7 +161,7 @@ describe('營運訂單管理', () => {
     expect(screen.queryByText('P2P0007')).not.toBeInTheDocument()
     expect(screen.getByText('P2P0012')).toBeInTheDocument()
     expect(screen.queryByText('P2P0009')).not.toBeInTheDocument()
-    expect(screen.getByText('P2P0010')).toBeInTheDocument()
+    expect(screen.queryByText('P2P0010')).not.toBeInTheDocument()
   })
 
   it('舊網址的 tab=matched 回到全部', async () => {
