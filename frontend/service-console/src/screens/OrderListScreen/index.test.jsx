@@ -80,7 +80,7 @@ describe('營運訂單管理', () => {
     await screen.findByText('P2P1000')
     expect(ordersApi.list).toHaveBeenCalledWith({ limit: 100, offset: 0 })
     const tabsOf = (name) => within(screen.getByRole('tablist', { name })).getAllByRole('tab').map((tab) => tab.textContent)
-    expect(tabsOf('訂單狀態')).toEqual(['全部27', '待放行25', '放行逾時1', '已完成1', '已取消0'])
+    expect(tabsOf('訂單狀態')).toEqual(['全部27', '待放行1', '放行逾時1', '已完成1', '已取消0'])
     expect(tabsOf('訂單掛單類型')).toEqual(['全部類型27', '賣幣26', '買幣1'])
     expect(screen.getAllByRole('row')).toHaveLength(21)
 
@@ -88,7 +88,32 @@ describe('營運訂單管理', () => {
     expect(screen.getAllByRole('row')).toHaveLength(8)
 
     fireEvent.click(screen.getByRole('tab', { name: /^買幣/ }))
-    expect(tabsOf('訂單狀態')).toEqual(['全部1', '待放行0', '放行逾時1', '已完成0', '已取消0'])
+    expect(tabsOf('訂單狀態')).toEqual(['全部1', '待放行1', '放行逾時1', '已完成0', '已取消0'])
+    expect(screen.getByText('P2P0090')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '下一頁' })).not.toBeInTheDocument()
+    expect(ordersApi.list).toHaveBeenCalledTimes(1)
+  })
+
+  it('待付款與逾時取消只出現在全部，以實際狀態標示', async () => {
+    const orders = Array.from({ length: 25 }, (_, i) => ({ ...MATCHED, id: i + 1, orderNo: `P2P${1000 + i}` }))
+    ordersApi.list.mockResolvedValue({
+      list: [...orders, { ...OVERDUE, id: 90, orderNo: 'P2P0090', listingType: 'buy' }, { ...MATCHED, id: 91, orderNo: 'P2P0091', status: 'completed' }],
+      total: 27,
+    })
+    const store = configureStore({ reducer: { auth: () => ({ role: 'cs' }), notification: notificationReducer } })
+    render(<Provider store={store}><MemoryRouter><OrderListScreen /></MemoryRouter></Provider>)
+    await screen.findByText('P2P1000')
+    expect(ordersApi.list).toHaveBeenCalledWith({ limit: 100, offset: 0 })
+    const tabsOf = (name) => within(screen.getByRole('tablist', { name })).getAllByRole('tab').map((tab) => tab.textContent)
+    expect(tabsOf('訂單狀態')).toEqual(['全部27', '待放行1', '放行逾時1', '已完成1', '已取消0'])
+    expect(tabsOf('訂單掛單類型')).toEqual(['全部類型27', '賣幣26', '買幣1'])
+    expect(screen.getAllByRole('row')).toHaveLength(21)
+
+    fireEvent.click(screen.getByRole('button', { name: '下一頁' }))
+    expect(screen.getAllByRole('row')).toHaveLength(8)
+
+    fireEvent.click(screen.getByRole('tab', { name: /^買幣/ }))
+    expect(tabsOf('訂單狀態')).toEqual(['全部1', '待放行1', '放行逾時1', '已完成0', '已取消0'])
     expect(screen.getByText('P2P0090')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '下一頁' })).not.toBeInTheDocument()
     expect(ordersApi.list).toHaveBeenCalledTimes(1)
@@ -174,16 +199,12 @@ describe('營運訂單管理', () => {
     expect(screen.getByRole('tab', { name: /^放行逾時\s*1/ })).toHaveAttribute('aria-selected', 'true')
   })
 
-  it.each(['super', 'cs'])('%s 在待放行（matched）的訂單顯示強制取消', async (role) => {
-    renderScreen({ role, order: MATCHED })
+  it.each([
+    ['super', 'matched'], ['super', 'paid'], ['cs', 'matched'], ['cs', 'paid'],
+  ])('%s 在 %s 的訂單顯示強制取消', async (role, status) => {
+    renderScreen({ role, order: { ...MATCHED, status } })
     const drawer = await openDetail()
     expect(drawer.getByRole('button', { name: FORCE_CANCEL })).toBeInTheDocument()
-  })
-
-  it('舊的 paid 訂單不顯示強制取消（後端只接受 matched）', async () => {
-    renderScreen({ order: { ...MATCHED, status: 'paid' } })
-    const drawer = await openDetail()
-    expect(drawer.queryByRole('button', { name: FORCE_CANCEL })).not.toBeInTheDocument()
   })
 
   it('抽屜依設計稿列出欄位與處理紀錄', async () => {
