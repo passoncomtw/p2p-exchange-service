@@ -61,6 +61,9 @@ type FiatDepositRepository interface {
 	CancelInTx(ctx context.Context, session sqlx.Session, id, userID int64) (int64, error)
 	// AdminCancelInTx 後台強制取消：pending → cancelled，不限使用者；付款頁已開啟過的訂單不可取消。
 	AdminCancelInTx(ctx context.Context, session sqlx.Session, id int64) (int64, error)
+	// AdminForceCancelInTx 後台強制取消：pending → cancelled，不限使用者，不論付款頁是否開啟過。
+	// 供管理員取消「等待結果」狀態的訂單。
+	AdminForceCancelInTx(ctx context.Context, session sqlx.Session, id int64) (int64, error)
 	// RecordATMInfo 以單一條件式 UPDATE 寫入 ATM 取號結果（銀行代碼、虛擬帳號、繳費期限），並把付款期限 expires_at
 	// 延長為繳費期限加 atmExpiryGrace（上限為資料庫時間加 atmExpiryCap）；只延長不縮短：計算值早於原 expires_at 時維持原值
 	// （PostgreSQL 的 GREATEST 忽略 NULL，寫入值不會是 NULL）。只在 pending、ATM 且尚未取號時成立，不改狀態、不碰錢包。回傳異動筆數：0 代表已取號過或訂單已非 pending（已付款、未完成或已逾期）。
@@ -212,6 +215,14 @@ func (r *fiatDepositRepository) AdminCancelInTx(ctx context.Context, session sql
 	return affected(session.ExecCtx(ctx,
 		`UPDATE fiat_deposits SET status = 'cancelled', updated_at = NOW()
 		 WHERE id = $1 AND status = 'pending' AND page_opened_at IS NULL`,
+		id,
+	))
+}
+
+func (r *fiatDepositRepository) AdminForceCancelInTx(ctx context.Context, session sqlx.Session, id int64) (int64, error) {
+	return affected(session.ExecCtx(ctx,
+		`UPDATE fiat_deposits SET status = 'cancelled', updated_at = NOW()
+		 WHERE id = $1 AND status = 'pending'`,
 		id,
 	))
 }

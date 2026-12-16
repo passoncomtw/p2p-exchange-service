@@ -66,3 +66,8 @@ type ListFiatDepositsResponse struct {
 	List  []FiatDepositItem `json:"list"`
 	Total int64             `json:"total" example:"1"`
 }
+
+// CancelFiatDepositRequest 後台取消信用卡充值訂單。
+type CancelFiatDepositRequest struct {
+	ID int64 `path:"id" swaggerignore:"true"`
+}

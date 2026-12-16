@@ -129,7 +129,7 @@ func (s *backendAdminService) ForceCancelListing(ctx context.Context, operatorID
 		if !locked.IsOpen() {
 			return errListingNotCancellable
 		}
-		if err := listing_service.CancelLockedInTx(ctx, session, s.listingRepo, s.walletRepo, locked); err != nil {
+		if err := listing_service.ForceCancelLockedInTx(ctx, session, s.listingRepo, s.walletRepo, locked); err != nil {
 			return err
 		}
 		return s.listingRepo.InsertOperationLogInTx(ctx, session, &entity.ListingOperationLog{
