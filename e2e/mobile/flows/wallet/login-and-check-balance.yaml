@@ -1,0 +1,15 @@
+# 案例 5 前段：登入後在錢包頁確認可用 USDT
+# 參數：APP_ID、PHONE、PASSWORD、EXPECTED_AVAILABLE（畫面顯示格式，例如 0.00）
+appId: ${APP_ID}
+name: 錢包起始餘額
+---
+- launchApp:
+    clearState: true
+- runFlow: ../common/login.yaml
+- tapOn:
+    id: tab-Wallet
+- extendedWaitUntil:
+    visible:
+      id: wallet-available-usdt
+      text: ${EXPECTED_AVAILABLE}
+    timeout: 15000

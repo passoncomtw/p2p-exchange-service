@@ -33,7 +33,7 @@ export default function ProfileScreen() {
       <Card style={styles.card}>
         <View style={styles.row}>
           <Text style={textStyles.body}>{phone ? '帳號（手機）' : '帳號'}</Text>
-          <Num style={styles.account}>{phone ? maskPhone(phone) : account}</Num>
+          <Num style={styles.account} testID="profile-account">{phone ? maskPhone(phone) : account}</Num>
         </View>
         <TouchableOpacity
           style={[styles.row, styles.divider]}
@@ -44,7 +44,7 @@ export default function ProfileScreen() {
           {kyc ? <Chip {...KYC_META[kyc.status]} style={styles.chip} /> : null}
         </TouchableOpacity>
       </Card>
-      <Button label="登出" variant="outline" onPress={handleLogout} style={styles.logout} textStyle={styles.logoutText} />
+      <Button label="登出" variant="outline" onPress={handleLogout} style={styles.logout} textStyle={styles.logoutText} testID="profile-logout-button" />
     </Screen>
   );
 }

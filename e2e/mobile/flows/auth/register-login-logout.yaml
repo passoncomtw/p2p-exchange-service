@@ -1,0 +1,49 @@
+# 案例 4：App 的註冊、登入與登出
+# 參數：APP_ID、PHONE（本次產生的新號碼）、PASSWORD、PHONE_MASKED（「我的」頁顯示的遮罩號碼）
+appId: ${APP_ID}
+name: App 註冊、登入與登出
+---
+- launchApp:
+    clearState: true
+
+# 註冊後自動登入
+- extendedWaitUntil:
+    visible:
+      id: login-register-link
+    timeout: 30000
+- tapOn:
+    id: login-register-link
+- tapOn:
+    id: register-phone-input
+- inputText: ${PHONE}
+- tapOn:
+    id: register-password-input
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: register-agree-checkbox
+- tapOn:
+    id: register-submit-button
+- extendedWaitUntil:
+    visible:
+      id: tab-Trade
+    timeout: 20000
+
+# 登入的是剛註冊的帳號
+- tapOn:
+    id: tab-Profile
+- assertVisible:
+    id: profile-account
+    text: ${PHONE_MASKED}
+
+- runFlow: ../common/logout.yaml
+
+# 以相同帳密再次登入
+- runFlow: ../common/login.yaml
+- tapOn:
+    id: tab-Profile
+- assertVisible:
+    id: profile-account
+    text: ${PHONE_MASKED}
+
+- runFlow: ../common/logout.yaml

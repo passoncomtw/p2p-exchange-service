@@ -53,7 +53,7 @@ export default function RegisterScreen() {
         title="手機號碼註冊"
         style={styles.screen}
         contentStyle={styles.content}
-        footer={<Button label="註冊並登入" onPress={handleRegister} loading={loading} textStyle={styles.submitText} style={styles.submit} />}
+        footer={<Button label="註冊並登入" onPress={handleRegister} loading={loading} textStyle={styles.submitText} style={styles.submit} testID="register-submit-button" />}
       >
         <Field
           label="手機號碼"
@@ -67,6 +67,7 @@ export default function RegisterScreen() {
           }}
           placeholder="0912345678"
           keyboardType="phone-pad"
+          testID="register-phone-input"
         />
         <Field
           label="設定密碼"
@@ -78,6 +79,7 @@ export default function RegisterScreen() {
           }}
           placeholder="至少 8 碼，含英文與數字"
           secureTextEntry
+          testID="register-password-input"
         />
         <TouchableOpacity
           style={styles.agree}
@@ -87,6 +89,7 @@ export default function RegisterScreen() {
           }}
           accessibilityRole="checkbox"
           accessibilityState={{ checked: agreed }}
+          testID="register-agree-checkbox"
         >
           <View style={[styles.checkbox, agreed && styles.checkboxOn]}>
             {agreed ? <CheckIcon size={14} color={colors.textInverse} /> : null}

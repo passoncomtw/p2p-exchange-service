@@ -44,6 +44,7 @@ export default function V1LoginScreen() {
           }}
           placeholder="請輸入帳號"
           textContentType="username"
+          testID="login-account-input"
           autoCapitalize="none"
         />
         <Field
@@ -56,9 +57,10 @@ export default function V1LoginScreen() {
           }}
           secureTextEntry
           textContentType="password"
+          testID="login-password-input"
         />
         <ErrorText>{error}</ErrorText>
-        <Button label="登入" onPress={handleLogin} loading={loading} textStyle={styles.submitText} />
+        <Button label="登入" onPress={handleLogin} loading={loading} textStyle={styles.submitText} testID="login-submit-button" />
       </View>
       <View style={styles.register}>
         <Text style={styles.registerHint}>還沒有帳號？</Text>
@@ -66,6 +68,7 @@ export default function V1LoginScreen() {
           style={styles.registerButton}
           onPress={() => navigation.navigate('Register')}
           accessibilityRole="button"
+          testID="login-register-link"
         >
           <Text style={styles.registerLink}>用手機號碼註冊</Text>
         </TouchableOpacity>

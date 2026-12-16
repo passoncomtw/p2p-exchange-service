@@ -97,10 +97,10 @@ const PasswordStep = () => {
   )
 }
 
-const SecretValue = ({ label, value }) => (
+const SecretValue = ({ label, value, testId }) => (
   <Box sx={{ p: '12px 14px', bgcolor: tokens.bgPage, borderRadius: '10px' }}>
     <Typography sx={{ fontSize: 12, color: tokens.textMuted }}>{label}</Typography>
-    <Typography sx={{ fontSize: 14, wordBreak: 'break-all', ...monoSx }}>{value}</Typography>
+    <Typography data-testid={testId} sx={{ fontSize: 14, wordBreak: 'break-all', ...monoSx }}>{value}</Typography>
   </Box>
 )
 
@@ -138,7 +138,7 @@ const TotpStep = () => {
     <SetupCard title={t('setup.totp.title')} description={t('setup.totp.description')} onSubmit={submit}>
       {setup && (
         <>
-          <SecretValue label={t('setup.totp.secret')} value={setup.secret} />
+          <SecretValue label={t('setup.totp.secret')} value={setup.secret} testId="totp-secret" />
           <SecretValue label={t('setup.totp.uri')} value={setup.otpauthUri} />
           <AuthNote>{t('setup.totp.secretNote')}</AuthNote>
           <AuthField
