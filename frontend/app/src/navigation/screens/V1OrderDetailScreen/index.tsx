@@ -1,9 +1,9 @@
 import * as React from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Alert, Clipboard, Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { p2pOrdersApi } from '@/apis/p2pOrdersApi';
-import { CheckIcon, CloseIcon } from '@/components/icons';
+import { CheckIcon, CloseIcon, CopyIcon } from '@/components/icons';
 import { Button, Card, Hint, Loading, Num, Row, Screen } from '@/components/kit';
 import { ACTIVE_ORDER_STATUSES, ORDER_STATUS_META, displayMerchantName, flowText, sideLabel } from '@/constants/orderStatus';
 import { useCountdown } from '@/hooks/useCountdown';
@@ -12,7 +12,7 @@ import { useRealtimeReload } from '@/hooks/useRealtimeReload';
 import { ORDER_EVENTS } from '@/constants/realtime';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
-import type { Order } from '@/interfaces/order';
+import type { Order, OrderPaymentResponse } from '@/interfaces/order';
 import { colors, fonts, fontSize, spacing, textStyles } from '@/theme';
 import { formatOptionalUsdt, formatTwd, formatUsdt } from '@/utils/decimal';
 import { formatCountdown } from '@/utils/format';
@@ -99,6 +99,35 @@ function OrderStage(props: StageProps) {
 
 function WaitingRelease({ order, merchantName, userSells, acting, onCancel, onConfirm, reload, refreshing }: StageProps) {
   const navigation = useNavigation<any>();
+  const dispatch = useAppDispatch();
+  const [paymentMethod, setPaymentMethod] = React.useState<'atm' | 'credit'>('atm');
+  const [creatingPayment, setCreatingPayment] = React.useState(false);
+  const [existingPayment, setExistingPayment] = React.useState<OrderPaymentResponse | null>(null);
+
+  const isEcpayBuyer = !userSells && order.paymentChannel === 'ecpay';
+
+  React.useEffect(() => {
+    if (isEcpayBuyer && order.status === 'matched') {
+      p2pOrdersApi.getPayment(order.id).then(setExistingPayment).catch(() => {});
+    }
+  }, [isEcpayBuyer, order.id, order.status]);
+
+  const handlePay = async () => {
+    setCreatingPayment(true);
+    try {
+      const form = await p2pOrdersApi.createPayment(order.id, paymentMethod);
+      await Linking.openURL(form.pageUrl);
+      if (paymentMethod === 'atm') {
+        const payment = await p2pOrdersApi.getPayment(order.id);
+        setExistingPayment(payment);
+      }
+    } catch (e: any) {
+      const message = e?.response?.data?.message || '建立付款失敗，請稍後再試';
+      dispatch(pushNotification({ type: 'error', message }));
+    } finally {
+      setCreatingPayment(false);
+    }
+  };
 
   const confirmCancel = () => {
     Alert.alert('', '確定要取消這筆訂單？', [
@@ -116,6 +145,8 @@ function WaitingRelease({ order, merchantName, userSells, acting, onCancel, onCo
 
   const footer = userSells && order.status === 'paid' ? (
     <Button label="確認放行" disabled={acting} onPress={confirmRelease} />
+  ) : isEcpayBuyer && order.status === 'matched' ? (
+    <Button label="前往付款" disabled={creatingPayment || acting} onPress={handlePay} />
   ) : order.status === 'matched' ? (
     <Button label="取消訂單" variant="outline" disabled={acting} onPress={confirmCancel} />
   ) : undefined;
@@ -145,6 +176,15 @@ function WaitingRelease({ order, merchantName, userSells, acting, onCancel, onCo
         <Row label="商家" value={merchantName} />
         <Row label="訂單編號" value={order.orderNo} mono />
       </Card>
+      {isEcpayBuyer && order.status === 'matched' ? (
+        <EcpayPaymentCard
+          paymentMethod={paymentMethod}
+          onSelectMethod={setPaymentMethod}
+          existingPayment={existingPayment}
+          onCancel={confirmCancel}
+          acting={acting}
+        />
+      ) : null}
       <Card style={styles.steps}>
         <Step state="done" title="建立訂單" sub={userSells ? '你的 USDT 已鎖定' : '數量已自掛單保留'} />
         <ReleaseStep order={order} reload={reload} />
@@ -173,6 +213,90 @@ function ReleaseStep({ order, reload }: { order: Order; reload?: () => void }) {
     />
   );
 }
+
+interface EcpayPaymentCardProps {
+  paymentMethod: 'atm' | 'credit';
+  onSelectMethod: (m: 'atm' | 'credit') => void;
+  existingPayment: OrderPaymentResponse | null;
+  onCancel: () => void;
+  acting: boolean;
+}
+
+function EcpayPaymentCard({ paymentMethod, onSelectMethod, existingPayment, onCancel, acting }: EcpayPaymentCardProps) {
+  const dispatch = useAppDispatch();
+  const hasPendingAtm = existingPayment?.method === 'atm' && existingPayment?.status === 'pending';
+
+  const copyAccount = () => {
+    if (existingPayment?.virtualAccount) {
+      Clipboard.setString(existingPayment.virtualAccount);
+      dispatch(pushNotification({ type: 'success', message: '虛擬帳號已複製' }));
+    }
+  };
+
+  return (
+    <Card style={paymentCardStyles.card}>
+      {hasPendingAtm ? (
+        <>
+          <Text style={[textStyles.label, paymentCardStyles.title]}>ATM 付款資訊</Text>
+          {existingPayment.bankCode ? (
+            <Row label="銀行代碼" value={existingPayment.bankCode} mono />
+          ) : null}
+          {existingPayment.virtualAccount ? (
+            <View style={paymentCardStyles.accountRow}>
+              <Row label="虛擬帳號" value={existingPayment.virtualAccount} mono />
+              <TouchableOpacity onPress={copyAccount} style={paymentCardStyles.copy}>
+                <CopyIcon size={18} color={colors.primary} />
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <Hint>ATM 虛擬帳號處理中，請稍後重新整理</Hint>
+          )}
+          {existingPayment.expireAt ? (
+            <Row label="繳費期限" value={new Date(existingPayment.expireAt).toLocaleDateString('zh-TW')} />
+          ) : null}
+        </>
+      ) : (
+        <>
+          <Text style={[textStyles.label, paymentCardStyles.title]}>選擇付款方式</Text>
+          <View style={paymentCardStyles.methods}>
+            {(['atm', 'credit'] as const).map((m) => (
+              <TouchableOpacity
+                key={m}
+                style={[paymentCardStyles.method, paymentMethod === m && paymentCardStyles.methodSelected]}
+                onPress={() => onSelectMethod(m)}
+              >
+                <Text style={[textStyles.label, paymentMethod === m && paymentCardStyles.methodTextSelected]}>
+                  {m === 'atm' ? 'ATM 虛擬帳號' : '信用卡'}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </>
+      )}
+      <Button label="取消訂單" variant="outline" style={paymentCardStyles.cancelBtn} disabled={acting} onPress={onCancel} />
+    </Card>
+  );
+}
+
+const paymentCardStyles = StyleSheet.create({
+  card: { paddingVertical: spacing.xl, gap: spacing.md },
+  title: { color: colors.textStrong },
+  methods: { flexDirection: 'row', gap: spacing.sm },
+  method: {
+    flex: 1,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.sm,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    borderColor: colors.borderInput,
+    alignItems: 'center',
+  },
+  methodSelected: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+  methodTextSelected: { color: colors.primary },
+  accountRow: { flexDirection: 'row', alignItems: 'center', flex: 1 },
+  copy: { padding: spacing.sm },
+  cancelBtn: { marginTop: spacing.sm },
+});
 
 function Step({ state, title, sub }: { state: 'done' | 'now' | 'todo'; title: string; sub?: string }) {
   return (
