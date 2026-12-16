@@ -1,6 +1,7 @@
 import axios, { AxiosInstance, AxiosResponse } from 'axios';
 import logger from '@pkg/logger';
 import { API_BASE_URL } from '@/constants/apiConfig';
+import { logout } from '@/navigation/store/slices/authSlices';
 
 // 儲存導航引用（需要在 App 初始化時設定）
 let navigationRef: any = null;
@@ -85,10 +86,13 @@ httpClient.interceptors.response.use(
        error.config.url.includes('/api/v1/auth/login'));
 
     if (error.response?.status === 401 && !isAuthLogin) {
-      // 未授權時：導航到登入頁
-      logger.warn('HTTP 401 Unauthorized - Redirecting to login', {
+      logger.warn('HTTP 401 Unauthorized - clearing auth and redirecting to login', {
         url: error.config?.url,
       });
+
+      if (storeRef) {
+        storeRef.dispatch(logout());
+      }
 
       if (navigationRef) {
         import('@react-navigation/native').then(({ CommonActions }) => {
