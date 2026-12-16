@@ -54,7 +54,7 @@ export default function WalletScreen() {
       <View style={styles.balance}>
         <View style={styles.available}>
           <Text style={styles.onDark}>可用 USDT</Text>
-          <Num style={styles.availableValue}>{wallet ? formatUsdt(wallet.availableBalance) : '—'}</Num>
+          <Num style={styles.availableValue} testID="wallet-available-usdt">{wallet ? formatUsdt(wallet.availableBalance) : '—'}</Num>
         </View>
         <View style={styles.locked}>
           <View style={styles.between}>

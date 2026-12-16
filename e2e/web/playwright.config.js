@@ -1,26 +1,24 @@
 import { defineConfig, devices } from '@playwright/test'
-import { config } from 'dotenv'
-import path from 'path'
-import { fileURLToPath } from 'url'
+import '../shared/config/env.js'
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
-config({ path: path.resolve(__dirname, '../.env') })
-
-const webUrl = process.env.E2E_WEB_URL ?? 'http://localhost:3000'
-
+// 兩個後台的網址不同，各頁面物件自行組完整網址，這裡不設定 baseURL
 export default defineConfig({
   testDir: './tests',
-  fullyParallel: true,
+  // 同一檔案內的案例依序執行（商戶開通後才能測商戶登入），不同檔案可平行
+  fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
-  retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
+  retries: process.env.CI ? 1 : 0,
+  // 商戶設定與 Maestro 流程會等待 TOTP 時間窗與 App 啟動
+  timeout: 5 * 60_000,
+  expect: { timeout: 10_000 },
+  outputDir: './test-results',
   reporter: [
-    ['html', { open: 'never' }],
-    ['junit', { outputFile: 'test-results/results.xml' }],
+    ['list'],
+    ['html', { open: 'never', outputFolder: './playwright-report' }],
+    ['junit', { outputFile: './test-results/results.xml' }],
   ],
   use: {
-    baseURL: webUrl,
-    trace: 'on-first-retry',
+    trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
   },

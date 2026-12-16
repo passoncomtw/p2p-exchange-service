@@ -1,0 +1,20 @@
+# 案例 5 後段：完全關閉 App 後重新開啟（保留登入狀態），錢包頁顯示入金後的可用 USDT
+# 參數：APP_ID、EXPECTED_AVAILABLE（畫面顯示格式，例如 123.45）
+appId: ${APP_ID}
+name: 重開 App 後的錢包餘額
+---
+- stopApp
+- launchApp:
+    clearState: false
+# 登入狀態保留，直接進入首頁
+- extendedWaitUntil:
+    visible:
+      id: tab-Trade
+    timeout: 30000
+- tapOn:
+    id: tab-Wallet
+- extendedWaitUntil:
+    visible:
+      id: wallet-available-usdt
+      text: ${EXPECTED_AVAILABLE}
+    timeout: 15000

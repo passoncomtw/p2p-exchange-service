@@ -1,0 +1,21 @@
+# 子流程：在登入頁以手機號碼登入，等到首頁底部導覽出現
+# 參數：PHONE、PASSWORD
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: login-submit-button
+    timeout: 20000
+- tapOn:
+    id: login-account-input
+- inputText: ${PHONE}
+- tapOn:
+    id: login-password-input
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: login-submit-button
+- extendedWaitUntil:
+    visible:
+      id: tab-Trade
+    timeout: 20000

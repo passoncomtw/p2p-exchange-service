@@ -150,8 +150,8 @@ export function Row({
   );
 }
 
-export function Num({ children, style }: { children: React.ReactNode; style?: StyleProp<TextStyle> }) {
-  return <Text style={[textStyles.num, style]}>{children}</Text>;
+export function Num({ children, style, testID }: { children: React.ReactNode; style?: StyleProp<TextStyle>; testID?: string }) {
+  return <Text style={[textStyles.num, style]} testID={testID}>{children}</Text>;
 }
 
 export function Hint({ children, style }: { children: React.ReactNode; style?: StyleProp<TextStyle> }) {
@@ -198,6 +198,7 @@ export function Button({
   loading,
   style,
   textStyle,
+  testID,
 }: {
   label: string;
   onPress: () => void;
@@ -208,6 +209,7 @@ export function Button({
   loading?: boolean;
   style?: StyleProp<ViewStyle>;
   textStyle?: TextStyle;
+  testID?: string;
 }) {
   const primary = variant === 'primary';
   return (
@@ -217,6 +219,7 @@ export function Button({
       disabled={disabled || loading}
       accessibilityRole="button"
       accessibilityState={{ disabled: !!disabled }}
+      testID={testID}
     >
       {loading ? (
         <ActivityIndicator size="small" color={buttonTextStyles[variant].color} />

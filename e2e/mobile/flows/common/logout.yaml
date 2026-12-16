@@ -1,0 +1,16 @@
+# 子流程：從「我的」頁登出並確認回到登入頁
+appId: ${APP_ID}
+---
+- tapOn:
+    id: tab-Profile
+- tapOn:
+    id: profile-logout-button
+# 確認對話框的「登出」按鈕，與頁面上的登出按鈕同名，以對話框訊息定位
+- tapOn:
+    text: 登出
+    below:
+      text: 您確定要登出嗎？
+- extendedWaitUntil:
+    visible:
+      id: login-submit-button
+    timeout: 20000

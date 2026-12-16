@@ -1,11 +1,11 @@
+node_modules/
+
 # Playwright
-web/node_modules/
 web/playwright-report/
 web/test-results/
-web/.auth/
 
 # Maestro
-mobile/screenshots/
+mobile/output/
 
 # Env
 .env

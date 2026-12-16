@@ -18,7 +18,7 @@ export const TemporaryPasswordDialog = ({ username, temporaryPassword, onClose }
       <DialogTitle>{t('admin.temporaryPassword.title')}</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         <Typography sx={{ fontSize: 14 }}>{t('admin.temporaryPassword.account', { username })}</Typography>
-        <Box sx={{ p: '12px 14px', bgcolor: tokens.bgPage, borderRadius: `${radius.md}px`, fontFamily: fontFamily.mono, fontSize: 18, letterSpacing: '0.04em', wordBreak: 'break-all' }}>
+        <Box data-testid="temporary-password" sx={{ p: '12px 14px', bgcolor: tokens.bgPage, borderRadius: `${radius.md}px`, fontFamily: fontFamily.mono, fontSize: 18, letterSpacing: '0.04em', wordBreak: 'break-all' }}>
           {temporaryPassword}
         </Box>
         <Alert severity="warning">{t('admin.temporaryPassword.once')}</Alert>

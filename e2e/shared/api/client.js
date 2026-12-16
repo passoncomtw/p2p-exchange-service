@@ -2,11 +2,13 @@ import { env } from '../config/env.js'
 
 const unwrap = async (res) => {
   const body = await res.json()
-  if (!res.ok) throw Object.assign(new Error(body.message ?? res.statusText), { status: res.status, body })
+  if (!res.ok || body.code !== 0) {
+    throw Object.assign(new Error(body.message ?? res.statusText), { status: res.status, body })
+  }
   return body.data
 }
 
-const json = (method, path, payload, token) =>
+const request = (method, path, payload, token) =>
   fetch(`${env.apiUrl}${path}`, {
     method,
     headers: {
@@ -17,7 +19,6 @@ const json = (method, path, payload, token) =>
   }).then(unwrap)
 
 export const apiClient = {
-  post: (path, payload, token) => json('POST', path, payload, token),
-  get: (path, token) => json('GET', path, undefined, token),
-  put: (path, payload, token) => json('PUT', path, payload, token),
+  get: (path, token) => request('GET', path, undefined, token),
+  post: (path, payload, token) => request('POST', path, payload, token),
 }

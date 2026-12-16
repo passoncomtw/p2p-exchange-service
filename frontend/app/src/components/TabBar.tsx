@@ -27,6 +27,7 @@ export default function TabBar({ state, descriptors, navigation }: BottomTabBarP
             onPress={onPress}
             accessibilityRole="button"
             accessibilityState={{ selected: focused }}
+            testID={`tab-${route.name}`}
           >
             <Icon color={color} />
             <Text style={[styles.label, { color }]}>{descriptors[route.key].options.title}</Text>
