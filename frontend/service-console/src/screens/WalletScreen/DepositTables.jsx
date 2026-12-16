@@ -36,7 +36,7 @@ export const DepositTable = ({ rows, loading, error, onCancelFiat }) => {
       key: 'action',
       label: '',
       render: (d) => {
-        if (d.method !== 'card' || d.status !== 'waiting_payment') return null
+        if (d.method !== 'card' || (d.status !== 'waiting_payment' && d.status !== 'awaiting_result')) return null
         return (
           <Button size="small" variant="outlined" color="error" onClick={() => onCancelFiat?.(d)}>
             {t('wallet.cancelFiatDeposit')}

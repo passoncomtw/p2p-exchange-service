@@ -51,6 +51,10 @@ type WalletRepository interface {
 	// UnfreezeInTx 把鎖定額度退回可用額度並寫 type='unfreeze' 帳本（ref_order_no 為 refOrderNo）。
 	// 以條件式 UPDATE（frozen_balance >= amount）檢查，鎖定額度不足時回傳 400，呼叫端的整筆交易必須回滾。
 	UnfreezeInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, amount decimal.Decimal, refOrderNo string) error
+	// ForceUnfreezeInTx 把最多 amount 的鎖定額度退回可用額度並寫 type='unfreeze' 帳本。
+	// 與 UnfreezeInTx 不同：鎖定額度不足時只退回現有鎖定（不回錯誤），帳本記錄實際退回金額。
+	// 供後台強制操作使用；若鎖定額度已為 0 則不寫帳本、直接回傳 nil。
+	ForceUnfreezeInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, amount decimal.Decimal, refOrderNo string) error
 	// TransferInTx 自賣方鎖定額度扣除 amount 並轉入買方可用額度，兩筆帳本的 ref_order_no 皆為 orderNo。
 	// 先以條件式 UPDATE 扣賣方鎖定額度，成功後才入帳買方；不足時回傳 400，呼叫端的整筆交易必須回滾。
 	TransferInTx(ctx context.Context, session sqlx.Session, sellerID, buyerID int64, currency string, amount decimal.Decimal, orderNo string) error
@@ -692,6 +696,49 @@ func unfreezeBalanceInTx(ctx context.Context, session sqlx.Session, userID int64
 		`INSERT INTO wallet_ledgers (wallet_id, type, amount, balance_after, ref_order_no)
 		 VALUES ($1, 'unfreeze', $2, $3, NULLIF($4, ''))`,
 		w.ID, amount, newAvail, refOrderNo,
+	)
+	return err
+}
+
+func (r *walletRepository) ForceUnfreezeInTx(ctx context.Context, session sqlx.Session, userID int64, currency string, amount decimal.Decimal, refOrderNo string) error {
+	w, err := lockWalletRow(ctx, session, userID, currency)
+	if err != nil {
+		return err
+	}
+	frozen, err := decimal.NewFromString(w.FrozenBalance)
+	if err != nil {
+		return apierrors.ErrInternal
+	}
+	actual := decimal.Min(amount, frozen)
+	if !actual.IsPositive() {
+		return nil
+	}
+	actualStr, err := storableAmountString(actual)
+	if err != nil {
+		return err
+	}
+	res, err := session.ExecCtx(ctx,
+		`UPDATE wallets SET frozen_balance = frozen_balance - $2, available_balance = available_balance + $2, updated_at = NOW()
+		 WHERE id = $1`,
+		w.ID, actualStr,
+	)
+	if err != nil {
+		return err
+	}
+	if _, err = res.RowsAffected(); err != nil {
+		return err
+	}
+	var newAvail string
+	if err := session.QueryRowCtx(ctx, &newAvail,
+		`SELECT available_balance::text FROM wallets WHERE id = $1`,
+		w.ID,
+	); err != nil {
+		return err
+	}
+	_, err = session.ExecCtx(ctx,
+		`INSERT INTO wallet_ledgers (wallet_id, type, amount, balance_after, ref_order_no)
+		 VALUES ($1, 'unfreeze', $2, $3, NULLIF($4, ''))`,
+		w.ID, actualStr, newAvail, refOrderNo,
 	)
 	return err
 }

@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"net/http"
-	"strconv"
 
 	"github.com/zeromicro/go-zero/rest/httpx"
 	backend_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/backend"
@@ -93,11 +92,10 @@ func (h *BackendDepositHandler) CancelFiat(w http.ResponseWriter, r *http.Reques
 	if _, ok := requireAdmin(w, r); !ok {
 		return
 	}
-	idStr := r.PathValue("id")
-	id, err := strconv.ParseInt(idStr, 10, 64)
-	if err != nil || id <= 0 {
-		httpx.WriteJsonCtx(r.Context(), w, http.StatusBadRequest, response.Fail(http.StatusBadRequest, "無效的 id"))
+	var req backend_interface.CancelFiatDepositRequest
+	if err := httpx.Parse(r, &req); err != nil {
+		httpx.WriteJsonCtx(r.Context(), w, http.StatusBadRequest, response.Fail(http.StatusBadRequest, err.Error()))
 		return
 	}
-	writeResult(w, r, nil, h.fiatSvc.AdminCancelDeposit(r.Context(), id))
+	writeResult(w, r, nil, h.fiatSvc.AdminCancelDeposit(r.Context(), req.ID))
 }

@@ -528,7 +528,7 @@ func (s *fiatDepositService) AdminCancelDeposit(ctx context.Context, id int64) e
 		logx.WithContext(ctx).Errorf("[fiat-deposit] admin-cancel find id=%d: %v", id, err)
 		return apierrors.ErrInternal
 	}
-	if d.Status != entity.FiatDepositStatusPending || d.PageOpenedAt != nil {
+	if d.Status != entity.FiatDepositStatusPending {
 		return errCancelConflict
 	}
 
@@ -540,7 +540,7 @@ func (s *fiatDepositService) AdminCancelDeposit(ctx context.Context, id int64) e
 				return err
 			}
 		}
-		n, err := s.repo.AdminCancelInTx(ctx, session, id)
+		n, err := s.repo.AdminForceCancelInTx(ctx, session, id)
 		if err != nil {
 			return err
 		}

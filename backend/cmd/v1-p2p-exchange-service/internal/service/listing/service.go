@@ -318,6 +318,19 @@ func CancelLockedInTx(ctx context.Context, session sqlx.Session, listingRepo lis
 	return walletRepo.UnfreezeInTx(ctx, session, locked.UserID, locked.CryptoCurrency, locked.RemainingAmount, walletrepo.ListingRef(locked.ID))
 }
 
+// ForceCancelLockedInTx 與 CancelLockedInTx 相同，但解凍時若鎖定額度不足只退回現有鎖定（不回錯誤）。
+// 供後台強制下架使用：Seed 資料或異常情況下掛單 remaining_amount 與錢包 frozen_balance 可能不一致。
+func ForceCancelLockedInTx(ctx context.Context, session sqlx.Session, listingRepo listingrepo.ListingRepository, walletRepo walletrepo.WalletRepository, locked *entity.Listing) error {
+	n, err := listingRepo.CancelInTx(ctx, session, locked.ID)
+	if err := requireOneRow(n, err); err != nil {
+		return err
+	}
+	if locked.Type != entity.ListingTypeSell || !locked.RemainingAmount.IsPositive() {
+		return nil
+	}
+	return walletRepo.ForceUnfreezeInTx(ctx, session, locked.UserID, locked.CryptoCurrency, locked.RemainingAmount, walletrepo.ListingRef(locked.ID))
+}
+
 func (s *listingService) ListMarket(ctx context.Context, req app_interface.ListListingsRequest) (*app_interface.ListMarketListingsResponse, error) {
 	listType, err := normalizeListingType(req.Type)
 	if err != nil {
