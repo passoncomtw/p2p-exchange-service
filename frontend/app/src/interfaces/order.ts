@@ -68,24 +68,4 @@ export interface CreateOrderParams {
   fiatAmount: string;
 }
 
-export interface OrderPaymentFormResponse {
-  merchantTradeNo: string;
-  method: 'atm' | 'credit';
-  status: 'pending';
-  amount: number;
-  paymentUrl: string;
-  formParams: Record<string, string>;
-  pageUrl: string;
-}
 
-export interface OrderPaymentResponse {
-  merchantTradeNo: string;
-  method: 'atm' | 'credit';
-  status: 'pending' | 'paid' | 'void';
-  amount: number;
-  bankCode?: string;
-  virtualAccount?: string;
-  expireAt?: string;
-  paidAt?: string;
-  createdAt: string;
-}
