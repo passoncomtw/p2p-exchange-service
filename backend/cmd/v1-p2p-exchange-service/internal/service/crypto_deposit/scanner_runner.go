@@ -239,6 +239,7 @@ func (r *TronScannerRunner) scanHotWallet(ctx context.Context, client *tron.Clie
 		return
 	}
 	transfers := filterToAddress(allTransfers, targets.hotWallet)
+	logx.Infof("[tron-scanner] hot wallet scan: cursor=%d all=%d filtered=%d", cursor, len(allTransfers), len(transfers))
 
 	next := nextScanCursor(cursor, transfers, func(tx tron.TRC20Transfer) error {
 		return r.processHotWalletTransfer(ctx, client, targets, tx.TransactionID)
