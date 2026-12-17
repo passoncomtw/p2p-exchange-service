@@ -57,7 +57,7 @@ export default {
   sidebar: {
     tagline: '商家管理後台',
     navLabel: '商家選單',
-    menu: { orders: '訂單處理', listings: '商戶掛單', ledger: '流水列表' },
+    menu: { orders: '訂單處理', listings: '商戶掛單', ledger: '流水列表', profile: '帳戶設定' },
   },
 
   header: {
