@@ -1,5 +1,6 @@
 import * as React from 'react';
-import { Alert, AppState, Clipboard, Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
+import { Alert, Clipboard, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useDispatch } from 'react-redux';
 import { walletApi } from '@/apis/walletApi';
@@ -93,15 +94,9 @@ function CardDeposit({ deposit, onBack, refreshing, onRefresh }: DepositProps) {
   const pay = async () => {
     if (!paymentUrl) return;
     setUsed(true);
-    // 開啟系統瀏覽器，確保信用卡輸入鍵盤正常運作（in-app browser 有相容問題）
-    const subscription = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') {
-        onRefresh?.();
-        subscription.remove();
-      }
-    });
-    Linking.openURL(paymentUrl);
     setPaymentUrl(null);
+    await WebBrowser.openBrowserAsync(paymentUrl);
+    onRefresh?.();
   };
 
   return (
