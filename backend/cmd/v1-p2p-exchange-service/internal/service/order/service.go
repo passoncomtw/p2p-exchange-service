@@ -20,6 +20,7 @@ import (
 	orderrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order"
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
 	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
+	paymentmethodrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_method"
 	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
 	walletrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/wallet"
 	kyc_service "p2p-exchange/cmd/v1-p2p-exchange-service/internal/service/kyc"
@@ -71,17 +72,18 @@ type OrderService interface {
 }
 
 type orderService struct {
-	db             sqlx.SqlConn
-	mqPublisher    mq.Publisher
-	orderRepo      orderrepo.OrderRepository
-	listingRepo    listingrepo.ListingRepository
-	walletRepo     walletrepo.WalletRepository
-	escrowRepo     escrowrepo.EscrowRepository
-	statusLogRepo  orderstatuslogrepo.OrderStatusLogRepository
-	suspensionRepo ordersuspensionrepo.OrderSuspensionRepository
-	settingRepo    systemsettingrepo.SystemSettingRepository
-	kycRepo        kycrepo.KYCRepository
-	cfg            *config.Config
+	db                sqlx.SqlConn
+	mqPublisher       mq.Publisher
+	orderRepo         orderrepo.OrderRepository
+	listingRepo       listingrepo.ListingRepository
+	walletRepo        walletrepo.WalletRepository
+	escrowRepo        escrowrepo.EscrowRepository
+	statusLogRepo     orderstatuslogrepo.OrderStatusLogRepository
+	suspensionRepo    ordersuspensionrepo.OrderSuspensionRepository
+	settingRepo       systemsettingrepo.SystemSettingRepository
+	kycRepo           kycrepo.KYCRepository
+	paymentMethodRepo paymentmethodrepo.PaymentMethodRepository
+	cfg               *config.Config
 }
 
 type Params struct {
@@ -100,23 +102,26 @@ type Params struct {
 	SettingRepo systemsettingrepo.SystemSettingRepository
 	// KYCRepo 建單交易內讀取吃單者的實名狀態（未通過不可吃單）。
 	KYCRepo kycrepo.KYCRepository
+	// PaymentMethodRepo 查詢訂單關聯的收款帳戶詳情。
+	PaymentMethodRepo paymentmethodrepo.PaymentMethodRepository
 	// Config 決定新建訂單的付款管道（ECPay.OrderPaymentEnabled）；未提供時一律為 manual。
 	Config *config.Config `optional:"true"`
 }
 
 func New(p Params) OrderService {
 	return &orderService{
-		db:             p.DB,
-		mqPublisher:    p.MQPublisher,
-		orderRepo:      p.OrderRepo,
-		listingRepo:    p.ListingRepo,
-		walletRepo:     p.WalletRepo,
-		escrowRepo:     p.EscrowRepo,
-		statusLogRepo:  p.StatusLogRepo,
-		suspensionRepo: p.SuspensionRepo,
-		settingRepo:    p.SettingRepo,
-		kycRepo:        p.KYCRepo,
-		cfg:            p.Config,
+		db:                p.DB,
+		mqPublisher:       p.MQPublisher,
+		orderRepo:         p.OrderRepo,
+		listingRepo:       p.ListingRepo,
+		walletRepo:        p.WalletRepo,
+		escrowRepo:        p.EscrowRepo,
+		statusLogRepo:     p.StatusLogRepo,
+		suspensionRepo:    p.SuspensionRepo,
+		settingRepo:       p.SettingRepo,
+		kycRepo:           p.KYCRepo,
+		paymentMethodRepo: p.PaymentMethodRepo,
+		cfg:               p.Config,
 	}
 }
 
@@ -406,26 +411,51 @@ func ParseStatusFilter(raw string) ([]string, error) {
 	return statuses, nil
 }
 
-// toAppOrderItems 組出 App 訂單回應；掛單擁有者的商戶名稱以一次查詢取得，不是商家的擁有者為空字串。
+// toAppOrderItems 組出 App 訂單回應；掛單擁有者的商戶名稱與收款帳戶詳情以批次查詢取得。
 func (s *orderService) toAppOrderItems(ctx context.Context, orders []*entity.Order) ([]app_interface.AppOrderItem, error) {
 	items := make([]app_interface.AppOrderItem, 0, len(orders))
 	if len(orders) == 0 {
 		return items, nil
 	}
 	ownerIDs := make([]int64, 0, len(orders))
-	seen := make(map[int64]bool, len(orders))
+	seenOwners := make(map[int64]bool, len(orders))
+	pmIDs := make([]int64, 0, len(orders))
+	seenPM := make(map[int64]bool, len(orders))
 	for _, o := range orders {
-		if id := o.OwnerID(); id > 0 && !seen[id] {
-			seen[id] = true
+		if id := o.OwnerID(); id > 0 && !seenOwners[id] {
+			seenOwners[id] = true
 			ownerIDs = append(ownerIDs, id)
+		}
+		if o.PaymentMethodID != nil && !seenPM[*o.PaymentMethodID] {
+			seenPM[*o.PaymentMethodID] = true
+			pmIDs = append(pmIDs, *o.PaymentMethodID)
 		}
 	}
 	names, err := s.orderRepo.MerchantNames(ctx, ownerIDs)
 	if err != nil {
 		return nil, err
 	}
+	pmDetails := make(map[int64]*app_interface.OrderPaymentMethodDetail, len(pmIDs))
+	for _, pmID := range pmIDs {
+		pm, err := s.paymentMethodRepo.FindByID(ctx, pmID)
+		if err != nil {
+			continue
+		}
+		pmDetails[pmID] = &app_interface.OrderPaymentMethodDetail{
+			BankName:      pm.BankName,
+			AccountName:   pm.AccountName,
+			AccountNumber: pm.AccountNumber,
+		}
+	}
 	for _, o := range orders {
-		items = append(items, app_interface.AppOrderItem{OrderItem: ToOrderItem(o), MerchantName: names[o.OwnerID()]})
+		item := app_interface.AppOrderItem{
+			OrderItem:    ToOrderItem(o),
+			MerchantName: names[o.OwnerID()],
+		}
+		if o.PaymentMethodID != nil {
+			item.PaymentMethod = pmDetails[*o.PaymentMethodID]
+		}
+		items = append(items, item)
 	}
 	return items, nil
 }

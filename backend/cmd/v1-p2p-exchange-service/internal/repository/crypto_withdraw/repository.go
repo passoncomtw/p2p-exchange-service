@@ -74,9 +74,9 @@ type CryptoWithdrawRepository interface {
 	// RecordSignedTxInTx 在簽章後、廣播前寫入 tx_hash、tx_expiration 與 broadcast_at，回傳異動筆數。
 	// 只更新狀態為 sending 且尚未有 tx_hash 的記錄；回傳 1 以外的值時呼叫端不得廣播。
 	RecordSignedTxInTx(ctx context.Context, session sqlx.Session, id int64, txHash string, expiration, broadcastAt time.Time) (int64, error)
-	// UpdateFailedInTx 把已認領（sending 或既有的 broadcasting）的記錄轉為 failed，回傳異動筆數。
+	// UpdateFailedInTx 把已認領（sending 或既有的 broadcasting）的記錄轉為 failed，寫入失敗原因，回傳異動筆數。
 	// 回傳 0 代表狀態已被其他流程推進，呼叫端必須視為冪等成功並「不再解除鎖定」。
-	UpdateFailedInTx(ctx context.Context, session sqlx.Session, id int64) (int64, error)
+	UpdateFailedInTx(ctx context.Context, session sqlx.Session, id int64, reason *string) (int64, error)
 	// ConfirmInTx 把已認領（sending 或既有的 broadcasting）的記錄轉為 confirmed，回傳異動筆數。
 	// 回傳 0 代表該筆已被其他流程確認過，呼叫端必須視為冪等成功並「不再扣除」。
 	ConfirmInTx(ctx context.Context, session sqlx.Session, id int64, confirmedAt time.Time) (int64, error)
@@ -185,11 +185,11 @@ func (r *cryptoWithdrawRepository) RecordSignedTxInTx(ctx context.Context, sessi
 	return res.RowsAffected()
 }
 
-func (r *cryptoWithdrawRepository) UpdateFailedInTx(ctx context.Context, session sqlx.Session, id int64) (int64, error) {
+func (r *cryptoWithdrawRepository) UpdateFailedInTx(ctx context.Context, session sqlx.Session, id int64, reason *string) (int64, error) {
 	res, err := session.ExecCtx(ctx,
-		`UPDATE crypto_withdrawals SET status = 'failed', updated_at = NOW()
+		`UPDATE crypto_withdrawals SET status = 'failed', reject_reason = $2, updated_at = NOW()
 		 WHERE id = $1 AND status IN ('sending', 'broadcasting')`,
-		id,
+		id, reason,
 	)
 	if err != nil {
 		return 0, err

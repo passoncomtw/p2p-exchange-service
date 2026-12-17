@@ -226,6 +226,21 @@ matched ──[買方付款]──> paid ──[賣方確認收款]──> relea
 
 Tron Nile 測試網端點：`https://nile.trongrid.io`，測試 USDT 合約：`TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj`。
 
+Nile 測試網水龍頭（領取測試 TRX / USDT）：https://nileex.io/join/getJoinPage
+
+#### 熱錢包掃鏈規則
+
+充值掃描器（B 方案）的驗證流程：
+
+1. 以帳號 TRC20 清單 API 查熱錢包所有入帳（不限合約），取得 `transaction_id`。
+2. 以固化節點收據逐一嘗試 `Tron.TrustedDepositContracts` 清單中的合約，找到有符合 Transfer 事件者即採用。
+3. 從固化交易本體的 Memo 解析 8 位十六進位 userID（例如 `00000001` = userID 1）。
+
+**測試時的注意事項**：
+- 轉帳所用的 TRC20 合約必須在 `TrustedDepositContracts` 清單內，否則掃描器會 skip 該筆交易。
+- Memo 必須為 8 位十六進位 userID（不足補零）。
+- 金額以固化收據的 Transfer 事件 data 為準，清單回傳的 `value` 欄位不可信。
+
 ---
 
 ## App 開發工具（Dev Tools）

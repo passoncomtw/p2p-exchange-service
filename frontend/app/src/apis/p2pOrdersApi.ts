@@ -5,8 +5,6 @@ import type {
   ListOrdersParams,
   ListOrdersResponse,
   CreateOrderParams,
-  OrderPaymentFormResponse,
-  OrderPaymentResponse,
 } from '@/interfaces/order';
 
 const listByRole = async (params: ListOrdersParams): Promise<ListOrdersResponse> => {
@@ -53,20 +51,5 @@ export const p2pOrdersApi = {
 
   confirm: async (id: number): Promise<void> => {
     await httpClientWithAuth.putWithToken(`/app/orders/${id}/confirm`, {});
-  },
-
-  createPayment: async (id: number, method: 'atm' | 'credit'): Promise<OrderPaymentFormResponse> => {
-    const response = await httpClientWithAuth.postWithToken<ApiResponse<OrderPaymentFormResponse>>(
-      `/app/orders/${id}/payment`,
-      { method }
-    );
-    return response.data.data;
-  },
-
-  getPayment: async (id: number): Promise<OrderPaymentResponse> => {
-    const response = await httpClientWithAuth.getWithToken<ApiResponse<OrderPaymentResponse>>(
-      `/app/orders/${id}/payment`
-    );
-    return response.data.data;
   },
 };

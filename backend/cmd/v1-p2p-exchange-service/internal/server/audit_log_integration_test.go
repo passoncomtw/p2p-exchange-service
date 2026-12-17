@@ -56,7 +56,7 @@ func newAuditHarness(t *testing.T) *cwHarness {
 		httpx.WriteJsonCtx(r.Context(), w, http.StatusUnauthorized, response.Fail(http.StatusUnauthorized, "Unauthorized"))
 	}))
 	rt := router.NewRouter()
-	for _, r := range wrapBackendRoutes(backendRoutes(nil, nil, nil, nil, nil, nil, nil, nil, nil, auditHandler, nil), authz) {
+	for _, r := range wrapBackendRoutes(backendRoutes(nil, nil, nil, nil, nil, nil, nil, nil, nil, auditHandler), authz) {
 		if r.Path != "/backend/audit-logs" {
 			continue
 		}

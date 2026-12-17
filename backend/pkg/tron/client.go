@@ -176,7 +176,9 @@ func (c *Client) GetIncomingTRC20Transfers(ctx context.Context, address, contrac
 		}
 		q := url.Values{}
 		q.Set("only_to", "true")
-		q.Set("contract_address", contractAddress)
+		if contractAddress != "" {
+			q.Set("contract_address", contractAddress)
+		}
 		q.Set("min_timestamp", strconv.FormatInt(minTimestampMs, 10))
 		q.Set("order_by", "block_timestamp,asc")
 		q.Set("limit", strconv.Itoa(trc20PageLimit))

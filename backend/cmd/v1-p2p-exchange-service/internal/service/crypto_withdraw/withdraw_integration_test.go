@@ -390,7 +390,7 @@ func TestWithdrawDBExpiredUnfreezesOnce(t *testing.T) {
 
 	h.settle(w)
 	h.settle(w)
-	h.runner.markFailedAndUnfreeze(context.Background(), h.find(t, w.ID))
+	h.runner.markFailedAndUnfreeze(context.Background(), h.find(t, w.ID), "測試失敗")
 
 	r := h.row(w)
 	if r.Status != "failed" || r.Unfreezes != 1 || r.Deducts != 0 || r.FeeDeducts != 0 {
