@@ -36,7 +36,7 @@ const WITHDRAW_STATUS: Record<CryptoWithdrawalItem['status'], FundRecord['status
   processing: { label: '處理中', tone: 'info' },
   completed: DONE,
   rejected: { label: '已駁回', tone: 'muted' },
-  failed: { label: '失敗', tone: 'error' },
+  failed: { label: '失敗', tone: 'danger' },
 };
 
 const TOPUP_STATUS: Record<FiatDepositItem['status'], FundRecord['status']> = {
