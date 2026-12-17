@@ -206,6 +206,72 @@ func (c *Client) GetIncomingTRC20Transfers(ctx context.Context, address, contrac
 	}
 }
 
+// GetContractTRC20Transfers returns TRC-20 Transfer events for the given contract
+// since minTimestampMs by querying the contract events API, following fingerprint pagination.
+// 與帳號交易清單 API 相比，合約事件 API 在 Nile 測試網的索引更可靠。
+// 呼叫端須自行過濾收款方地址。
+// 回傳的 From / To 已從合約事件的 EVM hex（0x 前綴）轉為 Tron hex（41 前綴），可直接傳入 ParseAddress。
+func (c *Client) GetContractTRC20Transfers(ctx context.Context, contractAddress string, minTimestampMs int64) ([]TRC20Transfer, error) {
+	var all []TRC20Transfer
+	fingerprint := ""
+	seen := map[string]bool{}
+	for page := 0; ; page++ {
+		if page >= maxTRC20Pages {
+			return nil, fmt.Errorf("contract event list exceeds %d pages", maxTRC20Pages)
+		}
+		q := url.Values{}
+		q.Set("event_name", "Transfer")
+		q.Set("min_block_timestamp", strconv.FormatInt(minTimestampMs, 10))
+		q.Set("order_by", "block_timestamp,asc")
+		q.Set("limit", strconv.Itoa(trc20PageLimit))
+		if fingerprint != "" {
+			q.Set("fingerprint", fingerprint)
+		}
+		path := "/v1/contracts/" + url.PathEscape(contractAddress) + "/events?" + q.Encode()
+
+		var resp contractEventResp
+		if err := c.getJSON(ctx, path, &resp); err != nil {
+			return nil, err
+		}
+		if resp.Success != nil && !*resp.Success {
+			return nil, errors.New("contract event list: success=false")
+		}
+		for _, e := range resp.Data {
+			all = append(all, TRC20Transfer{
+				TransactionID:  e.TransactionID,
+				BlockTimestamp: e.BlockTimestamp,
+				From:           evmHexToTronHex(e.Result["from"]),
+				To:             evmHexToTronHex(e.Result["to"]),
+				Value:          e.Result["value"],
+			})
+		}
+
+		next := resp.Meta.Fingerprint
+		if next == "" {
+			return all, nil
+		}
+		if seen[next] {
+			return nil, errors.New("contract event list: repeated fingerprint")
+		}
+		seen[next] = true
+		fingerprint = next
+	}
+}
+
+type contractEventResp struct {
+	Success *bool           `json:"success"`
+	Data    []contractEvent `json:"data"`
+	Meta    struct {
+		Fingerprint string `json:"fingerprint"`
+	} `json:"meta"`
+}
+
+type contractEvent struct {
+	TransactionID  string            `json:"transaction_id"`
+	BlockTimestamp int64             `json:"block_timestamp"`
+	Result         map[string]string `json:"result"`
+}
+
 type txIDRequest struct {
 	Value string `json:"value"`
 }

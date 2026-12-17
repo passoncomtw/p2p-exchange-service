@@ -110,6 +110,17 @@ func ParseAddress(s string) ([]byte, error) {
 	return b, nil
 }
 
+// evmHexToTronHex 把合約事件 API 回傳的 EVM hex 地址（0x 前綴，40 hex char）
+// 轉為 Tron hex 格式（41 前綴，42 hex char），以便 ParseAddress 解析。
+// 格式不符時原樣回傳。
+func evmHexToTronHex(s string) string {
+	s = strings.TrimPrefix(s, "0x")
+	if len(s) != 40 {
+		return s
+	}
+	return "41" + s
+}
+
 // evmAddress 把鏈上事件或 ABI 中的地址（20 位元組，或帶 0x41 前綴的 21 位元組）統一為 20 位元組。
 func evmAddress(b []byte) ([]byte, bool) {
 	switch {
