@@ -12,7 +12,7 @@ import { useRealtimeReload } from '@/hooks/useRealtimeReload';
 import { ORDER_EVENTS } from '@/constants/realtime';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
-import type { Order, OrderPaymentResponse } from '@/interfaces/order';
+import type { Order, OrderPaymentMethod, OrderPaymentResponse } from '@/interfaces/order';
 import { colors, fonts, fontSize, spacing, textStyles } from '@/theme';
 import { formatOptionalUsdt, formatTwd, formatUsdt } from '@/utils/decimal';
 import { formatCountdown } from '@/utils/format';
@@ -143,11 +143,12 @@ function WaitingRelease({ order, merchantName, userSells, acting, onCancel, onCo
     ]);
   };
 
+  const isManualBuyer = !userSells && order.paymentChannel === 'manual';
   const footer = userSells && order.status === 'paid' ? (
     <Button label="確認放行" disabled={acting} onPress={confirmRelease} />
   ) : isEcpayBuyer && order.status === 'matched' ? (
     <Button label="前往付款" disabled={creatingPayment || acting} onPress={handlePay} />
-  ) : order.status === 'matched' ? (
+  ) : !isManualBuyer && order.status === 'matched' ? (
     <Button label="取消訂單" variant="outline" disabled={acting} onPress={confirmCancel} />
   ) : undefined;
 
@@ -176,7 +177,9 @@ function WaitingRelease({ order, merchantName, userSells, acting, onCancel, onCo
         <Row label="商家" value={merchantName} />
         <Row label="訂單編號" value={order.orderNo} mono />
       </Card>
-      {isEcpayBuyer && order.status === 'matched' ? (
+      {!userSells && order.paymentChannel === 'manual' && order.paymentMethod && order.status === 'matched' ? (
+        <ManualPaymentCard paymentMethod={order.paymentMethod} onCancel={confirmCancel} acting={acting} />
+      ) : isEcpayBuyer && order.status === 'matched' ? (
         <EcpayPaymentCard
           paymentMethod={paymentMethod}
           onSelectMethod={setPaymentMethod}
@@ -211,6 +214,36 @@ function ReleaseStep({ order, reload }: { order: Order; reload?: () => void }) {
           : `已超過 ${limitMinutes} 分鐘放行時限`
       }
     />
+  );
+}
+
+interface ManualPaymentCardProps {
+  paymentMethod: OrderPaymentMethod;
+  onCancel: () => void;
+  acting: boolean;
+}
+
+function ManualPaymentCard({ paymentMethod, onCancel, acting }: ManualPaymentCardProps) {
+  const dispatch = useAppDispatch();
+
+  const copyAccount = () => {
+    Clipboard.setString(paymentMethod.accountNumber);
+    dispatch(pushNotification({ type: 'success', message: '帳號已複製' }));
+  };
+
+  return (
+    <Card style={paymentCardStyles.card}>
+      <Text style={[textStyles.label, paymentCardStyles.title]}>匯款帳號</Text>
+      <Row label="銀行" value={paymentMethod.bankName} />
+      <Row label="戶名" value={paymentMethod.accountName} />
+      <View style={paymentCardStyles.accountRow}>
+        <Row label="帳號" value={paymentMethod.accountNumber} mono />
+        <TouchableOpacity onPress={copyAccount} style={paymentCardStyles.copy}>
+          <CopyIcon size={18} color={colors.primary} />
+        </TouchableOpacity>
+      </View>
+      <Button label="取消訂單" variant="outline" style={paymentCardStyles.cancelBtn} disabled={acting} onPress={onCancel} />
+    </Card>
   );
 }
 

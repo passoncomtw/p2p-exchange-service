@@ -1,3 +1,9 @@
+export interface OrderPaymentMethod {
+  bankName: string;
+  accountName: string;
+  accountNumber: string;
+}
+
 export interface Order {
   id: number;
   orderNo: string;
@@ -39,6 +45,8 @@ export interface Order {
   createdAt: string;
   /** 掛單擁有者商家名稱；擁有者非商家時為空字串 */
   merchantName: string;
+  /** 收款帳戶詳情；paymentMethodId 為 null 或 paymentChannel 非 manual 時為 null */
+  paymentMethod: OrderPaymentMethod | null;
 }
 
 export interface ListOrdersParams {
