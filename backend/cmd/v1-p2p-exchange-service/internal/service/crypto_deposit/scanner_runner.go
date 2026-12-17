@@ -286,12 +286,33 @@ func (r *TronScannerRunner) platformTargets() (platformTargets, error) {
 	if err != nil {
 		return platformTargets{}, fmt.Errorf("HotWalletAddress: %w", err)
 	}
-	return platformTargets{contract: contract, hotWallet: hot}, nil
+	trusted, err := parseTrustedContracts(r.cfg.Tron.TrustedDepositContracts, contract)
+	if err != nil {
+		return platformTargets{}, fmt.Errorf("TrustedDepositContracts: %w", err)
+	}
+	return platformTargets{contract: contract, hotWallet: hot, trustedContracts: trusted}, nil
+}
+
+// parseTrustedContracts 解析信任合約清單；未設定時回傳 fallback（即 USDTContractAddress）。
+func parseTrustedContracts(addrs []string, fallback []byte) ([][]byte, error) {
+	if len(addrs) == 0 {
+		return [][]byte{fallback}, nil
+	}
+	result := make([][]byte, 0, len(addrs))
+	for _, addr := range addrs {
+		b, err := tron.ParseAddress(addr)
+		if err != nil {
+			return nil, fmt.Errorf("parse %q: %w", addr, err)
+		}
+		result = append(result, b)
+	}
+	return result, nil
 }
 
 type platformTargets struct {
-	contract  []byte
-	hotWallet []byte
+	contract         []byte
+	hotWallet        []byte
+	trustedContracts [][]byte
 }
 
 // verifiedDeposit 固化收據驗證通過、可入帳的充值。
@@ -319,10 +340,10 @@ func (e *anomalyError) Error() string { return "not creditable: " + e.reason }
 // maxDepositSun 單筆充值金額上限（最小單位），對應 NUMERIC(38,18) 可存放的整數位數。
 var maxDepositSun = new(big.Int).Exp(big.NewInt(10), big.NewInt(26), nil)
 
-// solidCredit 取固化收據中由 contract 發出、收款方為 to 的 Transfer 事件合計。
+// solidCredit 取固化收據中由任一信任合約發出、收款方為 to 的 Transfer 事件合計。
 // 尚未固化或查詢失敗回傳需重試的錯誤；執行失敗或沒有符合事件回傳 errSkipDeposit；
 // 金額超出可存範圍回傳 anomalyError。
-func solidCredit(ctx context.Context, client *tron.Client, contract, to []byte, txID string) (tron.TRC20Credit, error) {
+func solidCredit(ctx context.Context, client *tron.Client, contracts [][]byte, to []byte, txID string) (tron.TRC20Credit, error) {
 	info, found, err := client.GetSolidTransactionInfo(ctx, txID)
 	if err != nil {
 		return tron.TRC20Credit{}, fmt.Errorf("GetSolidTransactionInfo: %w", err)
@@ -334,21 +355,23 @@ func solidCredit(ctx context.Context, client *tron.Client, contract, to []byte, 
 		logx.Infof("[tron-scanner] tx %s: execution not successful (result=%q receipt=%q), skip", txID, info.Result, info.Receipt.Result)
 		return tron.TRC20Credit{}, errSkipDeposit
 	}
-	credit := info.TRC20TransfersTo(contract, to)
-	if credit.Events == 0 {
-		logx.Infof("[tron-scanner] tx %s: no USDT Transfer to the deposit address, skip", txID)
-		return tron.TRC20Credit{}, errSkipDeposit
+	for _, contract := range contracts {
+		credit := info.TRC20TransfersTo(contract, to)
+		if credit.Events > 0 {
+			if credit.Amount.Cmp(maxDepositSun) > 0 {
+				return tron.TRC20Credit{}, &anomalyError{reason: anomalyAmountOutOfRange, amountRaw: credit.Amount.String()}
+			}
+			return credit, nil
+		}
 	}
-	if credit.Amount.Cmp(maxDepositSun) > 0 {
-		return tron.TRC20Credit{}, &anomalyError{reason: anomalyAmountOutOfRange, amountRaw: credit.Amount.String()}
-	}
-	return credit, nil
+	logx.Infof("[tron-scanner] tx %s: no trusted TRC20 Transfer to the deposit address, skip", txID)
+	return tron.TRC20Credit{}, errSkipDeposit
 }
 
 // verifyHotWalletDeposit 以固化節點的收據與交易本體驗證一筆熱錢包 memo 充值。
 // 回傳 errSkipDeposit 代表確定不入帳；anomalyError 代表確定不入帳且須記錄；其他錯誤代表需於下輪重試。
 func (r *TronScannerRunner) verifyHotWalletDeposit(ctx context.Context, client *tron.Client, targets platformTargets, txID string) (*verifiedDeposit, error) {
-	credit, err := solidCredit(ctx, client, targets.contract, targets.hotWallet, txID)
+	credit, err := solidCredit(ctx, client, targets.trustedContracts, targets.hotWallet, txID)
 	if err != nil {
 		return nil, err
 	}
@@ -514,7 +537,7 @@ func (r *TronScannerRunner) processAddressTransfer(ctx context.Context, client *
 		return err
 	}
 
-	credit, err := solidCredit(ctx, client, contract, to, txID)
+	credit, err := solidCredit(ctx, client, [][]byte{contract}, to, txID)
 	if err != nil {
 		return r.resolveUncreditable(ctx, txID, row.Address, err)
 	}

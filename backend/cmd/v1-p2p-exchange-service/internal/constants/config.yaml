@@ -64,3 +64,10 @@ Nats:
 ECPay:
   MerchantID: "2000132"
   BaseURL: "https://payment-stage.ecpay.com.tw"
+
+# Tron 信任的充值 TRC-20 合約清單（僅熱錢包 memo 掃描使用）。
+# 未設定時自動使用 USDTContractAddress。正式鏈只填主網 USDT；測試鏈可視需要列入多個測試 USDT 合約。
+Tron:
+  TrustedDepositContracts:
+    - TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj
+    - TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf
