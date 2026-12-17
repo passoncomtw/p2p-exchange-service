@@ -233,13 +233,12 @@ func (r *TronScannerRunner) scanHotWallet(ctx context.Context, client *tron.Clie
 		return
 	}
 
-	allTransfers, err := client.GetContractTRC20Transfers(ctx, r.cfg.Tron.USDTContractAddress, scanQueryStart(cursor))
+	transfers, err := client.GetIncomingTRC20Transfers(ctx, r.cfg.Tron.HotWalletAddress, "", scanQueryStart(cursor))
 	if err != nil {
 		logx.Errorf("[tron-scanner] hot wallet transfer list: %v", err)
 		return
 	}
-	transfers := filterToAddress(allTransfers, targets.hotWallet)
-	logx.Infof("[tron-scanner] hot wallet scan: cursor=%d all=%d filtered=%d", cursor, len(allTransfers), len(transfers))
+	logx.Infof("[tron-scanner] hot wallet scan: cursor=%d count=%d", cursor, len(transfers))
 
 	next := nextScanCursor(cursor, transfers, func(tx tron.TRC20Transfer) error {
 		return r.processHotWalletTransfer(ctx, client, targets, tx.TransactionID)
@@ -293,19 +292,6 @@ func (r *TronScannerRunner) platformTargets() (platformTargets, error) {
 type platformTargets struct {
 	contract  []byte
 	hotWallet []byte
-}
-
-// filterToAddress 過濾出收款方地址與 addrBytes 相符的轉帳清單。
-// 合約事件 API 回傳全部 Transfer 事件，需 client-side 篩選。
-func filterToAddress(transfers []tron.TRC20Transfer, addrBytes []byte) []tron.TRC20Transfer {
-	out := transfers[:0:0]
-	for _, tx := range transfers {
-		b, err := tron.ParseAddress(tx.To)
-		if err == nil && bytes.Equal(b, addrBytes) {
-			out = append(out, tx)
-		}
-	}
-	return out
 }
 
 // verifiedDeposit 固化收據驗證通過、可入帳的充值。
