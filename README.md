@@ -226,6 +226,8 @@ matched ──[買方付款]──> paid ──[賣方確認收款]──> relea
 
 Tron Nile 測試網端點：`https://nile.trongrid.io`，測試 USDT 合約：`TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj`。
 
+Nile 測試網水龍頭（領取測試 TRX / USDT）：https://nileex.io/join/getJoinPage
+
 #### 熱錢包掃鏈規則
 
 充值掃描器（B 方案）的驗證流程：
