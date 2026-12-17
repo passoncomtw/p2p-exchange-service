@@ -110,6 +110,20 @@ cd frontend/app && yarn test       # shared 的驗證測試
 - 環境變數：`TRON_GRID_URL`（節點網址）、`TRON_GRID_API_KEY`（TronGrid API key，Nile 可留空）、`TRON_HOT_WALLET_ADDRESS`、`TRON_HOT_WALLET_PRIVATE_KEY`、`TRON_DEPOSIT_XPUB`；對應 `config.TronConf`。
 - 單元測試以 `pkg/tron/trontest` 的假節點 mock 所有網路呼叫，不連外部服務。
 
+### 熱錢包掃鏈規則
+
+掃描器（`service/crypto_deposit/scanner_runner.go`）的入帳驗證邏輯：
+
+1. **清單取得**：`GetIncomingTRC20Transfers` 查帳號所有入帳 TRC20（不帶合約過濾），只用來取得 `transaction_id`。
+2. **收據驗證**：`solidCredit` 以固化節點（`GetSolidTransactionInfo`）取交易收據，逐一嘗試 `TrustedDepositContracts` 清單中的每個合約，找到第一個有 Transfer 事件且收款方為熱錢包的即採用。
+3. **Memo 解析**：從固化交易本體（`GetSolidTransaction`）取 Memo，轉為 8 位十六進位 userID（例如 `00000001` = userID 1）。
+
+`TrustedDepositContracts` 設定於 `config.yaml`，未設定時自動 fallback 到 `USDTContractAddress`：
+- 測試鏈可列入多個合約（不同來源的測試 USDT）。
+- 正式鏈只填主網 USDT 合約一個（`TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t`）。
+
+修改掃描邏輯前注意：清單欄位（`value`、`from`）不可信，所有入帳金額與轉出方只能以固化收據為準。
+
 ## 前端慣例
 
 - App：API 成功/失敗訊息統一透過 Redux `pushNotification`，不在 component 直接呼叫 `Alert.alert`（需使用者確認、帶導航、input validation 除外）。細節見 `frontend/app/CLAUDE.md`。
@@ -126,6 +140,19 @@ cd frontend/app && yarn test       # shared 的驗證測試
 
 - 本版（B 方案）：所有使用者共用同一個熱錢包地址（`TRON_HOT_WALLET_ADDRESS`），以 8 位十六進位 userID 作為 Memo 區分收款方；掃描 job 以 Memo 比對入帳。
 - 下一版（A 方案）：每位商戶在開戶時自動派生專屬充值地址（BIP32 HD 錢包，需設定 `TRON_DEPOSIT_XPUB`），不再依賴 Memo。A 方案尚未實作，`DepositAddressAllocator` 在 XPUB 未設定時自動停用。
+
+### 信任合約設定
+
+熱錢包掃描接受的 TRC20 合約清單設定於 `config.yaml`：
+
+```yaml
+Tron:
+  TrustedDepositContracts:
+    - TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj   # Nile 測試網官方 USDT
+    - TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf   # 其他測試 USDT（視需要移除）
+```
+
+正式上線前將清單改為只含主網 USDT：`TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t`，或清空讓它 fallback 到 `USDTContractAddress`。
 
 ## 已知事項
 
