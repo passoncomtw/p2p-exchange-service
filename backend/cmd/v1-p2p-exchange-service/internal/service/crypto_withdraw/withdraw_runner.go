@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/shopspring/decimal"
 	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 
@@ -117,14 +118,43 @@ func (r *TronWithdrawRunner) Run(ctx context.Context) {
 }
 
 // sendApproved 逐筆認領並送出已通過的提幣。
+// 批次開始前先查熱錢包 USDT 餘額，餘額不足的筆數直接跳過（維持 approved），下輪或熱錢包補充後自動重試。
 func (r *TronWithdrawRunner) sendApproved(ctx context.Context, client *tron.Client) {
 	approved, err := r.withdrawRepo.ListApproved(ctx, withdrawBatchSize)
 	if err != nil {
 		logx.Errorf("[tron-withdraw] ListApproved: %v", err)
 		return
 	}
+	if len(approved) == 0 {
+		return
+	}
+
+	conf := r.cfg.Tron
+	hotBalStr, err := client.GetTRC20Balance(ctx, conf.HotWalletAddress, conf.USDTContractAddress)
+	if err != nil {
+		logx.Errorf("[tron-withdraw] get hot wallet balance: %v", err)
+		return
+	}
+	hotBal, err := decimal.NewFromString(hotBalStr)
+	if err != nil {
+		logx.Errorf("[tron-withdraw] parse hot wallet balance %s: %v", hotBalStr, err)
+		return
+	}
+	logx.Infof("[tron-withdraw] hot wallet balance %s USDT, pending %d withdrawal(s)", hotBal.StringFixed(6), len(approved))
+
 	for _, w := range approved {
+		_, _, _, receive, err := withdrawalAmounts(w)
+		if err != nil {
+			logx.Errorf("[tron-withdraw] id=%d parse amount: %v", w.ID, err)
+			continue
+		}
+		if hotBal.LessThan(receive) {
+			logx.Errorf("[tron-withdraw] id=%d skip: hot wallet %s USDT < required %s USDT",
+				w.ID, hotBal.StringFixed(6), receive.StringFixed(6))
+			continue
+		}
 		r.processWithdrawal(ctx, client, w)
+		hotBal = hotBal.Sub(receive)
 	}
 }
 
@@ -157,7 +187,7 @@ func (r *TronWithdrawRunner) processWithdrawal(ctx context.Context, client *tron
 	if err != nil {
 		// 尚未產生任何簽章：交易不可能上鏈，轉 failed 並解凍。
 		logx.Errorf("[tron-withdraw] prepare id=%d: %v", w.ID, err)
-		r.markFailedAndUnfreeze(ctx, w)
+		r.markFailedAndUnfreeze(ctx, w, fmt.Sprintf("出金準備失敗：%v", err))
 		return
 	}
 
@@ -276,14 +306,14 @@ func (r *TronWithdrawRunner) recordSignedTx(ctx context.Context, id int64, v *tr
 // 轉 failed 帶目前狀態守衛並檢查 RowsAffected：
 // 只有真的完成轉換的執行緒才會解除鎖定，避免重複解除鎖定憑空放大可用餘額；
 // 解除鎖定失敗時整筆回滾，記錄維持原狀態。
-func (r *TronWithdrawRunner) markFailedAndUnfreeze(ctx context.Context, w *entity.CryptoWithdrawal) {
+func (r *TronWithdrawRunner) markFailedAndUnfreeze(ctx context.Context, w *entity.CryptoWithdrawal, reason string) {
 	unfrozen := false
 	err := r.db.TransactCtx(ctx, func(ctx context.Context, session sqlx.Session) error {
 		amount, _, _, _, err := withdrawalAmounts(w)
 		if err != nil {
 			return err
 		}
-		affected, err := r.withdrawRepo.UpdateFailedInTx(ctx, session, w.ID)
+		affected, err := r.withdrawRepo.UpdateFailedInTx(ctx, session, w.ID, &reason)
 		if err != nil || affected == 0 {
 			return err
 		}
@@ -359,7 +389,7 @@ func (r *TronWithdrawRunner) settleSending(ctx context.Context, client *tron.Cli
 		case info.Failed():
 			logx.Errorf("[tron-withdraw] id=%d txHash=%s failed on chain: result=%s receipt=%s",
 				w.ID, txHash, info.Result, info.Receipt.Result)
-			r.markFailedAndUnfreeze(ctx, w)
+			r.markFailedAndUnfreeze(ctx, w, fmt.Sprintf("鏈上失敗：%s", info.Receipt.Result))
 		default:
 			logx.Errorf("[tron-withdraw] MANUAL CHECK: id=%d txHash=%s has no receipt result", w.ID, txHash)
 		}
@@ -379,7 +409,7 @@ func (r *TronWithdrawRunner) settleSending(ctx context.Context, client *tron.Cli
 	}
 	logx.Errorf("[tron-withdraw] id=%d txHash=%s expired at %s and not on chain (solid block %d at %s)",
 		w.ID, txHash, w.TxExpiration.UTC().Format(time.RFC3339), solidHead.Number, solidTime.UTC().Format(time.RFC3339))
-	r.markFailedAndUnfreeze(ctx, w)
+	r.markFailedAndUnfreeze(ctx, w, "交易已過期")
 }
 
 // confirmAndDeduct 在同一個交易內完成已認領 → confirmed 的狀態轉換與鎖定額度扣除。

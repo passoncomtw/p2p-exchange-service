@@ -28,7 +28,7 @@ type TronConf struct {
 	TronGridAPIKey      string `json:",optional,env=TRON_GRID_API_KEY"`
 	HotWalletAddress    string `json:",optional,env=TRON_HOT_WALLET_ADDRESS"`
 	HotWalletPrivateKey string `json:",optional,env=TRON_HOT_WALLET_PRIVATE_KEY"`
-	USDTContractAddress string `json:",default=TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj"`
+	USDTContractAddress string `json:",default=TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj,env=TRON_USDT_CONTRACT_ADDRESS"`
 	// TrustedDepositContracts 信任的充值 TRC-20 合約地址清單；未設定時自動使用 USDTContractAddress。
 	// 可在 config.yaml 設定多個合約（例如測試鏈同時接受多種測試 USDT）。
 	TrustedDepositContracts []string `json:",optional"`

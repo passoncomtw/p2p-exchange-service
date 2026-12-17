@@ -93,7 +93,7 @@ func (r *fakeWithdrawRepo) RecordSignedTxInTx(_ context.Context, _ sqlx.Session,
 	return 1, nil
 }
 
-func (r *fakeWithdrawRepo) UpdateFailedInTx(_ context.Context, _ sqlx.Session, _ int64) (int64, error) {
+func (r *fakeWithdrawRepo) UpdateFailedInTx(_ context.Context, _ sqlx.Session, _ int64, _ *string) (int64, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.failedCalls++
@@ -524,7 +524,7 @@ func TestSettleExpiredAndMissingUnfreezesOnce(t *testing.T) {
 
 	h.settle()
 	h.settle()
-	h.runner.markFailedAndUnfreeze(context.Background(), newWithdrawal())
+	h.runner.markFailedAndUnfreeze(context.Background(), newWithdrawal(), "測試失敗")
 
 	if h.repo.status != "failed" || h.wallet.unfreezeCalls != 1 || h.wallet.deductCalls != 0 {
 		t.Fatalf("status=%s unfreeze=%d deduct=%d", h.repo.status, h.wallet.unfreezeCalls, h.wallet.deductCalls)
@@ -613,8 +613,8 @@ func TestSettleWithoutTxHashIsLeftForManualCheck(t *testing.T) {
 // TestMarkFailedDoesNotUnfreezeTwice 失敗處理被重複觸發時不得重複解凍（第二次的條件式 UPDATE 異動 0 列）。
 func TestMarkFailedDoesNotUnfreezeTwice(t *testing.T) {
 	h := newHarness(t, "sending")
-	h.runner.markFailedAndUnfreeze(context.Background(), newWithdrawal())
-	h.runner.markFailedAndUnfreeze(context.Background(), newWithdrawal())
+	h.runner.markFailedAndUnfreeze(context.Background(), newWithdrawal(), "測試失敗")
+	h.runner.markFailedAndUnfreeze(context.Background(), newWithdrawal(), "測試失敗")
 	if h.wallet.unfreezeCalls != 1 {
 		t.Fatalf("double unfreeze: expected 1 unfreeze call, got %d", h.wallet.unfreezeCalls)
 	}
