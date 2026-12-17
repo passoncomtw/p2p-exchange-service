@@ -122,6 +122,11 @@ cd frontend/app && yarn test       # shared 的驗證測試
 - Listing：`active <-> paused`，`active -> completed | cancelled`。
 - 完整定義見 `openspec/project.md` 與 `openspec/specs/`。
 
+## 充值地址策略
+
+- 本版（B 方案）：所有使用者共用同一個熱錢包地址（`TRON_HOT_WALLET_ADDRESS`），以 8 位十六進位 userID 作為 Memo 區分收款方；掃描 job 以 Memo 比對入帳。
+- 下一版（A 方案）：每位商戶在開戶時自動派生專屬充值地址（BIP32 HD 錢包，需設定 `TRON_DEPOSIT_XPUB`），不再依賴 Memo。A 方案尚未實作，`DepositAddressAllocator` 在 XPUB 未設定時自動停用。
+
 ## 已知事項
 
 - `backend/migrations/002_seeds.sql` 的預設帳號密碼（`a12345678`）為刻意保留，由 `cmd/migrate` 與其他 migration 一併套用，不要排除。

@@ -165,7 +165,7 @@ func buildRoutes(t *testing.T, users *fakeBackendUsers) map[string]http.Handler 
 	cfg.Backend.AccessSecret = testBackendSecret
 	authz := middleware.NewBackendAuthz(backend_auth_service.New(cfg, users, nil))
 
-	routes := backendRoutes(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	routes := backendRoutes(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	for i := range routes {
 		routes[i].Handler = reachedHandler
 	}
@@ -200,7 +200,7 @@ func methodOf(key string) string {
 
 // TestEveryBackendRouteDeclaresPermission 已註冊的 /backend/* 路由與期望表完全一致，且每條都有權限宣告。
 func TestEveryBackendRouteDeclaresPermission(t *testing.T) {
-	routes := backendRoutes(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	routes := backendRoutes(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	seen := make(map[string]bool)
 	for _, r := range routes {
 		key := r.Method + " " + r.Path
