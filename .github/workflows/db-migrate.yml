@@ -83,8 +83,8 @@ jobs:
                       - name: DATABASE_URL
                         valueFrom:
                           secretKeyRef:
-                            name: p2p-exchange-db
-                            key: DATABASE_URL
+                            name: p2p-backend-secret
+                            key: database-dsn
           EOF
 
           # 等待完成（最多 2 分鐘）

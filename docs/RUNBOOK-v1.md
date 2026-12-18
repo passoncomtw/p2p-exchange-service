@@ -180,7 +180,7 @@ curl -s -X POST $B/backend/members/<memberId>/deposit -H "$J" -H "Authorization:
 
 三個 workflow 皆僅手動觸發，合併到 main 不會自動部署。
 
-- `db-migrate.yml`：以 `backend/Dockerfile.migrate` 建置 `cmd/migrate`，在 K8s 以 Job 執行（讀取 Secret `p2p-exchange-db` 的 `DATABASE_URL`）。
+- `db-migrate.yml`：以 `backend/Dockerfile.migrate` 建置 `cmd/migrate`，在 K8s 以 Job 執行（讀取後端同一份 Secret `p2p-backend-secret` 的 `database-dsn`，注入為 `DATABASE_URL`）。
 - `002_seeds.sql` 的預設帳號與密碼為刻意保留，migrate 會與其他檔案一起套用，包含正式環境。
 - `ci-build-push.yml`：建置 `backend`、`web`（營運後台）、`merchant-console` 三個映像（容器內皆聽 3000），並更新 gitops image tag。
 - 有新 migration 時先執行 `gh workflow run db-migrate.yml --ref main`，再執行 `gh workflow run ci-build-push.yml --ref main`。
