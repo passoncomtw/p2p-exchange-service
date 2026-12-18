@@ -1,4 +1,27 @@
-# [](https://github.com/passoncomtw/p2p-exchange-service/compare/v1.0.0...v) (2026-12-15)
+# [](https://github.com/passoncomtw/p2p-exchange-service/compare/v0.2.10...v) (2026-12-18)
+
+
+### Bug Fixes
+
+* **app:** JWT 過期時 dispatch logout 清除 auth 狀態後再導向登入頁 ([36ac640](https://github.com/passoncomtw/p2p-exchange-service/commit/36ac640962428c036ba88e93e31b2e37e4e77f89))
+* **app:** 修正提幣失敗狀態使用不存在的 tone 值 ([0cce67f](https://github.com/passoncomtw/p2p-exchange-service/commit/0cce67fabb270264bf92d4ee952f3bf3737846cf))
+* **console:** 修正充值訂單等待結果可取消及掛單強制下架失敗問題 ([fc4dc6a](https://github.com/passoncomtw/p2p-exchange-service/commit/fc4dc6a26cb93910c5dafa733f2c8a7629a0e564))
+* **console:** 平台錢包只保留錢包分頁入口，待放行分頁排除放行逾時 ([eb39c5b](https://github.com/passoncomtw/p2p-exchange-service/commit/eb39c5bcb5e803abd21e73464194c41b23de60c9))
+* **console:** 補待放行分頁翻譯並修正營運後台失敗測試 ([3f19d19](https://github.com/passoncomtw/p2p-exchange-service/commit/3f19d198a883c82df2d11347f962d10721bb6f01))
+* **db-migrate:** migrate Job 改用後端同一份資料庫連線 Secret ([2c6c1ad](https://github.com/passoncomtw/p2p-exchange-service/commit/2c6c1ade9309edcfd6152a33d6903e873e3dadff))
+* **merchant-console:** 在側邊欄加入帳戶設定頁入口 ([bdbc9ca](https://github.com/passoncomtw/p2p-exchange-service/commit/bdbc9ca46d6179136e316d3490b2d5e398495c25))
+* **tron:** 修正熱錢包掃描無法偵測 Nile 測試網轉入 ([7498f24](https://github.com/passoncomtw/p2p-exchange-service/commit/7498f249325391f025d270a99b9eae15ba8aeb31))
+* **tron:** 新增熱錢包掃描診斷日誌 ([c71409f](https://github.com/passoncomtw/p2p-exchange-service/commit/c71409f0c5d9421795e29c0326df5cc2c37131cb))
+* **wallet:** 修正 Tron 出金 REVERT 並記錄失敗原因 ([d6879db](https://github.com/passoncomtw/p2p-exchange-service/commit/d6879db0a9f3d4905bf8b89860d6dec9b92bc6aa))
+
+
+### Features
+
+* **order:** 在訂單詳情加入商戶收款帳戶資訊 ([316a806](https://github.com/passoncomtw/p2p-exchange-service/commit/316a806961758a0ed327de884cd097b188c1b9d9))
+* **order:** 補齊訂單 ECPay 付款端點與 App 付款 UI ([#41](https://github.com/passoncomtw/p2p-exchange-service/issues/41)) ([36c7aa1](https://github.com/passoncomtw/p2p-exchange-service/commit/36c7aa188d57167f9c94d2ee6b42c98d55f91910))
+* **tron:** 支援多信任合約的熱錢包充值掃描 ([86877d1](https://github.com/passoncomtw/p2p-exchange-service/commit/86877d19395011bbabe69b50065d51e9bccb49b1))
+
+## [0.2.10](https://github.com/passoncomtw/p2p-exchange-service/compare/v1.0.0...v0.2.10) (2026-12-15)
 
 
 ### Bug Fixes
