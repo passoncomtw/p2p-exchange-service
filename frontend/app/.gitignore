@@ -19,3 +19,6 @@ ecoinwallet-*.json
 
 # Local EAS credentials (contains private key paths and passwords)
 credentials.json
+
+# 測試報告
+reports/

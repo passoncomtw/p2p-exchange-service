@@ -10,7 +10,8 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "test": "node --test src/shared/validation/phone.test.ts"
+    "test": "vitest run --coverage",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@expo-google-fonts/ibm-plex-mono": "^0.4.2",
@@ -55,10 +56,17 @@
     "redux-saga": "^1.5.0"
   },
   "devDependencies": {
+    "@redux-saga/is": "^1.2.1",
+    "@redux-saga/symbols": "^1.2.1",
     "@types/react": "~19.2.14",
+    "@vitest/coverage-v8": "5.1.0",
+    "@vitest/ui": "5.1.0",
     "eslint": "^9.25.0",
     "eslint-config-expo": "~56.0.4",
-    "typescript": "~6.0.3"
+    "redux-saga-test-plan": "4.0.6",
+    "typescript": "~6.0.3",
+    "vite": "8.3.8",
+    "vitest": "5.1.0"
   },
   "private": true
 }
