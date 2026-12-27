@@ -6,5 +6,11 @@ export function normalizePhone(input: string): string | null {
   return match ? `0${match[1]}` : null;
 }
 
-/** 遮蔽手機號碼中間三碼，例如 0912345678 顯示為 0912***678 */
-export const maskPhone = (phone: string) => `${phone.slice(0, 4)}***${phone.slice(-3)}`;
+const VISIBLE_HEAD = 4;
+const VISIBLE_TAIL = 3;
+
+/** 遮蔽手機號碼中間三碼，例如 0912345678 顯示為 0912***678；遮蔽後仍會露出全部內容的短帳號名則整個遮蔽 */
+export const maskPhone = (phone: string) =>
+  phone.length <= VISIBLE_HEAD + VISIBLE_TAIL
+    ? '***'
+    : `${phone.slice(0, VISIBLE_HEAD)}***${phone.slice(-VISIBLE_TAIL)}`;

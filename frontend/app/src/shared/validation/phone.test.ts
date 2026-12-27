@@ -37,7 +37,11 @@ describe('maskPhone', () => {
     expect(maskPhone(input)).toBe('0912***678');
   });
 
-  test.fails.each(['a', 'ab', 'abcdefg'])('V04 短帳號名不露出完整內容：%s（N6）', (account) => {
+  test('8 字元的帳號名仍露出頭尾', () => {
+    expect(maskPhone('abcdefgh')).toBe('abcd***fgh');
+  });
+
+  test.each(['a', 'ab', 'abcdefg'])('V04 短帳號名不露出完整內容：%s（N6）', (account) => {
     expect(maskPhone(account).replace('***', '')).not.toContain(account);
   });
 });
