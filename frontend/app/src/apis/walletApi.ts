@@ -1,3 +1,4 @@
+import { fetchUpTo } from './fetchUpTo';
 import { httpClientWithAuth } from './httpClient';
 import type { ApiResponse } from '@/interfaces/store';
 import type {
@@ -17,6 +18,15 @@ import type {
   ListFiatDepositsResponse,
 } from '@/interfaces/wallet';
 
+/** limit 可超過後端單次上限，會自動分批 */
+const fetchList = <T>(url: string, limit: number, offset: number) =>
+  fetchUpTo<T>(limit, offset, async (pageLimit, pageOffset) => {
+    const response = await httpClientWithAuth.getWithToken<ApiResponse<{ list: T[]; total: number }>>(url, {
+      params: { limit: pageLimit, offset: pageOffset },
+    });
+    return response.data.data;
+  });
+
 export const walletApi = {
   listWallets: async (): Promise<AppListWalletsResponse> => {
     const response = await httpClientWithAuth.getWithToken<ApiResponse<AppListWalletsResponse>>(
@@ -27,11 +37,7 @@ export const walletApi = {
 
   listLedgers: async (params: ListWalletLedgersParams): Promise<ListWalletLedgersResponse> => {
     const { currency, limit = 20, offset = 0 } = params;
-    const response = await httpClientWithAuth.getWithToken<ApiResponse<ListWalletLedgersResponse>>(
-      `/app/wallets/${currency}/ledgers`,
-      { params: { limit, offset } }
-    );
-    return response.data.data;
+    return fetchList(`/app/wallets/${currency}/ledgers`, limit, offset);
   },
 
   getCryptoDepositInfo: async (): Promise<CryptoDepositInfo> => {
@@ -56,21 +62,11 @@ export const walletApi = {
     return response.data.data;
   },
 
-  listCryptoDeposits: async (limit = 20, offset = 0): Promise<ListCryptoDepositsResponse> => {
-    const response = await httpClientWithAuth.getWithToken<ApiResponse<ListCryptoDepositsResponse>>(
-      '/app/wallets/crypto/deposits',
-      { params: { limit, offset } }
-    );
-    return response.data.data;
-  },
+  listCryptoDeposits: (limit = 20, offset = 0): Promise<ListCryptoDepositsResponse> =>
+    fetchList('/app/wallets/crypto/deposits', limit, offset),
 
-  listCryptoWithdrawals: async (limit = 20, offset = 0): Promise<ListCryptoWithdrawalsResponse> => {
-    const response = await httpClientWithAuth.getWithToken<ApiResponse<ListCryptoWithdrawalsResponse>>(
-      '/app/wallets/crypto/withdrawals',
-      { params: { limit, offset } }
-    );
-    return response.data.data;
-  },
+  listCryptoWithdrawals: (limit = 20, offset = 0): Promise<ListCryptoWithdrawalsResponse> =>
+    fetchList('/app/wallets/crypto/withdrawals', limit, offset),
 
   fiatDeposit: async (req: FiatDepositRequest): Promise<FiatDepositResponse> => {
     const response = await httpClientWithAuth.postWithToken<ApiResponse<FiatDepositResponse>>(
@@ -80,13 +76,8 @@ export const walletApi = {
     return response.data.data;
   },
 
-  listFiatDeposits: async (limit = 20, offset = 0): Promise<ListFiatDepositsResponse> => {
-    const response = await httpClientWithAuth.getWithToken<ApiResponse<ListFiatDepositsResponse>>(
-      '/app/wallets/fiat/deposits',
-      { params: { limit, offset } }
-    );
-    return response.data.data;
-  },
+  listFiatDeposits: (limit = 20, offset = 0): Promise<ListFiatDepositsResponse> =>
+    fetchList('/app/wallets/fiat/deposits', limit, offset),
 
   getFiatDeposit: async (id: number): Promise<FiatDepositItem> => {
     const response = await httpClientWithAuth.getWithToken<ApiResponse<FiatDepositItem>>(
