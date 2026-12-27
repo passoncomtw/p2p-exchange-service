@@ -1,21 +1,10 @@
-import { configureStore, ThunkAction, Action, combineReducers } from '@reduxjs/toolkit';
+import { configureStore, ThunkAction, Action } from '@reduxjs/toolkit';
 import createSagaMiddleware from 'redux-saga';
 import devToolsEnhancer from 'redux-devtools-expo-dev-plugin';
 import { persistStore, persistReducer } from 'redux-persist';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import authReducer from './slices/authSlices';
-import walletReducer from './slices/walletSlice';
-import notificationReducer from './slices/notificationSlice';
+import rootReducer from './rootReducer';
 import rootSaga from './sagas';
-
-/**
- * Root Reducer
- */
-const rootReducer = combineReducers({
-  auth: authReducer,
-  wallet: walletReducer,
-  notification: notificationReducer,
-});
 
 /**
  * Redux Persist 配置

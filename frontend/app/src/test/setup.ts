@@ -1,0 +1,34 @@
+import axios from 'axios';
+import { afterEach, vi } from 'vitest';
+import logger, { LogLevel } from '@pkg/logger';
+
+vi.mock('@react-native-async-storage/async-storage', () => ({
+  default: {
+    getItem: vi.fn(async () => null),
+    setItem: vi.fn(async () => undefined),
+    multiRemove: vi.fn(async () => undefined),
+  },
+}));
+
+// 原模組會載入 expo-notifications；啟用序號為純邏輯，沿用真實實作
+vi.mock('@pkg/notifications', async () => {
+  const runs = await vi.importActual<typeof import('@/pkg/notifications/pushSetupRuns')>(
+    '@/pkg/notifications/pushSetupRuns',
+  );
+  return {
+    ...runs,
+    invalidatePushSetupRuns: vi.fn(runs.invalidatePushSetupRuns),
+    notificationManager: { deactivate: vi.fn(async () => undefined) },
+  };
+});
+
+// httpClient 建立時會複製這個預設值；沒有另外指定假 adapter 的測試一律不得連線
+axios.defaults.adapter = async (config) => {
+  throw new Error(`測試不得發出網路請求：${config.url}`);
+};
+
+logger.setLevel(LogLevel.NONE);
+
+afterEach(() => {
+  vi.useRealTimers();
+});

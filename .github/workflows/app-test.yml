@@ -1,0 +1,57 @@
+name: app-test
+
+on:
+  pull_request:
+    paths:
+      - frontend/app/**
+      - frontend/pkg/notifications/**
+      - .github/workflows/app-test.yml
+  push:
+    branches: [main]
+    paths:
+      - frontend/app/**
+      - frontend/pkg/notifications/**
+      - .github/workflows/app-test.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend/app
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/app/.nvmrc
+          cache: yarn
+          cache-dependency-path: frontend/app/yarn.lock
+
+      - run: yarn install --frozen-lockfile
+
+      - run: yarn test
+
+      - name: Write coverage summary
+        if: ${{ !cancelled() && hashFiles('frontend/app/reports/coverage/coverage-summary.json') != '' }}
+        run: |
+          jq -r '
+            "## 覆蓋率", "",
+            "| 項目 | 覆蓋率 | 已涵蓋 / 總數 |", "|---|---|---|",
+            (.total | {"行": .lines, "分支": .branches, "函式": .functions, "陳述式": .statements}
+              | to_entries[] | "| \(.key) | \(.value.pct)% | \(.value.covered) / \(.value.total) |")
+          ' reports/coverage/coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-test-reports
+          path: frontend/app/reports/
+          retention-days: 14
+          if-no-files-found: error

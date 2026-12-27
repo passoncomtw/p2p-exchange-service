@@ -1,26 +1,43 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { maskPhone, normalizePhone } from './phone.ts';
+import { describe, expect, test } from 'vitest';
+import { maskPhone, normalizePhone } from './phone';
 
-test('maskPhone 遮蔽中間三碼', () => {
-  assert.equal(maskPhone('0912345678'), '0912***678');
+describe('normalizePhone', () => {
+  test.each([
+    '0912345678',
+    '912345678',
+    '886912345678',
+    '+886912345678',
+    ' 0912 345 678 ',
+    '0912\u3000345\u3000678',
+    '0912-345-678',
+  ])('V01 正規化為 09 開頭：「%s」', (input) => {
+    expect(normalizePhone(input)).toBe('0912345678');
+  });
+
+  test.each([
+    { label: '9 碼', input: '091234567' },
+    { label: '11 碼', input: '09123456789' },
+    { label: '08 開頭', input: '0812345678' },
+    { label: '+886 後多一個 0', input: '+8860912345678' },
+    { label: '+ 後缺國碼', input: '+0912345678' },
+    { label: '全形數字', input: '０９１２３４５６７８' },
+    { label: '含英文', input: '09123A5678' },
+    { label: '空字串', input: '' },
+  ])('V02 拒絕非手機格式：$label', ({ input }) => {
+    expect(normalizePhone(input)).toBeNull();
+  });
+
+  test.each(['0212345678', '0912***678'])('拒絕市話與已遮蔽的號碼：%s', (input) => {
+    expect(normalizePhone(input)).toBeNull();
+  });
 });
 
-test('maskPhone 對已遮蔽的號碼維持原樣', () => {
-  assert.equal(maskPhone('0912***678'), '0912***678');
-});
+describe('maskPhone', () => {
+  test.each(['0912345678', '0912***678'])('V03 遮蔽中間三碼且不重複遮蔽：%s', (input) => {
+    expect(maskPhone(input)).toBe('0912***678');
+  });
 
-test('normalizePhone 接受 09、+886、886 與含分隔符號的格式', () => {
-  assert.equal(normalizePhone('0912345678'), '0912345678');
-  assert.equal(normalizePhone('+886912345678'), '0912345678');
-  assert.equal(normalizePhone('886912345678'), '0912345678');
-  assert.equal(normalizePhone('0912-345-678'), '0912345678');
-  assert.equal(normalizePhone(' 0912 345 678 '), '0912345678');
-});
-
-test('normalizePhone 拒絕非手機格式', () => {
-  assert.equal(normalizePhone('0212345678'), null);
-  assert.equal(normalizePhone('091234567'), null);
-  assert.equal(normalizePhone('0912***678'), null);
-  assert.equal(normalizePhone(''), null);
+  test.fails.each(['a', 'ab', 'abcdefg'])('V04 短帳號名不露出完整內容：%s（N6）', (account) => {
+    expect(maskPhone(account).replace('***', '')).not.toContain(account);
+  });
 });
