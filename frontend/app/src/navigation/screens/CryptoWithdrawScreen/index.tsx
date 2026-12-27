@@ -12,6 +12,7 @@ import { BALANCE_EVENTS } from '@/constants/realtime';
 import KycScreen from '@/navigation/screens/KycScreen';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { fetchWalletsRequest } from '@/navigation/store/actions/walletActions';
+import { notifyApiFailure } from '@/navigation/store/actions/notifyApiFailure';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import { colors, fonts, fontSize, spacing, textStyles } from '@/theme';
 import type { CryptoWithdrawInfo } from '@/interfaces/wallet';
@@ -72,8 +73,7 @@ export default function CryptoWithdrawScreen() {
       dispatch(fetchWalletsRequest());
       navigation.goBack();
     } catch (e: any) {
-      const message = e?.response?.data?.message || '提幣失敗，請稍後再試';
-      dispatch(pushNotification({ type: 'error', message }));
+      dispatch(notifyApiFailure(e, '提幣失敗'));
       if (e?.response?.status === 409) {
         // 手續費已變更：重新取得費用，讓使用者依新費用確認
         try {

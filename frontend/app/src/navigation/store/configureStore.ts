@@ -1,20 +1,12 @@
 import { configureStore, ThunkAction, Action } from '@reduxjs/toolkit';
 import createSagaMiddleware from 'redux-saga';
 import devToolsEnhancer from 'redux-devtools-expo-dev-plugin';
-import { persistStore, persistReducer } from 'redux-persist';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { persistStore, persistReducer, type PersistorOptions } from 'redux-persist';
+import logger from '@pkg/logger';
+import { persistConfig } from './persistConfig';
 import rootReducer from './rootReducer';
 import rootSaga from './sagas';
-
-/**
- * Redux Persist 配置
- */
-const persistConfig = {
-  key: 'root',
-  storage: AsyncStorage,
-  whitelist: ['auth'], // 只持久化 auth state
-  version: 1,
-};
+import { prepareSessionStorage } from './session';
 
 /**
  * Persisted Reducer
@@ -45,6 +37,7 @@ export const store = configureStore({
       serializableCheck: {
         // 忽略 redux-persist 的 action
         ignoredActions: [
+          'persist/FLUSH',
           'persist/PERSIST',
           'persist/REHYDRATE',
           'persist/PAUSE',
@@ -64,8 +57,13 @@ export const store = configureStore({
 
 /**
  * Persistor
+ * 還原前須先整理舊版資料，否則 redux-persist 可能先覆寫掉尚未移轉的 token
  */
-export const persistor = persistStore(store);
+export const persistor = persistStore(store, { manualPersist: true } as PersistorOptions);
+
+prepareSessionStorage()
+  .catch((error) => logger.warn('整理登入儲存空間失敗，下次啟動再試', error))
+  .finally(() => persistor.persist());
 
 /**
  * Run Saga

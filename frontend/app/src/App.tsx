@@ -12,7 +12,7 @@ import { PersistGate } from 'redux-persist/integration/react';
 import { colors, fontAssets } from './theme';
 import { V1Navigation } from './navigation/v1';
 import { store, persistor } from './navigation/store/configureStore';
-import { resetTransient } from './navigation/store/slices/authSlices';
+import { restoreSession } from './navigation/store/session';
 import { setStoreRef } from './apis';
 import { useAppSelector } from './navigation/store/hooks';
 import { usePushNotifications } from './hooks/usePushNotifications';
@@ -70,7 +70,7 @@ export function App() {
           </View>
         }
         persistor={persistor}
-        onBeforeLift={() => { store.dispatch(resetTransient()); }}
+        onBeforeLift={() => restoreSession(store)}
       >
         <AppInner theme={theme} />
       </PersistGate>

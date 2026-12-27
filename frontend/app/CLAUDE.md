@@ -23,9 +23,10 @@
 
 | 觸發來源 | 處理方式 |
 |---------|---------|
-| 所有 `*Failure` action | `errorSaga` 統一 dispatch `pushNotification({ type: 'error', message })` |
+| 所有 `*Failure` action | `errorSaga` 統一 dispatch `pushNotification({ type: 'error', message })`，不處理登出 |
 | 各 saga 成功路徑 | 各自 dispatch `pushNotification({ type: 'success', message })` |
-| 直接 API call 的 screen | 在 try/catch 裡 dispatch `pushNotification` |
+| 直接 API call 的 screen | 成功時 dispatch `pushNotification`，catch 內 dispatch `notifyApiFailure(error, '下單失敗')` |
+| 登入過期（非登入、註冊請求的 401） | `httpClient` 攔截器 dispatch `logoutRequest({ sessionExpired: true })`，由 `logoutSaga` 提示一次；上述兩者不重複通知 |
 
 ## 使用規範
 
@@ -39,8 +40,14 @@
 ```ts
 // 正確：在 screen 的 try/catch 裡
 dispatch(pushNotification({ type: 'success', message: '操作成功' }))
-dispatch(pushNotification({ type: 'error', message: '操作失敗' }))
+dispatch(notifyApiFailure(error, '操作失敗'))
 
 // 正確：在 saga 的成功路徑裡
 yield put(pushNotification({ type: 'success', message: '掛單建立成功' }))
 ```
+
+# 登入狀態保存
+
+- token 只存 SecureStore（`src/pkg/secureStorage`，web 版只存記憶體），不得寫入 AsyncStorage；redux-persist 只保存 `auth.user` 與 `auth.expireIn`。
+- 啟動時由 `src/navigation/store/session.ts` 還原，SecureStore 的 token 綁定 userId，與已保存的 user 不符即視為未登入。
+- 登出時 `rootReducer` 會重置通知以外的所有 slice；存放使用者資料的 watcher 須在 `sagas/index.ts` 以 `restartOnLogout` 執行。

@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { authApi } from '@/apis';
 import type { LoginCredentials, LoginData } from '@/interfaces/store';
@@ -17,8 +18,7 @@ import {
 } from '@/test/fixtures';
 import { messagesOf, mockApi, pending, runSaga } from '@/test/runSaga';
 import { setupStore } from '@/test/setupStore';
-import { AUTH_SAGA_ACTIONS } from './authSagas';
-import { loginRequest } from '../actions/authActions';
+import { AUTH_SAGA_ACTIONS, loginRequest } from '../actions/authActions';
 import { loginSuccess } from '../slices/authSlices';
 
 const LOGIN_URL = '/app/auth/login';
@@ -84,7 +84,7 @@ describe('登入 auth/loginRequest', () => {
     },
   );
 
-  test.fails('L06 密碼錯誤的 401 只顯示一次錯誤，不觸發登出（#132）', async () => {
+  test('L06 密碼錯誤的 401 只顯示一次錯誤，不觸發登出（#132）', async () => {
     login.mockRejectedValue(apiError(401, '帳號或密碼錯誤'));
 
     const { state, dispatchedTypes } = await runLogin();
@@ -117,7 +117,7 @@ describe('登入 auth/loginRequest', () => {
     expect(login).toHaveBeenCalledTimes(1);
   });
 
-  test.fails.each([
+  test.each([
     { label: '逾時', error: timeoutError() },
     { label: '無網路', error: networkError() },
   ])('L09 連線失敗時顯示中文提示：$label（N3）', async ({ error }) => {
@@ -128,7 +128,7 @@ describe('登入 auth/loginRequest', () => {
     expect(state.auth.error).toMatch(CHINESE_TEXT);
   });
 
-  test.fails.each([
+  test.each([
     { label: '502 回 HTML', error: httpError(502, '<html>Bad Gateway</html>') },
     { label: '500 的 message 為空字串', error: apiError(500, '') },
   ])('L10 沒有後端訊息時顯示中文提示：$label（N3）', async ({ error }) => {
@@ -139,7 +139,7 @@ describe('登入 auth/loginRequest', () => {
     expect(state.auth.error).toMatch(CHINESE_TEXT);
   });
 
-  test.fails.each([
+  test.each([
     { label: 'data 為 null', data: null },
     { label: '缺 user', data: { ...loginDataA, user: undefined } },
     { label: '缺 user.name', data: { ...loginDataA, user: { ...loginDataA.user, name: undefined } } },
@@ -151,7 +151,7 @@ describe('登入 auth/loginRequest', () => {
     expect(state.auth.error).toMatch(CHINESE_TEXT);
   });
 
-  test.fails('L12 access_token 為空字串時視為登入失敗（N4）', async () => {
+  test('L12 access_token 為空字串時視為登入失敗（N4）', async () => {
     login.mockResolvedValue({ ...loginDataA, access_token: '' });
 
     const { state } = await runLogin();
@@ -159,7 +159,7 @@ describe('登入 auth/loginRequest', () => {
     expect(state.auth.isAuthenticated).toBe(false);
   });
 
-  test.fails('L13 缺 expireIn 時不留下部分寫入的資料（#130）', async () => {
+  test('L13 缺 expireIn 時不留下部分寫入的資料（#130）', async () => {
     login.mockResolvedValue({ ...loginDataA, expireIn: undefined } as unknown as LoginData);
 
     await runLogin();
@@ -175,7 +175,7 @@ describe('登入 auth/loginRequest', () => {
     expect(state.auth).toEqual({ ...loggedInAuth(loginDataA), expireIn: 0 });
   });
 
-  test.fails('L15 AsyncStorage 寫入失敗不影響登入（#130）', async () => {
+  test('L15 AsyncStorage 寫入失敗不影響登入（#130）', async () => {
     vi.mocked(AsyncStorage.setItem).mockRejectedValue(new Error('disk full'));
 
     const { state } = await runLogin();
@@ -183,10 +183,27 @@ describe('登入 auth/loginRequest', () => {
     expect(state.auth.isAuthenticated).toBe(true);
   });
 
-  test.fails('L16 登入後 AsyncStorage 沒有任何一次寫入含 token（#130）', async () => {
+  test('L16 登入後 AsyncStorage 沒有任何一次寫入含 token（#130）', async () => {
     await runLogin();
 
     expect(JSON.stringify(vi.mocked(AsyncStorage.setItem).mock.calls)).not.toContain(loginDataA.access_token);
+  });
+
+  test('token 只存入 SecureStore，並綁定使用者（#130）', async () => {
+    await runLogin();
+
+    expect(vi.mocked(SecureStore.setItemAsync).mock.calls.map(([, value]) => JSON.parse(value))).toEqual([
+      { userId: loginDataA.user.id, accessToken: loginDataA.access_token },
+    ]);
+  });
+
+  test('SecureStore 寫入失敗不影響本次登入，也不顯示錯誤（#130）', async () => {
+    vi.mocked(SecureStore.setItemAsync).mockRejectedValue(new Error('keychain error'));
+
+    const { state } = await runLogin();
+
+    expect(state.auth).toEqual(loggedInAuth(loginDataA));
+    expect(state.notification.queue).toEqual([]);
   });
 
   test('L17 連續登入兩次且第一次較慢時，只有第二次的結果生效', async () => {

@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { createWallet, initialState, loadedState, loggedInAuth, loginDataA, loginDataB } from '@/test/fixtures';
+import { initialState, loadedState, loggedInAuth, loginDataA, loginDataB } from '@/test/fixtures';
 import { setupStore } from '@/test/setupStore';
 import { fetchWalletsRequest } from '../actions/walletActions';
 import rootReducer from '../rootReducer';
-import authReducer, { clearError, logout, registerSuccess, resetTransient, updateUser } from './authSlices';
+import authReducer, { clearError, loginCancelled, logout, registerSuccess, sessionRestored, updateUser } from './authSlices';
 import notificationReducer, { popNotification, pushNotification } from './notificationSlice';
-import walletReducer, { resetWallet, setSelectedCurrency } from './walletSlice';
+import walletReducer, { setSelectedCurrency } from './walletSlice';
 
 const unknownAction = { type: 'test/unknown' };
 
@@ -52,7 +52,9 @@ describe('auth slice', () => {
 
   test.each([
     { action: clearError(), expected: { ...busy, error: null } },
-    { action: resetTransient(), expected: { ...busy, loading: false, error: null } },
+    { action: loginCancelled(), expected: { ...busy, loading: false } },
+    { action: sessionRestored('token-new'), expected: { ...loggedInAuth(), accessToken: 'token-new' } },
+    { action: sessionRestored(null), expected: initialState.auth },
     { action: registerSuccess(), expected: { ...busy, loading: false, error: null } },
     { action: updateUser(loginDataB.user), expected: { ...busy, user: loginDataB.user } },
     { action: logout(), expected: initialState.auth },
@@ -62,21 +64,21 @@ describe('auth slice', () => {
 });
 
 describe('啟動還原', () => {
-  test('S03 還原後清除暫態旗標，保留登入狀態與 token', () => {
-    const restored = { ...initialState, auth: { ...loggedInAuth(), loading: true, error: '上次的錯誤' } };
+  const persisted = { ...initialState.auth, user: loginDataA.user, expireIn: loginDataA.expireIn };
 
-    expect(rootReducer(restored, resetTransient()).auth).toEqual(loggedInAuth());
+  test('S03 讀到 token 時還原登入，並清除暫態旗標', () => {
+    const state = { ...initialState, auth: { ...persisted, loading: true, error: '上次的錯誤' } };
+
+    expect(rootReducer(state, sessionRestored(loginDataA.access_token)).auth).toEqual(loggedInAuth());
   });
 
-  test.fails('S04 還原出已登入但沒有 token 時視為未登入（#130）', () => {
-    const restored = { ...initialState, auth: { ...loggedInAuth(), accessToken: null } };
-
-    expect(rootReducer(restored, resetTransient()).auth.isAuthenticated).toBe(false);
+  test('S04 沒有讀到 token 時視為未登入，不保留使用者資料（#130）', () => {
+    expect(rootReducer({ ...initialState, auth: persisted }, sessionRestored(null)).auth).toEqual(initialState.auth);
   });
 
   test('S05 還原出已過期 token 時先維持登入，第一個請求 401 後登出', async () => {
-    const { dispatch, replyError, getState } = setupStore({ auth: loggedInAuth({ ...loginDataA, expireIn: 1 }) });
-    await dispatch(resetTransient());
+    const { dispatch, replyError, getState } = setupStore({ auth: { ...persisted, expireIn: 1 } });
+    await dispatch(sessionRestored(loginDataA.access_token));
     expect(getState().auth.isAuthenticated).toBe(true);
 
     await dispatch(fetchWalletsRequest());
@@ -93,10 +95,11 @@ describe('wallet slice', () => {
     expect(walletReducer(wallet, setSelectedCurrency('TWD'))).toEqual({ ...wallet, selectedCurrency: 'TWD' });
   });
 
-  test('S06 resetWallet 回到初始狀態', () => {
-    const changed = { ...wallet, wallets: [createWallet('1')], selectedCurrency: 'TWD' };
+  test('登出時除了通知以外的所有資料都回到初始狀態（#131）', () => {
+    const notification = { queue: [{ id: '0', type: 'info' as const, message: '未讀' }], nextId: 1 };
+    const state = { ...loadedState(), wallet: { ...wallet, selectedCurrency: 'TWD' }, notification };
 
-    expect(walletReducer(changed, resetWallet())).toEqual(initialState.wallet);
+    expect(rootReducer(state, logout())).toEqual({ ...initialState, notification });
   });
 });
 

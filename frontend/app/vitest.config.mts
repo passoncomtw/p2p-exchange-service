@@ -43,7 +43,7 @@ export default defineConfig({
       ],
       exclude: ['**/*.test.ts'],
       // 以現況為下限，只升不降
-      thresholds: { statements: 90, branches: 81, functions: 82, lines: 90 },
+      thresholds: { statements: 95, branches: 88, functions: 92, lines: 96 },
     },
   },
 });

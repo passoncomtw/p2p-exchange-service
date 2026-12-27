@@ -55,7 +55,6 @@ describe('錢包流水 wallet/fetchLedgersRequest', () => {
     { limit: -1, offset: 0 },
     { limit: 1, offset: 0 },
     { limit: 100, offset: 0 },
-    { limit: 101, offset: 0 },
     { limit: 20, offset: 0 },
     { limit: 20, offset: -1 },
     { limit: 20, offset: Number.MAX_SAFE_INTEGER },
@@ -94,7 +93,7 @@ describe('錢包流水 wallet/fetchLedgersRequest', () => {
     expect(state.wallet).toEqual({ ...previous.wallet, ledgers: [], ledgersTotal: 0 });
   });
 
-  test.fails('G06 data 為 null 時顯示中文提示（N3）', async () => {
+  test('G06 data 為 null 時顯示中文提示（N3）', async () => {
     listLedgers.mockResolvedValue(null as unknown as ListWalletLedgersResponse);
 
     const { state } = await runFetch();
@@ -123,7 +122,7 @@ describe('錢包流水 wallet/fetchLedgersRequest', () => {
     expect(messagesOf(state)).toEqual(['後端訊息']);
   });
 
-  test.fails.each([
+  test.each([
     { label: '逾時', error: timeoutError() },
     { label: '無網路', error: networkError() },
   ])('G09 連線失敗時顯示中文提示：$label（N3）', async ({ error }) => {

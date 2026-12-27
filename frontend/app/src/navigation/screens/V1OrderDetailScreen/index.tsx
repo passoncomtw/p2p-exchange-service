@@ -11,6 +11,7 @@ import { useFocusData } from '@/hooks/useFocusData';
 import { useRealtimeReload } from '@/hooks/useRealtimeReload';
 import { ORDER_EVENTS } from '@/constants/realtime';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
+import { notifyApiFailure } from '@/navigation/store/actions/notifyApiFailure';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import type { Order, OrderPaymentMethod } from '@/interfaces/order';
 import { colors, fonts, fontSize, spacing, textStyles } from '@/theme';
@@ -46,8 +47,7 @@ export default function V1OrderDetailScreen() {
       await p2pOrdersApi.cancel(data.order.id, '');
       dispatch(pushNotification({ type: 'success', message: '訂單已取消' }));
     } catch (e: any) {
-      const message = e?.response?.data?.message || '操作失敗，請稍後再試';
-      dispatch(pushNotification({ type: 'error', message }));
+      dispatch(notifyApiFailure(e, '操作失敗'));
     } finally {
       await reload();
       setActing(false);
@@ -60,8 +60,7 @@ export default function V1OrderDetailScreen() {
       await p2pOrdersApi.confirm(data.order.id);
       dispatch(pushNotification({ type: 'success', message: '已確認放行' }));
     } catch (e: any) {
-      const message = e?.response?.data?.message || '操作失敗，請稍後再試';
-      dispatch(pushNotification({ type: 'error', message }));
+      dispatch(notifyApiFailure(e, '操作失敗'));
     } finally {
       await reload();
       setActing(false);

@@ -43,10 +43,19 @@ const authSlice = createSlice({
     clearError(state) {
       state.error = null;
     },
-    // 重置暫態旗標：app 重開還原後呼叫，避免卡在「登入中」或殘留錯誤。
-    resetTransient(state) {
+    loginCancelled(state) {
       state.loading = false;
-      state.error = null;
+    },
+    // 啟動還原：有 token 才視為已登入，否則清空
+    sessionRestored(state, action: PayloadAction<string | null>) {
+      if (!action.payload) return initialState;
+      return {
+        ...state,
+        isAuthenticated: true,
+        accessToken: action.payload,
+        loading: false,
+        error: null,
+      };
     },
     updateUser(state, action: PayloadAction<User>) {
       state.user = action.payload;
@@ -58,6 +67,6 @@ const authSlice = createSlice({
   },
 });
 
-export const { loginStart, loginSuccess, loginFailure, logout, registerSuccess, clearError, resetTransient, updateUser } = authSlice.actions;
+export const { loginStart, loginSuccess, loginFailure, logout, registerSuccess, clearError, loginCancelled, sessionRestored, updateUser } = authSlice.actions;
 
 export default authSlice.reducer;

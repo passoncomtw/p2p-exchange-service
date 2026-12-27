@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAppDispatch } from '@/navigation/store/hooks';
-import { pushNotification } from '@/navigation/store/slices/notificationSlice';
+import { notifyApiFailure } from '@/navigation/store/actions/notifyApiFailure';
 
 /** 畫面取得焦點時載入資料；失敗訊息送入通知佇列。loader 須以 useCallback 固定。 */
 export function useFocusData<T>(loader: () => Promise<T>) {
@@ -9,15 +9,21 @@ export function useFocusData<T>(loader: () => Promise<T>) {
   const [data, setData] = React.useState<T | null>(null);
   const [loading, setLoading] = React.useState(true);
 
+  const latestLoad = React.useRef(0);
+
   const reload = React.useCallback(async () => {
+    latestLoad.current += 1;
+    const load = latestLoad.current;
+    // 較舊的載入可能較晚回來，只採用最後一次的結果
+    const isLatest = () => load === latestLoad.current;
     setLoading(true);
     try {
-      setData(await loader());
-    } catch (error: any) {
-      const message = error?.response?.data?.message || '資料載入失敗，請稍後再試';
-      dispatch(pushNotification({ type: 'error', message }));
+      const loaded = await loader();
+      if (isLatest()) setData(loaded);
+    } catch (error) {
+      if (isLatest()) dispatch(notifyApiFailure(error, '資料載入失敗'));
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   }, [loader, dispatch]);
 

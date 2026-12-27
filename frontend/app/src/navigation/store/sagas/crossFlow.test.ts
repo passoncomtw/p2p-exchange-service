@@ -34,7 +34,7 @@ async function loginAs({ dispatch, reply }: TestStore, data: typeof loginDataA) 
 }
 
 describe('跨流程競態與換帳號', () => {
-  test.fails('X01 密碼錯誤後立刻以正確密碼登入，登入狀態維持（#132）', async () => {
+  test('X01 密碼錯誤後立刻以正確密碼登入，登入狀態維持（#132）', async () => {
     deactivate.mockImplementation(pending);
     const store = setupStore();
     await store.dispatch(loginRequest(credentials));
@@ -47,7 +47,7 @@ describe('跨流程競態與換帳號', () => {
     expect(store.getState().auth.isAuthenticated).toBe(true);
   });
 
-  test.fails('X02 登出後才回來的餘額不寫回 store（#131）', async () => {
+  test('X02 登出後才回來的餘額不寫回 store（#131）', async () => {
     const store = setupStore({ auth: loggedInAuth() });
     await store.dispatch(fetchWalletsRequest());
     await logoutCompletely(store);
@@ -57,7 +57,7 @@ describe('跨流程競態與換帳號', () => {
     expect(store.getState().wallet).toEqual(initialState.wallet);
   });
 
-  test.fails('X03 登出後才回來的流水不寫回 store（#131）', async () => {
+  test('X03 登出後才回來的流水不寫回 store（#131）', async () => {
     const store = setupStore({ auth: loggedInAuth() });
     await store.dispatch(fetchLedgersRequest({ currency: 'USDT' }));
     await logoutCompletely(store);
@@ -67,7 +67,7 @@ describe('跨流程競態與換帳號', () => {
     expect(store.getState().wallet).toEqual(initialState.wallet);
   });
 
-  test.fails('X04 換帳號後錢包載入失敗，不顯示前一帳號的餘額（#131）', async () => {
+  test('X04 換帳號後錢包載入失敗，不顯示前一帳號的餘額（#131）', async () => {
     const store = setupStore(loadedState(loginDataA));
     await logoutCompletely(store);
     await loginAs(store, loginDataB);
@@ -78,7 +78,7 @@ describe('跨流程競態與換帳號', () => {
     expect(store.getState().wallet.wallets).toEqual([]);
   });
 
-  test.fails('X05 換帳號後錢包尚未回應，不顯示前一帳號的餘額（#131）', async () => {
+  test('X05 換帳號後錢包尚未回應，不顯示前一帳號的餘額（#131）', async () => {
     const store = setupStore(loadedState(loginDataA));
     await logoutCompletely(store);
     await loginAs(store, loginDataB);
@@ -98,7 +98,7 @@ describe('跨流程競態與換帳號', () => {
     expect(store.getState().auth).toEqual(loggedInAuth(renewed));
   });
 
-  test.fails('X07 登入未完成時登出，之後不會變成已登入（N2）', async () => {
+  test('X07 登入未完成時登出，之後不會變成已登入（N2）', async () => {
     const store = setupStore();
     await store.dispatch(loginRequest(credentials));
     await logoutCompletely(store);
@@ -108,7 +108,33 @@ describe('跨流程競態與換帳號', () => {
     expect(store.getState().auth.isAuthenticated).toBe(false);
   });
 
-  test.fails('X08 登出等待推播停用時登入，新 token 不被清除（#133）', async () => {
+  test('剛登出後登入又被登出中斷時，不會卡在登入中（N2）', async () => {
+    const store = setupStore({ auth: loggedInAuth() });
+    await store.dispatch(logoutRequest());
+    await store.dispatch(loginRequest(credentials));
+
+    await store.dispatch(logoutRequest());
+    await store.advance(300);
+
+    expect(store.getState().auth).toEqual(initialState.auth);
+  });
+
+  test('登出後才回來的 401 不再提示，也不影響新登入（#133）', async () => {
+    const store = setupStore(loadedState(loginDataA));
+    await store.dispatch(fetchWalletsRequest());
+    await store.dispatch(fetchLedgersRequest({ currency: 'USDT' }));
+    await store.replyError(WALLETS_URL, 401, 'Unauthorized');
+    await store.advance(300);
+    await loginAs(store, loginDataB);
+
+    await store.replyError(LEDGERS_URL, 401, 'Unauthorized');
+    await store.advance(300);
+
+    expect(store.getState().auth).toEqual(loggedInAuth(loginDataB));
+    expect(store.getState().notification.queue.map(({ message }) => message)).toEqual(['登入已過期，請重新登入']);
+  });
+
+  test('X08 登出等待推播停用時登入，新 token 不被清除（#133）', async () => {
     deactivate.mockImplementation(pending);
     const store = setupStore(loadedState(loginDataA));
     await store.dispatch(logoutRequest());
@@ -120,7 +146,7 @@ describe('跨流程競態與換帳號', () => {
     expect(store.getState().auth.accessToken).toBe(loginDataB.access_token);
   });
 
-  test.fails('X09 餘額與流水同時 401，只登出一次、提示一次（#133）', async () => {
+  test('X09 餘額與流水同時 401，只登出一次、提示一次（#133）', async () => {
     const store = setupStore(loadedState());
     await store.dispatch(fetchWalletsRequest());
     await store.dispatch(fetchLedgersRequest({ currency: 'USDT' }));
