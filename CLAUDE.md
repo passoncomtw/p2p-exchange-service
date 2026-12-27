@@ -37,7 +37,7 @@ App、營運後台與商戶後台使用各自的 JWT 密鑰（`App.AccessSecret`
 | App | React Native 0.85、Expo SDK 56、React 19、TypeScript 6、Redux + Redux-Saga |
 | Web（兩個後台） | React 19、MUI 9、Vite、JSX、Redux Toolkit + Saga、i18next、Vitest |
 | 共用 | App：`frontend/app/src/shared`（驗證、i18n）；兩個後台：`frontend/pkg/console-web`；Node >= 22 |
-| 部署 | Docker（三個映像容器內聽 3000）、`k8s/` manifest、GitHub Actions（`ci-build-push`、`db-migrate`、`expo-ios-testflight`、`release-please`） |
+| 部署 | Docker（三個映像容器內聽 3000）、`k8s/` manifest、GitHub Actions（`app-test`、`ci-build-push`、`db-migrate`、`expo-ios-testflight`、`release-please`） |
 
 版本以各 manifest 為準。
 
@@ -86,10 +86,12 @@ cd frontend/merchant-console && yarn dev   # port 3001，另有 yarn build、yar
 
 # App
 cd frontend/app && yarn start      # android / ios / web 同名 script
-cd frontend/app && yarn test       # shared 的驗證測試
+cd frontend/app && yarn test       # Vitest 單元測試，報告與覆蓋率輸出至 reports/；開發時用 yarn test:watch
 ```
 
 後端與 App 沒有 lint script，App 有 `eslint.config.js` 但 package.json 未定義。兩個後台用 Vitest 測試，沒有 lint 設定。
+
+App 的已知缺陷以 `test.fails` 標記，斷言寫修好後的正確行為；修復缺陷時須一併移除標記，否則測試會失敗。清單見 `reports/known-defects.md`。
 
 ## 後端慣例
 
