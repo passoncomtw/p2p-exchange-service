@@ -15,8 +15,7 @@ import {
 } from '@/test/fixtures';
 import { messagesOf, mockApi, pending, runSaga } from '@/test/runSaga';
 import { setupStore } from '@/test/setupStore';
-import { AUTH_SAGA_ACTIONS } from './authSagas';
-import { loginRequest, registerRequest } from '../actions/authActions';
+import { AUTH_SAGA_ACTIONS, loginRequest, registerRequest } from '../actions/authActions';
 import { loginFailure, logout, registerSuccess } from '../slices/authSlices';
 
 const LOGIN_URL = '/app/auth/login';
@@ -78,7 +77,7 @@ describe('註冊 auth/registerRequest', () => {
     expect(messagesOf(state)).toEqual(['後端訊息']);
   });
 
-  test.fails('R06 後端回 401 時只顯示錯誤，不登出（#132）', async () => {
+  test('R06 後端回 401 時只顯示錯誤，不登出（#132）', async () => {
     const { dispatch, replyError, getState, countOf } = setupStore();
     await dispatch(registerRequest(registration));
 
@@ -91,7 +90,7 @@ describe('註冊 auth/registerRequest', () => {
     }).toEqual({ error: '未授權', logoutRequests: 0, logouts: 0 });
   });
 
-  test.fails.each([
+  test.each([
     { label: '逾時', error: timeoutError() },
     { label: '無網路', error: networkError() },
   ])('R07 連線失敗時顯示中文提示：$label（N3）', async ({ error }) => {

@@ -1,4 +1,4 @@
-export { default as httpClient, setNavigationRef, setStoreRef, httpClientWithAuth } from './httpClient';
+export { default as httpClient, setStoreRef, httpClientWithAuth } from './httpClient';
 export * from './authApi';
 export * from './listingsApi';
 export * from './p2pOrdersApi';

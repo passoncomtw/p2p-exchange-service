@@ -9,6 +9,7 @@ import { KYC_TEST_BACK_IMAGE, KYC_TEST_FRONT_IMAGE, KYC_TEST_IMAGE_MIME } from '
 import { useFocusData } from '@/hooks/useFocusData';
 import { useAppDispatch } from '@/navigation/store/hooks';
 import { pickKycPhoto, type KycPhoto, type KycPhotoSource } from '@/utils/kycPhoto';
+import { notifyApiFailure } from '@/navigation/store/actions/notifyApiFailure';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import type { KycStatusResponse } from '@/interfaces/kyc';
 import { colors, fontSize, radius, spacing, textStyles } from '@/theme';
@@ -66,8 +67,7 @@ export default function KycScreen({ note: gateNote }: { note?: string }) {
       setBack(null);
       dispatch(pushNotification({ type: 'success', message: '實名資料已送出，等待審核' }));
     } catch (e: any) {
-      const message = e?.response?.data?.message || '送出失敗，請稍後再試';
-      dispatch(pushNotification({ type: 'error', message }));
+      dispatch(notifyApiFailure(e, '送出失敗'));
     } finally {
       setSubmitting(false);
     }

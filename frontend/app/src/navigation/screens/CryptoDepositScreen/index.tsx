@@ -12,6 +12,7 @@ import { isKycApproved } from '@/constants/kyc';
 import { useFocusData } from '@/hooks/useFocusData';
 import KycScreen from '@/navigation/screens/KycScreen';
 import { useAppDispatch } from '@/navigation/store/hooks';
+import { notifyApiFailure } from '@/navigation/store/actions/notifyApiFailure';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import type { CryptoDepositInfo } from '@/interfaces/wallet';
 import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
@@ -86,8 +87,7 @@ export default function CryptoDepositScreen() {
       navigation.navigate('FiatDeposit', { id: deposit.id });
     } catch (e: any) {
       const status = e?.response?.status;
-      const message = e?.response?.data?.message || '建立充值訂單失敗，請稍後再試';
-      dispatch(pushNotification({ type: 'error', message }));
+      dispatch(notifyApiFailure(e, '建立充值訂單失敗'));
       if (status === 403) reloadKyc();
     } finally {
       setSubmitting(false);

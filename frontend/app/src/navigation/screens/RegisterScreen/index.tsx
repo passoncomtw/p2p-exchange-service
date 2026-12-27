@@ -39,7 +39,7 @@ export default function RegisterScreen() {
   const handleRegister = () => {
     const normalizedPhone = normalizePhone(phone);
     if (!normalizedPhone) return setError('請輸入 09 開頭的 10 碼手機號碼');
-    if (!isValidPassword(password)) return setError('密碼至少 8 碼，需含英文與數字');
+    if (!isValidPassword(password)) return setError('密碼需為 8 至 72 碼，含英文與數字');
     if (!agreed) return setError('請先同意服務條款與隱私權政策');
     setError('');
     submittingRef.current = true;

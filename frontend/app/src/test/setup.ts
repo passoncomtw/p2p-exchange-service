@@ -10,6 +10,12 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
   },
 }));
 
+vi.mock('expo-secure-store', () => ({
+  getItemAsync: vi.fn(async () => null),
+  setItemAsync: vi.fn(async () => undefined),
+  deleteItemAsync: vi.fn(async () => undefined),
+}));
+
 // 原模組會載入 expo-notifications；啟用序號為純邏輯，沿用真實實作
 vi.mock('@pkg/notifications', async () => {
   const runs = await vi.importActual<typeof import('@/pkg/notifications/pushSetupRuns')>(

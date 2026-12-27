@@ -12,6 +12,7 @@ import { isKycApproved } from '@/constants/kyc';
 import { ACTIVE_ORDER_STATUSES, flowText, sideLabel } from '@/constants/orderStatus';
 import { useFocusData } from '@/hooks/useFocusData';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
+import { notifyApiFailure } from '@/navigation/store/actions/notifyApiFailure';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
 import { compare, formatTwd, formatUsdt, maxOrderTwd, minOrderTwd, twdToUsdt } from '@/utils/decimal';
@@ -91,8 +92,7 @@ export default function V1ListingDetailScreen() {
       dispatch(pushNotification({ type: 'success', message: userSells ? '出售訂單已建立' : '訂單已建立' }));
       navigation.replace('OrderDetail', { id: result.id });
     } catch (e: any) {
-      const message = e?.response?.data?.message || '下單失敗，請稍後再試';
-      dispatch(pushNotification({ type: 'error', message }));
+      dispatch(notifyApiFailure(e, '下單失敗'));
       setSubmitting(false);
     }
   };

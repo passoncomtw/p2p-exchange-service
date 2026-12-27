@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { Alert, AppState, Clipboard, Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { useDispatch } from 'react-redux';
+import { useAppDispatch } from '@/navigation/store/hooks';
 import { walletApi } from '@/apis/walletApi';
 import { CopyIcon } from '@/components/icons';
 import { Button, Card, Chip, Hint, Loading, Num, Row, Screen } from '@/components/kit';
@@ -9,6 +9,7 @@ import { FIAT_DEPOSIT_STATUS } from '@/constants/fiatDeposit';
 import { WALLET_EVENTS } from '@/constants/realtime';
 import { useFocusData } from '@/hooks/useFocusData';
 import { useRealtimeReload } from '@/hooks/useRealtimeReload';
+import { notifyApiFailure } from '@/navigation/store/actions/notifyApiFailure';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import { colors, fonts, fontSize, spacing, textStyles } from '@/theme';
 import { formatOptionalTwd, formatOptionalUsdt, formatTwd } from '@/utils/decimal';
@@ -39,7 +40,7 @@ export default function FiatDepositScreen({ route }: any) {
 
 function useCancelDeposit(deposit: DepositProps['deposit'], onBack: () => void, onRefresh?: () => void) {
   const [cancelling, setCancelling] = React.useState(false);
-  const dispatch = useDispatch();
+  const dispatch = useAppDispatch();
 
   const cancel = () => {
     Alert.alert('確認取消', '取消後鎖定的 USDT 將解除，此操作無法復原。', [
@@ -55,8 +56,7 @@ function useCancelDeposit(deposit: DepositProps['deposit'], onBack: () => void, 
             onRefresh?.();
             onBack();
           } catch (e: any) {
-            const msg = e?.response?.data?.message ?? e?.message ?? '取消失敗，請稍後再試';
-            dispatch(pushNotification({ type: 'error', message: msg }));
+            dispatch(notifyApiFailure(e, '取消失敗'));
           } finally {
             setCancelling(false);
           }
@@ -72,7 +72,7 @@ function CardDeposit({ deposit, onBack, refreshing, onRefresh }: DepositProps) {
   const [used, setUsed] = React.useState(false);
   const [paymentUrl, setPaymentUrl] = React.useState<string | null>(null);
   const [refreshing2, setRefreshing2] = React.useState(false);
-  const dispatch = useDispatch();
+  const dispatch = useAppDispatch();
   const { cancel, cancelling } = useCancelDeposit(deposit, onBack, onRefresh);
 
   const pending = deposit.status === 'pending';
@@ -83,8 +83,7 @@ function CardDeposit({ deposit, onBack, refreshing, onRefresh }: DepositProps) {
       const result = await walletApi.refreshFiatDepositPaymentURL(deposit.id);
       setPaymentUrl(result.paymentUrl);
     } catch (e: any) {
-      const msg = e?.response?.data?.message ?? e?.message ?? '取得付款連結失敗，請稍後再試';
-      dispatch(pushNotification({ type: 'error', message: msg }));
+      dispatch(notifyApiFailure(e, '取得付款連結失敗'));
     } finally {
       setRefreshing2(false);
     }

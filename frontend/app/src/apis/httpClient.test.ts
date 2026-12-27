@@ -1,7 +1,7 @@
 import { AxiosError, type AxiosAdapter } from 'axios';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { SubmitKycRequest } from '@/interfaces/kyc';
-import { AUTH_SAGA_ACTIONS } from '@/navigation/store/sagas/authSagas';
+import { AUTH_SAGA_ACTIONS } from '@/navigation/store/actions/authActions';
 import { loginSuccess, logout } from '@/navigation/store/slices/authSlices';
 import {
   credentials,
@@ -100,7 +100,7 @@ describe('錯誤回應', () => {
     expect(dispatchedTypes).toEqual([]);
   });
 
-  test.fails('H06 其他請求的 401 觸發完整登出流程（#133）', async () => {
+  test('H06 其他請求的 401 觸發完整登出流程（#133）', async () => {
     const { flush, replyError, dispatchedTypes } = setupStore({ auth: loggedInAuth() });
     void sendOrdersRequest();
     await flush();
@@ -110,7 +110,7 @@ describe('錯誤回應', () => {
     expect(dispatchedTypes).toContain(AUTH_SAGA_ACTIONS.LOGOUT_REQUEST);
   });
 
-  test.fails('H07 5 個請求同時 401，只登出一次、提示一次（#133）', async () => {
+  test('H07 5 個請求同時 401，只登出一次、提示一次（#133）', async () => {
     const { flush, advance, replyError, countOf, getState } = setupStore({ auth: loggedInAuth() });
     for (let i = 0; i < 5; i += 1) void sendOrdersRequest();
     await flush();
@@ -124,7 +124,7 @@ describe('錯誤回應', () => {
     });
   });
 
-  test.fails('H08 舊 token 的 401 在重新登入後才回來，不影響新登入（#133）', async () => {
+  test('H08 舊 token 的 401 在重新登入後才回來，不影響新登入（#133）', async () => {
     const { flush, dispatch, advance, replyError, getState } = setupStore({ auth: loggedInAuth() });
     void sendOrdersRequest();
     await flush();

@@ -61,6 +61,7 @@ export function setupStore(preloaded: Partial<RootState> = {}) {
     advance,
     flush,
     getState: store.getState,
+    dispatchThunk: store.dispatch,
     countOf: (type: string) => dispatchedTypes.filter((dispatched) => dispatched === type).length,
     /** 送出 action 並等到同步可完成的步驟都執行完 */
     async dispatch(action: UnknownAction) {

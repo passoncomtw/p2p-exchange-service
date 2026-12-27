@@ -1,8 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
 import { describe, expect, test, vi } from 'vitest';
 import { authApi } from '@/apis';
 import { credentials, initialState, loadedState } from '@/test/fixtures';
-import { mockApi, pending, runSaga } from '@/test/runSaga';
+import { messagesOf, mockApi, pending, runSaga } from '@/test/runSaga';
 import { setupStore } from '@/test/setupStore';
 import { invalidatePushSetupRuns, notificationManager } from '@pkg/notifications';
 import { loginRequest, logoutRequest } from '../actions/authActions';
@@ -10,21 +11,23 @@ import { logout } from '../slices/authSlices';
 
 const deactivate = vi.mocked(notificationManager.deactivate);
 const multiRemove = vi.mocked(AsyncStorage.multiRemove);
+const deleteToken = vi.mocked(SecureStore.deleteItemAsync);
 const resolveAfter = (ms: number) => () => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 describe('登出 auth/logoutRequest', () => {
-  test('O01 依序作廢推播啟用、停用推播、清除本機資料、重置 auth', async () => {
+  test('O01 依序作廢推播啟用、停用推播、刪除 token、清除本機資料、重置 auth', async () => {
     const { dispatch, getState } = setupStore(loadedState());
     const steps: string[] = [];
     vi.mocked(invalidatePushSetupRuns).mockImplementation(() => void steps.push('invalidate'));
     deactivate.mockImplementation(async () => void steps.push('deactivate'));
+    deleteToken.mockImplementation(async () => void steps.push('delete token'));
     multiRemove.mockImplementation(async () => {
       steps.push(getState().auth.isAuthenticated ? 'clear storage' : 'clear storage after logout');
     });
 
     await dispatch(logoutRequest());
 
-    expect(steps).toEqual(['invalidate', 'deactivate', 'clear storage']);
+    expect(steps).toEqual(['invalidate', 'deactivate', 'delete token', 'clear storage']);
     expect(multiRemove).toHaveBeenCalledExactlyOnceWith(['authToken', 'expireIn', 'user', 'persist:root']);
     expect(getState().auth).toEqual(initialState.auth);
   });
@@ -76,7 +79,7 @@ describe('登出 auth/logoutRequest', () => {
     expect(state.auth).toEqual(initialState.auth);
   });
 
-  test.fails('O06 清除 storage 失敗仍重置 auth，之後可再登入（N1，#136）', async () => {
+  test('O06 清除 storage 失敗仍重置 auth，之後可再登入（N1，#136）', async () => {
     multiRemove.mockRejectedValue(new Error('storage error'));
     const { dispatch, advance, requests, getState } = setupStore(loadedState());
 
@@ -91,7 +94,17 @@ describe('登出 auth/logoutRequest', () => {
     });
   });
 
-  test.fails('O07 停用推播等待中再次登出，只執行一次並在 3 秒完成（#133）', async () => {
+  test('推播、token、本機資料的清除全部失敗時，仍完成登出且不產生通知（#136）', async () => {
+    deactivate.mockRejectedValue(new Error('push error'));
+    deleteToken.mockRejectedValue(new Error('keychain error'));
+    multiRemove.mockRejectedValue(new Error('storage error'));
+
+    const { state } = await runSaga([logoutRequest()], { state: loadedState() });
+
+    expect(state).toEqual(initialState);
+  });
+
+  test('O07 停用推播等待中再次登出，只執行一次並在 3 秒完成（#133）', async () => {
     deactivate.mockImplementation(pending);
     const { dispatch, advance, getState } = setupStore(loadedState());
 
@@ -106,7 +119,7 @@ describe('登出 auth/logoutRequest', () => {
     }).toEqual({ deactivations: 1, isAuthenticated: false });
   });
 
-  test.fails('O08 登出完成後 300 ms 內再次登出，不重複執行（#133）', async () => {
+  test('O08 登出完成後 300 ms 內再次登出，不重複執行（#133）', async () => {
     const { dispatch, advance, countOf } = setupStore(loadedState());
 
     await dispatch(logoutRequest());
@@ -117,10 +130,20 @@ describe('登出 auth/logoutRequest', () => {
     expect(countOf(logout.type)).toBe(1);
   });
 
-  test.fails('O09 登出後 wallet 回到初始狀態（#131）', async () => {
+  test('O09 登出後 wallet 回到初始狀態（#131）', async () => {
     const { state } = await runSaga([logoutRequest()], { state: loadedState() });
 
     expect(state.wallet).toEqual(initialState.wallet);
+  });
+
+  test('登入過期的登出立即提示一次，手動登出不提示（#133）', async () => {
+    deactivate.mockImplementation(pending);
+    const { dispatch, getState } = setupStore(loadedState());
+
+    await dispatch(logoutRequest({ sessionExpired: true }));
+    await dispatch(logoutRequest({ sessionExpired: true }));
+
+    expect(messagesOf(getState())).toEqual(['登入已過期，請重新登入']);
   });
 
   test('O10 登出保留未讀通知', async () => {

@@ -1,20 +1,10 @@
 import axios, { AxiosInstance, AxiosResponse } from 'axios';
 import logger from '@pkg/logger';
 import { API_BASE_URL } from '@/constants/apiConfig';
-import { logout } from '@/navigation/store/slices/authSlices';
-
-// 儲存導航引用（需要在 App 初始化時設定）
-let navigationRef: any = null;
+import { logoutRequest } from '@/navigation/store/actions/authActions';
 
 // 儲存 Redux store 引用（需要在 App 初始化時設定）
 let storeRef: any = null;
-
-/**
- * 設定導航引用（用於未授權時導航到登入頁）
- */
-export function setNavigationRef(ref: any) {
-  navigationRef = ref;
-}
 
 /**
  * 設定 Redux store 引用（用於從 state 讀取 token）
@@ -32,6 +22,25 @@ const httpClient: AxiosInstance = axios.create({
   },
 });
 
+/** 這些請求的 401 代表帳密錯誤，不是登入過期 */
+const CREDENTIAL_URLS = ['/app/auth/login', '/app/auth/register'];
+
+const bearer = (token: string) => `Bearer ${token}`;
+
+/**
+ * 標記為登入過期，讓呼叫端不重複提示。
+ * 只有請求所帶的 token 仍是目前的 token 時才登出，避免舊請求較晚回來而登出新帳號。
+ */
+function handleUnauthorized(error: any) {
+  error.sessionExpired = true;
+
+  const currentToken = storeRef?.getState().auth?.accessToken;
+  if (currentToken && error.config.headers.Authorization === bearer(currentToken)) {
+    logger.warn('HTTP 401 Unauthorized - 登入已過期，執行登出', { url: error.config.url });
+    storeRef.dispatch(logoutRequest({ sessionExpired: true }));
+  }
+}
+
 // 請求攔截器
 httpClient.interceptors.request.use(
   (config) => {
@@ -42,7 +51,7 @@ httpClient.interceptors.request.use(
         const token = state.auth?.accessToken || null;
 
         if (token) {
-          config.headers.Authorization = `Bearer ${token}`;
+          config.headers.Authorization = bearer(token);
           logger.debug('HTTP Request - Authorization header set', {
             url: config.url,
             method: config.method,
@@ -80,32 +89,8 @@ httpClient.interceptors.response.use(
       message: error.message,
     });
 
-    const isAuthLogin =
-      typeof error?.config?.url === 'string' &&
-      (error.config.url.includes('/auth/login') ||
-       error.config.url.includes('/api/v1/auth/login'));
-
-    if (error.response?.status === 401 && !isAuthLogin) {
-      logger.warn('HTTP 401 Unauthorized - clearing auth and redirecting to login', {
-        url: error.config?.url,
-      });
-
-      if (storeRef) {
-        storeRef.dispatch(logout());
-      }
-
-      if (navigationRef) {
-        import('@react-navigation/native').then(({ CommonActions }) => {
-          navigationRef.dispatch(
-            CommonActions.reset({
-              index: 0,
-              routes: [{ name: 'Login' }],
-            })
-          );
-        }).catch((navError) => {
-          logger.warn('HTTP Failed to navigate to login', { error: navError });
-        });
-      }
+    if (error.response?.status === 401 && !CREDENTIAL_URLS.includes(error.config?.url)) {
+      handleUnauthorized(error);
     }
 
     return Promise.reject(error);

@@ -3,9 +3,9 @@ import { describe, expect, test } from 'vitest';
 import { walletApi } from '@/apis';
 import { httpError, loadedState } from '@/test/fixtures';
 import { messagesOf, mockApi, runSaga } from '@/test/runSaga';
-import { handleSagaError } from '@pkg/utils/sagaHelpers';
-import { AUTH_SAGA_ACTIONS } from './authSagas';
+import { handleSagaError, SESSION_EXPIRED_CODE } from '@pkg/utils/sagaHelpers';
 import { watchErrorSaga } from './errorSaga';
+import { AUTH_SAGA_ACTIONS } from '../actions/authActions';
 import { fetchWalletsRequest } from '../actions/walletActions';
 import { pushNotification } from '../slices/notificationSlice';
 
@@ -20,7 +20,7 @@ describe('錯誤統一處理 *Failure', () => {
     expect(dispatchedTypes).not.toContain(AUTH_SAGA_ACTIONS.LOGOUT_REQUEST);
   });
 
-  test.fails('E02 非登入的 401 只推送通知，不由 errorSaga 觸發登出（#132）', async () => {
+  test('E02 非登入的 401 只推送通知，不由 errorSaga 觸發登出（#132）', async () => {
     const { dispatchedTypes } = await runErrorSaga(failure({ code: 'ERROR', message: '未授權', statusCode: 401 }));
 
     expect(dispatchedTypes).not.toContain(AUTH_SAGA_ACTIONS.LOGOUT_REQUEST);
@@ -35,7 +35,7 @@ describe('錯誤統一處理 *Failure', () => {
     expect(dispatchedTypes).not.toContain(AUTH_SAGA_ACTIONS.LOGOUT_REQUEST);
   });
 
-  test.fails.each([
+  test.each([
     { label: '字串', thrown: 'boom' },
     { label: '一般物件', thrown: { reason: 'boom' } },
   ])('E04 API 拋出的不是 Error 時仍推送「發生未知錯誤」：$label（N5）', async ({ thrown }) => {
@@ -74,6 +74,14 @@ describe('錯誤統一處理 *Failure', () => {
     expect(messagesOf(state)).toEqual(handled ? ['錯誤'] : []);
   });
 
+  test('登入過期的錯誤由登出流程提示，不重複推送（#133）', async () => {
+    const { state } = await runErrorSaga(
+      failure({ code: SESSION_EXPIRED_CODE, message: 'Unauthorized', statusCode: 401 }),
+    );
+
+    expect(state.notification.queue).toEqual([]);
+  });
+
   test('E07 100 個錯誤依序推送 100 則，id 不重複', async () => {
     const messages = Array.from({ length: 100 }, (_, index) => `錯誤 ${index}`);
 
@@ -97,14 +105,14 @@ describe('handleSagaError', () => {
       expected: { code: 'INVALID', message: '後端訊息', statusCode: 400 },
     },
     {
-      label: '其次使用 error 的 code 與 message',
+      label: '沒有後端訊息時依 error 的 code 顯示中文提示',
       error: new AxiosError('Network Error', AxiosError.ERR_NETWORK, config),
-      expected: { code: 'ERR_NETWORK', message: 'Network Error', statusCode: undefined },
+      expected: { code: 'ERR_NETWORK', message: '網路連線失敗，請檢查網路後再試', statusCode: undefined },
     },
     {
       label: '兩者皆無時使用預設值',
       error: new Error(''),
-      expected: { code: 'UNKNOWN', message: '未知錯誤', statusCode: undefined },
+      expected: { code: 'UNKNOWN', message: '發生未知錯誤', statusCode: undefined },
     },
   ])('E08 $label', ({ error, expected }) => {
     expect(handleSagaError(error)).toEqual(expected);

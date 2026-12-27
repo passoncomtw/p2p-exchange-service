@@ -57,7 +57,7 @@ describe('錢包餘額 wallet/fetchWalletsRequest', () => {
     expect(state.notification.queue).toEqual([]);
   });
 
-  test.fails('W04 data 為 null 時顯示中文提示（N3）', async () => {
+  test('W04 data 為 null 時顯示中文提示（N3）', async () => {
     listWallets.mockResolvedValue(null as unknown as AppListWalletsResponse);
 
     const { state } = await runFetch();
@@ -85,7 +85,7 @@ describe('錢包餘額 wallet/fetchWalletsRequest', () => {
     expect(messagesOf(state)).toEqual(['後端訊息']);
   });
 
-  test.fails.each([
+  test.each([
     { label: '逾時', error: timeoutError() },
     { label: '無網路', error: networkError() },
   ])('W07 連線失敗時顯示中文提示：$label（N3）', async ({ error }) => {
@@ -96,7 +96,7 @@ describe('錢包餘額 wallet/fetchWalletsRequest', () => {
     expect(state.wallet.walletsError).toMatch(CHINESE_TEXT);
   });
 
-  test.fails('W08 token 過期的 401 只登出一次、提示一次（#133）', async () => {
+  test('W08 token 過期的 401 只登出一次、提示一次（#133）', async () => {
     const { dispatch, advance, replyError, getState, countOf } = setupStore(loadedState());
     await dispatch(fetchWalletsRequest());
 
@@ -128,7 +128,7 @@ describe('錢包餘額 wallet/fetchWalletsRequest', () => {
     expect(requests).toHaveLength(0);
   });
 
-  test.fails('W10 沒有 token 時不向使用者顯示內部錯誤（N3）', async () => {
+  test('W10 沒有 token 時不向使用者顯示內部錯誤（N3）', async () => {
     const { dispatch, getState } = setupStore(initialState);
 
     await dispatch(fetchWalletsRequest());

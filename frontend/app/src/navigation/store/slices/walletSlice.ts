@@ -59,9 +59,6 @@ const walletSlice = createSlice({
     setSelectedCurrency(state, action: PayloadAction<string>) {
       state.selectedCurrency = action.payload;
     },
-    resetWallet() {
-      return initialState;
-    },
   },
 });
 
@@ -73,7 +70,6 @@ export const {
   fetchLedgersSuccess,
   fetchLedgersFailure,
   setSelectedCurrency,
-  resetWallet,
 } = walletSlice.actions;
 
 export default walletSlice.reducer;
