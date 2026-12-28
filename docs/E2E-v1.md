@@ -57,7 +57,7 @@
 
 | 項目 | 原因 | 處理 |
 |------|------|------|
-| 真實 Tron Nile 節點的行為（出塊延遲、確認數、手續費資源、節點限流） | 自動化使用假節點，只驗證本服務對節點回應的處理 | 見第 3 節 |
+| 真實 Tron Nile 節點的行為（出塊延遲、確認數、手續費資源、節點限流） | `go test` 使用假節點，只驗證本服務對節點回應的處理 | 讀鏈與入帳由 `nile-deposit-test` 工作流程驗證（見 2.5），其餘見第 3 節 |
 | 綠界測試站的付款頁、3D 驗證與實際回調 | 自動化使用假綠界，只驗證簽章、查詢與入帳邏輯 | 見第 4 節 |
 | App、營運後台、商戶後台的畫面 | 範圍僅限後端與 API；`e2e/` 目前只有登入相關的 Playwright 與 Maestro 腳本，不涵蓋下列畫面 | 見第 5 節 |
 
@@ -116,6 +116,17 @@ go test -count=1 -v -run TestE2EJourney ./cmd/v1-p2p-exchange-service/internal/s
 - 旅程 12 個步驟全部 `PASS`；未設定 `TEST_NATS_URL` 時，步驟 12 為 `SKIP`，其餘 `PASS`。
 - 全部測試設定齊全時，不應有任何 `SKIP` 與 `FAIL`。
 - 任何一步失敗會停止旅程（後續步驟依賴前一步的資料），輸出會指出失敗的步驟與斷言。
+
+### 2.5 Nile 真實節點的充值測試
+
+`.github/workflows/nile-deposit-test.yml` 每週與手動觸發，不需要錢包或私鑰：從 Nile 上最近的 USDT 轉帳挑一個收款地址，以正式程式查詢轉入、驗證固化收據並入帳，再重跑一次確認不重複入帳。本機可連線 Nile 時也能執行：
+
+```bash
+cd backend
+TEST_DATABASE_DSN=<dsn> go test -tags nile -count=1 -v -run '^TestNile' ./cmd/v1-p2p-exchange-service/internal/service/crypto_deposit/
+```
+
+它不涵蓋由錢包轉入本系統配發的地址，也不涵蓋 App 畫面，這兩項仍依 N-1 至 N-5 手動驗證。
 
 ---
 

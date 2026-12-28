@@ -1,0 +1,43 @@
+name: nile-deposit-test
+
+# 以 Tron Nile 測試網的真實節點驗證充值讀鏈與入帳；只讀取鏈上既有交易，不需要錢包與私鑰
+on:
+  workflow_dispatch:
+  schedule:
+    # 每週一 04:00（台灣時間）
+    - cron: '0 20 * * 0'
+
+permissions:
+  contents: read
+
+jobs:
+  deposit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TEST_DATABASE_DSN: postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Run Nile tests
+        working-directory: backend
+        run: go test -tags nile -count=1 -v -run '^TestNile' ./cmd/v1-p2p-exchange-service/internal/service/crypto_deposit/
