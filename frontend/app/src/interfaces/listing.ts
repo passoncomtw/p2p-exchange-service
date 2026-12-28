@@ -35,3 +35,11 @@ export interface ListListingsParams {
 export interface ListListingsResponse<T extends ListingItem = ListingItem> {
   list: T[];
 }
+
+/** 使用者的交易方向 */
+export type TradeSide = 'buy' | 'sell';
+
+export interface ListingList {
+  listings: MarketListingItem[];
+  hasMore: boolean;
+}

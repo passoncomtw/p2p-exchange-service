@@ -1,32 +1,40 @@
 import * as React from 'react';
 import { Alert, AppState, Clipboard, Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { useAppDispatch } from '@/navigation/store/hooks';
-import { walletApi } from '@/apis/walletApi';
+import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { CopyIcon } from '@/components/icons';
 import { Button, Card, Chip, Hint, Loading, Num, Row, Screen } from '@/components/kit';
 import { FIAT_DEPOSIT_STATUS } from '@/constants/fiatDeposit';
 import { WALLET_EVENTS } from '@/constants/realtime';
-import { useFocusData } from '@/hooks/useFocusData';
+import { useFocusReload } from '@/hooks/useFocusReload';
 import { useRealtimeReload } from '@/hooks/useRealtimeReload';
-import { notifyApiFailure } from '@/navigation/store/actions/notifyApiFailure';
-import { pushNotification } from '@/navigation/store/slices/notificationSlice';
+import type { FiatDepositItem } from '@/interfaces/wallet';
+import {
+  cancelFiatDepositRequest,
+  fetchFiatDepositRequest,
+  fetchFiatPaymentUrlRequest,
+} from '@/navigation/store/actions/walletActions';
+import { clearFiatPaymentUrl } from '@/navigation/store/slices/walletSlice';
 import { colors, fonts, fontSize, spacing, textStyles } from '@/theme';
 import { formatOptionalTwd, formatOptionalUsdt, formatTwd } from '@/utils/decimal';
 
 export default function FiatDepositScreen({ route }: any) {
   const { id } = route.params;
+  const dispatch = useAppDispatch();
   const navigation = useNavigation<any>();
   const back = () => navigation.popTo('Tabs', { screen: 'Wallet' });
 
-  const loader = React.useCallback(() => walletApi.getFiatDeposit(id), [id]);
-  const { data: deposit, loading, reload } = useFocusData(loader);
+  const { data: deposit, loading, error } = useAppSelector((s) => s.wallet.fiatDepositById[id]) ?? {};
+  const reload = React.useCallback(() => {
+    dispatch(fetchFiatDepositRequest(id));
+  }, [dispatch, id]);
+  useFocusReload(reload);
   useRealtimeReload(reload, WALLET_EVENTS);
 
   if (!deposit) {
     return (
       <Screen title="充值訂單" onBack={back}>
-        {loading ? <Loading /> : <Hint>無法取得充值訂單</Hint>}
+        {error ? <Hint>無法取得充值訂單</Hint> : <Loading />}
       </Screen>
     );
   }
@@ -38,60 +46,50 @@ export default function FiatDepositScreen({ route }: any) {
   );
 }
 
-function useCancelDeposit(deposit: DepositProps['deposit'], onBack: () => void, onRefresh?: () => void) {
-  const [cancelling, setCancelling] = React.useState(false);
+function useCancelDeposit(id: number) {
   const dispatch = useAppDispatch();
+  const cancelling = useAppSelector((s) => s.wallet.cancellingFiatDeposit);
 
   const cancel = () => {
     Alert.alert('確認取消', '取消後鎖定的 USDT 將解除，此操作無法復原。', [
       { text: '繼續等待', style: 'cancel' },
-      {
-        text: '取消訂單',
-        style: 'destructive',
-        onPress: async () => {
-          setCancelling(true);
-          try {
-            await walletApi.cancelFiatDeposit(deposit.id);
-            dispatch(pushNotification({ type: 'success', message: '充值訂單已取消' }));
-            onRefresh?.();
-            onBack();
-          } catch (e: any) {
-            dispatch(notifyApiFailure(e, '取消失敗'));
-          } finally {
-            setCancelling(false);
-          }
-        },
-      },
+      { text: '取消訂單', style: 'destructive', onPress: () => dispatch(cancelFiatDepositRequest(id)) },
     ]);
   };
 
   return { cancel, cancelling };
 }
 
-function CardDeposit({ deposit, onBack, refreshing, onRefresh }: DepositProps) {
-  const [used, setUsed] = React.useState(false);
-  const [paymentUrl, setPaymentUrl] = React.useState<string | null>(null);
-  const [refreshing2, setRefreshing2] = React.useState(false);
+/** 付款連結 5 分鐘內有效且只能開啟一次，進入與離開畫面時都清除 */
+function usePaymentUrl(id: number) {
   const dispatch = useAppDispatch();
-  const { cancel, cancelling } = useCancelDeposit(deposit, onBack, onRefresh);
+  const payment = useAppSelector((s) => s.wallet.fiatPayment);
+  const loading = useAppSelector((s) => s.wallet.fiatPaymentLoading);
+
+  const clear = React.useCallback(() => {
+    dispatch(clearFiatPaymentUrl());
+  }, [dispatch]);
+  React.useEffect(() => {
+    clear();
+    return clear;
+  }, [clear]);
+
+  return {
+    paymentUrl: payment?.id === id ? payment.paymentUrl : null,
+    loading,
+    fetch: () => dispatch(fetchFiatPaymentUrlRequest(id)),
+    clear,
+  };
+}
+
+function CardDeposit({ deposit, onBack, refreshing, onRefresh }: DepositProps) {
+  const { paymentUrl, loading: paymentUrlLoading, fetch: fetchPaymentUrl, clear: clearPaymentUrl } = usePaymentUrl(deposit.id);
+  const { cancel, cancelling } = useCancelDeposit(deposit.id);
 
   const pending = deposit.status === 'pending';
 
-  const fetchPaymentUrl = async () => {
-    setRefreshing2(true);
-    try {
-      const result = await walletApi.refreshFiatDepositPaymentURL(deposit.id);
-      setPaymentUrl(result.paymentUrl);
-    } catch (e: any) {
-      dispatch(notifyApiFailure(e, '取得付款連結失敗'));
-    } finally {
-      setRefreshing2(false);
-    }
-  };
-
-  const pay = async () => {
+  const pay = () => {
     if (!paymentUrl) return;
-    setUsed(true);
     // 開啟系統瀏覽器，確保信用卡輸入鍵盤正常運作（in-app browser 有相容問題）
     const subscription = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
@@ -100,7 +98,7 @@ function CardDeposit({ deposit, onBack, refreshing, onRefresh }: DepositProps) {
       }
     });
     Linking.openURL(paymentUrl);
-    setPaymentUrl(null);
+    clearPaymentUrl();
   };
 
   return (
@@ -112,9 +110,9 @@ function CardDeposit({ deposit, onBack, refreshing, onRefresh }: DepositProps) {
       onRefresh={onRefresh}
       footer={
         <>
-          {pending && paymentUrl && !used ? <Button label="前往綠界付款" onPress={pay} /> : null}
+          {pending && paymentUrl ? <Button label="前往綠界付款" onPress={pay} /> : null}
           {pending && !paymentUrl ? (
-            <Button label="取得付款連結" variant="outline" onPress={fetchPaymentUrl} loading={refreshing2} />
+            <Button label="取得付款連結" variant="outline" onPress={fetchPaymentUrl} loading={paymentUrlLoading} />
           ) : null}
           {pending ? (
             <Button label="取消訂單" variant="outline" onPress={cancel} loading={cancelling} />
@@ -128,7 +126,7 @@ function CardDeposit({ deposit, onBack, refreshing, onRefresh }: DepositProps) {
 
 function AtmDeposit({ deposit, onBack, refreshing, onRefresh }: DepositProps) {
   const [copied, setCopied] = React.useState('');
-  const { cancel, cancelling } = useCancelDeposit(deposit, onBack, onRefresh);
+  const { cancel, cancelling } = useCancelDeposit(deposit.id);
   const pending = deposit.status === 'pending';
 
   const rows = pending
@@ -190,7 +188,7 @@ function AtmDeposit({ deposit, onBack, refreshing, onRefresh }: DepositProps) {
 }
 
 type DepositProps = {
-  deposit: Awaited<ReturnType<typeof walletApi.getFiatDeposit>>;
+  deposit: FiatDepositItem;
   onBack: () => void;
   refreshing?: boolean;
   onRefresh?: () => void;

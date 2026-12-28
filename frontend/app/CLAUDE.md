@@ -25,7 +25,7 @@
 |---------|---------|
 | 所有 `*Failure` action | `errorSaga` 統一 dispatch `pushNotification({ type: 'error', message })`，不處理登出 |
 | 各 saga 成功路徑 | 各自 dispatch `pushNotification({ type: 'success', message })` |
-| 直接 API call 的 screen | 成功時 dispatch `pushNotification`，catch 內 dispatch `notifyApiFailure(error, '下單失敗')` |
+| 相同錯誤尚未確認 | `errorSaga` 不重複推送，斷線時多份資料同時失敗只顯示一次 |
 | 登入過期（非登入、註冊請求的 401） | `httpClient` 攔截器 dispatch `logoutRequest({ sessionExpired: true })`，由 `logoutSaga` 提示一次；上述兩者不重複通知 |
 
 ## 使用規範
@@ -38,13 +38,22 @@
 3. API 成功/失敗訊息一律透過 `pushNotification` 進入佇列
 
 ```ts
-// 正確：在 screen 的 try/catch 裡
-dispatch(pushNotification({ type: 'success', message: '操作成功' }))
-dispatch(notifyApiFailure(error, '操作失敗'))
-
 // 正確：在 saga 的成功路徑裡
 yield put(pushNotification({ type: 'success', message: '掛單建立成功' }))
+// 正確：失敗只 dispatch *Failure，由 errorSaga 通知
+yield put(createOrderFailure(handleSagaError(error, '下單失敗')))
 ```
+
+# 資料流
+
+所有 API 一律走「畫面 -> action -> saga -> API -> reducer」，`screens`、`hooks`、`components` 不得直接呼叫 `*Api`。
+
+- 畫面以 `useFocusReload` 在取得焦點時 dispatch `*Request`，以 `useRealtimeReload` 接即時更新，資料從 store 讀取。
+- 讀取用 `sagas/requestHelpers.ts` 的 `fetchResource`，狀態用 `slices/resource.ts` 的 `Resource`；詳情類以 id 為 key 存放，並以 `takeLatestBy` 監聽。
+- 會變更資料的操作用 `takeLeading` 防止重複送出；`takeLatest` 只取消 saga，已送出的請求不會收回。逾時不自動重送。
+- 成功後的導頁放 `src/navigation/navigationActions.ts`，只有使用者仍停留在送出操作的畫面才導頁。
+- 限額、費用與格式檢查放 `src/rules/` 的純函式，畫面與測試共用。
+- 實名送審的身分證字號與照片不得寫入 state 或 log；DevTools 由 `devToolsSanitizer.ts` 過濾。
 
 # 登入狀態保存
 

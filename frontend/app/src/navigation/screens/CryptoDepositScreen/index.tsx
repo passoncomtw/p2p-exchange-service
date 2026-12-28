@@ -1,19 +1,17 @@
 import * as React from 'react';
 import { Clipboard, StyleSheet, Text, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect } from '@react-navigation/native';
 import QRCode from 'react-native-qrcode-svg';
-import { exchangeRateApi } from '@/apis/exchangeRateApi';
-import { kycApi } from '@/apis/kycApi';
-import { systemSettingsApi } from '@/apis/systemSettingsApi';
-import { walletApi } from '@/apis/walletApi';
 import CurrencySelect from '@/components/CurrencySelect';
 import { Bullets, Button, Card, ErrorText, Field, Hint, Loading, Num, Row, Screen, Segmented } from '@/components/kit';
-import { isKycApproved } from '@/constants/kyc';
-import { useFocusData } from '@/hooks/useFocusData';
+import { useFocusReload } from '@/hooks/useFocusReload';
 import KycScreen from '@/navigation/screens/KycScreen';
-import { useAppDispatch } from '@/navigation/store/hooks';
-import { notifyApiFailure } from '@/navigation/store/actions/notifyApiFailure';
-import { pushNotification } from '@/navigation/store/slices/notificationSlice';
+import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
+import { fetchKycRequest } from '@/navigation/store/actions/kycActions';
+import { fetchExchangeRateRequest, fetchSettingsRequest } from '@/navigation/store/actions/settingsActions';
+import { createFiatDepositRequest, fetchCryptoDepositInfoRequest } from '@/navigation/store/actions/walletActions';
+import { selectKycApproved } from '@/navigation/store/selectors';
+import { getUsableRate, validateFiatDepositAmount } from '@/rules/fiatDepositRules';
 import type { CryptoDepositInfo } from '@/interfaces/wallet';
 import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
 import { formatUsdt, twdToUsdt } from '@/utils/decimal';
@@ -29,70 +27,52 @@ const TABS: { value: Tab; label: string }[] = [
 
 export default function CryptoDepositScreen() {
   const dispatch = useAppDispatch();
-  const navigation = useNavigation<any>();
   const [tab, setTab] = React.useState<Tab>('chain');
   const [amount, setAmount] = React.useState('');
 
-  const kycLoader = React.useCallback(() => kycApi.getStatus(), []);
-  const { data: kyc, loading, reload: reloadKyc } = useFocusData(kycLoader);
-  const [submitting, setSubmitting] = React.useState(false);
-  const passed = isKycApproved(kyc?.status);
+  const { data: kyc, error: kycError } = useAppSelector((s) => s.kyc.status);
+  const passed = useAppSelector(selectKycApproved);
+  const settings = useAppSelector((s) => s.settings.system.data);
+  const { data: exchangeRate, error: rateError } = useAppSelector((s) => s.settings.exchangeRate);
+  const { data: info, error: infoError } = useAppSelector((s) => s.wallet.depositInfo);
+  const submitting = useAppSelector((s) => s.wallet.creatingFiatDeposit);
 
-  const settingsLoader = React.useCallback(() => systemSettingsApi.get(), []);
-  const { data: settings } = useFocusData(settingsLoader);
+  const reload = React.useCallback(() => {
+    dispatch(fetchKycRequest());
+    dispatch(fetchSettingsRequest());
+    dispatch(fetchExchangeRateRequest());
+  }, [dispatch]);
+  useFocusReload(reload);
 
-  // 匯率取自後端；讀取失敗或不可用時不能建立充值訂單，不影響鏈上充值
-  const rateLoader = React.useCallback(() => exchangeRateApi.get(), []);
-  const { data: exchangeRate, loading: rateLoading } = useFocusData(rateLoader);
+  // 未通過實名不取得充值地址；通過後才讀取
+  const reloadInfo = React.useCallback(() => {
+    if (passed) dispatch(fetchCryptoDepositInfoRequest());
+  }, [dispatch, passed]);
+  useFocusReload(reloadInfo);
 
-  // 未通過實名不取得充值地址
-  const infoLoader = React.useCallback(
-    async () => (passed ? walletApi.getCryptoDepositInfo() : null),
-    [passed],
-  );
-  const { data: info, loading: infoLoading } = useFocusData(infoLoader);
+  // 建立訂單後會離開畫面，返回時不保留上一筆金額
+  useFocusEffect(React.useCallback(() => () => setAmount(''), []));
 
   if (!kyc) {
-    return <Screen title="充值 USDT">{loading ? <Loading /> : <Hint>無法取得充值資訊</Hint>}</Screen>;
+    return <Screen title="充值 USDT">{kycError ? <Hint>無法取得充值資訊</Hint> : <Loading />}</Screen>;
   }
   if (!passed) return <KycScreen note="完成實名檢查後才能充值" />;
 
-  const rate = exchangeRate?.available && exchangeRate.rate ? exchangeRate.rate : null;
+  // 匯率不可用時不能建立充值訂單，不影響鏈上充值
+  const rate = getUsableRate(exchangeRate);
   const topupMin = settings?.cardDepositMinFiat ?? 100;
   const topupMax = settings?.cardDepositMaxFiat ?? 50000;
-  const error = (() => {
-    if (amount === '') return '';
-    if (!/^\d+$/.test(amount)) return '請輸入整數金額';
-    const value = Number(amount);
-    return value < topupMin || value > topupMax
-      ? `金額須介於 NT$ ${topupMin.toLocaleString()} – ${topupMax.toLocaleString()}`
-      : '';
-  })();
+  const error = validateFiatDepositAmount(amount, { min: topupMin, max: topupMax });
   const valid = amount !== '' && !error && rate !== null;
   const rateStatus = () => {
     if (rate !== null && exchangeRate?.updatedAt) return `更新於 ${formatShortTime(exchangeRate.updatedAt)}`;
     if (exchangeRate) return '超過 3 小時未更新，暫停充值';
-    return rateLoading ? '載入中' : '無法取得匯率';
+    return rateError ? '無法取得匯率' : '載入中';
   };
   const usdt = valid ? twdToUsdt(amount, rate) : '0';
 
-  const createDeposit = async () => {
-    setSubmitting(true);
-    try {
-      const method = tab === 'bank' ? 'atm' : 'credit';
-      const deposit = await walletApi.fiatDeposit({ amount, method });
-      setAmount('');
-      const msg = method === 'atm' ? '充值訂單已建立，請依畫面指示匯款' : '充值訂單已建立，請於 30 分鐘內完成付款';
-      dispatch(pushNotification({ type: 'success', message: msg }));
-      navigation.navigate('FiatDeposit', { id: deposit.id });
-    } catch (e: any) {
-      const status = e?.response?.status;
-      dispatch(notifyApiFailure(e, '建立充值訂單失敗'));
-      if (status === 403) reloadKyc();
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  const createDeposit = () =>
+    dispatch(createFiatDepositRequest({ amount, method: tab === 'bank' ? 'atm' : 'credit' }));
 
   return (
     <Screen
@@ -114,10 +94,10 @@ export default function CryptoDepositScreen() {
       {tab === 'chain' ? (
         info ? (
           <ChainDeposit info={info} />
-        ) : infoLoading ? (
-          <Loading />
-        ) : (
+        ) : infoError ? (
           <Hint>無法取得充值地址</Hint>
+        ) : (
+          <Loading />
         )
       ) : (
         <>

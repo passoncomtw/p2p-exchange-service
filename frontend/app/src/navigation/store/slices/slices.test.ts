@@ -5,6 +5,7 @@ import { fetchWalletsRequest } from '../actions/walletActions';
 import rootReducer from '../rootReducer';
 import authReducer, { clearError, loginCancelled, logout, registerSuccess, sessionRestored, updateUser } from './authSlices';
 import notificationReducer, { popNotification, pushNotification } from './notificationSlice';
+import { emptyResource } from './resource';
 import walletReducer, { setSelectedCurrency } from './walletSlice';
 
 const unknownAction = { type: 'test/unknown' };
@@ -28,6 +29,7 @@ describe('未知 action', () => {
       state: walletReducer(undefined, unknownAction),
       expected: {
         wallets: [],
+        walletsLoaded: false,
         walletsLoading: false,
         walletsError: null,
         ledgers: [],
@@ -35,6 +37,17 @@ describe('未知 action', () => {
         ledgersLoading: false,
         ledgersError: null,
         selectedCurrency: 'USDT',
+        withdrawals: emptyResource(),
+        fiatDeposits: emptyResource(),
+        cryptoDeposits: emptyResource(),
+        depositInfo: emptyResource(),
+        withdrawInfo: emptyResource(),
+        withdrawing: false,
+        fiatDepositById: {},
+        creatingFiatDeposit: false,
+        cancellingFiatDeposit: false,
+        fiatPayment: null,
+        fiatPaymentLoading: false,
       },
     },
     {

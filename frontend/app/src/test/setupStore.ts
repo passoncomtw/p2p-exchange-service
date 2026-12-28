@@ -24,8 +24,9 @@ function installFakeServer() {
       pendingRequests.push({ config, resolve, reject });
     });
 
-  const takePending = (url: string): PendingRequest => {
-    const index = pendingRequests.findIndex(({ config }) => config.url === url);
+  const takePending = (url: string, order: 'oldest' | 'newest' = 'oldest'): PendingRequest => {
+    const isTarget = ({ config }: PendingRequest) => config.url === url;
+    const index = order === 'oldest' ? pendingRequests.findIndex(isTarget) : pendingRequests.findLastIndex(isTarget);
     if (index < 0) throw new Error(`沒有等待回應的請求：${url}`);
     return pendingRequests.splice(index, 1)[0];
   };
@@ -61,16 +62,15 @@ export function setupStore(preloaded: Partial<RootState> = {}) {
     advance,
     flush,
     getState: store.getState,
-    dispatchThunk: store.dispatch,
     countOf: (type: string) => dispatchedTypes.filter((dispatched) => dispatched === type).length,
     /** 送出 action 並等到同步可完成的步驟都執行完 */
     async dispatch(action: UnknownAction) {
       store.dispatch(action);
       await flush();
     },
-    /** 成功回應最早送出且尚未回應的同網址請求 */
-    async reply(url: string, data: unknown) {
-      const { config, resolve } = takePending(url);
+    /** 成功回應尚未回應的同網址請求，預設為最早送出的一筆 */
+    async reply(url: string, data: unknown, order?: 'oldest' | 'newest') {
+      const { config, resolve } = takePending(url, order);
       resolve({
         status: 200,
         statusText: 'OK',
@@ -86,5 +86,13 @@ export function setupStore(preloaded: Partial<RootState> = {}) {
       reject(httpError(status, { code: 'ERROR', message, data: null }, config));
       await flush();
     },
+    /** 最早送出且尚未回應的同網址請求逾時或斷線 */
+    async replyConnectionError(url: string, error: Error) {
+      takePending(url).reject(error);
+      await flush();
+    },
+    /** 已送出的同網址請求數 */
+    requestCountOf: (url: string) => requests.filter((config) => config.url === url).length,
+    messages: () => store.getState().notification.queue.map(({ message }) => message),
   };
 }

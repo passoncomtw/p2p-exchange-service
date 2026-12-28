@@ -2,16 +2,15 @@ import * as React from 'react';
 import { Alert, Clipboard, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { p2pOrdersApi } from '@/apis/p2pOrdersApi';
 import { CheckIcon, CloseIcon, CopyIcon } from '@/components/icons';
 import { Button, Card, Hint, Loading, Num, Row, Screen } from '@/components/kit';
 import { ACTIVE_ORDER_STATUSES, ORDER_STATUS_META, displayMerchantName, flowText, sideLabel } from '@/constants/orderStatus';
 import { useCountdown } from '@/hooks/useCountdown';
-import { useFocusData } from '@/hooks/useFocusData';
+import { useFocusReload } from '@/hooks/useFocusReload';
 import { useRealtimeReload } from '@/hooks/useRealtimeReload';
 import { ORDER_EVENTS } from '@/constants/realtime';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
-import { notifyApiFailure } from '@/navigation/store/actions/notifyApiFailure';
+import { cancelOrderRequest, confirmOrderRequest, fetchOrderRequest } from '@/navigation/store/actions/orderActions';
 import { pushNotification } from '@/navigation/store/slices/notificationSlice';
 import type { Order, OrderPaymentMethod } from '@/interfaces/order';
 import { colors, fonts, fontSize, spacing, textStyles } from '@/theme';
@@ -28,52 +27,27 @@ export default function V1OrderDetailScreen() {
   const orderId: number = useRoute<any>().params?.id;
   const dispatch = useAppDispatch();
   const userId = useAppSelector((s) => s.auth.user?.id);
-  const [acting, setActing] = React.useState(false);
+  const { data: order, loading, error } = useAppSelector((s) => s.orders.byId[orderId]) ?? {};
+  const acting = useAppSelector((s) => s.orders.acting);
 
-  const loader = React.useCallback(async () => {
-    const order = await p2pOrdersApi.getById(orderId);
-    return { order, merchantName: displayMerchantName(order) };
-  }, [orderId]);
-  const { data, loading, reload } = useFocusData(loader);
+  const reload = React.useCallback(() => {
+    dispatch(fetchOrderRequest(orderId));
+  }, [dispatch, orderId]);
+  useFocusReload(reload);
   useRealtimeReload(reload, ORDER_EVENTS);
 
-  if (!data) {
-    return <Screen title="訂單">{loading ? <Loading /> : <Hint>無法取得訂單</Hint>}</Screen>;
+  if (!order) {
+    return <Screen title="訂單">{error ? <Hint>無法取得訂單</Hint> : <Loading />}</Screen>;
   }
-
-  const cancel = async () => {
-    setActing(true);
-    try {
-      await p2pOrdersApi.cancel(data.order.id, '');
-      dispatch(pushNotification({ type: 'success', message: '訂單已取消' }));
-    } catch (e: any) {
-      dispatch(notifyApiFailure(e, '操作失敗'));
-    } finally {
-      await reload();
-      setActing(false);
-    }
-  };
-
-  const confirm = async () => {
-    setActing(true);
-    try {
-      await p2pOrdersApi.confirm(data.order.id);
-      dispatch(pushNotification({ type: 'success', message: '已確認放行' }));
-    } catch (e: any) {
-      dispatch(notifyApiFailure(e, '操作失敗'));
-    } finally {
-      await reload();
-      setActing(false);
-    }
-  };
 
   return (
     <OrderStage
-      {...data}
-      userSells={data.order.sellerId === userId}
+      order={order}
+      merchantName={displayMerchantName(order)}
+      userSells={order.sellerId === userId}
       acting={acting}
-      onCancel={cancel}
-      onConfirm={confirm}
+      onCancel={() => dispatch(cancelOrderRequest(order.id))}
+      onConfirm={() => dispatch(confirmOrderRequest(order.id))}
       reload={reload}
       refreshing={loading}
     />

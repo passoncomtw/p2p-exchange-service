@@ -49,8 +49,10 @@ export interface Order {
   paymentMethod: OrderPaymentMethod | null;
 }
 
+export type OrderRole = 'buyer' | 'seller';
+
 export interface ListOrdersParams {
-  role?: 'buyer' | 'seller';
+  role?: OrderRole;
   status?: string;
   limit?: number;
   offset?: number;
@@ -62,10 +64,20 @@ export interface ListOrdersResponse {
   cancelledToday: number;
 }
 
+/** 買賣兩方合併後的訂單列表，由新到舊 */
+export interface OrderList {
+  orders: Order[];
+  hasMore: boolean;
+}
+
+/** 下單次數限制的目前用量 */
+export interface OrderUsage {
+  activeOrders: number;
+  cancelledToday: number;
+}
+
 export interface CreateOrderParams {
   listingId: number;
   /** 新台幣金額（元），正整數字串；可得 USDT 由後端依單價換算 */
   fiatAmount: string;
 }
-
-

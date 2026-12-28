@@ -1,13 +1,16 @@
+import { fetchUntilExhausted, MAX_PAGE_SIZE } from './fetchUpTo';
 import { httpClientWithAuth } from './httpClient';
 import type { ApiResponse } from '@/interfaces/store';
 import type {
   Order,
+  OrderList,
+  OrderRole,
   ListOrdersParams,
   ListOrdersResponse,
   CreateOrderParams,
 } from '@/interfaces/order';
 
-const listByRole = async (params: ListOrdersParams): Promise<ListOrdersResponse> => {
+const fetchPage = async (params: ListOrdersParams): Promise<ListOrdersResponse> => {
   const response = await httpClientWithAuth.getWithToken<ApiResponse<ListOrdersResponse>>(
     '/app/orders',
     { params }
@@ -16,19 +19,22 @@ const listByRole = async (params: ListOrdersParams): Promise<ListOrdersResponse>
 };
 
 export const p2pOrdersApi = {
-  // 後端不帶 role 的查詢會失敗，未指定時分別查詢買賣兩方後合併
-  // cancelledToday 不受 role 影響，取 buyer 查詢的值
-  list: async (params?: ListOrdersParams): Promise<ListOrdersResponse> => {
-    if (params?.role) return listByRole(params);
-    const [bought, sold] = await Promise.all([
-      listByRole({ ...params, role: 'buyer' }),
-      listByRole({ ...params, role: 'seller' }),
-    ]);
+  // 後端不帶 role 的查詢會失敗，因此分別查詢買賣兩方後合併；兩方各取 limit 筆，超過單次上限時分批
+  list: async (limit: number): Promise<OrderList> => {
+    const listByRole = (role: OrderRole) =>
+      fetchUntilExhausted(limit, async (pageLimit, offset) =>
+        (await fetchPage({ role, limit: pageLimit, offset })).list ?? [],
+      );
+    const [bought, sold] = await Promise.all([listByRole('buyer'), listByRole('seller')]);
     return {
-      list: [...bought.list, ...sold.list].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-      cancelledToday: bought.cancelledToday,
+      orders: [...bought, ...sold].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      // 任一方取滿代表可能還有更舊的訂單
+      hasMore: bought.length >= limit || sold.length >= limit,
     };
   },
+
+  /** 下單前檢查用：本人買入的訂單與今日取消次數 */
+  listBought: (): Promise<ListOrdersResponse> => fetchPage({ role: 'buyer', limit: MAX_PAGE_SIZE }),
 
   getById: async (id: number): Promise<Order> => {
     const response = await httpClientWithAuth.getWithToken<ApiResponse<Order>>(

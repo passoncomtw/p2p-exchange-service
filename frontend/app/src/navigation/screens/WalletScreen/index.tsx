@@ -1,15 +1,19 @@
 import * as React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { walletApi } from '@/apis/walletApi';
 import CurrencySelect from '@/components/CurrencySelect';
 import { Button, Chip, Hint, Num, Screen } from '@/components/kit';
 import { buildFundRecords } from '@/constants/walletRecords';
-import { useFocusData } from '@/hooks/useFocusData';
+import { useFocusReload } from '@/hooks/useFocusReload';
 import { useRealtimeReload } from '@/hooks/useRealtimeReload';
 import { BALANCE_EVENTS } from '@/constants/realtime';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
-import { fetchLedgersRequest, fetchWalletsRequest } from '@/navigation/store/actions/walletActions';
+import {
+  fetchFundRecordsRequest,
+  fetchLedgersRequest,
+  fetchWalletsRequest,
+} from '@/navigation/store/actions/walletActions';
+import { selectHasMoreRecords, selectUsdtWallet } from '@/navigation/store/selectors';
 import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
 import { formatUsdt } from '@/utils/decimal';
 import { formatShortTime } from '@/utils/format';
@@ -19,34 +23,24 @@ const PAGE_SIZE = 30;
 export default function WalletScreen() {
   const dispatch = useAppDispatch();
   const navigation = useNavigation<any>();
-  const { wallets, walletsLoading, ledgers, ledgersTotal } = useAppSelector((s) => s.wallet);
-  const wallet = wallets.find((w) => w.currency === 'USDT');
+  const { walletsLoading, ledgers, withdrawals, fiatDeposits, cryptoDeposits } = useAppSelector(
+    (s) => s.wallet,
+  );
+  const wallet = useAppSelector(selectUsdtWallet);
   const [limit, setLimit] = React.useState(PAGE_SIZE);
 
-  const loader = React.useCallback(async () => {
+  const reload = React.useCallback(() => {
     dispatch(fetchWalletsRequest());
     dispatch(fetchLedgersRequest({ currency: 'USDT', limit }));
-    const [withdrawals, topups, deposits] = await Promise.all([
-      walletApi.listCryptoWithdrawals(limit, 0),
-      walletApi.listFiatDeposits(limit, 0),
-      walletApi.listCryptoDeposits(limit, 0),
-    ]);
-    return {
-      withdrawals: withdrawals.list,
-      topups: topups.list,
-      deposits: deposits.list,
-      hasMore: [withdrawals.total, topups.total, deposits.total].some((total) => total > limit),
-    };
+    dispatch(fetchFundRecordsRequest({ limit }));
   }, [dispatch, limit]);
-  const { data, reload } = useFocusData(loader);
+  useFocusReload(reload);
   useRealtimeReload(reload, BALANCE_EVENTS);
 
-  const withdrawals = data?.withdrawals ?? [];
-  const topups = data?.topups ?? [];
-  const deposits = data?.deposits ?? [];
+  const topups = fiatDeposits.data?.list ?? [];
   const openTopups = topups.filter((t) => t.status === 'pending');
-  const records = buildFundRecords(ledgers, withdrawals, topups, deposits);
-  const hasMore = ledgersTotal > limit || Boolean(data?.hasMore);
+  const records = buildFundRecords(ledgers, withdrawals.data?.list ?? [], topups, cryptoDeposits.data?.list ?? []);
+  const hasMore = useAppSelector((s) => selectHasMoreRecords(s, limit));
 
   return (
     <Screen refreshing={walletsLoading} onRefresh={reload} contentStyle={styles.content}>
