@@ -182,15 +182,16 @@ func newKYCHarness(t *testing.T, keyEnabled bool) *kycHarness {
 	suspensions := ordersuspensionrepo.New()
 	kycSvc := kyc_service.New(settings, kycrepo.New(conn), nil)
 	orderSvc := order_service.New(order_service.Params{
-		DB:             conn,
-		OrderRepo:      orderrepo.New(conn),
-		ListingRepo:    listings,
-		WalletRepo:     wallets,
-		EscrowRepo:     escrowrepo.New(conn),
-		StatusLogRepo:  orderstatuslogrepo.New(conn),
-		SuspensionRepo: suspensions,
-		SettingRepo:    systemsettingrepo.New(conn),
-		KYCRepo:        kycrepo.New(conn),
+		DB:                conn,
+		OrderRepo:         orderrepo.New(conn),
+		ListingRepo:       listings,
+		WalletRepo:        wallets,
+		EscrowRepo:        escrowrepo.New(conn),
+		StatusLogRepo:     orderstatuslogrepo.New(conn),
+		SuspensionRepo:    suspensions,
+		SettingRepo:       systemsettingrepo.New(conn),
+		KYCRepo:           kycrepo.New(conn),
+		PaymentMethodRepo: payments,
 	})
 
 	kycHandler := handlers.NewKYCHandler(kycSvc)

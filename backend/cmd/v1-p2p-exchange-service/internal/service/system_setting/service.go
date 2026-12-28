@@ -108,6 +108,7 @@ func (s *systemSettingService) Update(ctx context.Context, operatorID int64, req
 		if err != nil {
 			return err
 		}
+		keepCollectionSettings(next, before)
 		if err := s.repo.UpdateInTx(ctx, session, next, operatorID); err != nil {
 			return err
 		}
@@ -238,6 +239,14 @@ func fromRequest(req backend_interface.UpdateSystemSettingsRequest) *entity.Syst
 		CardDepositMaxFiat:           req.CardDepositMaxFiat.Decimal,
 		RateSource:                   req.RateSource,
 	}
+}
+
+// keepCollectionSettings 沿用目前的資金歸集設定：後台設定頁不含這些欄位，而更新是整份取代，
+// 不補回會以零值寫入並違反資料庫 CHECK 約束。
+func keepCollectionSettings(next, current *entity.SystemSettings) {
+	next.CollectionMinUsdt = current.CollectionMinUsdt
+	next.CollectionGasRefillTrx = current.CollectionGasRefillTrx
+	next.CollectionMaxRetries = current.CollectionMaxRetries
 }
 
 func toResponse(s *entity.SystemSettings, status *backend_interface.ExchangeRateStatus) *backend_interface.SystemSettingsResponse {

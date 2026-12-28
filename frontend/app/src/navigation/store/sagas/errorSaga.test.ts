@@ -82,6 +82,14 @@ describe('錯誤統一處理 *Failure', () => {
     expect(state.notification.queue).toEqual([]);
   });
 
+  test('相同的錯誤尚未確認時不重複推送，斷線時多份資料同時失敗只提示一次', async () => {
+    const offline = failure({ code: 'ERR_NETWORK', message: '網路連線失敗', statusCode: undefined });
+
+    const { state } = await runErrorSaga(offline, offline, failure({ code: 'ERROR', message: '其他錯誤' }));
+
+    expect(messagesOf(state)).toEqual(['網路連線失敗', '其他錯誤']);
+  });
+
   test('E07 100 個錯誤依序推送 100 則，id 不重複', async () => {
     const messages = Array.from({ length: 100 }, (_, index) => `錯誤 ${index}`);
 
@@ -110,11 +118,22 @@ describe('handleSagaError', () => {
       expected: { code: 'ERR_NETWORK', message: '網路連線失敗，請檢查網路後再試', statusCode: undefined },
     },
     {
+      label: '後端訊息為空字串時使用預設值',
+      error: httpError(500, { message: '' }),
+      expected: { code: 'ERR_BAD_RESPONSE', message: '發生未知錯誤', statusCode: 500 },
+    },
+    {
       label: '兩者皆無時使用預設值',
       error: new Error(''),
       expected: { code: 'UNKNOWN', message: '發生未知錯誤', statusCode: undefined },
     },
   ])('E08 $label', ({ error, expected }) => {
     expect(handleSagaError(error)).toEqual(expected);
+  });
+
+  test('有動作名稱時，程式錯誤顯示動作失敗而不露出技術訊息', () => {
+    expect(handleSagaError(new TypeError('Cannot read properties of null'), '提幣失敗').message).toBe(
+      '提幣失敗，請稍後再試',
+    );
   });
 });

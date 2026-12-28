@@ -39,6 +39,8 @@ export default defineConfig({
         'src/apis/httpClient.ts',
         'src/pkg/utils/**/*.ts',
         'src/shared/validation/**/*.ts',
+        'src/rules/**/*.ts',
+        'src/navigation/navigationActions.ts',
         'src/utils/decimal.ts',
       ],
       exclude: ['**/*.test.ts'],

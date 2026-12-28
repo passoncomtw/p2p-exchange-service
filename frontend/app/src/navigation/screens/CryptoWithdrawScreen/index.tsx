@@ -1,90 +1,60 @@
 import * as React from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
-import { kycApi } from '@/apis/kycApi';
-import { walletApi } from '@/apis/walletApi';
 import CurrencySelect from '@/components/CurrencySelect';
 import { Button, Card, ErrorText, Field, Hint, InlineButton, Loading, Row, Screen } from '@/components/kit';
-import { isKycApproved } from '@/constants/kyc';
-import { useFocusData } from '@/hooks/useFocusData';
+import { useFocusReload } from '@/hooks/useFocusReload';
 import { useRealtimeReload } from '@/hooks/useRealtimeReload';
 import { BALANCE_EVENTS } from '@/constants/realtime';
 import KycScreen from '@/navigation/screens/KycScreen';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
-import { fetchWalletsRequest } from '@/navigation/store/actions/walletActions';
-import { notifyApiFailure } from '@/navigation/store/actions/notifyApiFailure';
-import { pushNotification } from '@/navigation/store/slices/notificationSlice';
+import { fetchKycRequest } from '@/navigation/store/actions/kycActions';
+import {
+  cryptoWithdrawRequest,
+  fetchCryptoWithdrawInfoRequest,
+  fetchWalletsRequest,
+} from '@/navigation/store/actions/walletActions';
+import { selectKycApproved, selectUsdtWallet } from '@/navigation/store/selectors';
+import { getReceiveAmount, toWithdrawableAmount, validateWithdraw } from '@/rules/withdrawRules';
 import { colors, fonts, fontSize, spacing, textStyles } from '@/theme';
-import type { CryptoWithdrawInfo } from '@/interfaces/wallet';
-import { compare, formatUsdt, isPositive, sum } from '@/utils/decimal';
-
-const TRON_ADDRESS_RE = /^T[1-9A-HJ-NP-Za-km-z]{33}$/;
-const AMOUNT_RE = /^\d+(\.\d{1,6})?$/;
+import { formatUsdt, isPositive } from '@/utils/decimal';
 
 export default function CryptoWithdrawScreen() {
   const dispatch = useAppDispatch();
-  const navigation = useNavigation();
-  const wallet = useAppSelector((s) => s.wallet.wallets.find((w) => w.currency === 'USDT'));
-  const available = wallet?.availableBalance ?? '0';
+  const available = useAppSelector(selectUsdtWallet)?.availableBalance ?? '0';
+  const { data: info, error: infoError } = useAppSelector((s) => s.wallet.withdrawInfo);
+  const { data: kyc, error: kycError } = useAppSelector((s) => s.kyc.status);
+  const passed = useAppSelector(selectKycApproved);
+  const submitting = useAppSelector((s) => s.wallet.withdrawing);
 
   const [address, setAddress] = React.useState('');
   const [amount, setAmount] = React.useState('');
-  const [submitting, setSubmitting] = React.useState(false);
 
-  const [info, setInfo] = React.useState<CryptoWithdrawInfo | null>(null);
-
-  const loader = React.useCallback(async () => {
+  const reload = React.useCallback(() => {
     dispatch(fetchWalletsRequest());
-    const [status, withdrawInfo] = await Promise.all([kycApi.getStatus(), walletApi.getCryptoWithdrawInfo()]);
-    setInfo(withdrawInfo);
-    return status;
+    dispatch(fetchKycRequest());
+    dispatch(fetchCryptoWithdrawInfoRequest());
   }, [dispatch]);
-  const { data: kyc, loading, reload } = useFocusData(loader);
+  useFocusReload(reload);
   useRealtimeReload(reload, BALANCE_EVENTS);
 
-  if (!kyc || !info) return <Screen title="提幣">{loading ? <Loading /> : <Hint>無法載入</Hint>}</Screen>;
-  if (!isKycApproved(kyc.status)) return <KycScreen note="完成實名檢查後才能提幣" />;
+  if (!kyc || !info) {
+    return <Screen title="提幣">{kycError || infoError ? <Hint>無法載入</Hint> : <Loading />}</Screen>;
+  }
+  if (!passed) return <KycScreen note="完成實名檢查後才能提幣" />;
 
-  const negate = (value: string) => `-${value}`;
-  const receive =
-    amount !== '' && AMOUNT_RE.test(amount)
-      ? sum([amount, negate(info.fee), negate(info.networkFee)])
-      : null;
-
-  const error = (() => {
-    if (address !== '' && !TRON_ADDRESS_RE.test(address)) {
-      return '地址格式不正確（TRC20 地址為 T 開頭、34 碼）';
-    }
-    if (amount === '') return '';
-    if (/^\d+\.\d{7,}$/.test(amount)) return '最多只能輸入 6 位小數';
-    if (!AMOUNT_RE.test(amount) || !isPositive(amount)) return '請輸入有效數量';
-    if (compare(amount, info.minAmount) < 0) return `最低提幣數量為 ${formatUsdt(info.minAmount)} USDT（含手續費）`;
-    if (!isPositive(sum([amount, negate(info.fee), negate(info.networkFee)]))) return '數量須大於手續費與網路費';
-    if (compare(amount, available) > 0) return '超過可用餘額';
-    return '';
-  })();
+  const receive = getReceiveAmount(amount, info);
+  const error = validateWithdraw({ address, amount }, info, available);
   const valid = address !== '' && amount !== '' && !error;
 
-  const withdraw = async () => {
-    setSubmitting(true);
-    try {
-      await walletApi.cryptoWithdraw({ toAddress: address, amount, expectedFee: info.fee, expectedNetworkFee: info.networkFee });
-      dispatch(pushNotification({ type: 'success', message: '提幣申請已送出' }));
-      dispatch(fetchWalletsRequest());
-      navigation.goBack();
-    } catch (e: any) {
-      dispatch(notifyApiFailure(e, '提幣失敗'));
-      if (e?.response?.status === 409) {
-        // 手續費已變更：重新取得費用，讓使用者依新費用確認
-        try {
-          setInfo(await walletApi.getCryptoWithdrawInfo());
-        } catch {
-          // 取得失敗時保留原畫面，下次進入會重新載入
-        }
-      }
-      setSubmitting(false);
-    }
-  };
+  const withdraw = () =>
+    dispatch(
+      cryptoWithdrawRequest({
+        toAddress: address,
+        amount,
+        expectedFee: info.fee,
+        expectedNetworkFee: info.networkFee,
+      }),
+    );
 
   const confirmWithdraw = () => {
     Alert.alert(
@@ -96,9 +66,6 @@ export default function CryptoWithdrawScreen() {
       ],
     );
   };
-
-  // 「全部」取可用餘額並捨去到鏈上 6 位
-  const fillAll = () => setAmount(/^\d+(\.\d{0,6})?/.exec(available)?.[0] ?? '');
 
   return (
     <Screen
@@ -134,7 +101,7 @@ export default function CryptoWithdrawScreen() {
             mono
             boxStyle={styles.amountBox}
             style={styles.amountInput}
-            right={<InlineButton label="全部" onPress={fillAll} />}
+            right={<InlineButton label="全部" onPress={() => setAmount(toWithdrawableAmount(available))} />}
           />
           <Text style={textStyles.caption}>
             可用 <Text style={textStyles.num}>{formatUsdt(available)}</Text> USDT

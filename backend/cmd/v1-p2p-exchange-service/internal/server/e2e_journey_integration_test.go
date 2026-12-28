@@ -461,6 +461,7 @@ func e2eRunUntil(t *testing.T, what string, run func(ctx context.Context), cond 
 }
 
 func (e *e2eEnv) setTronTrigger() {
+	e.node.SetTRC20Account(e2eHotAddr, trontest.JSON(trontest.TRC20AccountJSON(e2eUSDTAddr, "1000000000")))
 	e.node.SetTrigger(func(req trontest.TriggerRequest) trontest.Reply {
 		spec := trontest.LegitSpec(req, time.Now())
 		return trontest.TriggerReply(spec, spec)

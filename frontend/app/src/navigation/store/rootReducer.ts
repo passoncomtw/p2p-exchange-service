@@ -1,10 +1,18 @@
 import { combineReducers, type UnknownAction } from '@reduxjs/toolkit';
 import authReducer, { logout } from './slices/authSlices';
 import walletReducer from './slices/walletSlice';
+import settingsReducer from './slices/settingsSlice';
+import kycReducer from './slices/kycSlice';
+import listingsReducer from './slices/listingsSlice';
+import ordersReducer from './slices/ordersSlice';
 import notificationReducer from './slices/notificationSlice';
 
 const appReducer = combineReducers({
   auth: authReducer,
+  settings: settingsReducer,
+  kyc: kycReducer,
+  listings: listingsReducer,
+  orders: ordersReducer,
   wallet: walletReducer,
   notification: notificationReducer,
 });

@@ -35,3 +35,23 @@ export async function fetchUpTo<T>(
   }
   return { list: pages.flatMap(({ list }) => list ?? []), total: pages[0].total };
 }
+
+/**
+ * 讀取最多 limit 筆，供不回傳 total 的 API 使用：逐批讀取，直到某一批未取滿。
+ * 分批期間新增的資料會讓後面的批次位移而重複，因此以 id 去除重複。
+ */
+export async function fetchUntilExhausted<T extends { id: number }>(
+  limit: number,
+  fetchPage: (limit: number, offset: number) => Promise<T[]>,
+): Promise<T[]> {
+  const itemsById = new Map<number, T>();
+  for (let offset = 0; offset < limit; offset += MAX_PAGE_SIZE) {
+    const pageSize = Math.min(MAX_PAGE_SIZE, limit - offset);
+    const page = await fetchPage(pageSize, offset);
+    page.forEach((item) => {
+      if (!itemsById.has(item.id)) itemsById.set(item.id, item);
+    });
+    if (page.length < pageSize) break;
+  }
+  return [...itemsById.values()];
+}

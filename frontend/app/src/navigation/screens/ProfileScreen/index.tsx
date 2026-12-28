@@ -1,12 +1,12 @@
 import * as React from 'react';
 import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { kycApi } from '@/apis/kycApi';
 import { Button, Card, Chip, Heading, Num, Screen } from '@/components/kit';
 import { KYC_META } from '@/constants/kyc';
-import { useFocusData } from '@/hooks/useFocusData';
+import { useFocusReload } from '@/hooks/useFocusReload';
 import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
 import { logoutRequest } from '@/navigation/store/actions/authActions';
+import { fetchKycRequest } from '@/navigation/store/actions/kycActions';
 import { colors, fontSize, radius, spacing, textStyles } from '@/theme';
 import { maskPhone, normalizePhone } from '@/shared/validation/phone';
 
@@ -17,8 +17,11 @@ export default function ProfileScreen() {
   const account = user?.account ?? '';
   const phone = normalizePhone(account);
 
-  const loader = React.useCallback(() => kycApi.getStatus(), []);
-  const { data: kyc } = useFocusData(loader);
+  const kyc = useAppSelector((s) => s.kyc.status.data);
+  const reload = React.useCallback(() => {
+    dispatch(fetchKycRequest());
+  }, [dispatch]);
+  useFocusReload(reload);
 
   const handleLogout = () => {
     Alert.alert('確認登出', '您確定要登出嗎？', [

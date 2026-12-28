@@ -1,15 +1,16 @@
-import type { ListWalletLedgersParams } from '@/interfaces/wallet';
+import { createAction } from '@reduxjs/toolkit';
+import type { CryptoWithdrawRequest, FiatDepositRequest, ListWalletLedgersParams } from '@/interfaces/wallet';
 
-export const WALLET_ACTIONS = {
-  FETCH_WALLETS_REQUEST: 'wallet/fetchWalletsRequest',
-  FETCH_LEDGERS_REQUEST: 'wallet/fetchLedgersRequest',
-} as const;
+export const fetchWalletsRequest = createAction('wallet/fetchWalletsRequest');
+export const fetchLedgersRequest = createAction<ListWalletLedgersParams>('wallet/fetchLedgersRequest');
+/** 提幣、法幣充值與鏈上充值三種紀錄 */
+export const fetchFundRecordsRequest = createAction<{ limit: number }>('wallet/fetchFundRecordsRequest');
 
-export const fetchWalletsRequest = () => ({
-  type: WALLET_ACTIONS.FETCH_WALLETS_REQUEST,
-});
+export const fetchCryptoDepositInfoRequest = createAction('wallet/fetchCryptoDepositInfoRequest');
+export const fetchCryptoWithdrawInfoRequest = createAction('wallet/fetchCryptoWithdrawInfoRequest');
+export const cryptoWithdrawRequest = createAction<CryptoWithdrawRequest>('wallet/cryptoWithdrawRequest');
 
-export const fetchLedgersRequest = (params: ListWalletLedgersParams) => ({
-  type: WALLET_ACTIONS.FETCH_LEDGERS_REQUEST,
-  payload: params,
-});
+export const fetchFiatDepositRequest = createAction<number>('wallet/fetchFiatDepositRequest');
+export const createFiatDepositRequest = createAction<Required<FiatDepositRequest>>('wallet/createFiatDepositRequest');
+export const cancelFiatDepositRequest = createAction<number>('wallet/cancelFiatDepositRequest');
+export const fetchFiatPaymentUrlRequest = createAction<number>('wallet/fetchFiatPaymentUrlRequest');

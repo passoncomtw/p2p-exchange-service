@@ -27,6 +27,7 @@ var expectedAppRoutes = []string{
 	"GET /app/wallets/fiat/deposits",
 	"GET /app/wallets/fiat/deposits/:id",
 	"POST /app/wallets/fiat/deposits/:id/payment-url",
+	"DELETE /app/wallets/fiat/deposits/:id",
 	"GET /app/wallets/crypto/deposit-info",
 	"GET /app/wallets/crypto/deposits",
 	"GET /app/wallets/crypto/withdraw-info",
@@ -42,6 +43,7 @@ var expectedAppRoutes = []string{
 	"GET /app/orders/:id",
 	"PUT /app/orders/:id/confirm",
 	"PUT /app/orders/:id/cancel",
+	"POST /app/orders/:id/payment",
 	"GET /app/orders/:id/payment",
 }
 
@@ -144,20 +146,18 @@ func TestFiatWithdrawRouteNotMounted(t *testing.T) {
 	}
 }
 
-// TestOrderPaymentRoutesNotMounted v1.0.0 訂單建立即待放行：手動標記付款（PUT /app/orders/:id/pay）
-// 與建立綠界付款（POST /app/orders/:id/payment）都已移除。帶有效 App JWT 呼叫標記付款得 404；
-// 建立付款因同路徑仍保留查詢付款（GET），go-zero 回 405；兩者都不會進入 handler。
-func TestOrderPaymentRoutesNotMounted(t *testing.T) {
+// TestOrderPaymentRoutes 手動標記付款（PUT /app/orders/:id/pay）已移除，帶有效 App JWT 呼叫得 404；
+// 建立與查詢綠界付款（/app/orders/:id/payment，issue #41）存在，未帶 token 得 401。
+func TestOrderPaymentRoutes(t *testing.T) {
 	base := startAppRoutesServer(t, Params{})
 	token := signToken(t, testAppSecret, jwt.MapClaims{"uid": 11})
 
 	if code := sendApp(t, http.MethodPut, base+"/app/orders/1/pay", token); code != http.StatusNotFound {
 		t.Errorf("PUT /app/orders/1/pay with valid token: got %d, want 404", code)
 	}
-	if code := sendApp(t, http.MethodPost, base+"/app/orders/1/payment", token); code != http.StatusNotFound && code != http.StatusMethodNotAllowed {
-		t.Errorf("POST /app/orders/1/payment with valid token: got %d, want 404 or 405", code)
-	}
-	if code := sendApp(t, http.MethodGet, base+"/app/orders/1/payment", ""); code != http.StatusUnauthorized {
-		t.Errorf("GET /app/orders/1/payment without token: got %d, want 401", code)
+	for _, method := range []string{http.MethodPost, http.MethodGet} {
+		if code := sendApp(t, method, base+"/app/orders/1/payment", ""); code != http.StatusUnauthorized {
+			t.Errorf("%s /app/orders/1/payment without token: got %d, want 401", method, code)
+		}
 	}
 }

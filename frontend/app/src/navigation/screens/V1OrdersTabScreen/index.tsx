@@ -1,13 +1,13 @@
 import * as React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { p2pOrdersApi } from '@/apis/p2pOrdersApi';
 import { Button, Card, Chip, Heading, Hint, Loading, Num, Screen, Segmented } from '@/components/kit';
 import { ACTIVE_ORDER_STATUSES, ORDER_STATUS_META, displayMerchantName, flowText, sideLabel } from '@/constants/orderStatus';
-import { useFocusData } from '@/hooks/useFocusData';
+import { useFocusReload } from '@/hooks/useFocusReload';
 import { useRealtimeReload } from '@/hooks/useRealtimeReload';
 import { ORDER_EVENTS } from '@/constants/realtime';
-import { useAppSelector } from '@/navigation/store/hooks';
+import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
+import { fetchOrdersRequest } from '@/navigation/store/actions/orderActions';
 import type { Order } from '@/interfaces/order';
 import { colors, fontSize, spacing, textStyles } from '@/theme';
 import { formatOptionalUsdt, formatTwd, formatUsdt } from '@/utils/decimal';
@@ -24,21 +24,18 @@ const TAB_STATUSES: Record<Tab, Order['status'][]> = {
 };
 
 export default function V1OrdersTabScreen() {
+  const dispatch = useAppDispatch();
   const navigation = useNavigation<any>();
   const userId = useAppSelector((s) => s.auth.user?.id);
   const [tab, setTab] = React.useState<Tab>('active');
 
   const [limit, setLimit] = React.useState(PAGE_SIZE);
 
-  const loader = React.useCallback(async () => {
-    const { list: orders } = await p2pOrdersApi.list({ limit });
-    // 買賣兩方各取 limit 筆，任一方取滿代表可能還有更舊的訂單
-    const hasMore = [true, false].some(
-      (selling) => orders.filter((o) => (o.sellerId === userId) === selling).length >= limit,
-    );
-    return { orders, hasMore };
-  }, [userId, limit]);
-  const { data, loading, reload } = useFocusData(loader);
+  const { data, loading, error } = useAppSelector((s) => s.orders.list);
+  const reload = React.useCallback(() => {
+    dispatch(fetchOrdersRequest({ limit }));
+  }, [dispatch, limit]);
+  useFocusReload(reload);
   useRealtimeReload(reload, ORDER_EVENTS);
   const rows = data?.orders.filter((o) => TAB_STATUSES[tab].includes(o.status));
 
@@ -54,7 +51,7 @@ export default function V1OrdersTabScreen() {
         value={tab}
         onChange={setTab}
       />
-      {loading && !data ? <Loading /> : null}
+      {!data && !error ? <Loading /> : null}
       {rows?.length === 0 ? <Text style={styles.empty}>沒有這類訂單</Text> : null}
       {rows?.map((order) => {
         const userSells = order.sellerId === userId;

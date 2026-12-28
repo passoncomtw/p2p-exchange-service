@@ -24,7 +24,22 @@ vi.mock('@pkg/notifications', async () => {
   return {
     ...runs,
     invalidatePushSetupRuns: vi.fn(runs.invalidatePushSetupRuns),
-    notificationManager: { deactivate: vi.fn(async () => undefined) },
+    notificationManager: { setup: vi.fn(async () => null), deactivate: vi.fn(async () => undefined) },
+  };
+});
+
+// 原模組會載入 react-native；導頁 action 沿用真實實作，導覽容器以假的取代
+vi.mock('@react-navigation/native', async () => {
+  const { StackActions } = await vi.importActual<typeof import('@react-navigation/routers')>('@react-navigation/routers');
+  return {
+    StackActions,
+    createNavigationContainerRef: () => ({
+      isReady: vi.fn(() => true),
+      getCurrentRoute: vi.fn(),
+      dispatch: vi.fn(),
+      navigate: vi.fn(),
+      goBack: vi.fn(),
+    }),
   };
 });
 

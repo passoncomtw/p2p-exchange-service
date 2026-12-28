@@ -3,6 +3,7 @@ import createSagaMiddleware from 'redux-saga';
 import devToolsEnhancer from 'redux-devtools-expo-dev-plugin';
 import { persistStore, persistReducer, type PersistorOptions } from 'redux-persist';
 import logger from '@pkg/logger';
+import { sanitizeAction } from './devToolsSanitizer';
 import { persistConfig } from './persistConfig';
 import rootReducer from './rootReducer';
 import rootSaga from './sagas';
@@ -51,7 +52,7 @@ export const store = configureStore({
   devTools: false,
   enhancers: (getDefaultEnhancers) =>
     __DEV__
-      ? getDefaultEnhancers().concat(devToolsEnhancer())
+      ? getDefaultEnhancers().concat(devToolsEnhancer({ actionSanitizer: sanitizeAction }))
       : getDefaultEnhancers(),
 });
 

@@ -6,4 +6,5 @@ export * from './walletApi';
 export * from './exchangeRateApi';
 export * from './kycApi';
 export * from './profileApi';
+export * from './systemSettingsApi';
 

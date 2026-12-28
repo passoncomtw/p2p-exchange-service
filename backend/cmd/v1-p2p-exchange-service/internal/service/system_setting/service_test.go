@@ -237,3 +237,19 @@ func TestUpdateWritesSettingsAndChangeLogInOneTransaction(t *testing.T) {
 		t.Fatalf("unexpected response %+v", resp)
 	}
 }
+
+// 後台設定頁不含資金歸集欄位，更新其他設定時必須沿用原值，否則零值會違反資料庫 CHECK 約束。
+func TestUpdateKeepsCollectionSettings(t *testing.T) {
+	repo := &recordingRepo{current: entity.SystemSettings{
+		CollectionMinUsdt:      amt("250").Decimal,
+		CollectionGasRefillTrx: amt("12").Decimal,
+		CollectionMaxRetries:   5,
+	}}
+	if _, err := New(&txConn{}, repo, &stubRates{}).Update(context.Background(), 7, validRequest()); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	got := repo.current
+	if got.CollectionMinUsdt.String() != "250" || got.CollectionGasRefillTrx.String() != "12" || got.CollectionMaxRetries != 5 {
+		t.Fatalf("collection settings must be kept, got %+v", got)
+	}
+}

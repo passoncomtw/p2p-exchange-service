@@ -1,61 +1,55 @@
 import * as React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { listingsApi } from '@/apis/listingsApi';
-import { sellListingsApi } from '@/apis/sellListingsApi';
 import { Button, Card, Heading, Hint, Loading, Num, Screen, Segmented } from '@/components/kit';
 import { sideLabel } from '@/constants/orderStatus';
-import { useFocusData } from '@/hooks/useFocusData';
+import { useFocusReload } from '@/hooks/useFocusReload';
 import { useRealtimeReload } from '@/hooks/useRealtimeReload';
 import { ORDER_EVENTS } from '@/constants/realtime';
-import { useAppSelector } from '@/navigation/store/hooks';
+import type { TradeSide } from '@/interfaces/listing';
+import { useAppDispatch, useAppSelector } from '@/navigation/store/hooks';
+import { fetchListingsRequest } from '@/navigation/store/actions/listingActions';
+import { filterOrderableListings } from '@/rules/listingRules';
 import { colors, fonts, fontSize, radius, spacing, textStyles } from '@/theme';
-import { formatTwd, formatUsdt, maxOrderTwd, minOrderTwd } from '@/utils/decimal';
+import { formatTwd, formatUsdt, maxOrderTwd } from '@/utils/decimal';
 
 const PAGE_SIZE = 20;
 
-type Side = 'buy' | 'sell';
-
-const SIDE_OPTIONS: { value: Side; label: string }[] = [
+const SIDE_OPTIONS: { value: TradeSide; label: string }[] = [
   { value: 'buy', label: '購買 USDT' },
   { value: 'sell', label: '出售 USDT' },
 ];
 
 export default function V1TradeMarketScreen() {
+  const dispatch = useAppDispatch();
   const navigation = useNavigation<any>();
   const userId = useAppSelector((s) => s.auth.user?.id);
   // 交易方向存在路由參數，訂單結果頁可直接帶回
-  const side: Side = useRoute<any>().params?.side ?? 'buy';
-  const setSide = (next: Side) => navigation.setParams({ side: next });
+  const side: TradeSide = useRoute<any>().params?.side ?? 'buy';
+  const setSide = (next: TradeSide) => navigation.setParams({ side: next });
   const [limit, setLimit] = React.useState(PAGE_SIZE);
   const userSells = side === 'sell';
 
-  const loader = React.useCallback(async () => {
-    const list = userSells ? await sellListingsApi.list() : await listingsApi.list({ limit });
-    // 剩餘數量換算後低於單筆下限的掛單無法下單，不列出
-    const listings = list.filter(
-      (l) => l.userId !== userId && maxOrderTwd(l.remainingAmount, l.price, l.maxOrderFiat) >= minOrderTwd(l.minOrderFiat),
-    );
-    return { side, listings, hasMore: !userSells && list.length >= limit };
-  }, [userId, limit, side, userSells]);
-  const { data, loading, reload } = useFocusData(loader);
+  const { data, loading, error } = useAppSelector((s) => s.listings.market[side]);
+  const listings = data ? filterOrderableListings(data.listings, userId) : null;
+  const reload = React.useCallback(() => {
+    dispatch(fetchListingsRequest({ side, limit }));
+  }, [dispatch, side, limit]);
+  useFocusReload(reload);
   useRealtimeReload(reload, ORDER_EVENTS);
 
-  // 切換方向後、新資料回來前不顯示另一方向的掛單
-  const current = data?.side === side ? data : null;
-
   return (
-    <Screen refreshing={loading && !!current} onRefresh={reload} contentStyle={styles.content}>
+    <Screen refreshing={loading && !!data} onRefresh={reload} contentStyle={styles.content}>
       <Heading
         title={`${sideLabel(userSells)} USDT`}
         subtitle={userSells ? '出售給商家，交易不收手續費' : '向商家購買，交易不收手續費'}
       />
       <Segmented options={SIDE_OPTIONS} value={side} onChange={setSide} />
-      {loading && !current ? <Loading /> : null}
-      {current?.listings.length === 0 ? (
+      {!data && !error ? <Loading /> : null}
+      {listings?.length === 0 ? (
         <Hint style={styles.empty}>目前沒有可{sideLabel(userSells)}的掛單</Hint>
       ) : null}
-      {current?.listings.map((listing) => (
+      {listings?.map((listing) => (
         <Card key={listing.id} style={styles.card}>
           <View style={styles.between}>
             <View style={styles.merchant}>
@@ -95,7 +89,7 @@ export default function V1TradeMarketScreen() {
           </View>
         </Card>
       ))}
-      {current?.hasMore ? (
+      {data?.hasMore ? (
         <Button label="載入更多" variant="outline" onPress={() => setLimit((v) => v + PAGE_SIZE)} />
       ) : null}
     </Screen>

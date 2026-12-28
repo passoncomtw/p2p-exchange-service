@@ -7,13 +7,13 @@ import type {
 } from '@/interfaces/listing';
 
 export const listingsApi = {
-  // 後端只回可成交的賣單
+  // 未指定 type 時後端只回可成交的賣單
   list: async (params?: ListListingsParams): Promise<MarketListingItem[]> => {
     const response = await httpClientWithAuth.getWithToken<ApiResponse<ListListingsResponse<MarketListingItem>>>(
       '/app/listings',
       { params }
     );
-    return response.data.data.list;
+    return response.data.data.list ?? [];
   },
 
   getById: async (id: number): Promise<MarketListingItem> => {

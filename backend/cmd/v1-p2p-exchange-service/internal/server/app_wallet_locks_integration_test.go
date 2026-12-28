@@ -234,6 +234,7 @@ func TestAppWalletLocksAfterNetworkFeeWithdrawal(t *testing.T) {
 
 	node := trontest.NewNode()
 	t.Cleanup(node.Close)
+	node.SetTRC20Account(e2eHotAddr, trontest.JSON(trontest.TRC20AccountJSON(e2eUSDTAddr, "1000000000")))
 	node.SetTrigger(func(req trontest.TriggerRequest) trontest.Reply {
 		spec := trontest.LegitSpec(req, time.Now())
 		return trontest.TriggerReply(spec, spec)
