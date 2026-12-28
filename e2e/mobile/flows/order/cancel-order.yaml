@@ -1,0 +1,28 @@
+# 接續 place-order：從訂單列表開啟該筆訂單並取消
+# 參數：APP_ID
+appId: ${APP_ID}
+name: 查看並取消訂單
+---
+- tapOn: 返回
+- extendedWaitUntil:
+    visible:
+      id: orders-item-.*
+    timeout: 15000
+- tapOn:
+    id: orders-item-.*
+- scrollUntilVisible:
+    element:
+      id: order-detail-cancel-button
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: order-detail-cancel-button
+- extendedWaitUntil:
+    visible: 確定要取消這筆訂單？
+    timeout: 5000
+- tapOn: 確定
+- extendedWaitUntil:
+    visible:
+      id: order-detail-result
+      text: 已取消
+    timeout: 20000

@@ -21,4 +21,5 @@ const request = (method, path, payload, token) =>
 export const apiClient = {
   get: (path, token) => request('GET', path, undefined, token),
   post: (path, payload, token) => request('POST', path, payload, token),
+  put: (path, payload, token) => request('PUT', path, payload, token),
 }

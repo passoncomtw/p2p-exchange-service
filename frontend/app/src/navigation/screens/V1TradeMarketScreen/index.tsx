@@ -44,7 +44,7 @@ export default function V1TradeMarketScreen() {
         title={`${sideLabel(userSells)} USDT`}
         subtitle={userSells ? '出售給商家，交易不收手續費' : '向商家購買，交易不收手續費'}
       />
-      <Segmented options={SIDE_OPTIONS} value={side} onChange={setSide} />
+      <Segmented options={SIDE_OPTIONS} value={side} onChange={setSide} testID="trade-market-side" />
       {!data && !error ? <Loading /> : null}
       {listings?.length === 0 ? (
         <Hint style={styles.empty}>目前沒有可{sideLabel(userSells)}的掛單</Hint>
@@ -72,6 +72,7 @@ export default function V1TradeMarketScreen() {
               label={sideLabel(userSells)}
               onPress={() => navigation.navigate('ListingDetail', { id: listing.id, side })}
               style={styles.action}
+              testID={`trade-market-listing-${listing.id}`}
             />
           </View>
           <View style={styles.meta}>

@@ -23,6 +23,30 @@ export const createMerchant = (runId = createRunId()) => ({
 
 export const createConsolePassword = () => `E2e-merchant-${digits(6)}`
 
+export const createBankAccount = () => ({
+  bankName: 'E2E 測試銀行',
+  accountName: 'E2E 測試戶名',
+  accountNumber: digits(12),
+})
+
+// 1x1 PNG，實名審核只檢查檔案格式
+const SAMPLE_PHOTO =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+
+// 檢查碼正確的虛構身分證字號（A 開頭：加權值 1×1 + 0×9 = 1）
+export const createIdNumber = () => {
+  const body = `1${digits(7)}`
+  const sum = [...body].reduce((total, digit, index) => total + Number(digit) * (8 - index), 1)
+  return `A${body}${(10 - (sum % 10)) % 10}`
+}
+
+export const createKycSubmission = () => ({
+  name: 'E2E 測試',
+  idNumber: createIdNumber(),
+  frontPhoto: SAMPLE_PHOTO,
+  backPhoto: SAMPLE_PHOTO,
+})
+
 // 與 App 的 maskPhone 相同：0912345678 顯示為 0912***678
 export const maskPhone = (phone) => `${phone.slice(0, 4)}***${phone.slice(-3)}`
 

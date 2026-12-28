@@ -1,0 +1,34 @@
+# 接續 place-order：商家放行後，重開 App 確認訂單完成與錢包餘額
+# 參數：APP_ID、EXPECTED_RECEIVED、EXPECTED_AVAILABLE
+appId: ${APP_ID}
+name: 訂單完成後餘額正確
+---
+- stopApp
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: tab-Orders
+    timeout: 30000
+- tapOn:
+    id: tab-Orders
+- tapOn:
+    id: orders-tab-done
+- extendedWaitUntil:
+    visible:
+      id: orders-item-.*
+    timeout: 15000
+- tapOn:
+    id: orders-item-.*
+- extendedWaitUntil:
+    visible:
+      id: order-detail-received
+      text: ${EXPECTED_RECEIVED}
+    timeout: 15000
+- tapOn:
+    id: order-detail-wallet-button
+- extendedWaitUntil:
+    visible:
+      id: wallet-available-usdt
+      text: ${EXPECTED_AVAILABLE}
+    timeout: 15000

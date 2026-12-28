@@ -1,3 +1,4 @@
+import { existsSync } from 'fs'
 import { test, expect } from '@playwright/test'
 import { env } from '../../../shared/config/env.js'
 import { getAvailableBalance, loginAppUser, registerAppUser } from '../../../shared/api/app.js'
@@ -12,6 +13,18 @@ const CURRENCY = 'USDT'
 
 // 100.00 到 999.99 之間的隨機金額，避免和其他紀錄的金額巧合相同
 const randomAmount = () => (100 + Math.floor(Math.random() * 90_000) / 100).toFixed(2)
+
+// 執行 Maestro 流程，成功或失敗都把報告附加到 Playwright 報告
+const runAppFlow = async (flow, params) => {
+  const attachReport = (path) => test.info().attach(`Maestro：${flow}`, { path, contentType: 'text/html' })
+  try {
+    const { reportPath } = await runMaestroFlow(flow, params)
+    await attachReport(reportPath)
+  } catch (error) {
+    if (error.reportPath && existsSync(error.reportPath)) await attachReport(error.reportPath)
+    throw error
+  }
+}
 
 // 案例 5：營運後台手動入金後，App 重開後的錢包顯示正確金額
 test.describe('案例 5：營運後台手動入金，App 錢包金額正確 @cross', () => {
@@ -30,7 +43,7 @@ test.describe('案例 5：營運後台手動入金，App 錢包金額正確 @cro
 
     if (mobile) {
       await test.step(`App（${mobile}）：登入並確認錢包起始餘額`, () =>
-        runMaestroFlow('flows/wallet/login-and-check-balance.yaml', {
+        runAppFlow('flows/wallet/login-and-check-balance.yaml', {
           PHONE: user.phone,
           PASSWORD: user.password,
           EXPECTED_AVAILABLE: toMaestroPattern(formatUsdt(initial)),
@@ -55,7 +68,7 @@ test.describe('案例 5：營運後台手動入金，App 錢包金額正確 @cro
 
     if (mobile) {
       await test.step(`App（${mobile}）：完全關閉後重新開啟，錢包顯示入金後金額`, () =>
-        runMaestroFlow('flows/wallet/restart-and-check-balance.yaml', {
+        runAppFlow('flows/wallet/restart-and-check-balance.yaml', {
           EXPECTED_AVAILABLE: toMaestroPattern(formatUsdt(expected)),
         }))
     }
