@@ -255,12 +255,15 @@ export function Segmented<T extends string>({
   onChange,
   trackColor = colors.segmentTrack,
   itemHeight = 40,
+  testID,
 }: {
   options: { value: T; label: string }[];
   value: T;
   onChange: (value: T) => void;
   trackColor?: string;
   itemHeight?: number;
+  /** 各選項的 testID 為 `<testID>-<value>` */
+  testID?: string;
 }) {
   return (
     <View style={[styles.segmented, { backgroundColor: trackColor }]}>
@@ -273,6 +276,7 @@ export function Segmented<T extends string>({
             onPress={() => onChange(option.value)}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
+            testID={testID && `${testID}-${option.value}`}
           >
             <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{option.label}</Text>
           </TouchableOpacity>

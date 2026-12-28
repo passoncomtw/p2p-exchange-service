@@ -1,0 +1,48 @@
+# 登入後從市場選擇指定掛單下單，停在訂單詳情
+# 參數：APP_ID、PHONE、PASSWORD、LISTING_ID、ORDER_FIAT、EXPECTED_USDT
+appId: ${APP_ID}
+name: 從市場下單
+---
+- launchApp:
+    clearState: true
+- runFlow: ../common/login.yaml
+- scrollUntilVisible:
+    element:
+      id: trade-market-listing-${LISTING_ID}
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn:
+    id: trade-market-listing-${LISTING_ID}
+- extendedWaitUntil:
+    visible:
+      id: listing-detail-amount-input
+    timeout: 15000
+- tapOn:
+    id: listing-detail-amount-input
+- inputText: ${ORDER_FIAT}
+- assertVisible:
+    id: listing-detail-receive-usdt
+    text: ${EXPECTED_USDT} USDT
+# Android 鍵盤會蓋住底部按鈕；iOS 數字鍵盤無法收合，按鈕會移到鍵盤上方
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- tapOn:
+    id: listing-detail-submit-button
+- extendedWaitUntil:
+    visible: 訂單已建立
+    timeout: 20000
+- tapOn: 確認
+- extendedWaitUntil:
+    visible:
+      id: order-detail-amount
+      text: ${EXPECTED_USDT} USDT
+    timeout: 20000
+# 新訂單以人工匯款付款，顯示商家收款帳號
+- scrollUntilVisible:
+    element:
+      id: order-detail-cancel-button
+    direction: DOWN

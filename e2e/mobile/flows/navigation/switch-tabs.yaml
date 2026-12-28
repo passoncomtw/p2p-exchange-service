@@ -1,0 +1,32 @@
+# 底部四個分頁都能切換並顯示對應畫面
+# 參數：APP_ID、PHONE、PASSWORD
+appId: ${APP_ID}
+name: 底部分頁切換
+---
+- launchApp:
+    clearState: true
+- runFlow: ../common/login.yaml
+- tapOn:
+    id: tab-Orders
+- extendedWaitUntil:
+    visible:
+      id: orders-tab-active
+    timeout: 10000
+- tapOn:
+    id: tab-Wallet
+- extendedWaitUntil:
+    visible:
+      id: wallet-available-usdt
+    timeout: 10000
+- tapOn:
+    id: tab-Profile
+- extendedWaitUntil:
+    visible:
+      id: profile-account
+    timeout: 10000
+- tapOn:
+    id: tab-Trade
+- extendedWaitUntil:
+    visible:
+      id: trade-market-side-buy
+    timeout: 10000

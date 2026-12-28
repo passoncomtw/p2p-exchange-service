@@ -89,9 +89,15 @@ function WaitingRelease({ order, merchantName, userSells, acting, onCancel, onCo
 
   const isManualBuyer = !userSells && order.paymentChannel === 'manual';
   const footer = userSells && order.status === 'paid' ? (
-    <Button label="確認放行" disabled={acting} onPress={confirmRelease} />
+    <Button label="確認放行" testID="order-detail-release-button" disabled={acting} onPress={confirmRelease} />
   ) : !isManualBuyer && order.status === 'matched' ? (
-    <Button label="取消訂單" variant="outline" disabled={acting} onPress={confirmCancel} />
+    <Button
+      label="取消訂單"
+      variant="outline"
+      disabled={acting}
+      onPress={confirmCancel}
+      testID="order-detail-cancel-button"
+    />
   ) : undefined;
 
   return (
@@ -104,7 +110,7 @@ function WaitingRelease({ order, merchantName, userSells, acting, onCancel, onCo
     >
       <Card style={styles.summary}>
         <Hint>{sideLabel(userSells)}</Hint>
-        <Num style={styles.amount}>{formatUsdt(order.cryptoAmount)} USDT</Num>
+        <Num style={styles.amount} testID="order-detail-amount">{formatUsdt(order.cryptoAmount)} USDT</Num>
         <Hint>
           訂單金額 <Text style={textStyles.num}>NT$ {formatTwd(order.totalAmount)}</Text> · 單價{' '}
           <Text style={textStyles.num}>{Number(order.price).toFixed(2)}</Text>
@@ -176,7 +182,14 @@ function ManualPaymentCard({ paymentMethod, onCancel, acting }: ManualPaymentCar
           <CopyIcon size={18} color={colors.primary} />
         </TouchableOpacity>
       </View>
-      <Button label="取消訂單" variant="outline" style={paymentCardStyles.cancelBtn} disabled={acting} onPress={onCancel} />
+      <Button
+        label="取消訂單"
+        variant="outline"
+        style={paymentCardStyles.cancelBtn}
+        disabled={acting}
+        onPress={onCancel}
+        testID="order-detail-cancel-button"
+      />
     </Card>
   );
 }
@@ -225,11 +238,11 @@ function OrderResult({ order, merchantName, userSells }: StageProps) {
           <CloseIcon size={30} strokeWidth={2.5} color={colors.textStrong} />
         )}
       </View>
-      <Text style={textStyles.resultTitle}>
+      <Text style={textStyles.resultTitle} testID="order-detail-result">
         {completed ? (userSells ? 'USDT 已轉給商家' : 'USDT 已到帳') : ORDER_STATUS_META[order.status].label}
       </Text>
       {completed ? (
-        <Num style={[styles.received, userSells && styles.sent]}>
+        <Num style={[styles.received, userSells && styles.sent]} testID="order-detail-received">
           {userSells ? '−' : '+'}
           {formatOptionalUsdt(order.releasedAmount)} USDT
         </Num>
@@ -262,6 +275,7 @@ function OrderResult({ order, merchantName, userSells }: StageProps) {
           />
           <Button
             label="查看錢包"
+            testID="order-detail-wallet-button"
             style={styles.flex}
             onPress={() => navigation.popTo('Tabs', { screen: 'Wallet' })}
           />

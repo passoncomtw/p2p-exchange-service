@@ -12,7 +12,9 @@
     "test:cross": "playwright test -c web/playwright.config.js --grep @cross",
     "test:debug": "playwright test -c web/playwright.config.js --debug",
     "test:ui": "playwright test -c web/playwright.config.js --ui",
-    "test:mobile:auth": "node mobile/run.js flows/auth/register-login-logout.yaml",
+    "test:mobile:auth": "node mobile/run.js register-login-logout",
+    "test:mobile:smoke": "node mobile/run.js smoke",
+    "test:mobile:regression": "node mobile/run.js regression",
     "report": "playwright show-report web/playwright-report"
   },
   "devDependencies": {

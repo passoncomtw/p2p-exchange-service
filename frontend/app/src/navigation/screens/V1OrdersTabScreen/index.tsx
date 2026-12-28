@@ -50,6 +50,7 @@ export default function V1OrdersTabScreen() {
         ]}
         value={tab}
         onChange={setTab}
+        testID="orders-tab"
       />
       {!data && !error ? <Loading /> : null}
       {rows?.length === 0 ? <Text style={styles.empty}>沒有這類訂單</Text> : null}
@@ -61,6 +62,7 @@ export default function V1OrdersTabScreen() {
             key={order.id}
             onPress={() => navigation.navigate('OrderDetail', { id: order.id })}
             accessibilityRole="button"
+            testID={`orders-item-${order.id}`}
           >
             <Card style={styles.card}>
               <View style={styles.between}>

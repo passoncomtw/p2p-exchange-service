@@ -68,6 +68,7 @@ export default function V1ListingDetailScreen() {
           disabled={!valid}
           loading={submitting}
           textStyle={styles.submitText}
+          testID="listing-detail-submit-button"
         />
       }
     >
@@ -102,6 +103,7 @@ export default function V1ListingDetailScreen() {
         <Text style={textStyles.label}>訂單金額</Text>
         <Field
           accessibilityLabel="訂單金額"
+          testID="listing-detail-amount-input"
           value={amount}
           onChangeText={setAmount}
           keyboardType="number-pad"
@@ -129,7 +131,7 @@ export default function V1ListingDetailScreen() {
         ) : null}
         <View style={styles.receive}>
           <Hint>{userSells ? '出售數量' : '將獲得'}</Hint>
-          <Num style={styles.receiveValue}>
+          <Num style={styles.receiveValue} testID="listing-detail-receive-usdt">
             {valid ? formatUsdt(twdToUsdt(twd, listing.price)) : '0.00'} USDT
           </Num>
         </View>
