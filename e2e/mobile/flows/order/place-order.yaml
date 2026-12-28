@@ -33,6 +33,10 @@ name: 從市場下單
 - tapOn:
     id: listing-detail-submit-button
 - extendedWaitUntil:
+    visible: 訂單已建立
+    timeout: 20000
+- tapOn: 確認
+- extendedWaitUntil:
     visible:
       id: order-detail-amount
       text: ${EXPECTED_USDT} USDT

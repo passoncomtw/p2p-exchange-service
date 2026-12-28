@@ -22,6 +22,10 @@ name: 查看並取消訂單
     timeout: 5000
 - tapOn: 確定
 - extendedWaitUntil:
+    visible: 訂單已取消
+    timeout: 20000
+- tapOn: 確認
+- extendedWaitUntil:
     visible:
       id: order-detail-result
       text: 已取消
