@@ -79,7 +79,7 @@ cd frontend/merchant-console && yarn test && yarn build
 ```
 
 ```bash
-cd frontend/app && yarn test && npx tsc --noEmit
+cd frontend/app && yarn test && yarn test:screens && npx tsc --noEmit
 ```
 
 端對端旅程與手動驗收見 [`docs/E2E-v1.md`](docs/E2E-v1.md)。

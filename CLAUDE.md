@@ -87,6 +87,7 @@ cd frontend/merchant-console && yarn dev   # port 3001，另有 yarn build、yar
 # App
 cd frontend/app && yarn start      # android / ios / web 同名 script
 cd frontend/app && yarn test       # Vitest 單元測試，報告與覆蓋率輸出至 reports/；開發時用 yarn test:watch
+cd frontend/app && yarn test:screens   # 畫面元件測試（*.test.tsx，Jest + React Native Testing Library），報告輸出至 reports/screens/
 ```
 
 後端與 App 沒有 lint script，App 有 `eslint.config.js` 但 package.json 未定義。兩個後台用 Vitest 測試，沒有 lint 設定。
