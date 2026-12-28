@@ -48,6 +48,7 @@ var expectedAccess = map[string]map[perm.Role]bool{
 	"GET /backend/platform/wallet-info":           {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: true},
 	"GET /backend/crypto-deposits":                {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: true},
 	"GET /backend/fiat-deposits":                  {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: true},
+	"DELETE /backend/fiat-deposits/:id":           {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: true},
 	// 營運帳務流水（issue #46）：沿用錢包模組 view，超級管理員與財務，客服不可。
 	"GET /backend/ledgers":                     {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: true},
 	"GET /backend/fiat-withdrawals":            {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: true},
@@ -80,10 +81,6 @@ var expectedAccess = map[string]map[perm.Role]bool{
 	"GET /backend/kyc/:id/photos/:side": {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
 	"POST /backend/kyc/:id/approve":     {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
 	"POST /backend/kyc/:id/reject":      {perm.RoleSuper: true, perm.RoleCS: true, perm.RoleFinance: false},
-	// 資金歸集（issue #70）：僅超級管理員。
-	"POST /backend/fund-collection/trigger": {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
-	"GET /backend/fund-collection":          {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
-	"GET /backend/fund-collection/:id":      {perm.RoleSuper: true, perm.RoleCS: false, perm.RoleFinance: false},
 }
 
 // selfRoutes 須改密碼的帳號仍可呼叫的路由。

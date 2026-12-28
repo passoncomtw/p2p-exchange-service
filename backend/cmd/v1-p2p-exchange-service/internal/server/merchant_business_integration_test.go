@@ -167,16 +167,17 @@ func newBizHarnessOn(t *testing.T, conn sqlx.SqlConn, publisher mq.Publisher) *b
 	withdrawSvc := cryptowithdraw_service.New(conn, wallets, cryptowithdrawrepo.New(conn), systemsettingrepo.New(conn), nil)
 	listingSvc := listing_service.New(conn, listings, wallets, suspensions, payments, systemsettingrepo.New(conn))
 	orderSvc := order_service.New(order_service.Params{
-		DB:             conn,
-		MQPublisher:    publisher,
-		OrderRepo:      orders,
-		ListingRepo:    listings,
-		WalletRepo:     wallets,
-		EscrowRepo:     escrowrepo.New(conn),
-		StatusLogRepo:  statusLogs,
-		SuspensionRepo: suspensions,
-		SettingRepo:    systemsettingrepo.New(conn),
-		KYCRepo:        kycrepo.New(conn),
+		DB:                conn,
+		MQPublisher:       publisher,
+		OrderRepo:         orders,
+		ListingRepo:       listings,
+		WalletRepo:        wallets,
+		EscrowRepo:        escrowrepo.New(conn),
+		StatusLogRepo:     statusLogs,
+		SuspensionRepo:    suspensions,
+		SettingRepo:       systemsettingrepo.New(conn),
+		KYCRepo:           kycrepo.New(conn),
+		PaymentMethodRepo: payments,
 	})
 	trade := merchant_trade_service.New(merchants, payments, listings, orders, auth, listingSvc, withdrawSvc)
 	business := handlers.NewMerchantBusinessHandler(wallet_service.New(wallets), depositSvc, withdrawSvc,

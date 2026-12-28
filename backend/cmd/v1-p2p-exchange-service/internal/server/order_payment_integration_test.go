@@ -30,6 +30,7 @@ import (
 	orderstatuslogrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_status_log"
 	ordersuspensionrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/order_suspension"
 	paymentanomalyrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_anomaly"
+	paymentrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/payment_method"
 	systemsettingrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/system_setting"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/handlers"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/server/middleware"
@@ -110,17 +111,18 @@ func newPayHarnessWith(t *testing.T, publisher mq.Publisher) *payHarness {
 	anomalies := paymentanomalyrepo.New(conn)
 
 	orderSvc := order_service.New(order_service.Params{
-		DB:             conn,
-		MQPublisher:    publisher,
-		OrderRepo:      orders,
-		ListingRepo:    listings,
-		WalletRepo:     k.wallets,
-		EscrowRepo:     escrowrepo.New(conn),
-		StatusLogRepo:  statusLogs,
-		SuspensionRepo: ordersuspensionrepo.New(),
-		SettingRepo:    systemsettingrepo.New(conn),
-		KYCRepo:        kycrepo.New(conn),
-		Config:         cfg,
+		DB:                conn,
+		MQPublisher:       publisher,
+		OrderRepo:         orders,
+		ListingRepo:       listings,
+		WalletRepo:        k.wallets,
+		EscrowRepo:        escrowrepo.New(conn),
+		StatusLogRepo:     statusLogs,
+		SuspensionRepo:    ordersuspensionrepo.New(),
+		SettingRepo:       systemsettingrepo.New(conn),
+		KYCRepo:           kycrepo.New(conn),
+		PaymentMethodRepo: paymentrepo.New(conn),
+		Config:            cfg,
 	})
 	depositRepo := fiatdepositrepo.New(conn)
 	settler := fiatdeposit_service.NewSettler(conn, depositRepo, k.wallets, anomalies, publisher)
