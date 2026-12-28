@@ -419,7 +419,7 @@ nats context add "NGS-Default-CLI" --server "tls://connect.ngs.global" --creds "
 | HashKey | `pwFHCqoQZGmho4w6` |
 | HashIV | `EkRm7iFT261dpevs` |
 
-`config.yaml` 的 `ECPay.MerchantID` 預設為 `2000132`（模擬無 3D 驗證），改用 `3002607` 時須一併把 `ECPAY_HASH_KEY`、`ECPAY_HASH_IV` 換成上表的值；各測試商店的金鑰對照見 [`backend/README.md`](backend/README.md#ecpay-測試環境)。
+`config.yaml` 的 `ECPay.MerchantID` 預設為 `2000132`（模擬無 3D 驗證），改用 `3002607` 時設定 `ECPAY_MERCHANT_ID=3002607`，並一併把 `ECPAY_HASH_KEY`、`ECPAY_HASH_IV` 換成上表的值；各測試商店的金鑰對照見 [`backend/README.md`](backend/README.md#ecpay-測試環境)。
 
 | 信用卡欄位 | 填寫方式 |
 |------------|----------|
@@ -455,7 +455,7 @@ nats context add "NGS-Default-CLI" --server "tls://connect.ngs.global" --creds "
 
 | 設定 | 說明 |
 |------|------|
-| `ECPay.MerchantID`、`ECPay.BaseURL` | `config.yaml` 預設為綠界公開測試商店與測試站 |
+| `ECPay.MerchantID`、`ECPay.BaseURL` | `config.yaml` 預設為綠界公開測試商店與測試站；`MerchantID` 可用 `ECPAY_MERCHANT_ID` 覆寫 |
 | `ECPAY_HASH_KEY`、`ECPAY_HASH_IV` | 金鑰，須與 `MerchantID` 對應；未設定時充值 API 回 503 |
 | `ECPAY_RETURN_URL`、`ECPAY_CLIENT_BACK_URL` | 付款通知與付款完成返回頁 |
 | `ECPAY_PUBLIC_BASE_URL` | 本 API 對外 https 基底網址，回呼網址由此組成，須可由綠界從外部連入；未設定時新建購買訂單不走綠界 |

@@ -25,6 +25,7 @@ func TestSensitiveFieldsRequireEnv(t *testing.T) {
 	t.Setenv("MERCHANT_JWT_ACCESS_SECRET", strings.Repeat("e", 40))
 	t.Setenv("MERCHANT_TOTP_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString(make([]byte, MerchantTOTPKeyBytes)))
 	t.Setenv("TRON_DEPOSIT_XPUB", "env-injected-deposit-xpub")
+	t.Setenv("ECPAY_MERCHANT_ID", "3002607")
 
 	var c2 Config
 	if err := conf.Load("../constants/config.yaml", &c2); err != nil {
@@ -44,6 +45,9 @@ func TestSensitiveFieldsRequireEnv(t *testing.T) {
 		t.Errorf("merchant settings enabled=%v reason=%q expire=%d, want enabled from env", s.Enabled, s.DisabledReason, s.AccessExpire)
 	}
 	// 充值地址 xpub 只由環境變數注入。
+	if c2.ECPay.MerchantID != "3002607" {
+		t.Errorf("ECPay.MerchantID = %q, want the env-injected value", c2.ECPay.MerchantID)
+	}
 	if c2.Tron.DepositXPub != "env-injected-deposit-xpub" {
 		t.Errorf("Tron.DepositXPub = %q, want the env-injected value", c2.Tron.DepositXPub)
 	}

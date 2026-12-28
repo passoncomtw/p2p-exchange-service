@@ -224,6 +224,7 @@ curl -s -X POST $B/backend/members/<memberId>/deposit -H "$J" -H "Authorization:
 | `TRON_GRID_API_KEY` | 節點 API key | Secret，選填 |
 | `TRON_HOT_WALLET_ADDRESS`、`TRON_HOT_WALLET_PRIVATE_KEY` | 熱錢包 | 兩者皆設才啟用鏈上存提；私鑰只放 Secret |
 | `TRON_DEPOSIT_XPUB` | 配發使用者專屬充值地址的帳戶擴充公鑰 | 只放 Secret；未設定時地址配發停用，格式錯誤或與既有地址不一致時啟動失敗 |
+| `ECPAY_MERCHANT_ID` | 綠界特店編號 | 選填，未設定時使用 `config.yaml` 的測試特店 |
 | `ECPAY_HASH_KEY`、`ECPAY_HASH_IV` | 綠界金鑰 | Secret，須與 `MerchantID` 對應；未設定時法幣入金回 503 |
 | `ECPAY_RETURN_URL`、`ECPAY_CLIENT_BACK_URL` | 綠界付款通知與返回頁 | 須為本環境可由綠界連入的網址 |
 | `ECPAY_PUBLIC_BASE_URL` | 本 API 對外 https 基底網址 | 未設定時新建購買訂單不走綠界付款、充值回 503；充值 ATM 的取號通知網址（PaymentInfoURL）一律由此組成 `<基底網址>/webhook/ecpay/deposit-payment-info`，須可由綠界從外部連入 |

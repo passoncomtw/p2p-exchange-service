@@ -51,7 +51,7 @@ func (c TronConf) IsEnabled() bool {
 // ECPayConf ECPay 金流設定（欄位、環境變數、default 值與 legacy internal/config.ECPayConf 完全一致，
 // HashKey/HashIV 透過環境變數注入，不得 commit）。全部欄位皆為 optional，不納入 Validate() 必填檢查。
 type ECPayConf struct {
-	MerchantID    string `json:",optional"`
+	MerchantID    string `json:",optional,env=ECPAY_MERCHANT_ID"`
 	HashKey       string `json:",optional,env=ECPAY_HASH_KEY"`
 	HashIV        string `json:",optional,env=ECPAY_HASH_IV"`
 	BaseURL       string `json:",default=https://payment-stage.ecpay.com.tw"`
