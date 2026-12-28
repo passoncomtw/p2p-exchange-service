@@ -1,0 +1,118 @@
+name: ecpay-stage-e2e
+
+# 連到綠界測試站驗證信用卡與 ATM 充值；只使用綠界文件公開的測試特店與測試卡
+on:
+  workflow_dispatch:
+  schedule:
+    # 每週一 03:00（台灣時間）
+    - cron: '0 19 * * 0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ecpay-stage-e2e
+  cancel-in-progress: false
+
+jobs:
+  deposit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/p2p_e2e?sslmode=disable
+      # 綠界公開測試特店（模擬 3D 驗證），https://developers.ecpay.com.tw/2856/
+      ECPAY_MERCHANT_ID: '3002607'
+      ECPAY_HASH_KEY: pwFHCqoQZGmho4w6
+      ECPAY_HASH_IV: EkRm7iFT261dpevs
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: p2p_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: yarn
+          cache-dependency-path: e2e/yarn.lock
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Start Redis and NATS
+        run: docker compose up -d --wait
+
+      # 臨時公開網址，供綠界回調；工作結束即失效
+      - name: Open public tunnel
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/cloudflared" \
+            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x "$RUNNER_TEMP/cloudflared"
+          nohup node e2e/ecpay/callback-proxy.js >"$RUNNER_TEMP/proxy.log" 2>&1 &
+          nohup "$RUNNER_TEMP/cloudflared" tunnel --no-autoupdate --url http://127.0.0.1:8889 >"$RUNNER_TEMP/tunnel.log" 2>&1 &
+          for _ in $(seq 60); do
+            URL=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$RUNNER_TEMP/tunnel.log" | head -1 || true)
+            [ -n "$URL" ] && break
+            sleep 1
+          done
+          if [ -z "$URL" ]; then
+            cat "$RUNNER_TEMP/tunnel.log"
+            exit 1
+          fi
+          echo "ECPAY_PUBLIC_BASE_URL=$URL" >> "$GITHUB_ENV"
+
+      - name: Start backend
+        run: e2e/ci/start-backend.sh e2e/ecpay/output/backend.log
+
+      # 匯率來源不是本測試的對象，寫入固定匯率讓結果可重現
+      - name: Seed exchange rate
+        run: |
+          psql "$DATABASE_URL" -qc "INSERT INTO exchange_rate_syncs (source, success, rate, raw_rate) VALUES ('binance_fiat_price', true, 32.5, 32.5)"
+
+      - working-directory: e2e
+        run: |
+          yarn install --frozen-lockfile
+          npx playwright install --with-deps chromium
+
+      - name: Start service console
+        working-directory: frontend/service-console
+        env:
+          VITE_API_URL: http://localhost:8888
+        run: |
+          yarn install --frozen-lockfile
+          nohup yarn dev >"$RUNNER_TEMP/service-console.log" 2>&1 &
+          curl -sf --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:3000
+
+      - name: Run ECPay deposit tests
+        working-directory: e2e
+        env:
+          E2E_API_URL: http://127.0.0.1:8888
+          E2E_SERVICE_CONSOLE_URL: http://localhost:3000
+          E2E_MERCHANT_CONSOLE_URL: http://localhost:3001
+          # migrations/002_seeds.sql 的預設帳號，只存在於此拋棄式資料庫
+          E2E_ADMIN_USERNAME: admin001
+          E2E_ADMIN_PASSWORD: a12345678
+        run: yarn test:ecpay
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ecpay-stage-reports
+          path: e2e/ecpay/output/
+          retention-days: 14
+          if-no-files-found: warn

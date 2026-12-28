@@ -54,7 +54,7 @@ pending → expired  (逾期處理程序：綠界確認未付款或查無交易)
 8. **鎖定不可動用**：L 計入 `frozen_balance`，不可用於掛單、訂單或提幣；USDT 錢包的鎖定額度 = 進行中掛單 + 賣方進行中訂單 + 未結案提幣 + 待付款充值的 L。
 9. **多付與異常**：C > L 只入帳 L，記 `amount_mismatch`；C = 0 不入帳、轉 `failed`、移除鎖定，記 `amount_mismatch`；付款方式與訂單不符（`credit` 訂單的 `PaymentType` 不以 `Credit_` 開頭、`atm` 訂單的 `PaymentType` 不以 `ATM_` 開頭）不入帳、轉 `failed`、移除鎖定，記 `wrong_payment_type`，人工退款。異常的 `order_id` 為空，沿用後台付款異常列表（見 [`order/payment`](../../order/payment/spec.md)）。
 10. **模擬付款**：`SimulatePaid=1` 且 `ECPAY_ALLOW_SIMULATED_PAID` 未開啟時回 `1|OK`，不查詢、不入帳。
-11. **逾期處理程序不入帳**：每 60 秒處理逾期的 `pending`，先在交易外查詢綠界：確認未付款（TradeStatus 0）或查無交易（10200095）才轉 `expired` 並移除 L；查詢錯誤、回應不符或狀態不明保持原狀；查詢為已付款時不逾期、等待通知，逾期超過 10 分鐘仍未收到通知記 `callback_missing`，不入帳也不移除鎖定，交人工處理。
+11. **逾期處理程序不入帳**：每 60 秒處理逾期的 `pending`，先在交易外查詢綠界：確認未付款（TradeStatus 0）、交易未成立（10200095）、查無交易（10200047），或已收到付款失敗通知（`notified_at` 有值）且查詢結果不是已付款，才轉 `expired` 並移除 L；查詢錯誤、回應不符或狀態不明保持原狀；查詢為已付款時不逾期、等待通知，逾期超過 10 分鐘仍未收到通知記 `callback_missing`，不入帳也不移除鎖定，交人工處理。
 12. **舊單**：migration 025 將既有 `pending` 轉為 `failed`（新欄位為 NULL）；舊單收到付款確認不入帳，記 `late_payment`。
 
 ### 付款頁

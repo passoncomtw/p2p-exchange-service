@@ -1,0 +1,104 @@
+name: backend-test
+
+on:
+  pull_request:
+    paths:
+      - backend/**
+      - frontend/pkg/console-web/**
+      - frontend/service-console/src/**
+      - docker-compose.yml
+      - .github/workflows/backend-test.yml
+  push:
+    branches: [main]
+    paths:
+      - backend/**
+      - .github/workflows/backend-test.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      TEST_DATABASE_DSN: postgres://postgres:postgres@127.0.0.1:5432/p2p_test?sslmode=disable
+      BACKEND_ADMIN_IT_DSN: postgres://postgres:postgres@127.0.0.1:5432/p2p_test?sslmode=disable
+      TEST_REDIS_ADDR: 127.0.0.1:6379
+      TEST_NATS_URL: nats://127.0.0.1:4222
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: p2p_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Start Redis and NATS
+        working-directory: .
+        run: docker compose up -d --wait
+
+      - name: Apply migrations
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_DSN }}
+        run: go run ./cmd/migrate
+
+      # 共用同一個資料庫，套件須依序執行
+      - name: Run tests
+        run: |
+          set -o pipefail
+          mkdir -p reports
+          go test -p 1 -count=1 -json ./... | tee reports/go-test.json \
+            | jq -rj 'select(.Action == "output" and (.Output | test("^(ok|FAIL|---|\\s+---)"))) | .Output' \
+            | grep -v -- '--- PASS'
+
+      - name: Write summary
+        if: ${{ !cancelled() }}
+        run: |
+          [ -s reports/go-test.json ] || exit 0
+          jq -rs '
+            [.[] | select(.Test and (.Action == "pass" or .Action == "fail" or .Action == "skip"))] as $tests
+            | def names(a): $tests | map(select(.Action == a) | "- `\(.Package | split("/") | last)` \(.Test)");
+            "## 後端測試", "",
+            "| 通過 | 失敗 | 略過 |", "|---|---|---|",
+            "| \(names("pass") | length) | \(names("fail") | length) | \(names("skip") | length) |", "",
+            (names("fail") | if length > 0 then "### 失敗", "", .[], "" else empty end),
+            (names("skip") | if length > 0 then "### 略過", "", .[], "" else empty end)
+          ' reports/go-test.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # CI 已備齊所有依賴，略過代表測試環境缺漏
+      - name: Fail on skipped tests
+        run: |
+          SKIPPED=$(jq -r 'select(.Test and .Action == "skip") | "\(.Package) \(.Test)"' reports/go-test.json)
+          if [ -n "$SKIPPED" ]; then
+            echo "::error::有測試被略過"
+            echo "$SKIPPED"
+            exit 1
+          fi
+
+      - name: Upload test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-log
+          path: backend/reports/
+          retention-days: 14
+          if-no-files-found: warn

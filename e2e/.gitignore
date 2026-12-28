@@ -3,6 +3,7 @@ node_modules/
 # Playwright
 web/playwright-report/
 web/test-results/
+ecpay/output/
 
 # Maestro
 mobile/output/

@@ -10,12 +10,14 @@ export const registerAppUser = ({ phone, password }) =>
 export const loginAppUser = ({ phone, password }) =>
   apiClient.post('/app/auth/login', { username: phone, password }).then((data) => data.access_token)
 
-export const getAvailableBalance = async (token, currency) => {
+export const getWallet = async (token, currency) => {
   const { list } = await apiClient.get('/app/wallets', token)
   const wallet = list.find((w) => w.currency === currency)
   if (!wallet) throw new Error(`找不到 ${currency} 錢包`)
-  return wallet.availableBalance
+  return wallet
 }
+
+export const getAvailableBalance = (token, currency) => getWallet(token, currency).then((wallet) => wallet.availableBalance)
 
 /** 註冊本次使用的新會員；回傳帳密、會員 ID 與 token */
 export const createAppUser = async () => {
@@ -38,3 +40,11 @@ export const getLatestOrder = async (token) => {
   if (!list.length) throw new Error('找不到使用者的訂單')
   return list[0]
 }
+
+export const listLedgers = (token, currency) =>
+  apiClient.get(`/app/wallets/${currency}/ledgers?limit=100`, token).then((data) => data.list)
+
+export const createFiatDeposit = (token, { amount, method }) =>
+  apiClient.post('/app/wallets/fiat/deposit', { amount, method }, token)
+
+export const getFiatDeposit = (token, id) => apiClient.get(`/app/wallets/fiat/deposits/${id}`, token)
