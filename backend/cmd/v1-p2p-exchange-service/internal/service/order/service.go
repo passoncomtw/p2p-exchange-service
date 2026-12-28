@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/config"
 	app_interface "p2p-exchange/cmd/v1-p2p-exchange-service/internal/interfaces/app"
 	"p2p-exchange/cmd/v1-p2p-exchange-service/internal/model/entity"
 	escrowrepo "p2p-exchange/cmd/v1-p2p-exchange-service/internal/repository/escrow_record"
@@ -83,7 +82,6 @@ type orderService struct {
 	settingRepo       systemsettingrepo.SystemSettingRepository
 	kycRepo           kycrepo.KYCRepository
 	paymentMethodRepo paymentmethodrepo.PaymentMethodRepository
-	cfg               *config.Config
 }
 
 type Params struct {
@@ -104,8 +102,6 @@ type Params struct {
 	KYCRepo kycrepo.KYCRepository
 	// PaymentMethodRepo 查詢訂單關聯的收款帳戶詳情。
 	PaymentMethodRepo paymentmethodrepo.PaymentMethodRepository
-	// Config 決定新建訂單的付款管道（ECPay.OrderPaymentEnabled）；未提供時一律為 manual。
-	Config *config.Config `optional:"true"`
 }
 
 func New(p Params) OrderService {
@@ -121,24 +117,13 @@ func New(p Params) OrderService {
 		settingRepo:       p.SettingRepo,
 		kycRepo:           p.KYCRepo,
 		paymentMethodRepo: p.PaymentMethodRepo,
-		cfg:               p.Config,
 	}
-}
-
-// newOrderPaymentChannel 新建訂單的付款管道：綠界已設定且有對外網址時為 ecpay，否則為 manual。
-func (s *orderService) newOrderPaymentChannel() string {
-	if s.cfg != nil && s.cfg.ECPay.OrderPaymentEnabled() {
-		return entity.PaymentChannelECPay
-	}
-	return entity.PaymentChannelManual
 }
 
 func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.CreateOrderRequest) (*app_interface.CreateOrderResponse, error) {
 	if !req.FiatAmount.IsPositive() || !req.FiatAmount.IsInteger() {
 		return nil, errInvalidFiatAmount
 	}
-
-	paymentChannel := s.newOrderPaymentChannel()
 
 	var order *entity.Order
 	// 依 p2p-order「建立訂單的鎖與原子性」：以掛單列的 FOR UPDATE 鎖序列化同一掛單的建單、
@@ -182,7 +167,6 @@ func (s *orderService) Create(ctx context.Context, uid int64, req app_interface.
 		if err != nil {
 			return err
 		}
-		order.PaymentChannel = paymentChannel
 
 		if err := s.requireTakerWithinLimitsInTx(ctx, session, uid, settings); err != nil {
 			return err

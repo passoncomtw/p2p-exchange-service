@@ -120,7 +120,7 @@ func (s *orderPaymentService) CreatePayment(ctx context.Context, uid, orderID in
 		return nil, errInvalidMethod
 	}
 	conf := s.cfg.ECPay
-	if !conf.OrderPaymentEnabled() {
+	if !conf.PaymentPageEnabled() {
 		return nil, errECPayUnavailable
 	}
 
@@ -245,7 +245,7 @@ func (s *orderPaymentService) RedeemPaymentPage(ctx context.Context, token strin
 	if !validPageToken(token) {
 		return nil, ErrPaymentPageNotFound
 	}
-	if !s.cfg.ECPay.OrderPaymentEnabled() {
+	if !s.cfg.ECPay.PaymentPageEnabled() {
 		return nil, ErrPaymentPageNotFound
 	}
 	if s.rdb == nil {

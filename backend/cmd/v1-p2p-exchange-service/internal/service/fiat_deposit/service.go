@@ -165,7 +165,7 @@ func (s *fiatDepositService) CreateDeposit(ctx context.Context, uid int64, amoun
 	if uid <= 0 {
 		return nil, apierrors.ErrUnauthorized
 	}
-	if !s.cfg.ECPay.OrderPaymentEnabled() {
+	if !s.cfg.ECPay.PaymentPageEnabled() {
 		return nil, errDepositDisabled
 	}
 	method, ok := parseMethod(methodInput)
@@ -291,7 +291,7 @@ func isPendingConflict(err error) bool {
 }
 
 func (s *fiatDepositService) RedeemDepositPage(ctx context.Context, token string) (*orderpayment_service.PaymentPage, error) {
-	if !validPageToken(token) || !s.cfg.ECPay.OrderPaymentEnabled() {
+	if !validPageToken(token) || !s.cfg.ECPay.PaymentPageEnabled() {
 		return nil, orderpayment_service.ErrPaymentPageNotFound
 	}
 	if s.rdb == nil {
@@ -341,7 +341,7 @@ func (s *fiatDepositService) RefreshPaymentURL(ctx context.Context, uid, id int6
 	if uid <= 0 {
 		return nil, apierrors.ErrUnauthorized
 	}
-	if !s.cfg.ECPay.OrderPaymentEnabled() {
+	if !s.cfg.ECPay.PaymentPageEnabled() {
 		return nil, errDepositDisabled
 	}
 	if id <= 0 {

@@ -244,6 +244,7 @@ func TestPaymentPageOnlyBuyerGetsLink(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
 	orderID := h.createOrder(t, p)
+	h.markLegacyECPay(t, orderID)
 	for label, u := range map[string]kycUser{"seller": p.seller, "stranger": p.stranger} {
 		resp, err := h.paymentSvc.CreatePayment(context.Background(), u.id, orderID, "atm")
 		var appErr *apierrors.AppError
@@ -283,6 +284,7 @@ func TestPaymentPageRedisFailure(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
 	orderID := h.createOrder(t, p)
+	h.markLegacyECPay(t, orderID)
 
 	broken := rdb.NewFromConfig(rdb.Config{Addr: fmt.Sprintf("127.0.0.1:%d", freePort(t))})
 	t.Cleanup(func() { _ = broken.Close() })
