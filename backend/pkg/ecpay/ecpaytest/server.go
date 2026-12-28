@@ -128,7 +128,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
-		trade = Trade{TradeStatus: "10200095"}
+		trade = Trade{TradeStatus: "10200047"}
 	}
 	merchantID := trade.MerchantID
 	if merchantID == "" {

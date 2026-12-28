@@ -26,9 +26,15 @@ const (
 	CallbackGrace = 10 * time.Minute
 )
 
-// 綠界查詢訂單 TradeStatus 中代表未付款的值：0 訂單成立未付款；10200095 交易未成立（消費者未完成付款或查無交易）。
-// 其餘未知值一律保持原狀，不逾期。
-var unpaidTradeStatuses = map[string]bool{"0": true, "10200095": true}
+// 綠界查詢訂單 TradeStatus 中代表未付款的值：0 訂單成立未付款；10200095 交易未成立（消費者未完成付款）；
+// 10200047 查無交易（從未開啟付款頁，綠界沒有這筆訂單）；逾期後付款頁不再開放。
+// 付款失敗的訂單回傳各銀行的失敗代碼（例如 10100058），無法列舉，見 isUnpaid。
+var unpaidTradeStatuses = map[string]bool{"0": true, "10200095": true, "10200047": true}
+
+// isUnpaid 綠界確認未付款，或已收到付款失敗通知且查詢結果仍不是已付款；其餘未知值保持原狀，不逾期。
+func isUnpaid(d *entity.FiatDeposit, tradeStatus string) bool {
+	return unpaidTradeStatuses[tradeStatus] || (d.NotifiedAt != nil && tradeStatus != "" && tradeStatus != ecpay.TradeStatusPaid)
+}
 
 // ExpiryRunnerParams 由 fx 注入。Querier 未提供時依 ECPay 設定建立綠界查詢客戶端。
 type ExpiryRunnerParams struct {
@@ -143,7 +149,7 @@ func (r *ExpiryRunner) processOne(ctx context.Context, row *fiatdepositrepo.Expi
 			appevent.BackendChanged(r.publisher, pkgws.EventPaymentAnomalyChanged)
 		}
 		logx.WithContext(ctx).Errorf("[fiat-deposit-expiry] paid but no callback: tradeNo=%s", d.MerchantTradeNo)
-	case unpaidTradeStatuses[info.TradeStatus]:
+	case isUnpaid(d, info.TradeStatus):
 		expired, err := r.settler.ExpireUnpaid(ctx, d)
 		if err != nil {
 			logx.WithContext(ctx).Errorf("[fiat-deposit-expiry] expire tradeNo=%s: %v", d.MerchantTradeNo, err)

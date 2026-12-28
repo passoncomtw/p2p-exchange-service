@@ -592,7 +592,7 @@ func TestFiatDepositExpiry(t *testing.T) {
 	h := newPayHarness(t)
 	runner := h.expiryRunner(h.gateway.Client(t))
 
-	// 綠界查無交易（10200095）：逾期。
+	// 從未開啟付款頁，綠界查無交易（10200047）：逾期。
 	u := h.depositUser(t)
 	d := h.createDeposit(t, u, "1000")
 	h.pastDue(t, d.MerchantTradeNo, "1 second")
@@ -635,6 +635,38 @@ func TestFiatDepositExpiry(t *testing.T) {
 		t.Fatalf("unpaid status = %s", s)
 	}
 	h.assertUSDT(t, "unpaid expired", fresh, "1000", "0")
+
+	// TradeStatus=10200095（交易未成立）：逾期。
+	abandoned := h.depositUser(t)
+	ad := h.createDeposit(t, abandoned, "1000")
+	h.gateway.SetTrade(ad.MerchantTradeNo, ecpaytest.Trade{TradeStatus: "10200095"})
+	h.pastDue(t, ad.MerchantTradeNo, "1 second")
+	runner.RunOnce(context.Background())
+	if s := h.depositStatus(t, ad.MerchantTradeNo); s != "expired" {
+		t.Fatalf("abandoned status = %s", s)
+	}
+	h.assertUSDT(t, "abandoned expired", abandoned, "1000", "0")
+
+	// 付款失敗：查詢回傳銀行的失敗代碼；未收到失敗通知時保持 pending，收到後逾期，不入帳。
+	failed := h.depositUser(t)
+	xd := h.createDeposit(t, failed, "1000")
+	h.gateway.SetTrade(xd.MerchantTradeNo, ecpaytest.Trade{TradeStatus: "10100058"})
+	h.pastDue(t, xd.MerchantTradeNo, "1 second")
+	runner.RunOnce(context.Background())
+	if s := h.depositStatus(t, xd.MerchantTradeNo); s != "pending" {
+		t.Fatalf("failed payment without notify status = %s", s)
+	}
+	failure := creditNotify(xd.MerchantTradeNo, "2612090000004003", 1000)
+	failure["RtnCode"] = "10100058"
+	if body := h.notifyDeposit(t, failure); body != "1|OK" {
+		t.Fatalf("failure notify = %q", body)
+	}
+	runner.RunOnce(context.Background())
+	if s := h.depositStatus(t, xd.MerchantTradeNo); s != "expired" {
+		t.Fatalf("failed payment status = %s", s)
+	}
+	h.assertUSDT(t, "failed payment expired", failed, "1000", "0")
+	h.assertLedgers(t, "failed payment expired", xd.MerchantTradeNo, 1, 0, 1)
 
 	// 查詢失敗、商店代號不符、狀態不明：保持 pending 與鎖定。
 	keep := h.depositUser(t)
