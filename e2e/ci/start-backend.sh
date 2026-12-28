@@ -29,8 +29,8 @@ for name in APP_JWT_ACCESS_SECRET BACKEND_JWT_ACCESS_SECRET MERCHANT_JWT_ACCESS_
   MERCHANT_TOTP_ENCRYPTION_KEY KYC_ENCRYPTION_KEY; do
   export "$name=$(openssl rand -base64 32)"
 done
-# 服務啟動時必填；使用綠界文件公開的測試特店
-export ECPAY_HASH_KEY=5294y06JbISpM5x9 ECPAY_HASH_IV=v77hoKGq4kWxNNIS
+# 服務啟動時必填；預設使用綠界文件公開的測試特店，可由外部環境變數改用其他測試特店
+export ECPAY_HASH_KEY="${ECPAY_HASH_KEY:-5294y06JbISpM5x9}" ECPAY_HASH_IV="${ECPAY_HASH_IV:-v77hoKGq4kWxNNIS}"
 
 mkdir -p "$(dirname "$LOG_FILE")"
 cd "$SERVICE_DIR"
