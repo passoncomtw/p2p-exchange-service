@@ -425,7 +425,7 @@ func TestBuyOrderAppRelease(t *testing.T) {
 	}
 }
 
-// TestBuyOrderECPayCancellation 綠界管道的買幣訂單：掛單擁有者（商家）取消回既有的 400，使用者可取消；
+// TestBuyOrderECPayCancellation 舊的綠界管道買幣訂單：掛單擁有者（商家）取消回既有的 400，使用者可取消；
 // 營運強制取消把使用者鎖定退回一次，重複取消被拒且餘額不變。
 func TestBuyOrderECPayCancellation(t *testing.T) {
 	h := newPayHarness(t)
@@ -433,6 +433,7 @@ func TestBuyOrderECPayCancellation(t *testing.T) {
 	listingID := h.newBuyListing(t, p.seller)
 
 	orderID := h.takeBuy(t, p, listingID)
+	h.markLegacyECPay(t, orderID)
 	h.want(t, "owner cancels ecpay order", http.StatusBadRequest, http.MethodPut, fmt.Sprintf("/app/orders/%d/cancel", orderID), p.seller.token, `{"reason":"x"}`)
 	h.requireUSDT(t, "user after owner cancel", p.buyer, "990", "10")
 	h.want(t, "user cancels", http.StatusOK, http.MethodPut, fmt.Sprintf("/app/orders/%d/cancel", orderID), p.buyer.token, `{"reason":"x"}`)

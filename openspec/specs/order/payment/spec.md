@@ -7,10 +7,10 @@
 | 管道 | 說明 |
 |------|------|
 | `manual` | 訂單不經綠界 |
-| `ecpay` | 綠界已設定時新訂單的管道值；本版訂單不經綠界付款，此值只影響「賣方不可取消」的規則（見下方「取消」） |
+| `ecpay` | 舊資料：先前綠界已設定時建立的訂單。本版不再寫入，既有訂單仍依「賣方不可取消」的規則（見下方「取消」） |
 
 - 訂單建立時決定管道並寫入 `orders.payment_channel`，之後不變。
-- 綠界已設定（`ECPAY_MERCHANT_ID`、`ECPAY_HASH_KEY`、`ECPAY_HASH_IV`）且 `ECPAY_PUBLIC_BASE_URL` 非空時，新訂單為 `ecpay`；否則為 `manual`。
+- 新訂單固定為 `manual`（人工匯款），與綠界是否設定無關；綠界只用於充值。
 
 ## 付款嘗試（order_payments）
 
@@ -121,7 +121,7 @@
 
 | 環境變數 | 說明 |
 |----------|------|
-| `ECPAY_PUBLIC_BASE_URL` | 綠界回呼使用的對外網址；空值時新訂單為 `manual` |
+| `ECPAY_PUBLIC_BASE_URL` | 充值付款頁與綠界回呼使用的對外網址；空值時充值回 503，不影響訂單 |
 | `ECPAY_ALLOW_SIMULATED_PAID` | 預設 false；開啟且服務模式不是 `pro` 時才接受模擬付款通知，仍須經 QueryTradeInfo 確認 |
 
 付款頁連結存於 Redis；未設定或無法連線 Redis 時，付款服務建立付款回 503。

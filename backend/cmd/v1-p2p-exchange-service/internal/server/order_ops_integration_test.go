@@ -305,6 +305,7 @@ func TestForceCancelRaces(t *testing.T) {
 		p := h.parties(t)
 		for i := 0; i < rounds; i++ {
 			orderID := h.createOrder(t, p)
+			h.markLegacyECPay(t, orderID)
 			var wg sync.WaitGroup
 			var fc kycResult
 			var payErr error

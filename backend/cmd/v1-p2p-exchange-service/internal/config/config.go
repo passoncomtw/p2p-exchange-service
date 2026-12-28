@@ -58,7 +58,7 @@ type ECPayConf struct {
 	ReturnURL     string `json:",optional,env=ECPAY_RETURN_URL"`
 	ClientBackURL string `json:",optional,env=ECPAY_CLIENT_BACK_URL"`
 	// PublicBaseURL 本 API 對外的 https 基底網址（例如 https://api.example.com），
-	// 用來組出購買訂單付款的綠界回調網址；未設定時新建訂單不走綠界付款。
+	// 用來組出充值的付款頁連結與綠界回調網址；未設定時充值回 503。
 	PublicBaseURL string `json:",optional,env=ECPAY_PUBLIC_BASE_URL"`
 	// AllowSimulatedPaid 是否接受綠界後台「模擬付款」的通知（SimulatePaid=1），預設不接受；
 	// 服務模式為正式（Mode=pro）時一律不接受（見 Config.AcceptsSimulatedPayment）。
@@ -70,8 +70,8 @@ func (c ECPayConf) IsEnabled() bool {
 	return c.MerchantID != "" && c.HashKey != "" && c.HashIV != ""
 }
 
-// OrderPaymentEnabled 回傳新建的購買訂單是否走綠界付款（ECPay 已設定且 PublicBaseURL 非空）。
-func (c ECPayConf) OrderPaymentEnabled() bool {
+// PaymentPageEnabled 回傳是否可建立綠界付款頁（ECPay 已設定且 PublicBaseURL 非空）。
+func (c ECPayConf) PaymentPageEnabled() bool {
 	return c.IsEnabled() && c.PublicBaseURL != ""
 }
 

@@ -220,7 +220,7 @@ matched ──[買方付款]──> paid ──[賣方確認收款]──> relea
 
 | 功能 | 環境變數 | 說明 |
 |------|---------|------|
-| 綠界金流（新建訂單走綠界） | `ECPAY_HASH_KEY`、`ECPAY_HASH_IV` | 未設定時充值 API 回 503 |
+| 綠界金流（僅充值） | `ECPAY_HASH_KEY`、`ECPAY_HASH_IV` | 未設定時充值 API 回 503 |
 | Tron 充值地址查詢與建立訂單 | `TRON_GRID_URL`、`TRON_HOT_WALLET_ADDRESS`、`TRON_HOT_WALLET_PRIVATE_KEY` | 未設定時 crypto/deposit-info API 回 503；Nile 測試網不需要 API key |
 | Tron 充值地址派生 | `TRON_DEPOSIT_XPUB` | 未設定時不自動分配充值地址 |
 
@@ -458,7 +458,7 @@ nats context add "NGS-Default-CLI" --server "tls://connect.ngs.global" --creds "
 | `ECPay.MerchantID`、`ECPay.BaseURL` | `config.yaml` 預設為綠界公開測試商店與測試站；`MerchantID` 可用 `ECPAY_MERCHANT_ID` 覆寫 |
 | `ECPAY_HASH_KEY`、`ECPAY_HASH_IV` | 金鑰，須與 `MerchantID` 對應；未設定時充值 API 回 503 |
 | `ECPAY_RETURN_URL`、`ECPAY_CLIENT_BACK_URL` | 付款通知與付款完成返回頁 |
-| `ECPAY_PUBLIC_BASE_URL` | 本 API 對外 https 基底網址，回呼網址由此組成，須可由綠界從外部連入；未設定時新建購買訂單不走綠界 |
+| `ECPAY_PUBLIC_BASE_URL` | 本 API 對外 https 基底網址，回呼網址由此組成，須可由綠界從外部連入；未設定時充值回 503。購買訂單固定人工匯款，不走綠界 |
 | `ECPAY_ALLOW_SIMULATED_PAID` | 是否接受綠界後台模擬付款通知，預設關閉，`Mode=pro` 時一律不接受 |
 
 金鑰只放環境變數或 Secret，不寫入程式碼與文件。部署檢查與測試站驗收見 [`docs/RUNBOOK-v1.md`](docs/RUNBOOK-v1.md)。

@@ -122,7 +122,6 @@ func newPayHarnessWith(t *testing.T, publisher mq.Publisher) *payHarness {
 		SettingRepo:       systemsettingrepo.New(conn),
 		KYCRepo:           kycrepo.New(conn),
 		PaymentMethodRepo: paymentrepo.New(conn),
-		Config:            cfg,
 	})
 	depositRepo := fiatdepositrepo.New(conn)
 	settler := fiatdeposit_service.NewSettler(conn, depositRepo, k.wallets, anomalies, publisher)
@@ -282,9 +281,19 @@ type paymentForm struct {
 	PageURL         string            `json:"pageUrl"`
 }
 
-// startPayment 以付款服務替買方建立綠界付款嘗試，重現本版之前經已移除的 POST /app/orders/:id/payment 建立的付款嘗試。
+// markLegacyECPay 把待放行訂單改為 ecpay 管道，重現新訂單固定為 manual 之前建立的舊訂單。
+func (h *payHarness) markLegacyECPay(t *testing.T, orderID int64) {
+	t.Helper()
+	tag, err := h.db.Exec(context.Background(), `UPDATE orders SET payment_channel = 'ecpay' WHERE id = $1`, orderID)
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("mark order %d as legacy ecpay: %v (rows %d)", orderID, err, tag.RowsAffected())
+	}
+}
+
+// startPayment 以付款服務替買方建立綠界付款嘗試，重現本版之前經已移除的 POST /app/orders/:id/payment 建立的付款嘗試（訂單一併改為舊的 ecpay 管道）。
 func (h *payHarness) startPayment(t *testing.T, p payParties, orderID int64, method string) paymentForm {
 	t.Helper()
+	h.markLegacyECPay(t, orderID)
 	resp, err := h.paymentSvc.CreatePayment(context.Background(), p.buyer.id, orderID, method)
 	if err != nil {
 		t.Fatalf("create payment %s: %v", method, err)
@@ -368,8 +377,8 @@ func (h *payHarness) anomalyCount(t *testing.T, tradeNo, kind string) int64 {
 	return h.count(t, `SELECT COUNT(*) FROM payment_anomalies WHERE merchant_trade_no = $1 AND type = $2`, tradeNo, kind)
 }
 
-// TestOrderPaymentAccessAndChannel 查詢付款只限買方；綠界訂單賣方不可取消；manual 訂單可由賣方取消；
-// 兩種付款管道的訂單建立後都待放行，商家可直接放行。
+// TestOrderPaymentAccessAndChannel 查詢付款只限買方；綠界已設定且有對外網址時新訂單仍為 manual，賣方可取消；
+// 舊的 ecpay 訂單賣方不可取消；兩種付款管道的訂單都待放行，商家可直接放行。
 func TestOrderPaymentAccessAndChannel(t *testing.T) {
 	h := newPayHarness(t)
 	p := h.parties(t)
@@ -377,7 +386,7 @@ func TestOrderPaymentAccessAndChannel(t *testing.T) {
 	path := fmt.Sprintf("/app/orders/%d/payment", orderID)
 
 	detail := h.want(t, "detail", http.StatusOK, http.MethodGet, fmt.Sprintf("/app/orders/%d", orderID), p.buyer.token, "")
-	if !strings.Contains(string(detail.data), `"paymentChannel":"ecpay"`) {
+	if !strings.Contains(string(detail.data), `"paymentChannel":"manual"`) {
 		t.Fatalf("detail = %s", detail.raw)
 	}
 
@@ -394,7 +403,7 @@ func TestOrderPaymentAccessAndChannel(t *testing.T) {
 		t.Fatalf("get payment = %s", got.raw)
 	}
 
-	// 綠界訂單：賣方不可取消；訂單待放行，商家可放行全部數量。
+	// 舊的綠界訂單：賣方不可取消；訂單待放行，商家可放行全部數量。
 	h.want(t, "seller cancel", http.StatusBadRequest, http.MethodPut, fmt.Sprintf("/app/orders/%d/cancel", orderID), p.seller.token, `{"reason":"x"}`)
 	if s := h.orderStatus(t, orderID); s != "matched" {
 		t.Fatalf("status = %s", s)
@@ -405,11 +414,9 @@ func TestOrderPaymentAccessAndChannel(t *testing.T) {
 		t.Fatal("ecpay order must release its full amount without a paid amount")
 	}
 
-	// 未設定對外網址時新訂單為 manual：賣方可取消，商家可放行。
-	h.cfg.ECPay.PublicBaseURL = ""
+	// 新訂單為 manual：賣方可取消，商家可放行。
 	manualRelease := h.createOrder(t, p)
 	manualCancel := h.createOrder(t, p)
-	h.cfg.ECPay.PublicBaseURL = payTestPublicBase
 	h.want(t, "manual seller cancel", http.StatusOK, http.MethodPut, fmt.Sprintf("/app/orders/%d/cancel", manualCancel), p.seller.token, `{"reason":"x"}`)
 	h.confirm(t, p.seller.token, manualRelease, http.StatusOK)
 	if h.orderStatus(t, manualRelease) != "completed" || h.orderStatus(t, manualCancel) != "cancelled" {

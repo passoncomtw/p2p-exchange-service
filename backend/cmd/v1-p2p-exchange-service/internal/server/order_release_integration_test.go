@@ -325,9 +325,7 @@ func TestFullOverAndManualRelease(t *testing.T) {
 	requireField(t, "over releasableAmount", got.ReleasableAmount, "10")
 	h.confirm(t, p.seller.token, over, http.StatusOK)
 
-	h.cfg.ECPay.PublicBaseURL = ""
 	manual := h.createOrder(t, p)
-	h.cfg.ECPay.PublicBaseURL = payTestPublicBase
 	got = h.orderAmounts(t, p, manual)
 	requireField(t, "manual paidAmount", got.PaidAmount, "")
 	requireField(t, "manual releasableAmount", got.ReleasableAmount, "10")

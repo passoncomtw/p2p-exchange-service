@@ -109,6 +109,13 @@ spec:
                   name: p2p-backend-secret
                   key: tron-hot-wallet-private-key
                   optional: true
+            # 未設定時不配發專屬充值地址，沿用共用地址加 Memo。
+            - name: TRON_DEPOSIT_XPUB
+              valueFrom:
+                secretKeyRef:
+                  name: p2p-backend-secret
+                  key: tron-deposit-xpub
+                  optional: true
             # ECPay：HashKey/HashIV 未設定時功能關閉（TWD 入金 API 回 503）。
             - name: ECPAY_HASH_KEY
               valueFrom:
@@ -122,6 +129,7 @@ spec:
                   name: p2p-backend-secret
                   key: ecpay-hash-iv
                   optional: true
+            # 有值時優先於 ECPAY_PUBLIC_BASE_URL；留空或指向本環境的 /webhook/ecpay/notify。
             - name: ECPAY_RETURN_URL
               valueFrom:
                 secretKeyRef:
@@ -133,6 +141,33 @@ spec:
                 secretKeyRef:
                   name: p2p-backend-secret
                   key: ecpay-client-back-url
+                  optional: true
+            # 對外 https 基底網址，須可由綠界連入；未設定時信用卡與 ATM 充值回 503。
+            - name: ECPAY_PUBLIC_BASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: p2p-backend-secret
+                  key: ecpay-public-base-url
+                  optional: true
+            # 商家登入與二次驗證：任一未設定時 /merchant/* 回 503。
+            - name: MERCHANT_JWT_ACCESS_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: p2p-backend-secret
+                  key: merchant-jwt-access-secret
+                  optional: true
+            - name: MERCHANT_TOTP_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: p2p-backend-secret
+                  key: merchant-totp-encryption-key
+                  optional: true
+            # 實名資料加密：未設定時送審與審核回 503。
+            - name: KYC_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: p2p-backend-secret
+                  key: kyc-encryption-key
                   optional: true
           # 若採用 NATS_CREDS_PATH（Synadia Cloud 等 creds 檔認證），
           # 取消以下註解並建立對應的 Secret（key 為檔名，value 為 .creds 檔內容），

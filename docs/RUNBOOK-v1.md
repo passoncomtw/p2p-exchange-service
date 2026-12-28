@@ -226,12 +226,12 @@ curl -s -X POST $B/backend/members/<memberId>/deposit -H "$J" -H "Authorization:
 | `TRON_DEPOSIT_XPUB` | 配發使用者專屬充值地址的帳戶擴充公鑰 | 只放 Secret；未設定時地址配發停用，格式錯誤或與既有地址不一致時啟動失敗 |
 | `ECPAY_MERCHANT_ID` | 綠界特店編號 | 選填，未設定時使用 `config.yaml` 的測試特店 |
 | `ECPAY_HASH_KEY`、`ECPAY_HASH_IV` | 綠界金鑰 | Secret，須與 `MerchantID` 對應；未設定時法幣入金回 503 |
-| `ECPAY_RETURN_URL`、`ECPAY_CLIENT_BACK_URL` | 綠界付款通知與返回頁 | 須為本環境可由綠界連入的網址 |
-| `ECPAY_PUBLIC_BASE_URL` | 本 API 對外 https 基底網址 | 未設定時新建購買訂單不走綠界付款、充值回 503；充值 ATM 的取號通知網址（PaymentInfoURL）一律由此組成 `<基底網址>/webhook/ecpay/deposit-payment-info`，須可由綠界從外部連入 |
+| `ECPAY_RETURN_URL`、`ECPAY_CLIENT_BACK_URL` | 綠界充值付款通知與返回頁 | `ECPAY_RETURN_URL` 有值時優先於 `ECPAY_PUBLIC_BASE_URL`：留空，或指向本環境可由綠界連入的 `/webhook/ecpay/notify` |
+| `ECPAY_PUBLIC_BASE_URL` | 本 API 對外 https 基底網址 | 未設定時充值回 503；購買訂單固定人工匯款，不受此值影響；充值 ATM 的取號通知網址（PaymentInfoURL）一律由此組成 `<基底網址>/webhook/ecpay/deposit-payment-info`，須可由綠界從外部連入 |
 | `ECPAY_ALLOW_SIMULATED_PAID` | 是否接受綠界後台模擬付款 | 保持關閉；僅在需要於測試站模擬付款時，由維運人員短暫開啟並於驗證後關閉 |
 | `DEMO_MODE` | Demo 啟動檢查 | 選填，預設 `true`；Demo 環境不得設為 `false` |
 
-現況落差：`k8s/backend/deployment.yaml` 未宣告 `MERCHANT_*`、`KYC_ENCRYPTION_KEY`、`TRON_DEPOSIT_XPUB`、`ECPAY_PUBLIC_BASE_URL`、`ECPAY_ALLOW_SIMULATED_PAID`，映像為 `ghcr.io/OWNER/...` 佔位值。部署前須補齊。
+`k8s/backend/deployment.yaml` 已宣告上表由 Secret 注入的變數；除資料庫、Redis 位址與兩個 JWT 密鑰外皆為 `optional`，Secret 缺少對應的 key 時服務照常啟動但功能停用。部署前須在叢集的 `p2p-backend-secret` 補上實際值，並確認映像不是 `ghcr.io/OWNER/...` 佔位值。`ECPAY_ALLOW_SIMULATED_PAID` 刻意不宣告，維持關閉。
 
 ### 8.4 部署注意
 
@@ -248,7 +248,7 @@ curl -s -X POST $B/backend/members/<memberId>/deposit -H "$J" -H "Authorization:
 | #27 提領 | App 建立提領、後台審核（`024`）、鎖定後扣除；熱錢包在 Nile 廣播成功與逾時（`021`）情境；駁回時解鎖額度 |
 | #29 綠界信用卡充值 | 建單鎖定額度、開啟綠界測試付款頁（`025`）、使用綠界測試卡付款後回調入帳並由鎖定轉可用；付款失敗或逾時的處理；模擬付款通知在關閉設定下被拒絕 |
 | 充值 ATM（B4） | 以 `method=atm` 建單、開啟綠界測試付款頁並取號；取號通知送達 `/webhook/ecpay/deposit-payment-info`（App 單筆查詢看到銀行代碼、虛擬帳號與繳費期限，付款期限延長）；以綠界測試站模擬 ATM 繳費後付款通知（`PaymentType` 為 `ATM_` 開頭）入帳。取號通知與 ATM 付款通知的實際欄位值尚未在測試站驗證 |
-| #41 新台幣下單與綠界付款 | 以新台幣下單、綠界付款通知更新訂單已付金額（`018`、`019`）與放行期限（`020`）；回調網址由 `ECPAY_PUBLIC_BASE_URL` 組成且可由綠界連入 |
+| 購買訂單（人工匯款） | 設定 `ECPAY_PUBLIC_BASE_URL` 後以新台幣下單，訂單仍顯示商家匯款帳號，商家放行後完成（步驟見 `E2E-v1.md` 第 4.2 節） |
 
 ### 8.6 訂單改為待放行（B1）的部署與回復
 
