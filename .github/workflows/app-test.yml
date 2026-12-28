@@ -33,19 +33,29 @@ jobs:
           cache: yarn
           cache-dependency-path: frontend/app/yarn.lock
 
-      - run: yarn install --frozen-lockfile
+      - id: install
+        run: yarn install --frozen-lockfile
 
       - run: yarn test
 
+      - name: Screen tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: yarn test:screens
+
       - name: Write coverage summary
-        if: ${{ !cancelled() && hashFiles('frontend/app/reports/coverage/coverage-summary.json') != '' }}
+        if: ${{ !cancelled() }}
         run: |
-          jq -r '
-            "## 覆蓋率", "",
-            "| 項目 | 覆蓋率 | 已涵蓋 / 總數 |", "|---|---|---|",
-            (.total | {"行": .lines, "分支": .branches, "函式": .functions, "陳述式": .statements}
-              | to_entries[] | "| \(.key) | \(.value.pct)% | \(.value.covered) / \(.value.total) |")
-          ' reports/coverage/coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
+          write_summary() {
+            [ -f "$2" ] || return 0
+            jq -r --arg title "$1" '
+              "## \($title)", "",
+              "| 項目 | 覆蓋率 | 已涵蓋 / 總數 |", "|---|---|---|",
+              (.total | {"行": .lines, "分支": .branches, "函式": .functions, "陳述式": .statements}
+                | to_entries[] | "| \(.key) | \(.value.pct)% | \(.value.covered) / \(.value.total) |"), ""
+            ' "$2" >> "$GITHUB_STEP_SUMMARY"
+          }
+          write_summary "邏輯測試覆蓋率" reports/coverage/coverage-summary.json
+          write_summary "畫面測試覆蓋率" reports/screens/coverage/coverage-summary.json
 
       - name: Upload test reports
         if: always()

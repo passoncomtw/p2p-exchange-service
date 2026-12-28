@@ -172,7 +172,12 @@ function ManualPaymentCard({ paymentMethod, onCancel, acting }: ManualPaymentCar
       <Row label="戶名" value={paymentMethod.accountName} />
       <View style={paymentCardStyles.accountRow}>
         <Row label="帳號" value={paymentMethod.accountNumber} mono />
-        <TouchableOpacity onPress={copyAccount} style={paymentCardStyles.copy}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="複製帳號"
+          onPress={copyAccount}
+          style={paymentCardStyles.copy}
+        >
           <CopyIcon size={18} color={colors.primary} />
         </TouchableOpacity>
       </View>
