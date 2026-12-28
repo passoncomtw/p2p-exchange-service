@@ -1,0 +1,176 @@
+name: app-e2e-android
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 每日 02:00（台灣時間）
+    - cron: '0 18 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-e2e-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: frontend/app
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/app/.nvmrc
+          cache: yarn
+          cache-dependency-path: frontend/app/yarn.lock
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-app-e2e-${{ hashFiles('frontend/app/yarn.lock', 'frontend/app/app.json') }}
+          restore-keys: gradle-app-e2e-
+
+      - run: yarn install --frozen-lockfile
+
+      - run: npx expo prebuild --platform android --no-install
+
+      # 明文連線只在此次建置開啟；若專案設定本身已允許，正式版也會受影響，直接失敗
+      - name: Allow cleartext traffic for this build only
+        run: |
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          if grep -rq 'usesCleartextTraffic="true"\|networkSecurityConfig' android/app/src/main; then
+            echo '::error::正式版設定允許 HTTP 明文連線'
+            exit 1
+          fi
+          sed -i 's/<application /<application android:usesCleartextTraffic="true" /' "$MANIFEST"
+          grep -q 'usesCleartextTraffic="true"' "$MANIFEST"
+
+      - name: Build release APK
+        working-directory: frontend/app/android
+        env:
+          # 模擬器以 10.0.2.2 連到 runner
+          EXPO_PUBLIC_API_BASE_URL: http://10.0.2.2:8888
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=x86_64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-e2e-apk
+          path: frontend/app/android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 1
+          if-no-files-found: error
+
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      MAESTRO_VERSION: 2.14.0
+      MAESTRO_CLI_NO_ANALYTICS: 1
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: 180000
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/p2p_e2e?sslmode=disable
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: p2p_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: yarn
+          cache-dependency-path: e2e/yarn.lock
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Start Redis and NATS
+        run: docker compose up -d --wait
+
+      - name: Start backend
+        run: e2e/ci/start-backend.sh e2e/mobile/output/backend.log
+
+      - name: Install Maestro
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/maestro.zip" \
+            "https://github.com/mobile-dev-inc/maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+
+      - working-directory: e2e
+        run: yarn install --frozen-lockfile
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-e2e-apk
+          path: ${{ runner.temp }}
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run smoke flows
+        uses: ReactiveCircus/android-emulator-runner@v2
+        env:
+          E2E_API_URL: http://127.0.0.1:8888
+          E2E_SERVICE_CONSOLE_URL: http://127.0.0.1:3000
+          E2E_MERCHANT_CONSOLE_URL: http://127.0.0.1:3001
+          # migrations/002_seeds.sql 的預設帳號，只存在於此拋棄式資料庫
+          E2E_ADMIN_USERNAME: admin001
+          E2E_ADMIN_PASSWORD: a12345678
+          E2E_MOBILE_PLATFORM: android
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          working-directory: e2e
+          # 模擬器剛開機時系統程式偶爾無回應，其對話框會擋住 App；App 自身當機仍會讓案例失敗
+          script: |
+            adb shell settings put global hide_error_dialogs 1
+            adb install "$RUNNER_TEMP/app-release.apk"
+            yarn test:mobile:smoke
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-e2e-android-reports
+          path: e2e/mobile/output/
+          retention-days: 14
+          if-no-files-found: error

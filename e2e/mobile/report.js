@@ -65,3 +65,14 @@ export const writeReports = async (dir, suite, results) => {
   await writeFile(path.join(dir, 'junit.xml'), toJUnit(suite, results))
   await writeFile(path.join(dir, 'index.html'), toHtml(suite, results, dir))
 }
+
+/** GitHub Actions 執行摘要用的表格 */
+export const toMarkdown = (suite, results) => [
+  `## ${suite}`,
+  '',
+  '| 案例 | 結果 | 耗時 |',
+  '|---|---|---|',
+  ...results.map(({ name, durationMs, error }) => `| ${name} | ${error ? '失敗' : '通過'} | ${seconds(durationMs)} 秒 |`),
+  '',
+  '',
+].join('\n')
