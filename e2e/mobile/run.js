@@ -1,12 +1,12 @@
 // 依分組或案例執行 App 流程，並產生 HTML 與 JUnit 報告；一個案例失敗時其餘仍會執行
 // 用法：E2E_MOBILE_PLATFORM=ios node mobile/run.js smoke|regression|<案例 id>
 import { existsSync } from 'fs'
-import { mkdir } from 'fs/promises'
+import { appendFile, mkdir } from 'fs/promises'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { env } from '../shared/config/env.js'
 import { runMaestroFlow } from '../shared/maestro.js'
-import { writeReports } from './report.js'
+import { toMarkdown, writeReports } from './report.js'
 import { SCENARIOS } from './scenarios.js'
 
 const target = process.argv[2]
@@ -57,5 +57,6 @@ for (const scenario of scenarios) {
   await writeReports(outputDir, suite, results)
 }
 
+if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, toMarkdown(suite, results))
 console.log(`報告：${path.join(outputDir, 'index.html')}`)
 process.exit(results.some(({ error }) => error) ? 1 : 0)
