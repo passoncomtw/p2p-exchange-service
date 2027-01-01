@@ -1,0 +1,101 @@
+# 以本專案建置的映像啟動本地服務；PostgreSQL、Redis、NATS 使用已啟動的 basic-services。
+# docker compose --env-file ~/Projects/basic-services/.env -f docker-compose.app.yml up -d --build
+name: p2p-exchange-app
+
+x-host-access: &host-access
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+
+x-database-dsn: &database-dsn >-
+  host=host.docker.internal port=5432 dbname=p2p_exchange sslmode=disable
+  user='${POSTGRES_USER:?請以 --env-file 指定 basic-services 的 .env}'
+  password='${POSTGRES_PASSWORD:?請以 --env-file 指定 basic-services 的 .env}'
+
+services:
+  migrate:
+    <<: *host-access
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.migrate
+    image: p2p-exchange/migrate:local
+    environment:
+      DATABASE_URL: *database-dsn
+
+  nats-stream:
+    <<: *host-access
+    image: natsio/nats-box:0.14.5
+    environment:
+      NATS_URL: nats://host.docker.internal:4222
+      NATS_USER: ${NATS_USER:-}
+      NATS_PASSWORD: ${NATS_PASSWORD:-}
+    # 後端不會自動建立 stream
+    command:
+      - sh
+      - -c
+      - >-
+        nats stream info p2p-exchange >/dev/null 2>&1 ||
+        nats stream add p2p-exchange --subjects 'notify.>,order.>,notification.>' --retention limits --defaults
+
+  backend:
+    <<: *host-access
+    build:
+      context: ./backend
+    image: p2p-exchange/backend:local
+    # 與 .vscode/start-backend.sh 載入相同的兩個檔案（JWT 密鑰、ECPay、Tron 等）
+    env_file:
+      - path: ${BASIC_SERVICES_ENV:-${HOME}/Projects/basic-services/.env}
+        required: false
+      - path: backend/cmd/v1-p2p-exchange-service/.env
+        required: false
+    environment:
+      DATABASE_DSN: *database-dsn
+      REDIS_ADDR: host.docker.internal:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      NATS_URL: nats://host.docker.internal:4222
+      NATS_USER: ${NATS_USER:-}
+      NATS_PASSWORD: ${NATS_PASSWORD:-}
+      # 與 .vscode/start-backend.sh 相同的本機專用值，兩種啟動方式共用同一個資料庫時才能互相解密
+      MERCHANT_JWT_ACCESS_SECRET: dev-merchant-secret-key-local-only-32chars
+      MERCHANT_TOTP_ENCRYPTION_KEY: V7f1S8OJBws7cc51eTTX4RrJuXGFgm0KVQL79sCLRsI=
+      KYC_ENCRYPTION_KEY: 3OQBMEXur/tV2XxT8fQ2eTsvHVyFTUbAaONhfSkhSeE=
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8888}:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      nats-stream:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  service-console:
+    build:
+      context: ./frontend
+      dockerfile: service-console/Dockerfile
+      args:
+        VITE_API_URL: http://localhost:${BACKEND_PORT:-8888}
+    image: p2p-exchange/service-console:local
+    ports:
+      - "127.0.0.1:${SERVICE_CONSOLE_PORT:-3000}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  merchant-console:
+    build:
+      context: ./frontend
+      dockerfile: merchant-console/Dockerfile
+      args:
+        VITE_API_URL: http://localhost:${BACKEND_PORT:-8888}
+    image: p2p-exchange/merchant-console:local
+    ports:
+      - "127.0.0.1:${MERCHANT_CONSOLE_PORT:-3001}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
