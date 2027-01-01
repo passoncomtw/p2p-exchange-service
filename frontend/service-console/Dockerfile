@@ -9,6 +9,8 @@ RUN yarn install --ignore-scripts
 
 COPY pkg/console-web /app/pkg/console-web
 COPY service-console .
+# 有帶入時覆寫 .env.production 的後端網址（本地啟動用）
+ARG VITE_API_URL
 RUN yarn build
 
 # ── Stage 2: Runtime ──────────────────────────────────────────────────────────
